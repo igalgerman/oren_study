@@ -26,8 +26,9 @@ function d1() {
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
   const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b.input.text); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
-  const mk = extra => { const kv = new Map(); return { GOOGLE_TTS_KEY: 'k', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); } }, ...extra }; };
-  const req = (env, u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
+  const mk = extra => { const kv = new Map(); return { GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); } }, ...extra }; };
+  /* #5772 the move, pregen and other tool routes need a key; the game's own calls (a clip, status) do not */
+  const req = (env, u, o) => m.default.fetch(new Request('https://oren.test' + u, /^\/api\/tts\/(move|pregen)/.test(u) ? { ...o, headers: { 'x-admin-key': 'sekret', ...(o || {}).headers } } : o), env);
   const say = (env, t, h) => req(env, '/api/tts?t=' + encodeURIComponent(t) + '&r=0.9', h && { headers: h });
   const text = async r => Buffer.from(await r.arrayBuffer()).toString();
   const words = ['אבא', 'אמא', 'בית', 'גן', 'דג', 'הר', 'ורד', 'זית', 'חול', 'טל', 'ים', 'כד', 'לב', 'מים', 'נר', 'סל', 'עץ', 'פה', 'צב', 'קו', 'רם', 'שם', 'תה'];
@@ -87,10 +88,10 @@ function d1() {
   const pg = await (await req(env, '/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['עוד משפט'] }) })).json();
   ok('pregen stores nothing into a full store', pg.res.join() === 'full' && calls.length === c, JSON.stringify(pg));
 
-  // #6052 a voice fix replaces a clip the full store already has (a replacement hardly grows it); a sentence with no clip is still refused
+  // Staging a replacement requires space for both clips.
   { const fix = async t => req(env, '/api/tts/fix', { method: 'POST', headers: { 'x-admin-key': 'sekret' }, body: JSON.stringify({ t, only: { [t]: t + 'א' } }) });
     c = calls.length; const f = await fix(words[3]), after = await text(await say(env, words[3]));
-    ok('#6052 full store: the fix replaces the existing clip', f.status === 200 && calls.length === c + 1 && after === 'MP3' + words[3] + 'א' && VOICE1.n() + VOICE2.n() === n1, f.status + ' ' + after);
+    ok('full store: the existing clip stays live', f.status === 429 && calls.length === c && after === 'MP3' + words[3] && VOICE1.n() + VOICE2.n() === n1, f.status + ' ' + after);
     c = calls.length; const g = await fix('שלג');
     ok('#6052 full store: a fix of a sentence with no clip adds none', g.status === 429 && calls.length === c && VOICE1.n() + VOICE2.n() === n1, g.status); }
 

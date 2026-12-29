@@ -8,7 +8,8 @@ import fakegh; fakegh.install()
 import runner as r
 
 H1, H2 = "a" * 40, "b" * 40
-def run_(i, concl, status="completed", sha=H1, attempt=1): return {"databaseId": i, "status": status, "conclusion": concl, "headSha": sha, "attempt": attempt, "workflowName": "w%d" % i}
+def run_(i, concl, status="completed", sha=H1, updated="2026-12-27T00:00:00Z"):
+    return {"databaseId": i, "status": status, "conclusion": concl, "headSha": sha, "updatedAt": updated}
 
 # --- the run that gets rerun is the one that failed (issue 2856: the newest run was a green `bench`)
 runs = [run_(9, "success"), run_(8, "failure"), run_(7, "failure")]
@@ -20,30 +21,46 @@ assert r.pick_failed_run([run_(5, "failure", status="in_progress")], H1) is None
 assert r.pick_failed_run(runs, "")["databaseId"] == 8                      # no sha known: newest failed
 
 # --- a refused rerun is logged as refused and reported False
-def _mk(list_out, rerun_rc=0, rerun_out=""):
-    cmds, reran, say = [], [], []
-    def call(cmd): cmds.append(cmd); return 0, list_out                    # the run list (normal call)
+def _mk(list_out, rerun_rc=0, rerun_out="", list_rc=0):
+    reran, say = [], []
+    def call(cmd):
+        fields = set(cmd[cmd.index("--json") + 1].split(","))
+        supported = {"databaseId", "status", "conclusion", "headSha", "updatedAt", "workflowName"}
+        if fields - supported:
+            return 1, f"Unknown JSON field: {sorted(fields - supported)[0]!r}"
+        return list_rc, list_out
     def rerun_call(rid): reran.append(rid); return rerun_rc, rerun_out      # the rerun itself (rerun_failed in the runner)
     stamp, rerun = r.ci_rerunner(call, lambda t: say.append(t), "o/r", "lane/1", lambda: H1, rerun_call)
     return stamp, rerun, reran, say
 import json
-L = json.dumps(runs)
+L = json.dumps([run_(10, "failure", sha=H2), *runs])
 stamp, rerun, reran, say = _mk(L)
-assert rerun() is True and reran == [8], reran                             # the FAILED run 8, not the newest run 9
+assert rerun() is True and reran == [8], (reran, say)                             # the FAILED run 8, not the newest run 9
 assert any("reran" in s and "run 8" in s for s in say)
 stamp, rerun, reran, say = _mk(L, 1, "run 8 cannot be rerun; Resource not accessible by integration")
 assert rerun() is False                                                    # refused: not silently done
 assert any("refused" in s.lower() and "Resource not accessible" in s for s in say), say
 stamp, rerun, reran, say = _mk(json.dumps([run_(9, "success")]))
 assert rerun() is False and reran == [] and any("no failed run" in s for s in say)   # nothing to rerun is not 'done' either
-stamp, rerun, reran, say = _mk("not json")
-assert rerun() is False and reran == []                                    # an unreadable list is not 'done'
+for list_rc, list_out in [(1, "HTTP 503"), (0, "not json"), (0, "{}")]:
+    stamp, rerun, reran, say = _mk(list_out, list_rc=list_rc)
+    assert rerun() is False and reran == []
+    assert any("failed to read run list" in s for s in say), say
+    assert all("no failed run" not in s for s in say), say
 
 # --- stamp follows the failed run that was picked (a green workflow finishing does not change it)
-st = {"runs": json.dumps([run_(9, "success", "in_progress"), run_(8, "failure")])}
-stamp = r.ci_rerunner(lambda c: (0, st["runs"]), lambda t: None, "o/r", "lane/1", lambda: H1, lambda rid: (0, ""))[0]
-a = stamp(); st["runs"] = json.dumps([run_(9, "success"), run_(8, "failure")]); assert stamp() == a
-st["runs"] = json.dumps([run_(9, "success"), run_(8, None, "in_progress", attempt=2)]); assert stamp() != a   # the rerun started
+st = {"runs": json.dumps([run_(9, None, "in_progress"), run_(8, "failure")])}
+stamp, rerun = r.ci_rerunner(lambda c: (0, st["runs"]), lambda t: None, "o/r", "lane/1", lambda: H1, lambda rid: (0, ""))
+old = stamp()
+assert old and rerun() is True
+later = "2026-12-27T00:00:30Z"
+st["runs"] = json.dumps([run_(9, "success", updated=later), run_(8, "failure")])
+assert stamp() == old
+st["runs"] = json.dumps([run_(9, "success"), run_(8, None, "in_progress", updated=later)])
+assert stamp() != old
+# A fast rerun may have failed again by the first poll, with the same status and conclusion.
+st["runs"] = json.dumps([run_(9, "success"), run_(8, "failure", updated=later)])
+assert stamp() != old
 
 # --- ci_merge: a refused rerun goes on at once (no waiting for a new run), the red goes to the fix round
 def _ck(*b): return [{"name": "c%d" % i, "bucket": x} for i, x in enumerate(b)]
@@ -78,7 +95,7 @@ r.ghauth.apply(c, e, cfg=r.CFG); assert "GH_TOKEN" not in e and r.ghauth.OWNER n
 # _ci_integrate wires rerun_failed as the rerun call (the list stays on the normal call)
 import inspect
 src = inspect.getsource(r._ci_integrate)
-assert "ci_rerunner(" in src and "rerun_failed(rid, cur_repo(), log=log)" in src, "_ci_integrate must rerun through rerun_failed"
+assert "ci_rerunner(" in src and "rerun_failed(rid, _R().cur_repo(), log=log)" in src, "_ci_integrate must rerun through rerun_failed"
 # the rerun command is a literal argument of run() itself: test_no_gh_bypass passes in substance, not by a variable's name
 sys.path.insert(0, str(r.ROOT / "tools")); import test_no_gh_bypass as B
 assert B.scan("runner.py", inspect.getsource(r.ci_rerunner)) == [] and "\"gh\", \"run\", \"rerun\"" not in inspect.getsource(r.ci_rerunner)

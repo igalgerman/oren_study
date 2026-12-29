@@ -28,7 +28,7 @@ assert done == [5] and started[0][1] == "lane/7-redo" and "5" in st and st["5"][
 cm = [c for c in calls if c[:2] == ("pr", "comment")]
 assert len(cm) == 1 and cm[0][2] == "5" and "name-check" in cm[0][4]
 assert "origin/main" in started[0][2] and "one commit" not in started[0][2].lower() or "ONE commit" in started[0][2]
-assert "gh pr close 5" in started[0][2] and "name_guard" in started[0][2]      # old PR closed with a link; guard before push
+assert "gh pr close 5" in started[0][2] and "name_guard" in started[0][2] and "lists no place" in started[0][2]     # old PR closed with a link; guard before push
 # (3) green / pending / no check / already redone / is itself a redo -> nothing
 for p_, s_ in [(pr(5, concl="SUCCESS"), None), (pr(5, concl=""), None), (pr(5, checks=[]), None), (pr(5), {"5": {"at": 1}}),
                (pr(6, branch="lane/7-redo"), None), (pr(6, branch="lane/8", body="Redo of #5\n\nFixes #7"), None)]:

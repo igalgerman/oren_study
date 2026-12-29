@@ -523,8 +523,26 @@ async function ui(variant) {
       await p.setViewportSize({ width: 360, height: 640 });
       const words = await p.evaluate(() => window.OREN.ALLLV.filter(l => /^word-\d+-[12]$/.test(l.id)).map(l => l.id));
       await walk('360x640, the longest word problem: help, skip and the keypad are fully visible', words, async id => { await open(id, 'long'); await sleep(60); if (id === 'word-9-2') await shot(p, '4-long-word-360x640'); }, () => seen('#sPlay .helpbtn, #sPlay .skipbtn, #pad:not([hidden]) .key'));
+      // #6405 before any scroll the number pad covers none of the hint, help and skip buttons
+      for (const height of [844, 761, 720, 667]) {   // 761 and 720: a phone with the browser's bars, both sides of the 760 px step
+        await p.setViewportSize({ width: 390, height });
+        await open('mul-0-1', 'long'); await sleep(400);
+        ok(await p.evaluate(() => [window, ...document.querySelectorAll('#screens, #sPlay, #sPlay *')].every(e => !(e.scrollTop || e.scrollY))), V + '#6405 390x' + height + ': the screen is not scrolled');
+        for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled']) {
+          const visibility = await seen('#sPlay ' + selector);
+          ok(visibility === true, V + '#6405 390x' + height + ' mul-0-1: ' + selector + ' is not covered by the number pad', visibility);
+        }
+        await shot(p, '4-mul-0-1-390x' + height);
+        // one tap on help, no scroll: the clue bubble lies over no key and no help/skip button (it lets taps through, so compare the boxes)
+        await tapHelp(); await sleep(60);
+        const under = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.offsetParent !== null || e.getClientRects().length); if (!c) return 'no clue bubble'; const r = c.getBoundingClientRect();
+          const hit = [...document.querySelectorAll('#pad .key, #sPlay .helpbtn, #sPlay .skipbtn')].filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; });
+          return hit.length ? 'covers ' + hit.map(k => k.dataset.k || k.className).join(' ') : true; });
+        ok(under === true, V + '#6405 390x' + height + ' mul-0-1: the help clue covers no key, help or skip', under);
+        await shot(p, '4-mul-0-1-clue-390x' + height);
+      }
       await p.setViewportSize(before);
-      const runs = await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
+      const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
       await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
         () => p.evaluate(() => { const r = document.getElementById('runner').getBoundingClientRect(), s = document.querySelector('#sPlay .scn').getBoundingClientRect(); if (s.width < 200 || r.left < s.left - 4 || r.right > s.right + 4 || r.top < s.top - 1 || r.bottom > s.bottom + 1) return 'runner outside its scene ' + Math.round(s.width);
@@ -548,6 +566,33 @@ async function ui(variant) {
         for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(25); if (!document.querySelector('#sPlay .hlp')) throw new Error('no tip box'); });
       await walk('1366x768, every keypad row is on screen with the help clue open', pads, async id => { await draw(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') await shot(p, '4-place-value-clue'); }, () => seen('#pad .key'));
       await walk('1366x768, every keypad row is on screen with the tip and the help clue open', pads, async id => { await draw(id); await tip(); await tapHelp(); await sleep(60); if (id === 'sub-2-2') await shot(p, '4-keypad-tip'); }, () => seen('#pad .key'));
+      await p.setViewportSize({ width: 1366, height: 641 });
+      await p.evaluate(() => {
+        const level = window.OREN.ALLLV.find(x => x.id === 'word-8-0');
+        const tx = ['לְדָנָה יֵשׁ שְׁלוֹשָׁה תַּפּוּחִים.',
+          'הִיא קִבְּלָה עוֹד שְׁנֵי תַּפּוּחִים.',
+          'אַחַר כָּךְ הִיא נָתְנָה תַּפּוּחַ אֶחָד לְחָבֵר.',
+          'דָּנָה סוֹפֶרֶת אֶת הַתַּפּוּחִים שֶׁנִּשְׁאֲרוּ.',
+          'כַּמָּה תַּפּוּחִים נִשְׁאֲרוּ לָהּ?'].join('<br>');
+        window.__oren4.playLevel(level, [{ k: 'word', tx, ans: 4 }]);
+      });
+      await sleep(400);
+      for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
+        const visibility = await seen('#sPlay ' + selector);
+        ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
+      }
+      for (const height of [681, 700, 800, 850]) {
+        await p.setViewportSize({ width: 1366, height });
+        for (const id of ['mul-0-1', 'word-0-1']) {
+          await open(id, 'long');
+          await sleep(400);
+          for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
+            const visibility = await seen('#sPlay ' + selector);
+            ok(visibility === true, V + '#6302 1366x' + height + ' ' + id + ': ' + selector + ' is fully visible and clickable', visibility);
+          }
+        }
+      }
+      await p.setViewportSize(before);
     }
     await p.evaluate(() => window.OREN.showMap()); await sleep(100); }
   // the day path

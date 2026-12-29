@@ -136,9 +136,10 @@ def tick(now, runs=None, running=None):
     if now - last_at(runs) < EVERY_S: return False
     try:
         gv = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
-        try: ov = json.loads((runs / "override.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError): ov = None
-        if not obeyed(ov, gv=gv): ov = None
+        ov = gv.get("lane_order")
+        if "lane_order" not in gv:
+            try: ov = json.loads((runs / "override.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError): ov = None
         write(entry(gv, now, running, ov), runs); return True
     except Exception: return False
 
@@ -184,11 +185,13 @@ def hourly(now, runs=None):
     return f"lanes {r['running']} running, {r['allowed']} allowed: {r['why_diff']}" + proj
 
 def obeyed(ov, cfg=None, gv: GovernorState | None = None) -> bool:
-    """#2873: does the governor pass act on this override.json? Under automatic lanes only a bounded `governor.py cap` counts, except when the
-    pass fell back from the automatic count and did apply it (the decision `gv` then carries `override`)."""
-    if not isinstance(ov, dict) or ov.get("mode") in (None, "normal") or (gv or {}).get("override"): return True
-    cfg = _cfg() if cfg is None else cfg
-    return not cfg.get("auto_lanes", True) or ov.get("by") == "governor_ask"
+    """Whether an override is the order selected in the last decision."""
+    if not isinstance(ov, dict):
+        return False
+    if gv is not None and "lane_order" in gv:
+        return ov == gv["lane_order"]
+    return True
+
 
 def extras(now, runs=None):
     """#2875: the one forecast, the rules and changed parameters in force, and the governor agent's last decision."""
@@ -223,13 +226,13 @@ def status(now, runs=None):
     if not head: return "\n".join(["no governor line yet"] + extras(now, runs))
     r = [x for x in read(runs) if x.get("kind") == "tick"][-1]
     f = lambda v, p: "?" if v is None else p.format(v)
+    path = Path(runs or RUNS)
     try:
-        ov = json.loads((Path(runs or RUNS) / "override.json").read_text(encoding="utf-8"))
-        cap, exp = _cap(ov, now)     # live: a cap set after the last tick shows at once
-        try: gv = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError): gv = None
-        if not obeyed(ov, gv=gv): cap, exp = f"none (override.json '{cap}' is ignored: lanes are automatic; use governor.py rule)", ""      # #2873
-    except (OSError, ValueError): cap, exp = r["cap"], r["cap_expiry"]
+        gv = json.loads((path / "governor.json").read_text(encoding="utf-8"))
+        order = gv.get("lane_order") if "lane_order" in gv else json.loads((path / "override.json").read_text(encoding="utf-8"))
+        cap, exp = _cap(order, now)
+    except (OSError, ValueError):
+        cap, exp = r["cap"], r["cap_expiry"]
     r = {**r, "cap": cap, "cap_expiry": exp}
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
             f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
@@ -272,7 +275,7 @@ def ask(argv, now, runs=None):
     return done(f"applied: lanes {n} for {hours:g} h (ends {_il(now + hours * 3600)}), inside the core bounds", 0)
 
 USAGE = ("usage: governor.py away on --for <hours> | away off   (workers use the reserve, 2% stays for the owner; ends by itself)\n         governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q\n"
-         "       governor.py rule cap|boost|pause <lanes> (pause: 0, owner quote only) --for <h> --reason R [--quote Q] | rule remove <id> [--quote Q] | rule list\n"
+         "       governor.py rule cap|boost|pause <lanes> (pause: 0, owner quote only) --for <h> --reason R --quote Q | rule remove <id> [--quote Q] | rule list\n"
          "       governor.py param set <name> <value> --for <h> --reason R [--quote Q] | param reset <name> [--quote Q]")
 
 def rules_cmd(argv, now, runs=None):
@@ -291,6 +294,8 @@ def rules_cmd(argv, now, runs=None):
     except (OSError, ValueError): wr = None
     cfg = _cfg(); hours, why = opts.get("for"), opts.get("reason", "")
     if kind == "rule" and len(pos) == 2 and pos[0] in gov_rules.KINDS:
+        if by != gov_rules.OWNER:
+            return 1, "refused: a lane order needs the exact owner words"
         st, ok, text = gov_rules.add_rule(st, pos[0], pos[1], hours, why, by, now, wr, int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)),
                                           float(cfg.get("governor_cap_max_h", 24)), quote)
     elif kind == "rule" and len(pos) == 2 and pos[0] == "remove": st, ok, text = gov_rules.remove_rule(st, pos[1], by, now, quote)

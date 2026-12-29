@@ -74,23 +74,49 @@ def read(now, get):
     r = read_full(now, get)
     return r["no_suite"], r["startup"], r["others_ok"]
 
-def read_full(now, get):
-    """#4232: -> dict no_suite (PR numbers), startup ([[run id, workflow]] of startup_failure runs), others_ok, started (any recent run started), heads ({PR number: head sha} of the no_suite PRs).
-    get(path) -> parsed JSON or None (repo REST API); unreadable -> all empty/False."""
+def _rest_prs(get):
+    """Fallback when the bulk read cannot supply live mergeability."""
+    # Conflicting PRs do not start pull_request workflows. An unreadable PR
+    # is also left out of this pass (#3590).
+    live = []
+    for p in get("pulls?state=open&per_page=30") or []:
+        d = get(f"pulls/{p['number']}")
+        if d is None or d.get("mergeable_state") == "dirty" or d.get("mergeable") is False:
+            continue
+        live.append({**p, "head": d.get("head") or p.get("head"),
+                     "updated_at": d.get("updated_at") or p.get("updated_at")})
+    return live
+
+
+def read_full(now, get, *, open_prs=None, commit_dates=None):
+    """Read Actions health. open_prs() can supply a live bulk list with mergeability.
+    commit_dates keeps only immutable commit timestamps, keyed by full head SHA.
+    Return no_suite PR numbers, startup failures, others_ok, started and the
+    heads of PRs without suites. An unreadable response is unknown (#3590)."""
     try:
-        prs = get("pulls?state=open&per_page=30") or []
-        live = []
-        for p in prs:                                   # GitHub starts no pull_request workflows for a PR with merge conflicts: not an Actions fault
-            d = get(f"pulls/{p['number']}")
-            if d is None: continue                      # #3590: an unreadable read is unknown, the PR is left out of this pass
-            if d.get("mergeable_state") == "dirty" or d.get("mergeable") is False: continue
-            p["updated_at"] = d.get("updated_at") or p.get("updated_at"); live.append(p)
-        prs = live
+        rows = open_prs() if open_prs is not None else None
+        if rows is None:
+            prs = _rest_prs(get)
+        else:
+            prs = [{"number": p["number"], "head": {"sha": p["headRefOid"]}, "updated_at": p.get("updatedAt")}
+                   for p in rows if p["mergeable"] != "CONFLICTING"]
+        dates = {} if commit_dates is None else commit_dates
+        if len(dates) > 300:
+            dates.clear()
         for p in prs:
-            c = get(f"commits/{p['head']['sha']}")
-            if c is None: p["_push_at"] = None; continue  # #3590: unreadable commit read: left out
-            at = [t for t in (_epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or ""), _epoch(p.get("updated_at") or "")) if t]
-            p["_push_at"] = max(at) if at else None      # the commit may be old when pushed: the later of commit date and PR update
+            sha = (p.get("head") or {}).get("sha")
+            if not sha:
+                continue
+            at = dates.get(sha)
+            if at is None:
+                c = get(f"commits/{sha}")
+                if c is None:
+                    continue  # unreadable commit: skip the PR this pass (#3590)
+                at = _epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or "")
+                if at is not None:
+                    dates[sha] = at
+            push_times = [t for t in (at, _epoch(p.get("updated_at") or "")) if t is not None]
+            p["_push_at"] = max(push_times) if push_times else None
         def has_suite(sha):
             r = get(f"commits/{sha}/check-suites")
             if r is None: return None                   # #3590: timed out / skipped read: unknown, not "no suite"

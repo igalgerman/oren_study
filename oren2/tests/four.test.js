@@ -83,6 +83,13 @@ const RND = seeded(11);
   const reset = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   const cur = f => p.evaluate(f);
 
+  const missingVoice = await p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    return Object.values(window.FOUR.TEXT).filter(line => !clips.has(T.spk(line)));
+  });
+  ok('all four-in-a-row text is registered for voice pre-generation', missingVoice.length === 0, missingVoice.join(' | '));
+
   // ---- B1. the hub shows the tile and it opens the first teaching step ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; T.openBuilding(T.BUILD.find(b => b.id === 'games')); }); await L.sleep(150);
   const tiles = await p.evaluate(() => [...document.querySelectorAll('#sTal .gameshub .actc')].map(c => c.dataset.act));
@@ -117,6 +124,18 @@ const RND = seeded(11);
     if (main.length > 1) return main.length + ' buttons on a board screen (at most the one hint button)';
     return true; }, id));
   res.push(W.walkLine('every four-in-a-row screen: board fits, back control, a sentence, one main action, no horizontal scroll', w));
+
+  const voiceWalk = await W.walkScreens(SC, openScr, async () => p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    const sentence = document.querySelector('#sTal .fosay')?.textContent.trim();
+    if (!sentence) return 'no sentence';
+    const labels = [...document.querySelectorAll('#sTal .fofriend, #sTal .fotwo, #sTal .fohint span:last-child')];
+    const lines = [sentence, ...labels.map(e => e.textContent.trim())];
+    const missing = lines.filter(line => !clips.has(T.spk(line)));
+    return missing.length ? 'missing voice registration for ' + missing.join(' | ') : true;
+  }));
+  res.push(W.walkLine('every four-in-a-row screen has its shown lines registered for voice pre-generation', voiceWalk));
 
   // ---- B3b. the fit walk (#3389): the same screens in the short windows and at three zoom levels (desktop run only: the windows are desktop sizes) ----
   if (process.argv[2] !== 'phone') {

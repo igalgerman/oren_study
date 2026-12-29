@@ -1,5 +1,5 @@
 """#3731: governor gap check every 5 min (gap_check.py). Run: python3 tools/runner/test_gap_check.py
-Seams: explain() (reason codes, pure), tick() (modes OK / EXPLAINED / HELD, remedies, alerts; every effect injected), governor_cap() (the request the governor honours)."""
+Seams: explain() (reason codes, pure), tick() (modes OK / EXPLAINED / HELD, remedies, alerts; every effect injected)."""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import calendar, json
 from pathlib import Path
@@ -59,23 +59,23 @@ assert e.tick(NOON)["mode"] == "OK" and not e.alerts and not e.logs
 e = Env(); e.world = snap(tasks={1: {"same_file": True}})
 assert e.tick(NOON)["mode"] == "OK" and not e.logs and not e.remedies           # gap > 0 once: wait for the second check
 
-# ---------- all GOOD: EXPLAINED, request lowered to what can run, one log line, no alert ----------
+# ---------- all GOOD: EXPLAINED, one log line, no alert ----------
 e = Env(); e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}}, frozen=True)
 e.tick(NOON); st = e.tick(NOON + 300)
-assert st["mode"] == "EXPLAINED" and st["request"] == 2 and not e.alerts and not e.remedies, st    # frozen explains task 3 too: nothing can run beyond the running 2
+assert st["mode"] == "EXPLAINED" and not e.alerts and not e.remedies, st    # frozen explains task 3 too: nothing can run beyond the running 2
 assert len(e.logs) == 1 and "EXPLAINED" in e.logs[0] and "SAME-FILE" in e.logs[0]
 e.tick(NOON + 600); assert len(e.logs) == 1                                      # same set: no second line
-assert G.governor_cap(e.runs, NOON + 700) == 2
+assert "request" not in G.load(e.runs)
 e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}})     # the freeze ends: task 3 is unexplained -> the set changes
-e.tick(NOON + 900); assert e.logs and G.governor_cap(e.runs, NOON + 900) in (None, 2)
+e.tick(NOON + 900); assert e.logs
 e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {}, 3: {}}, cap=False); e.world["global"] = {}
 e.world["tasks"][2] = {"core_full": True}; e.world["tasks"][3] = {"core_full": True}
 e.tick(NOON); st = e.tick(NOON + 300)
-assert st["mode"] == "EXPLAINED" and st["request"] == 1 and "CAP" in e.logs[0], (st, e.logs)             # a core-limit full task is a CAP reason
+assert st["mode"] == "EXPLAINED" and "CAP" in e.logs[0], (st, e.logs)             # a core-limit full task is a CAP reason
 
-# the gap closes by itself: back to OK, request removed
+# the gap closes by itself: back to OK
 e.world = snap(wanted=1, startable=1, running=1, tasks={}); st = e.tick(NOON + 600)
-assert st["mode"] == "OK" and G.governor_cap(e.runs, NOON + 600) is None
+assert st["mode"] == "OK"
 
 # ---------- a BAD reason: its fixed remedy, then verify; a worked remedy ends the incident ----------
 e = Env(); e.world = snap(tasks={1: {}, 2: {}}, usage_read_failed=True)
@@ -83,16 +83,16 @@ e.fixed_by["refresh_usage"] = snap(wanted=24, running=2, tasks={})
 e.tick(NOON); st = e.tick(NOON + 300)
 assert e.remedies == ["refresh_usage"] and st["mode"] == "OK" and not e.alerts, (e.remedies, st)
 assert any("worked" in l for l in e.logs)
-want = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
+want = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "restart_poller", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 assert G.REMEDIES == want, G.REMEDIES
 
-# at most 3 per incident: three failed remedies -> HELD, one alert, request = running
+# at most 3 per incident: three failed remedies -> HELD, one alert
 e = Env(); e.world = snap(running=1, tasks={1: {}, 2: {}}, poller_dead=True)
 for k in range(8): e.tick(NOON + 300 * k, )
 assert e.remedies == ["restart_poller"] * 3, e.remedies
 assert len(e.alerts) == 1 and "HELD" in e.alerts[0][0] and e.alerts[0][1] is True    # daytime: push allowed
-st = G.load(e.runs); assert st["mode"] == "HELD" and st["request"] == 1
-assert G.governor_cap(e.runs, NOON + 3000) == 1                                      # HELD: request = running, no more remedies
+st = G.load(e.runs); assert st["mode"] == "HELD"
+assert "request" not in st and "incident stays open" in e.alerts[0][0]
 assert any("remedy" in l for l in e.logs)
 
 # an UNKNOWN reason has no remedy: held at once (after the second check)
@@ -119,18 +119,18 @@ e.world = snap(tasks={7: {}, 8: {}, 9: {}}, poller_dead=True)                   
 e.tick(NOON + 3000); assert G.load(e.runs)["mode"] == "HELD" and len(e.alerts) == 1 and e.remedies == ["restart_poller"] * 3
 # HELD ends when the set changes ...
 e.world = snap(tasks={7: {}}, usage_read_failed=True); st = e.tick(NOON + 3300)
-assert st["mode"] != "HELD" and G.governor_cap(e.runs, NOON + 3300) is None
+assert st["mode"] != "HELD"
 # ... when a worker starts ...
 e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
 for k in range(6): e.tick(NOON + 300 * k)
 assert G.load(e.runs)["mode"] == "HELD"
 e.world = snap(running=1, tasks={1: {}}, poller_dead=True); st = e.tick(NOON + 2000)
-assert st["mode"] == "OK" and G.governor_cap(e.runs, NOON + 2000) is None
+assert st["mode"] == "OK"
 # ... and on a manual clear
 e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
 for k in range(6): e.tick(NOON + 300 * k)
 G.clear(e.runs); st = e.tick(NOON + 2000)
-assert st["mode"] != "HELD" and G.governor_cap(e.runs, NOON + 2000) is None
+assert st["mode"] != "HELD"
 
 # ---------- 6 remedies a day ----------
 e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
@@ -154,42 +154,32 @@ assert e.remedies == ["backoff_retry", "restart_poller"], e.remedies            
 for k in range(2, 8): e.tick(NOON + 300 * k)
 assert len(e.alerts) == 1 and "GH-READ-FAILED" in e.alerts[0][0] and "POLLER-DEAD" in e.alerts[0][0]
 
-# ---------- the governor honours the request, and an old one expires ----------
-runs = Path(tempfile.mkdtemp()); G.save(runs, {"mode": "EXPLAINED", "request": 2, "at": NOON})
-assert G.governor_cap(runs, NOON + 60) == 2 and G.governor_cap(runs, NOON + 3 * 3600) is None      # the thread died: the cap lapses
-assert G.governor_cap(Path(tempfile.mkdtemp()), NOON) is None
-gv = G.apply_cap({"lanes": 24, "stop": False}, runs, NOON + 60)
-assert gv["lanes"] == 2 and gv["gap_uncapped"] == 24 and gv["lane_rule"].startswith("gap check")
-assert G.apply_cap({"lanes": 1, "stop": False}, runs, NOON + 60)["lanes"] == 1                      # never raises the count
-assert G.apply_cap({"lanes": 0, "stop": True}, runs, NOON + 60)["lanes"] == 0
-
-# ---------- a new reasonless task after EXPLAINED: no HELD, no alert, no cap (the check's own cap may be why it did not start) ----------
+# ---------- a new reasonless task after EXPLAINED: no HELD or alert on the first observation ----------
 e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {"blocked_by": True}})
-e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED" and G.governor_cap(e.runs, NOON + 300) == 1
+e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED"
 e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}})      # task 3 became startable
 st = e.tick(NOON + 600)
-assert st["mode"] == "OK" and not e.alerts and not e.remedies and G.governor_cap(e.runs, NOON + 600) is None, (st, e.alerts)
+assert st["mode"] == "OK" and not e.alerts and not e.remedies, (st, e.alerts)
 assert "reasons changed" in e.logs[-1]
-st = e.tick(NOON + 900)                                         # judged on the second check, after one uncapped pass: UNKNOWN has no remedy
+st = e.tick(NOON + 900)                                         # judged on the second check, after another observation: UNKNOWN has no remedy
 assert st["mode"] == "HELD" and len(e.alerts) == 1
 e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)
 e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED"
 e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)                   # a worker started meanwhile: still explained, no alert
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts
 
-# ---------- #5151: UNKNOWN alone alerts but never lowers the lane request ----------
+# ---------- #5151: UNKNOWN alone raises an incident ----------
 e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
 for k in range(2): st = e.tick(NOON + 300 * k)
-assert st["mode"] == "HELD" and len(e.alerts) == 1 and st["request"] is None and G.governor_cap(e.runs, NOON + 300) is None, st
-assert "no lane cap" in e.alerts[0][0].lower(), e.alerts[0][0]
-st = e.tick(NOON + 4 * 3600 + 600); assert len(e.alerts) == 2 and st["request"] is None and "no lane cap" in e.alerts[1][0].lower(), (st, e.alerts)
-assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 4 * 3600 + 600)["lanes"] == 3
-# ---------- #5151: lanes just raised and no runner pass finished since: no HELD, and the check's own cap is lifted ----------
+assert st["mode"] == "HELD" and len(e.alerts) == 1 and "request" not in st, st
+assert "incident stays open" in e.alerts[0][0], e.alerts[0][0]
+st = e.tick(NOON + 4 * 3600 + 600); assert len(e.alerts) == 2 and "request" not in st and "startup fault persists" in e.alerts[1][0], (st, e.alerts)
+# ---------- #5151: lanes just raised and no runner pass finished since: no HELD ----------
 e = Env(); e.world = {**snap(wanted=1, running=1, tasks={}), "pass_at": NOON - 60}
 e.tick(NOON)
 e.world = {**snap(wanted=3, running=1, tasks={1: {}, 2: {}}), "pass_at": NOON - 60}
 for k in (1, 2, 3): st = e.tick(NOON + 300 * k)
-assert st["mode"] == "OK" and not e.alerts and G.governor_cap(e.runs, NOON + 900) is None, (st, e.alerts)
+assert st["mode"] == "OK" and not e.alerts, (st, e.alerts)
 e.world["pass_at"] = NOON + 1000                                      # a pass finished after the raise: judged again, two checks in a row
 assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
 assert e.tick(NOON + 1500)["mode"] == "HELD" and len(e.alerts) == 1
@@ -197,22 +187,22 @@ e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)       # n
 e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
 for k in range(1, 8): e.tick(NOON + 300 * k)
 assert len(e.alerts) == 1 and G.RAISE_GRACE_S == 900, e.alerts
-e = Env(); e.world = snap(wanted=1, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}); e.tick(NOON)   # an EXPLAINED cap never holds down raised lanes
+e = Env(); e.world = snap(wanted=1, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}); e.tick(NOON)   # a higher count gets a fresh check
 e.world = snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}})
 e.tick(NOON + 300); assert e.tick(NOON + 600)["mode"] == "OK"
 e.world = {**snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
 e.tick(NOON + 900); assert e.tick(NOON + 1200)["mode"] == "EXPLAINED"
 e.world = {**snap(wanted=4, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
-assert e.tick(NOON + 1500)["mode"] == "OK" and G.governor_cap(e.runs, NOON + 1500) is None
+assert e.tick(NOON + 1500)["mode"] == "OK"
 
-# ---------- #5165: a free lane that waits for a running or next pass: its own reason WAIT-PASS, never UNKNOWN / HELD, never a cap ----------
+# ---------- #5165: a free lane that waits for a running or next pass: its own reason WAIT-PASS, never UNKNOWN / HELD ----------
 ex = G.explain(snap(tasks={1: {}, 2: {"same_file": True}}, pass_wait=True))
 assert ex["per_task"] == {1: "WAIT-PASS", 2: "SAME-FILE"} and not ex["bad"], ex
 assert G.explain(snap(tasks={1: {}}, pass_wait=True, poller_dead=True))["per_task"][1] == "POLLER-DEAD"      # a real fault still wins
 e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {"same_file": True}}, pass_wait=True)
 for k in range(4): st = e.tick(NOON + 300 * k)
 assert st["mode"] == "OK" and "WAIT-PASS" in st["codes"] and not e.alerts and not e.remedies, (st, e.alerts)
-assert st["request"] is None and G.governor_cap(e.runs, NOON + 900) is None                  # a cap would hold back the very pass it waits for
+assert "request" not in st
 assert len(e.logs) == 1 and "WAIT-PASS" in e.logs[0], e.logs
 e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})                                           # the pass is over and nothing explains it: two checks in a row again
 assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
@@ -226,29 +216,6 @@ assert e.tick(NOON + 2400)["mode"] == "OK"                                      
 e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)                       # lanes just raised (#5151): the same reason
 e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}); assert e.tick(NOON + 300)["codes"] == ["WAIT-PASS"]
 
-# ---------- #5453: an owner order (override / owner boost rule) is never undercut by the request ----------
-import gov_rules as GR
-def held(request=1):
-    d = Path(tempfile.mkdtemp()); G.save(d, {"mode": "EXPLAINED", "request": request, "at": NOON, "codes": ["SAME-FILE"]}); return d
-ovr = lambda mode, n=None: {"override": {"mode": mode, "n": n}}
-d = held()
-assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # the 23 Dec case: cap 3, request 1
-assert G.apply_cap({"lanes": 5, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # still lowers to the owner's number, never below
-assert G.apply_cap({"lanes": 2, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 2                  # never raises (core bounds / a brake already in gv)
-for m in ("fast", "save"): assert G.apply_cap({"lanes": 4, "stop": False, **ovr(m)}, d, NOON + 60)["lanes"] == 4, m
-assert G.apply_cap({"lanes": 3, "stop": False, **ovr("normal")}, d, NOON + 60)["lanes"] == 1                    # normal = no order
-assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["gap_uncapped"] == 3
-def rule(d, kind, n, by):
-    st, r, text = GR.add_rule(GR.load(d), kind, n, 3, "ordered", by, NOON, quote="q"); assert r, text
-    GR.save(st, d)
-d = held(); rule(d, "boost", 3, GR.OWNER)
-assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 3                                     # owner boost rule alone
-assert G.apply_cap({"lanes": 6, "stop": False}, d, NOON + 60)["lanes"] == 3
-G.save(d, {"mode": "EXPLAINED", "request": 1, "at": NOON + 4 * 3600})
-assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 4 * 3600)["lanes"] == 1                               # the rule ended
-d = held(); rule(d, "boost", 3, GR.GOVERNOR)
-assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 1                                     # the governor agent's boost is no owner order
-
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
@@ -259,17 +226,14 @@ ghcache._save({"ts": now, "prs": [{"number": 90, "state": "OPEN", "headRefName":
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": False, "gap_uncapped": 6, "at": now}))
 _fm = R.FACTORY_MAX; R.FACTORY_MAX = 100      # #4349: restored below; #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
 c = G.collect(R, now, runs)
-assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
+assert c["wanted"] == 4 and c["running"] == 1 and c["startable"] == 3, c               # the allowed count, including with a legacy gap_uncapped field
 assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
 assert c["global"]["usage_read_failed"] and not c["global"]["gh_read_failed"], c["global"]       # no usage.json in the test runs folder
-# #5453: PACE-BRAKE is a reason only while no owner override has switched the brake off
-(runs / "pace.json").write_text(json.dumps({"level": "far"}))
-brake = lambda: G.collect(R, now, runs)["global"]["pace_brake"]
-assert brake()
-(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now + 3600})); assert not brake()
-(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now - 1})); assert brake()      # expired
-(runs / "override.json").write_text(json.dumps({"mode": "normal", "until": now + 3600})); assert brake()
-(runs / "override.json").unlink(); (runs / "pace.json").unlink()
+# The reported brake is the governor's decision, independent of owner-order files.
+assert not G.collect(R, now, runs)["global"]["pace_brake"]
+(runs / "governor.json").write_text(json.dumps({"lanes": 0, "pace_brake": True}))
+assert G.collect(R, now, runs)["global"]["pace_brake"]
+(runs / "governor.json").write_text(json.dumps({"lanes": 4}))
 assert not c["global"]["poller_dead"]                                                  # #3289: an idle-exited poller with nothing queued is not dead
 import lanes; lanes.queue(runs, {"number": 11})
 c = G.collect(R, now, runs); assert c["global"]["poller_dead"]              # a handed-over pick and no live poller = dead
@@ -307,21 +271,17 @@ assert G.collect(R, now, runs)["global"]["gh_read_failed"]                      
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": True})); assert G.collect(R, now, runs)["wanted"] == 0
 ghcache.CACHE.unlink(); assert G.collect(R, now, runs) is None                         # no cache at all: no verdict
 
-# ---------- #3289: the request never goes below the floor of 1 ----------
-e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
-for k in range(8): e.tick(NOON + 300 * k)
-st = G.load(e.runs); assert st["mode"] == "HELD" and st["request"] == 1 and G.governor_cap(e.runs, NOON + 3000) == 1, st      # HELD at running 0 holds 1, never 0
-e = Env(); e.world = snap(wanted=24, running=0, tasks={1: {"same_file": True}, 2: {}}, frozen=True)
-e.tick(NOON); st = e.tick(NOON + 300); assert st["mode"] == "EXPLAINED" and st["request"] == 1
-for reason in ("gh_read_failed", "usage_read_failed", "poller_dead"):                  # every reason code
-    e = Env(); e.world = snap(running=0, tasks={1: {}}, **{reason: True})
-    for k in range(8): e.tick(NOON + 300 * k)
-    assert G.governor_cap(e.runs, NOON + 3000) == 1, reason
-assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 3000)["lanes"] == 1
-(e.runs / G.STATE).write_text(json.dumps({"mode": "HELD", "request": 0, "at": NOON}))   # an old/odd request of 0 is lifted to the floor at the governor too
-assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 60)["lanes"] == 1
-assert G.apply_cap({"lanes": 0, "stop": False}, e.runs, NOON + 60)["lanes"] == 0       # never raises a count (pace brake 0 stays)
-assert G.apply_cap({"lanes": 3, "stop": True}, e.runs, NOON + 60)["lanes"] == 3        # a stop is not touched
+# ---------- #5692: a crashed start: the real remedy starts a normal runner pass (it picks the task again with every start check) and queues nothing ----------
+rr = Path(tempfile.mkdtemp()); (rr / "pass.json").write_text(json.dumps({"code": "NO-START", "issues": [11, 12], "at": now}))
+passes = []; _so, R.spawn_out = R.spawn_out, lambda a, **k: passes.append(a)
+real = G.default_remedies(R, rr); real[G.REMEDIES["START-CRASH"]]()
+assert passes == [[]] and not lanes.queued(rr), (passes, lanes.queued(rr))
+with R.FileLock("pass"): real[G.REMEDIES["START-CRASH"]]()
+assert passes == [[]], "a pass already runs: no second one"
+R.spawn_out = _so
+assert set(G.REMEDIES.values()) == set(real) and not hasattr(G, "requeue_once"), real      # every remedy a reason names exists, and no dead one is left
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True, start_crash=[1]); e.tick(NOON); e.tick(NOON + 300)
+assert e.remedies == ["restart_poller"], e.remedies                                    # two reasons with the same remedy: one pass
 
 # ---------- never raises: a broken read is no verdict ----------
 e = Env(); e.world = None
@@ -340,12 +300,5 @@ assert b is True and G.blocked_fact("Blocked by: #3", [{"number": 1, "labels": [
 e = Env(); e.world = snap(wanted=3, running=2, tasks={1: {"blocked_by": True}})
 e.tick(NOON); e.tick(NOON + 300)
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts, e.alerts
-# ---------- #3843: wording says max(running, floor), FLOOR comes from config governor_floor ----------
-e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
-for k in range(6): e.tick(NOON + 300 * k)
-assert "max(running, floor 1)" in e.alerts[0][0] and "held at the running count" not in e.alerts[0][0], e.alerts[0][0]
-e.tick(NOON + 4 * 3600 + 1500); assert "max(running, floor 1)" in e.alerts[1][0] and "running count" not in e.alerts[1][0], e.alerts[1][0]
-import localcfg
-assert G.FLOOR == int(localcfg.load(G.HERE).get("governor_floor", 1)), G.FLOOR
 R.FACTORY_MAX = _fm
 print("test_gap_check: ok")

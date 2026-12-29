@@ -81,9 +81,18 @@ assert W.live_steps() == W.MAX_LIVE_STEPS
 W.bg_step("health_tick", health, limit=1); until(lambda: ran)                    # it starts at the first ask
 assert not [l for l in logs if "health_tick" in l and "skipped" in l], logs
 W.bg_step("health_tick", health, limit=1); assert W._bg_alive("health_tick") and ran == ["health_tick"], ran      # still going: no second one
-W.join_bg(); assert "health_tick" in W._abandoned and W.live_steps() == W.MAX_LIVE_STEPS + 1                      # abandoned at its limit, still going
-W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"], ran                        # still no second one
-done.set(); W._abandoned["health_tick"][0].join(5)
+# the live watchdog held up to 16 threads (limit 12): a background step is ONE thread, not a waiter plus a worker
+assert [t.name for t in threading.enumerate() if "health_tick" in t.name] == ["tick-bg-health_tick"], threading.enumerate()
+assert W.live_steps() == W.MAX_LIVE_STEPS + 1                                                                    # and it still counts for the cap
+W.sweep_bg_steps(); assert "health_tick" not in W._abandoned                                                      # inside its limit: left alone
+time.sleep(1.1); W.sweep_bg_steps(); W.sweep_bg_steps()
+assert "health_tick" in W._abandoned and len([l for l in logs if "health_tick abandoned after 1 s" in l]) == 1, logs   # abandoned once at its limit, still going
+W.bg_step("health_tick", health, limit=1); assert ran == ["health_tick"], ran                                     # still no second one
+exits = []; real_exit, W._exit = W._exit, exits.append
+W.sweep_bg_steps(); assert exits == []
+W.sweep_bg_steps(time.time() + W.STEP_HUNG_EXIT_S); assert exits == [3], (exits, logs)                            # hung for good: the loop exits
+W._exit = real_exit
+done.set(); W.join_bg()
 W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"] * 2, ran                    # it ended: the next ask runs, the limit still reached
 assert W.live_steps() == W.MAX_LIVE_STEPS
 gate.set()
@@ -96,12 +105,12 @@ def io(pid, retired, sent):
     class IO: pass
     o = IO(); o.poller, o.code, o.starts, o.retired, o.log, o.restart, o.kill = (pid, 100.0, 2), 200.0, [], retired, logs.append, sent.append, sent.append
     return o
-assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 1800
+assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 3600
 sent, st = [], {}
 sos.poller_step(10000, io(11, 2, sent), st); assert sent == []                     # 2 retired: no new restart request
 sos.poller_step(10000, io(11, 1, sent), st); assert sent == [11]                   # it stays pending and is applied later
-sos.poller_step(10000 + 1799, io(12, 0, sent), st); assert sent == [11]            # not within 30 minutes of the last one
-sos.poller_step(10000 + 1800, io(12, 0, sent), st); assert sent == [11, 12]
+sos.poller_step(10000 + 3599, io(12, 0, sent), st); assert sent == [11]            # not within an hour of the last one
+sos.poller_step(10000 + 3600, io(12, 0, sent), st); assert sent == [11, 12]
 
 # a retired poller loops every 30 s, not 10 (the fake clock serve takes)
 def drive(retire):
@@ -151,6 +160,9 @@ with W.R.FileLock("integrate", note="test"):                                    
 assert W.memory_tick(900) is True and exits == [3]                                   # two in a row (lock free now): exit 3
 assert W.restarts_today() == 1 and alarms[-1][:2] == ("OVERLOAD", 60) and "1 today" in alarms[-1][2], alarms
 assert any("900 MB" in l and "exit" in l for l in logs)
+assert W.memory_tick(500) is False
+assert W.memory_tick(900) is False and exits == [3]
+assert W.memory_tick(900) is True and exits == [3, 3]                               # exactly two high ticks without the lock
 assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.turn()", 1)[1][:200]   # between ticks
 
 # ---------- 6b. a heavy poller drains if it can retire and keeps picking if it cannot ----------

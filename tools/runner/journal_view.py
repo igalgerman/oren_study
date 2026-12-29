@@ -46,7 +46,7 @@ MAX_BYTES = 20000             # #4264 the console API accepts this much for proj
 ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left beside them
 MAX_FORECAST = 12
 MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
-FORECAST_STALE_S = 1800
+FORECAST_STALE_S = 5400       # 90 min: longer than console_now.BUILD_EVERY_S (the model is built once an hour, #5696)
 EVENTS_BATCH = 200            # #3736 the diary: at most this many events in one push (the console refuses more; d1_budget.json `events` says the same)
 EVENTS_EVERY_S = 60           # a push of the NEW events at most once a minute (none when there is nothing new)
 EVENTS_BACKFILL_S = 172800    # the first run sends the last 48 h only (14 days at once would eat the free write budget)
@@ -289,18 +289,21 @@ def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at
     if not c: return False
     try:
         runs = Path(runs or J.runs_dir())
-        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
-        try: JI.refresh(runs, now)                              # #2782 one local copy out of the existing gh_cache snapshot (no gh call)
+        try: JI.refresh(runs, now)                              # #2782 a local copy for the snapshot and the diary
         except Exception as e: CM.log(f"journal: items not refreshed: {type(e).__name__}: {e}")
+        st = _load(runs)
+        since = now - st.get("at", 0)
+        # Neither a changed nor an unchanged snapshot can be sent in this gap.
+        # The diary runs on its own cadence in tick().
+        if since < MIN_GAP_S: return False
+        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
         try:
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
         except RuntimeError as e:
             CM.log(f"journal: {e}"); return True
         body = payload(_repo(), build(runs, now, model, model_at, windows or {}))
-        dg, st = _digest(body["state"]), _load(runs)
-        since = now - st.get("at", 0)
+        dg = _digest(body["state"])
         if dg == st.get("digest") and since < PUSH_EVERY_S: return False
-        if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
         code, data = CS.post(c, body, http)
         if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         _save(runs, {**_load(runs), "digest": dg, "at": now, "bytes": _size(body["state"])})      # #3736 the events cursor lives in the same file: keep it

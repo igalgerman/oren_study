@@ -85,7 +85,7 @@ assert R._approver_ask(reject_pr, old, [reject_pr], d)
 assert not R._approver_ask(reject_pr, merges[0], [reject_pr], d)
 code = R._approver_code(reject_pr, old, [reject_pr])
 count = R.remote.start.call_count
-comments.append({"body": f"approver PR #{reject_pr} head {old} REJECT {code}\nOWNER-ONLY: yes\nTEST: FAIL"})
+comments.append({"body": f"approver PR #{reject_pr} head {old} REJECT {code}\nOWNER-ONLY: yes\nOWNER-CARD: secret-or-money\nTEST: FAIL"})      # #5299: the one REJECT that is the owner's
 assert not R._approver_ask(reject_pr, merges[0], [reject_pr], d)
 assert R.remote.start.call_count == count
 assert R._approver_rcarry_of(reject_pr, merges[0], [reject_pr]) == old

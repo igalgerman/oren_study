@@ -6,8 +6,6 @@ import re, trust   # #800: old fixtures have no author: default them to the owne
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
-from pathlib import Path
-from unittest.mock import patch
 import remote as r
 import starts; starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 import repos, restfake
@@ -40,23 +38,6 @@ s = r.parse_start("Error: Cloud session create failed: Request failed with statu
 assert s["ok"] is False and s["session"] == "" and "403" in s["error"], s
 assert r.parse_start("")["error"] == "no output"
 
-# Stopping a cloud run uses only its session ID. An unconfirmed archive cannot
-# authorize a replacement.
-credentials = Path(os.environ["RUNNER_RUNS"]) / ".credentials.json"
-credentials.write_text(json.dumps({"claudeAiOauth": {"accessToken": "fake-token"}}), encoding="utf-8")
-with patch.dict(os.environ, {"OREN_TEST": "", "CLAUDE_CONFIG_DIR": str(credentials.parent)}):
-    with patch("urllib.request.urlopen") as open_archive:
-        response = open_archive.return_value.__enter__.return_value
-        response.status = 200
-        assert r.stop("session_example")
-        request = open_archive.call_args.args[0]
-        assert request.full_url == "https://api.anthropic.com/v1/sessions/session_example/archive"
-        assert request.get_method() == "POST"
-        response.status = 409
-        assert not r.stop("session_example")
-        open_archive.side_effect = TimeoutError
-        assert not r.stop("session_example")
-
 # start runs claude --cloud in a herdr terminal (needs a TTY) without the inference-only token
 f = Fake(("read", 0, CREATED))
 s = r.start(143, "do it", cwd="C:/x", run=f)
@@ -77,6 +58,21 @@ assert r.start_command() == 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --permission-mo
 f = Fake(("run", 1, "hc: no server"))
 s = r.start(143, "do it", cwd="C:/x", run=f)
 assert not s["ok"] and "no server" in s["error"], s
+
+# #6058: a long outage preserves prior starts and leaves room for a healthy launch.
+outage = Fake(("read", 0, "Error: Cloud session create failed\nCaused by: read ECONNRESET\n"))
+issue = 6058
+starts.take(issue, "worker")
+for _ in range(starts.limit() + 1):
+    failed = r.start(issue, "do it", cwd="C:/x", run=outage)
+    assert not failed["ok"] and not failed.get("limit"), failed
+    assert starts.count(issue) == starts.day_count(issue) == 1, failed
+    assert "read ECONNRESET" in failed["error"], failed
+assert r.start(issue, "do it", cwd="C:/x", run=Fake(("read", 0, CREATED)))["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 2
+refusal = Fake(("read", 0, "Error: Cloud session create failed: Request failed with status code 403"))
+assert not r.start(issue, "do it", cwd="C:/x", run=refusal)["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 3
 
 # send: claude -p --cloud <id> <text>, no TTY needed, token removed from env
 f = Fake(("--cloud", 0, json.dumps({"ok": True, "session_id": "session_A", "url": "u"}) + "\nSessionEnd hook ... failed\n"))

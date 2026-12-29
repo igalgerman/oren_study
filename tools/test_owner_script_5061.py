@@ -30,6 +30,11 @@ assert go() == 1 and read() == "a = = 1", "a broken file is left alone"
 loc.write_text('role_routing = "x"\n', encoding="utf-8")
 assert go() == 1 and read() == 'role_routing = "x"\n'
 
+sys.path.insert(0, str(HERE / "runner")); import localcfg
+assert S.OWNER_FILE == localcfg.OWNER_FILE, "#6177: one owner file"
+S.OWNER_FILE = str(root / "owner.toml"); Path(S.OWNER_FILE).write_text("", encoding="utf-8"); loc.write_text(START, encoding="utf-8")
+assert go() == 0 and go(on=()) == 0 and read() == START, "#6177: the owner's own file decides: nothing to change, and no failure for script 5755"
+
 p = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "5061_role_routing.py"), "--bogus"], capture_output=True, text=True)
 assert p.returncode == 2, p
 print("test_owner_script_5061: OK")

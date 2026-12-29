@@ -8,13 +8,24 @@ from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
+CANARY_RUN = "Canary run "      # canary.py starts its comment of a new run with this
 DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
+
+def _canary_marker(n): return _R().RUNS / str(n) / "canary_run_since"
+
+def record_canary_run(n, since):
+    """Publish the new run boundary before the watchdog reopens the rolling issue."""
+    import atomic_io
+    marker = _canary_marker(n)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(marker, since)
+    AFTER_SEEN.pop(n, None)
 
 def _done_until(n):
     """The time (ISO) until which every merged PR of issue n had its step, else ''."""
@@ -70,9 +81,14 @@ def reopened_at(n, min_closed=3600, strict=False):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
     a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
     #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
-    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one.
+    #6349: GitHub stops recording close/reopen events on a long-lived issue (the rolling canary #653: none after ~300), so the canary's own comment
+    of a new run (CANARY_RUN, trusted author) counts as a reopen too."""
     R = _R()
     try:
+        # #6359: the rolling issue's timeline can omit the new run comment as well as the reopen.
+        try: return _canary_marker(n).read_text(encoding="utf-8").strip()
+        except FileNotFoundError: pass
         items = []
         for page in range(1, 51):
             rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/timeline?per_page=100&page={page}")
@@ -83,6 +99,7 @@ def reopened_at(n, min_closed=3600, strict=False):
         for e in sorted(items, key=lambda e: e.get("created_at") or ""):
             t = e.get("created_at") or ""
             if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and (e.get("body") or "").startswith(CANARY_RUN) and R.trust.ok(e): last = t
             elif e.get("event") == "commented" and R.LIVE_RE.search(e.get("body") or ""): live = True
             elif e.get("event") == "reopened" and closed and (R.iso_ts(t) - R.iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
         return last
@@ -118,7 +135,9 @@ def after_merge_step(issues):
         n = i["number"]
         try:
             with R.FileLock(f"issue-{n}"):
-                live = R.live_proof_retry() if R.merged_is_game(n) else None
+                game = R.merged_is_game(n)
+                if game and __import__("d1_meter_tick").cf_tests_resume_at(): continue      # #6247: its live check waits for the reset; never sleep under the house lock
+                live = R.live_proof_retry() if game else None
                 closed = R.finish_issue(n, f"Merged outside a runner run; the after-merge step ran by itself (#5562).{R.merged_proof(n)}", live=live)
                 if closed: R.starts.end_run(n)
                 R.log_line(f"{R.now()} #{n}: after-merge step (merged outside a run): " + ("closed" if closed else "not closed, see the issue"))

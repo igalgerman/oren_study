@@ -66,6 +66,21 @@ alien = live(MERGED); alien["comments"][1]["author"] = {"login": "stranger"}
 assert sweep(alien) == [] and "no review PASS" in refusal(alien)
 print("ok #5149 main-only head keeps the review PASS; a real change, a later FIX or a stranger's PASS does not")
 
+# 3b. #5719: a FIX with only script points, done by the runner's script (recorded): the merge step keeps the PASS of the older head; a tester PASS and a model change do not carry
+import script_heads as SH
+def later(n, text): day(n); return commit("Fix round by script, no model (#4338)", "a.txt", text)
+G(origin, "checkout", "-q", "lane/1"); G(origin, "reset", "-q", "--hard", MERGED); SCRIPT = later(4, "MAIN\n2\n3\n4\n5\n6\n7\n8\nPR word\n")
+def resumed(head, *more):
+    p = live(CHANGED, later=[comment(f"Review of PR #7 at head {MERGED[:7]}.\nVERDICT: FIX WORDING a.txt: \"PR\" -> \"PR word\"", "2030-01-03T01:00:00Z"), *more]); p["headRefOid"] = head
+    return R.pr_resume_info(p)
+assert resumed(SCRIPT)["verdict"] == "", "no record: a commit message proves nothing"
+SH.note(MERGED, SCRIPT, "fix", False, R.RUNS); assert resumed(SCRIPT)["verdict"] == "", "points were left for the model"
+SH.note(MERGED, SCRIPT, "fix", True, R.RUNS); got = resumed(SCRIPT)
+assert got["verdict"].startswith("VERDICT: PASS-NOTES") and "Review of PR #7" in got["review"] and got["test"] == "", got
+assert resumed(SCRIPT, comment(f"Review of PR #7 at head {SCRIPT[:7]}.\nVERDICT: FIX 5 dead", "2030-01-04T01:00:00Z"))["verdict"].startswith("VERDICT: FIX 5"), "the head's own FIX stands"
+assert resumed(later(4, "a model wrote this\n"))["verdict"] == "", "a model change on top"
+print("ok #5719 the merge step keeps the PASS of a head only scripts changed")
+
 # 4. #5149 cause 1: main merged in, then the runner's own 'Rebuild index.html' commit (mechsync.sync): a one-parent commit of built files only
 BUILT = R.mechsync.BUILT
 G(origin, "checkout", "-q", "lane/1"); G(origin, "reset", "-q", "--hard", MERGED)

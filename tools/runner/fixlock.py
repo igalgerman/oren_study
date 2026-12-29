@@ -123,13 +123,19 @@ def release(n, head, who, pr=None):
 
 UNSTARTED_S = 300                  # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
 
-def mark_started(n, head, who):
-    """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round."""
+def mark_started(n, head, who, pr=None, now=None):
+    """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round.
+    #6057: now (+ pr) = a silent session was replaced: the round's time (LIMIT_S) counts from the new session, in the lock and in the PR claim."""
     p = _path(n, head)
     try:
         cur = json.loads(p.read_text(encoding="utf-8"))
-        if cur.get("who") == who:
-            cur["started"] = True; p.write_text(json.dumps(cur), encoding="utf-8")
+        if cur.get("who") != who: return
+        cur["started"] = True
+        if now is not None: cur["at"] = now
+        p.write_text(json.dumps(cur), encoding="utf-8")
+        if pr and now is not None:
+            for f, c in _claims(pr, (head or "nohead")[:12]):
+                if c.get("n") == n and c.get("open"): f.write_text(json.dumps({**c, "at": now}), encoding="utf-8")
     except (OSError, ValueError): pass
 
 def sweep(now=None):

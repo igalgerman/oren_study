@@ -48,6 +48,16 @@ res = r.remote_fix(7, "", "FIX x", None, start, lambda: {"state": "working"},
                    tick_holder, lambda: elapsed, lock=live_lock, life=lambda: "same",
                    dead_s=3600, labels=["P0", "main-red"])
 assert elapsed == 1200 and sessions == [7] and "lock" in res and "silent" not in res, res
+# #6057: a RESULT posted between the status read and the lock check is still read (never STUCK)
+reads = iter([{"state": "working"}, done()])
+assert r.wait_remote(lambda: next(reads), lambda s: None, lambda: 0, None, waiting_on=lambda: False)["line"] == "RESULT: DONE https://p"
+# #6057: a replaced silent session renews the lock and the PR claim: the holder is alive past the first LIMIT_S
+assert FL.take(71, "7" * 40, "run-71", now=T, pr=700)[0]
+FL.mark_started(71, "7" * 40, "run-71", pr=700, now=T + 6000)
+late = T + FL.LIMIT_S + 60
+assert FL.running(71, "7" * 40, 700, now=late) and FL.running(72, "8" * 40, 700, now=late)
+assert not FL.take(71, "7" * 40, "x", now=late)[0] and not FL.take(72, "8" * 40, "y", now=late, pr=700)[0]
+assert not FL.running(71, "7" * 40, 700, now=T + 6000 + FL.LIMIT_S + 1)      # still ends: a dead round never keeps a PR locked
 
 # a finished round (remote_fix returns) frees its lock, even when the wait ends in an error
 def boom(): raise r.Ended("x")

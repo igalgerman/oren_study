@@ -52,7 +52,7 @@ def _unit(id): return (H.SPECS.get(id) or {}).get("unit", "")
 # ---------- H5: the red alarm (one console notice per episode) ----------
 def alarm_reds(st, ms, now, alarm):
     """Red metrics only (yellow is on the card, grey never). No notice while a ladder action is working or an issue is filed; only when the
-    ladder ended (failed twice, or could not file). ONE notice per red episode, then silent for 24 h (design 6.3); green (or yellow) and red
+    ladder ended (failed twice, or could not file), except G1, which alarms as soon as it turns red. ONE notice per red episode, then silent for 24 h (design 6.3); green (or yellow) and red
     again is a new episode. Never for metrics with their own alarm (LADDER_SKIP) or own mechanism (OBSERVERS, design section 10).
     `alarm(rule, subject, text)` = watchdog.alarm (rule HEALTH goes the console-notice path, #872)."""
     al = st.setdefault("alarmed", {})
@@ -61,7 +61,9 @@ def alarm_reds(st, ms, now, alarm):
             if m.get("c") in ("g", "y"): al.pop(id, None)
             continue
         if id in LADDER_SKIP or id in OBSERVERS: continue
-        l = (st.get("ladder") or {}).get(id) or {}
+        # #6240: the outage cleared at the 00:00 UTC reset, consistent with the daily Workers request limit.
+        # Cloudflare analytics did not confirm the cause. Alert even if a deploy rerun or a closed issue delays the ladder.
+        l = {} if id == "G1" else (st.get("ladder") or {}).get(id) or {}
         if l.get("stage") in QUIET: continue
         e = al.setdefault(id, {"at": 0})
         if e["at"] and now - e["at"] < NOTICE_SILENT_S: continue
@@ -279,6 +281,7 @@ SCREENS_WORKFLOW = "screens-nightly.yml"      # #1069 G8: the every-screen walk 
 def a_rerun_screens(env):
     """#1069 game health S5: a screen that failed the every-screen walk -> dispatch the walk workflow once (the ladder allows one per hour)."""
     if env["now"] - env["st"].get("screens_at", 0) < HOUR: return False, "the screen walk was already dispatched this hour"
+    if __import__("d1_meter_tick").cf_tests_resume_at(now=env["now"]): return False, "no screen walk: Cloudflare tests are stopped until the daily reset (#6247)"
     env["st"]["screens_at"] = env["now"]
     env["gh"](f"repos/{env['repo']}/actions/workflows/{SCREENS_WORKFLOW}/dispatches", "POST", {"ref": "main"}); return True, "dispatched the every-screen walk"
 
@@ -377,6 +380,8 @@ def daily_line(ms, st, now, d):
     try:      # #2654: the owner workers' daily and weekly usage (owner_task.py keeps the line), numbers only
         import owner_task; ul = owner_task._load(owner_task.RUNS).get("usage_line")
         if ul: parts.append(ul)
+    except Exception: pass
+    try: parts.append(__import__("d1_meter_tick").health_line(now))      # #6442 rows read and written, percent of the daily limit
     except Exception: pass
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))

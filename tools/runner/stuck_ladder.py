@@ -9,7 +9,7 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   pr_green   120   PR green and reviewed, not merged                         merge_gate (settle the review log first, then card_now: the merge-OK card or the approver; a PR the approver approved: the existing merge function, its guard decides) -> again; its alarm names the gate
   pr_red      60   PR red, or its review start refused / failed, no fix run   fix_round (red_stale's resume; a refused review: clear its review-gap mark so the existing start runs again) -> again
   ready_free  15   lane allowed, ready and free issue, nothing started       pass (a runner pass; every gate stays) -> pass again; NO alarm of its own (idle_kind.check is the ONE idle alarm)
-  held      1440   a held root blocker that holds others, no fix path        a bare `blocked` label: unpark (label off) -> line; a hold with a written reason: the line only (to the orchestrator)
+  held      1440   a held root blocker that holds others, no fix path        a line to the inbox (the inbox owns release, #6445)
   chain       60   a Blocked-by chain with no startable root                 line (it names the deepest root)
   card      1440   owner card unanswered                                     remind (the existing reminder path, only when none was sent); never an alarm, never a block
   (the groomer: groom_health.py re-runs it once and raises GROOM-FAILED; not this table)
@@ -276,6 +276,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
                 e["last"] = now
                 if cut: break
                 continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again on a later pass
+            __import__("hygiene_flags").acted("stuck.act")
             spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
             if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"

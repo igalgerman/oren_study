@@ -328,6 +328,8 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .wend{display:flex;justify-content:center;margin:6px 0 18px}
 .wcard2.next{box-shadow:0 0 0 5px var(--gold),0 8px 0 rgba(0,0,0,.25);animation:pulse 2s infinite}
 body.inpar #gemc,body.inpar #btnMusic{display:none}
+/* #6420 sound off: one speaker in the top bar, the one that turns it on (the parent screens have no sound button, so read-aloud stays there) */
+body.sndoff:not(.inpar) #btnSay{visibility:hidden}
 /* G1: kid activity screens show back + repeat + the music/sound button (title is spoken); #610 owner rule: a way to turn the music off on every screen */
 body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display:none!important}
 @media (max-width:760px){.lch .chb{min-width:84px;height:70px;font-size:28px}.mbo{grid-template-columns:repeat(5,14px)}.mbo .one{width:14px;height:14px}.mbt .rod i{width:13px;height:6px}}
@@ -820,12 +822,15 @@ function clockSetSVG(T){const a=HANDS.ang(T);return `<svg class="clock set" view
   `<line class="hh" x1="100" y1="100" x2="100" y2="56" stroke="#23303b" stroke-width="11" stroke-linecap="round" transform="rotate(${a.h} 100 100)"/>`+
   `<line class="mh" x1="100" y1="100" x2="100" y2="26" stroke="#3a8fc4" stroke-width="6" stroke-linecap="round" transform="rotate(${a.m} 100 100)"/><circle cx="100" cy="100" r="7" fill="#e4572e"/></svg>`;}
 function clockSetT(s,T){s.dataset.t=T;const a=HANDS.ang(T);s.querySelector('.hh').setAttribute('transform',`rotate(${a.h} 100 100)`);s.querySelector('.mh').setAttribute('transform',`rotate(${a.m} 100 100)`);}
-addEventListener('pointerdown',e=>{const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();
+let clockDrag=null;/* #6130 the one finger turning a clock */
+addEventListener('pointerdown',e=>{if(clockDrag&&(e.pointerId===clockDrag.id||!clockDrag.s.isConnected))clockDrag.end();/* its lift never came */
+  const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();if(clockDrag)return;const id=e.pointerId;
   const pos=ev=>{const r=s.getBoundingClientRect();const x=(ev.clientX-r.left)/r.width*200-100,y=(ev.clientY-r.top)/r.height*200-100;return {x,y,deg:(Math.atan2(x,-y)*180/Math.PI+360)%360};};
   const p0=pos(e),a=HANDS.ang(+s.dataset.t),tip=(d,r)=>Math.hypot(p0.x-r*Math.sin(d*Math.PI/180),p0.y+r*Math.cos(d*Math.PI/180));
   const hand=tip(a.h,44)<tip(a.m,74)?'h':'m';
-  const move=ev=>{if(s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
-  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const move=ev=>{if(ev.pointerId!==id||s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
+  const end=()=>{clockDrag=null;removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const up=ev=>{if(ev.pointerId===id)end();};clockDrag={id,s,end};
   addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);move(e);});
 function clockSVG(hr,mn){const cx=100,cy=100;let s=`<svg class="clock" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" fill="#fffaf0" stroke="#23303b" stroke-width="8"/>`;
   for(let i=0;i<60;i++){const a=i*Math.PI/30,r1=i%5?84:78;s+=`<line x1="${(cx+86*Math.sin(a)).toFixed(1)}" y1="${(cy-86*Math.cos(a)).toFixed(1)}" x2="${(cx+r1*Math.sin(a)).toFixed(1)}" y2="${(cy-r1*Math.cos(a)).toFixed(1)}" stroke="#23303b" stroke-width="${i%5?1.5:4}"/>`;}
@@ -940,7 +945,6 @@ function pizzaQ(kind,parts){parts=parts||pick([2,3,4]);const nm=FRN[parts-2],h2=
     {chk:{t:'pzeat',parts},hand:{t:'pz',eat:1,ans:'פְּרוּסָה אַחַת'}});}
 function clockQ(mins){const hr=rand(1,12),mn=pick(mins);const right=tstr(hr,mn);const opts=new Set([right]);
   const cand=[tstr(h12(hr+1),mn),tstr(h12(hr-1),mn),tstr(hr,(mn+30)%60),tstr(mn===0?12:mn/5,hr*5%60)];
-  if(mn===30)cand.unshift(tstr(h12(hr+1),30));if(mn===45)cand.unshift(tstr(h12(hr+1),45));
   for(const c of shuffle(cand)){if(opts.size>=4)break;opts.add(c);}
   while(opts.size<4)opts.add(tstr(rand(1,12),pick([0,15,30,45])));
   const o=shuffle([...opts]);
@@ -1237,7 +1241,7 @@ const WORLDS=[
   {id:'add-5',lbl:'30+40',name:'עֲשָׂרוֹת',lesson:'3 עֲשָׂרוֹת וְעוֹד 4 עֲשָׂרוֹת הֵן 7 עֲשָׂרוֹת: ‎30 + 40 = 70.',gen:GA.tens},
   {id:'add-6',lbl:'34+5',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'מוֹסִיפִים אֲחָדוֹת לָאֲחָדוֹת. הָעֲשָׂרוֹת נִשְׁאָרוֹת.',gen:GA.a21},
   {id:'add-7',lbl:'34+20',name:'מוֹסִיפִים עֲשָׂרוֹת',lesson:'מוֹסִיפִים עֲשָׂרוֹת לָעֲשָׂרוֹת. הָאֲחָדוֹת נִשְׁאָרוֹת.',gen:GA.a2t},
-  {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֲשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
+  {id:'add-8',lbl:'37+5',name:'מַעֲבַר עֲשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
   {id:'add-9',lbl:'47+9',name:'הַטְּרִיק שֶׁל 9',lesson:'9 זֶה 10 פָּחוֹת 1. מוֹסִיפִים 10, וּמוֹרִידִים 1.',gen:GA.plus9},
   {id:'add-10',lbl:'23+45',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת עִם עֲשָׂרוֹת, אֲחָדוֹת עִם אֲחָדוֹת.',gen:GA.a22},
   {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת לְ-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת.',gen:GA.a22c},
@@ -1338,7 +1342,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],rqx:{},days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1380,12 +1384,24 @@ function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?
     if(b>a){partClear(save,k);if(k==='b:type'){save.ft.typ=0;ftBase.typ=JSON.stringify(save.typ);}/* not a change of this device: the other copy's typing record wins */(save.rsp=save.rsp||{})[k]=b;}
     else if(a>b){if(!c){c=Object.assign({},o);for(const m of ['s','story','st','tl'])if(c[m])c[m]=Object.assign({},c[m]);}partClear(c,k);if(k==='b:type')delete c.typ;}}
   return c||o;}
-function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+save.rst||0;if(oR>sR){restoreTake(o);return;}if(oR<sR)return;}ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
+/* #6161 the maths review list (save.rq): a question answered right leaves a removal stamp in save.rqx (a short hash of its key -> time), a miss puts its time on the entry (x.t).
+   Per question the newer of the two wins in a merge, so an older copy never brings a removed question back. An entry with no time (an older save) stays unless its question has a stamp. */
+const RQX=120;/* the newest stamps kept: twice the longest list (60) */
+const rqId=q=>evHash(qkey(q));
+const rqGone=q=>+(save.rqx||{})[rqId(q)]||0;
+function rqxTrim(){const e=Object.entries(save.rqx);if(e.length>RQX)save.rqx=Object.fromEntries(e.sort((a,b)=>b[1]-a[1]).slice(0,RQX));}
+function rqMerge(o){const m=save.rqx=save.rqx||{},at={},out=[],has=new Set();
+  if(o.rqx&&typeof o.rqx==='object')for(const [k,v] of Object.entries(o.rqx))if(+v>(+m[k]||0))m[k]=+v;
+  const mine=save.rq.filter(x=>x&&x.q),his=(Array.isArray(o.rq)?o.rq:[]).filter(x=>x&&x.q);
+  for(const x of [...mine,...his]){const k=qkey(x.q);at[k]=Math.max(at[k]||0,+x.t||0);}
+  for(const x of [...mine,...his]){const k=qkey(x.q),r=rqGone(x.q);if(has.has(k)||(r&&r>=at[k]))continue;has.add(k);out.push(at[k]?Object.assign({},x,{t:at[k]}):x);}
+  save.rq=out.slice(-60);rqxTrim();}
+function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+save.rst||0;if(sR&&oR!==sR&&+o.rstBy===sR)save.rst=oR;/* #5772 this device's own import or reset, stored although the answer was lost: only the stamp is taken (lower than its own when this device's clock is ahead of the server), what was played since stays */else if(oR>sR){restoreTake(o);return;}else if(oR<sR)return;}ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   o=partSync(o);
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
   for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
-  const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
+  rqMerge(o);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
@@ -1405,7 +1421,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
@@ -1414,7 +1430,9 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
     const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
-  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
+  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}
+  /* #6153: the lock requests (set.lq.q) too: a newer save from a device that had not seen a request, its answer or its "done" mark (k) dropped it, and the same "lock" answer was applied again */
+  const lq=lqJoin(mineLq,lqOf(o));if(save.set&&lq.length&&JSON.stringify(lq)!==JSON.stringify(lqOf(save))){const took=setJ()===lastSetJ;save.set.lq={q:lq};if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
   for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
@@ -1446,10 +1464,10 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union'/* less the removed ones (rqMerge) */,rqx:'max'/* #6161 the removal stamps of the review list, the newest 120 */,days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'max'/* #3395 four in a row: the tutorial done and the friend's strength: the larger wins */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'max'/* #3395 four in a row: the tutorial done and the friend's strength: the larger wins */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rstBy:'newer'/* #5772 the stamp of the device whose own save it was */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
@@ -1470,6 +1488,12 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
+   two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
+const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+function lqJoin(a,b){const m=new Map();for(const c of [...a,...b])if(c&&c.i){const e=m.get(c.i);if(!e){m.set(c.i,c);continue;}const n=Object.assign({},e),ca=+c.at||0,ea=+e.at||0;
+    if(c.a&&(!e.a||ca<ea||(ca===ea&&String(c.a)<String(e.a)))){n.a=c.a;n.at=c.at;n.by=c.by;}if(c.k&&!e.k)n.k=c.k;m.set(c.i,n);}
+  return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)||(x.i<y.i?-1:1)).slice(-20);}
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
@@ -1637,7 +1661,7 @@ function evKeep(){evLive();try{if(EV.buf.length||EV.drop>EV.dm)localStorage.setI
 EV.st={ok:0,cli:0,srv:0,abt:0,net:0,mxb:0,szb:0,lst:0,shs:0,shd:0,bcn:0,nof:0};EV.stV=0;EV.stS=0;EV.landed=0;EV.bset=new WeakSet();EV.ssOk=0;EV.ssB=0;EV.ssN=0;EV.ssE=null;EV.shBusy=0;
 const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||(location.protocol==='file:'&&!isAuto())?'https://oren-game.pages.dev':'';/* #1602 a copy on another address logs to the family site (the worker allows it); an automated file:// page (tests) does not log, while the claude.ai artifact still does (#3609) */
 const evFam=()=>FAM.on?FAM.id:(window.__noFamily?null:/^https?:$/.test(location.protocol)||evBase()?FAMILY:null);
-function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
+function evPost(o){let ab=0,tm=0;const st=EV.st;try{o.sent=Date.now();/* #6235 the device's send time: the server measures this clock's offset from it */const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
   if(ac)tm=setTimeout(()=>{ab=1;try{ac.abort();}catch(x){}},window.__logTimeout||15000);
   return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else{st.cli++;if(r.status===401){if(!evBase())famNeed();/* #1614 not connected: kept and sent again once connected (a copy on another address, evBase, cannot connect: it keeps the events) */}else if(r.status===400||r.status===413)o.rej=1;/* #3938 only 400/413 mean this batch is refused for good; a 403/404 (a gateway or deploy hiccup) keeps the events and retries *//* #1728 the server refuses this batch for good */}return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
@@ -1664,7 +1688,7 @@ function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam)
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
   if(!hide&&(EV.busy||(why!=='sync'&&why!=='pmark'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
-  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
+  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),sent:Date.now()/* #6235 for the beacon, which does not go through evPost */,ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
@@ -1743,7 +1767,7 @@ const myBeat=()=>{const dv=(save.now||{}).dv;return dv?dv===DEV:kidHere();};
 /* c is a command/reminder record; its c.to and c.by are informational only, kidDev decides by device (#1430) */
 function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=document.getElementById('sPar');return myBeat()&&!(sp&&!sp.hidden);}
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
-function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
+function famFetch(url,o){if(url.startsWith('/api/save/'))o=Object.assign({},o,{headers:Object.assign({'x-game-dev':DEV+'.'+evDevice().dev},o&&o.headers)});/* #6257 the site knows which devices are in use, before the family devices switch */const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
 /* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
    The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
@@ -1761,24 +1785,29 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT,raise=false;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);raise=/^(a0)+$/.test(id)&&(+save.rst||0)>(+(cj&&cj.rst)||0);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
-    FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(body);let r;try{r=await famFetch(url,{method:'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){fsLog('up','fail',0);const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog('PUT /api/save',0,x.message);throw x;}
-    if(!r.ok){fsLog('up','fail',r.status);famSeen(r);let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.st=r.status;x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}fsLog('up','ok',r.status);diagLog('PUT /api/save',r.status,'');FAM.upFt=body.ft&&typeof body.ft==='object'?Object.assign({},body.ft):null;famVerify();}};}
+    /* #5772 a higher restore stamp than the family copy's = this device replaced its save (a backup import, a full reset): it goes through the restore route, which keeps the
+       family copy in the list of earlier versions and gives the stamp; a plain upload may not raise it. This device then holds the same stamp as the family copy. */
+    FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(raise?{save:body}:body),call=raise?'POST /api/savehist/restore':'PUT /api/save';let r;try{r=await famFetch(raise?'/api/savehist/restore':url,{method:raise?'POST':'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){fsLog('up','fail',0);const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog(call,0,x.message);throw x;}
+    if(!r.ok){fsLog('up','fail',r.status);famSeen(r);let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.st=r.status;x.why=syncWhy(r.status,j);diagLog(call,r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}if(raise)try{const j=await r.json(),s=kidSave||save;if(j&&+j.rst&&s.rst===body.rst){s.rst=+j.rst;famKeep();}}catch(e){}fsLog('up','ok',r.status);diagLog(call,r.status,'');FAM.upFt=body.ft&&typeof body.ft==='object'?Object.assign({},body.ft):null;famVerify();}};}
 /* #1433: two devices that upload at the same moment both read the same old family copy and the older upload can land last (last write wins), so the
    newer parent setting is gone and nothing uploads it again. A few seconds after an upload the copy is read again: an older setT means ours is newer, so it is
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
 /* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))||(j&&typeof j==='object'&&JSON.stringify(lqJoin(lqOf(j),lqOf(save)))!==JSON.stringify(lqOf(j)))/* #6153 a lock request, answer or "done" mark it overwrote */){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
@@ -1812,7 +1841,7 @@ async function famNow(){if(!FAM.on||kidSave)return;cloud.dirty=true;cloud.next=0
 /* #683: a merge from the family copy (a pull, or the merge before an upload) changed memory only; the browser copy is written too, so a delete
    on another device (the words from his life) leaves nothing behind here. Not in the parent's sandbox (save is the sandbox copy then). */
 function famKeep(){if(kidSave)return;lsPut(KEY,JSON.stringify(save));}
-async function famPull(){if(!FAM.on||kidSave||FAM.need)return;famLastPull=Date.now();try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const sig=()=>JSON.stringify([save.set,save.gems,save.time,save.rsp]),before=sig();mergeIn(snap.data());updateGems();if(before!==sig()){famKeep();emit('synced');}}}catch(e){}}
+async function famPull(){if(!FAM.on||kidSave||FAM.need)return;famLastPull=Date.now();try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const sig=()=>JSON.stringify([save.set,save.gems,save.time,save.rsp,save.rst]),before=sig();mergeIn(snap.data());updateGems();if(before!==sig()){famKeep();emit('synced');}}}catch(e){}}
 /* #5928 window.TAL is set by the second script; a family copy can answer before it arrives. A merge then would keep a building reset's stamp but clear nothing (partClear needs TAL.BUILD) */
 const talReady=async()=>{while(!window.TAL)await new Promise(r=>setTimeout(r,50));};
 async function cloudInit(){
@@ -1932,14 +1961,16 @@ const produced=()=>!!window.__site&&(save.set||{}).bgm!=='quiet';
 const musOn=()=>(save.snd|0)>=2||mus.demo;
 function loopEnd(){const s=mus.src;if(!s)return;mus.src=null;const t=A.ctx.currentTime;s.g.gain.setTargetAtTime(0,t,.15);s.n.stop(t+1);}
 /* one try per start of the music and per change of the pick to 'produced' (it can come from the parent's device while the music plays) */
-function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;});}
+function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;const p=mus.load=sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;if(mus.load===p)mus.load=null;});}
 /* true = the loop plays (or its file is still on the way, a few seconds at most); false = the generated music plays */
-function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now();}
+function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now()||mus.demo&&!!mus.load;/* #6138 the parent's preview waits for the file however long it takes */}
   if(document.hidden||mus.src&&mus.src.what===what)return true;loopEnd();
   const c=A.ctx,L=LOOP[f],n=c.createBufferSource(),g=c.createGain();n.buffer=b.b;n.loop=true;n.loopStart=L.from;n.loopEnd=L.from+L.secs;n.playbackRate.value=Math.pow(2,semi/12);g.gain.value=L.vol;n.connect(g).connect(A.musicBus);n.start(0,L.from);mus.src={n,g,what};return true;}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)loopEnd();});/* a hidden page has no music; it starts again when the page is back */
 /* the parent's pick: a few seconds of the music and the birds, also when the kid turned the sound off; leaving the panel ends it */
-function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');musicStart();mus.demoT=setTimeout(musDemoEnd,8000);}
+function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');mus.demoT=0;musicStart();}
+/* #6138 the preview's 8 s are counted from its first sound, not from the tap */
+function demoClock(){if(mus.demo&&!mus.demoT)mus.demoT=setTimeout(musDemoEnd,8000);}
 function musDemoEnd(){if(!mus.demo)return;clearTimeout(mus.demoT);mus.demo=false;ambSet('');if(!musOn())musicStop();}
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
@@ -1954,8 +1985,8 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
-const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
-const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
+const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
+const mus={play:'map',src:null,wait:0,load:null,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
   if(s===0||s===8||(th.dr>=2&&s===12))tone(NT(degNote(th,ch,-2)),t,spb*(s===0?3:2),{type:'triangle',vol:.12,bus:b,lp:1000});
@@ -1965,15 +1996,15 @@ function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s
   const phr=ph===2?mus.phrB:mus.phrA;for(const n of phr)if(n.s===step%64)tone(NT(degNote(th,n.d,1)),t,spb*n.len*.85,{type:th.lead,vol:th.lead==='sawtooth'?.016:th.lead==='sine'?.045:.028,bus:b,lp:th.lead==='sawtooth'?1700:3200,vib:n.len>=4});
   if(th.dr){if(s===0||s===8||(th.dr===3&&s===10))kick(t,b);if(th.dr>=2&&(s===4||s===12))noise(t,.11,{f:1900,q:.7,vol:.05,bus:b});
     if(s%2===0)noise(t,.03,{ft:'highpass',f:8000,vol:th.dr===3?.028:.016,bus:b});if(th.root===60&&th.dr===2&&s%4===0)tone(2400,t,.015,{vol:.012,bus:b});}}
-function musicTick(){if(!A||!musOn()||!mus.th||loopTick())return;loopEnd();const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
+function musicTick(){if(!A||!musOn()||!mus.th)return;if(loopTick()){if(mus.src)demoClock();return;}demoClock();loopEnd();const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
   while(mus.next<c.currentTime+.22){try{schedStep(mus.th,mus.step,mus.next,spb);}catch(e){}mus.step++;mus.next+=spb;}}
 function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mus.name=name;const th=THEMES[name];
   const swap=()=>{if(mus.name!==name)return;mus.play=name;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
    parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
@@ -2078,10 +2109,18 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
 const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
-function browserSay(t,lang,why,slow,done){done=done||(()=>{});const qi=done.it;if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t,ownKeep(done.it)));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',Object.assign({ev:'play',src:'browser'},sqTag(qi)));try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
-  /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
-  const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
-  const d0=done;done=()=>{clearInterval(pl);d0();};}
+function browserSay(t,lang,why,slow,done){done=done||(()=>{});const it=done.it;if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();
+  const parts=latParts(lang==='en'?plain(t):fullSpell(t,ownKeep(it))),k={};let pl=0;const d0=done;done=()=>{clearInterval(pl);d0();};vo(1,k);sayGuard(t,d0);
+  /* #6138 the parts are one sentence: the next one starts when this one ended, and only while the sentence was not stopped or replaced */
+  const part=i=>{const en=lang==='en'||partEn(parts[i]),u=new SpeechSynthesisUtterance(parts[i]);u.lang=en?'en-US':'he-IL';const v=en?enVoice:heVoice;if(v)u.voice=v;u.rate=en?(slow?.65:.85):.92;u.pitch=1.05;let over=false;
+    const more=()=>{if(over)return true;if(i>=parts.length-1||VO.k!==k||(it&&SQ.cur!==it))return false;over=true;clearInterval(pl);part(i+1);return true;};
+    u.onstart=()=>{duck(true);if(i)return;auHint(false);track('au',Object.assign({ev:'play',src:'browser'},sqTag(it)));try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};
+    u.onend=()=>{if(over||more())return;over=true;duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,k);done();};
+    u.onerror=e=>{if(over||(!(e&&e.error==='not-allowed')&&more()))return;over=true;duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,k);done();};
+    VS.own=u;speechSynthesis.speak(u);
+    /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
+    const t0=Date.now();pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);if(!more())done();}},100);};
+  part(0);}
 /* Google voice on the family website: one fixed voice on every device (chosen by the parents in blind tests),
    each sentence made in advance by cf/tools/pregen.js and cached by the server */
 /* #403 the first tap unlocks audio (desktop Chrome, Android tablet): every tap or key wakes the sound engine if it sleeps.
@@ -2118,6 +2157,8 @@ function ttsParts(s,max=400){s=String(s);const cut=latCut(s);if(cut!==s)return c
     for(const w of sen.split(' ')){for(let i=0;i<w.length;i+=max)put(w.slice(i,i+max));}}
   if(cur)out.push(cur);return out;}
 window.__ttsParts=ttsParts;
+/* #6138 the voices of the device and of Claude split only at a Latin word; any other line stays whole */
+const latParts=s=>latCut(s)===s?[s]:ttsParts(s);
 const ttsUrl=(x,en,slow,voice)=>'/api/tts?t='+encodeURIComponent(x)+'&v='+(en?GEN.v:voice||GVOICE)+'&r='+(en?(slow?GEN.slow:GEN.r):GRATE)+'&k='+GV.ver;
 /* #402 no waiting: the audio of a sentence that comes soon (the next question) is asked for in the background, so it is in the
    browser's cache (and the site's) when it is said. Google voice only; each URL once. */
@@ -2138,8 +2179,9 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   if(!part&&window.__nikLog&&!(it&&it.keep)&&ownScrub(t)===t)window.__nikLog(t,en,en?GEN.v:it&&it.voice||GVOICE,en?(slow?GEN.slow:GEN.r):GRATE);/* #5760 never the parent's words */
   const ep=en||partEn(parts[part]),url=ttsUrl(parts[part],ep,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
-  const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
-    if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
+  const miss=(why,o)=>{/* #404 ordinary online failures keep the retry speaker. A confirmed pending recording uses the device voice. */
+    const awaiting=o.st===409&&o.sv==='awaiting voice approval';
+    if(navigator.onLine===false||awaiting){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',awaiting?'voice-approval':why,slow,done);if(!awaiting&&why!=='blocked')logIssue('voice',why);return;}
     if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn,bid:BUILD},o,sqTag(it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
@@ -2205,7 +2247,9 @@ function sayOne(it,done){const {t,lang,slow}=it;
   if(!GV.ok&&GV.site&&Date.now()-GV.at>=GV.again)GV.wait=GV.check(1);/* the status failed earlier: check again in the background, the next sentences get Google back */
   if(useGoogle(lang)||(GV.site&&navigator.onLine!==false&&(lang==='he'||lang==='en'))){googleSay(t,lang,0,0,slow,done);return;}/* #404 online the recording is tried even when the status check failed (the browser voice is only for offline) */
   if(useClaude(lang)){try{speechSynthesis.cancel();}catch(e){}const t1=String(t).replace(/\u2063/g,' '),txt=(lang==='he'?NUM.text(withNikud(t1),true,x=>fullSpell(x)):plain(t1)).slice(0,1900);
-    const k={};vo(1,k);sayGuard(txt,done);TTS.ns.speak(txt,{language:lang,rate:lang==='en'?(slow?.7:.9):.95}).then(()=>{vo(0,k);voiceLog('claude','',t,lang);done();}).catch(e=>{vo(0,k);const c=e&&(e.code||e.reason);if(c==='not_granted'||c==='unavailable'){TTS.blocked=true;done();return;}if(c==='stopped'){done();return;}browserSay(t,lang,'',slow,done);});return;}
+    const k={},parts=latParts(txt);let i=0;vo(1,k);sayGuard(txt,done);/* #6138 a Latin word is its own part, said in English */
+    (async()=>{try{do{const en=lang==='en'||partEn(parts[i]);await TTS.ns.speak(parts[i],{language:en?'en':lang,rate:en?(slow?.7:.9):.95});}while(++i<parts.length&&VO.k===k&&SQ.cur===it);vo(0,k);voiceLog('claude','',t,lang);done();}
+      catch(e){vo(0,k);const c=e&&(e.code||e.reason);if(c==='not_granted'||c==='unavailable'){TTS.blocked=true;done();return;}if(c==='stopped'){done();return;}browserSay(i?parts.slice(i).join(' '):t,lang,'',slow,done);}})();return;}
   browserSay(t,lang,'',slow,done);}
 window.__tts=TTS;
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,1500);
@@ -2341,7 +2385,7 @@ $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
 if(save.snd==null)save.snd=1;
-const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
+const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);document.body.classList.toggle('sndoff',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
 $('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();ambSync();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
@@ -2807,8 +2851,8 @@ function playLevel(lv,preset){
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
   const qs=(back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null)||preset||uniq(lv.gen,lv.n);const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
-  play={lv,u,qs,i:0,errors:0,hints:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
-  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
+  play={lv,u,qs,i:0,errors:0,hints:0,skips:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
+  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','skips','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
   const s=$('#sPlay');s.innerHTML='';const wrap=h('div','play');const left=h('div','left');
   let top;
   if(mode==='boss')top=h('div','bossrow',`<div class="giant" id="giant">${u.final?SPR.mixer:SPR.giant}</div><div class="hp" id="hp">${'<i></i>'.repeat(play.hp)}</div>`);
@@ -2833,7 +2877,7 @@ function hudPlay(){const p=play;if(!p)return;const nm=p.lv.type==='train'?'אִ�
   $('#hudMid').innerHTML=`<div class="chip">${nm}</div><div class="progress">${p.qs.map((_,k)=>`<i class="pb${k<p.i?' on':k===p.i?' cur':''}"></i>`).join('')}</div>${p.streak>=2?`<div class="streak">${SPR.flame}${p.streak}</div>`:''}`;}
 function setBubble(t){const b=$('#bText');if(b)b.innerHTML=t;}
 function showQ(){hush();/* #398: the next question: nothing of the last one (praise, its reading) goes on */
-  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.col=null;p.choice=null;p.revealed=false;
+  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.bad=false;p.col=null;p.choice=null;p.revealed=false;
   const qa=$('#qa');const pad=$('#pad');
   if(q.k==='col'){qa.innerHTML=`<div class="colwrap" id="colw"></div>`;p.col=colInit(q);pad.hidden=false;}
   else if(q.k==='ch'||(p.mode==='bubbles'&&['bin','add3','eq','word'].includes(q.k))){
@@ -2850,7 +2894,7 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   setBubble(q.k==='word'?'קְרָא וְחַשֵּׁב':q.k==='col'?'מַתְחִילִים מִיָּמִין':q.k==='rem'?'כַּמָּה, וּמָה הַשְּׁאֵרִית?':q.k==='ch'?(q.hand?(q.hand.t==='clock'?'גְּרֹר אֶת הַמְּחוֹגִים':q.hand.t==='coins'?'הַקֵּשׁ עַל הַמַּטְבְּעוֹת':'הַקֵּשׁ עַל הַפְּרוּסוֹת'):'בְּחַר תְּשׁוּבָה'):'כַּמָּה זֶה?');
   sayNow=qSpeech(q);if(p.lead){leadTxt=p.lead;sayNow=p.lead+' '+sayNow;p.lead='';}hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
-    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
+    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,skips:p.skips,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
 function press(k){const p=play;if(!p||p.lock)return;
   const kb=document.querySelector(`.key[data-k="${k}"]`);if(kb){kb.classList.add('press');setTimeout(()=>kb.classList.remove('press'),120);}
@@ -2864,9 +2908,10 @@ function press(k){const p=play;if(!p||p.lock)return;
   if(q.k==='col'){if(/^\d$/.test(k))colType(+k);return;}
   const b=p.boxes[p.bi];if(!b)return;
   if(k==='del'){b.val=b.val.slice(0,-1);sfx.key();renderBoxes();return;}
-  if(k==='go'){if(!b.val)return;const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
+  if(k==='go'){if(!b.val||p.bad)return;/* #6115 the same wrong answer is not checked again before it is cleared */const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
   if(b.val.length>=4)return;if(b.val==='0')b.val='';b.val+=k;sfx.key();renderBoxes();}
 addEventListener('keydown',e=>{if(!play||$('#sPlay').hidden||!$('#ov').hidden||!$('#dlg').hidden)return;
+  if(e.repeat&&/^([0-9]|Enter)$/.test(e.key))return e.preventDefault();/* #6115 a held digit or Enter is one press (a held Backspace goes on deleting) */
   if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==='Backspace'){e.preventDefault();press('del');}else if(e.key==='Enter'){e.preventDefault();press('go');}
   else if(e.key==='Tab'&&play.boxes.length>1){e.preventDefault();const p=play;let i=p.bi;do{i=(i+1)%p.boxes.length;}while(p.boxes[i].done&&i!==p.bi);p.bi=i;renderBoxes();}});
 /* the help ladder (help.js) starts by itself with every question; no hint button. HELP off for this question (no explainer) = the old automatic hint stays. */
@@ -2881,8 +2926,8 @@ function showAns(){const p=play,ch=p.choice;const q=p.qs[p.i];if(q&&q.hand)retur
   if(p.boxes)p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});}
 function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HELP.button)return;
   HB=HELP.button($('#sPlay .left'),{before:$('#hint'),first:()=>p.i===0,
-    /* #616 the kid skipped it: no error, no stars, no requeue today; the help layer has it due again tomorrow (else the review list) */
-    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
+    /* #616 the kid skipped it: no error, no requeue today, the level gives 2 stars at most (#6115); the help layer has it due again tomorrow (else the review list) */
+    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;p.skips++;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
     topic:'math',ansText:()=>ansText(q),
     clue:()=>{if(p.hint<1)p.hint=1;p.hints++;if(q.pv){const hb=$('#hint');if(hb){hb.hidden=false;hb.innerHTML=pvBridge(q.pv);}return PVB.line;}/* #2263 the bridge stays in the hint box (the friend bubble is not tappable and closes) */return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
     /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
@@ -2902,10 +2947,10 @@ function showHint(manual){const p=play;if(!p||p.lock||p.mode==='speed')return;co
   setBubble('הִנֵּה רֶמֶז');}
 function praise(text){const qa=$('#qa');const pr=h('div','praise',text);qa.appendChild(pr);setTimeout(()=>pr.remove(),1000);}
 function recordDay(){const d=today();if(!save.days.includes(d))save.days.push(d);}
-function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q);if(save.rq.some(x=>qkey(x.q)===k))return;const c=Object.assign({},q);delete c.fromRq;
+function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q),t=Math.max(Date.now(),rqGone(q)+1),on=save.rq.filter(x=>qkey(x.q)===k);if(on.length){on.forEach(x=>{x.t=Math.max(t,+x.t||0);});return;}/* #6161 a miss is always newer than the removal */const c=Object.assign({},q);delete c.fromRq;
   for(const f of ['h1','h2'])if(typeof c[f]==='string')c[f]=c[f].replace(/<div class="(share|bt|tf|pairs|btwrap)">[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,'');
-  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id});save.rq=save.rq.slice(-60);}
-function removeRq(q){const k=qkey(q);save.rq=save.rq.filter(x=>qkey(x.q)!==k);}
+  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id,t});save.rq=save.rq.slice(-60);}
+function removeRq(q){const k=qkey(q);let t=Math.max(Date.now(),rqGone(q));save.rq=save.rq.filter(x=>{if(qkey(x.q)!==k)return true;t=Math.max(t,+x.t||0);return false;});(save.rqx=save.rqx||{})[rqId(q)]=t;rqxTrim();}
 function questionDone(ok){const p=play,q=p.qs[p.i];save.ans++;if(ok&&p.tries===0&&p.hint===0)save.ok++;recordDay();emit('ans',p.lv&&p.lv.u?p.lv.u.id:null,!!(ok&&p.tries===0&&p.hint===0));
   if(p.lv&&p.lv.u&&p.lv.u.id&&p.lv.type!=='train'&&p.mode!=='speed'){save.st=save.st||{};const sid=p.lv.u.id;const r=save.st[sid]||(save.st[sid]={a:0,o:0});r.a++;if(ok&&p.tries===0&&p.hint===0)r.o++;}
   if(p.mode!=='speed'){if(p.tries>0||p.revealed)addRq(q);else if(q.fromRq)removeRq(q);}persist();}
@@ -2972,7 +3017,7 @@ function submit(){const p=play;let allOk=true;
   p.boxes.forEach(b=>{if(!b.done)b.el.className='ans bad';});onWrong($('#qa').querySelector('.eqcard,.wans'));
   if(p.mode==='speed'||(p.tries>=3&&!p.help)){return revealAndNext(()=>{p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});});}
   {const q=p.qs[p.i],bx=p.boxes.filter(b=>!b.done);if(p.boxes.length===1&&bx.length===1)mistakeNote(q,parseInt(bx[0].val,10),bx[0].ans);}
-  setTimeout(()=>{if(play!==p)return;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
+  p.bad=true;setTimeout(()=>{if(play!==p)return;p.bad=false;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 function showHintForce(level){const p=play,q=p.qs[p.i];const hb=$('#hint');hb.hidden=false;hb.innerHTML=hintHTML(q,level);p.hint=level;}
 function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)return;const cb=$('#cb'+st.c);
@@ -2983,12 +3028,12 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
   if(st.ct>=3){p.revealed=true;p.lock=true;colAdvance(q,st,st.R[st.c],true);setBubble('הַסִּפְרָה הִיא '+st.typed[st.c-1]);renderCol(q,st);
     setTimeout(()=>{if(play!==p||p.qs[p.i]!==q||p.col!==st)return;if(st.c>=st.R.length){requeue();questionDone(false);p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();}else{p.lock=false;colPrep(q,st);}},D(900));}
   else setBubble('כִּמְעַט! הִסְתַּכֵּל עַל הָרֶמֶז');}
-/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake and no hint;
-   a mistake, a hint or a level of another world starts the count again; asked once, answered either way, never again in that world. */
+/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake, no hint and no skip (#6115);
+   a mistake, a hint, a skip or a level of another world starts the count again; asked once, answered either way, never again in that world. */
 const bossRun={w:'',n:0};
 function bossOfferDue(lv,p,first,nextLv){if(lv.type==='boss'||lv.type==='train'||!lv.w)return false;
   if(bossRun.w!==lv.w.id){bossRun.w=lv.w.id;bossRun.n=0;}
-  if(first)bossRun.n=(p.errors+p.hints===0)?bossRun.n+1:0;
+  if(first)bossRun.n=(p.errors+p.hints+p.skips===0)?bossRun.n+1:0;
   const b=lv.w.levels.find(l=>l.type==='boss');
   return bossRun.n>=2&&!!b&&!save.story[lv.w.id+'-bo']&&!stars(b.id)&&bossEarly(b)&&nextLv!==b;}
 function bossOffer(card,row,b){save.story[b.w.id+'-bo']=1;persist();
@@ -3001,7 +3046,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='train'){herePut(null);save.trains++;const tb=p.dry?0:10;if(tb)addGems(tb);bdMark(p.hk);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2>${p.gemsEarned+tb?`<div class="gain">+${p.gemsEarned+tb} ${SPR.gem}</div>`:''}<div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
       const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
-  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;const first0=!stars(lv.id);
+  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]&&!p.skips?3:miss<=lim[1]?2:1;/* #6115 a level with a skipped question is not perfect */const first0=!stars(lv.id);
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=p.dry?0:5+st*3+(lv.type==='boss'?20:0);if(bonus)addGems(bonus);bdMark(p.hk);persist();emit('levelDone',lv,st);
   const r0=revealedFor(before),r1=revealedFor(after);
@@ -3127,8 +3172,8 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={musDemo,sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
-  autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
+window.OREN={ambLocked,/* #6132 a time-up lock or a pause is over the screen */musDemo,sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+  autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=+save.rst||0;save=blank();save.snd=snd;save.rst=Math.max(Date.now(),rst+1);/* #5828 even the first full reset must replace the family save and keep the previous version in history */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,LOOP,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
@@ -4062,6 +4107,8 @@ body.hlocked #ov{position:fixed;z-index:100}
   .hcards{gap:10px}.hcards .dcard{width:calc((100vw - 90px)/2);min-height:128px}}
 @media (prefers-reduced-motion:reduce){.hjump .hav svg,.hstretch .hav svg{animation:none}}
 
+.hppbtn:disabled{opacity:.55;cursor:default}
+
 /* ===== the friend on activity screens + the day's path strip ===== */
 .frc{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-start}
 .frc{direction:ltr}.frc[hidden]{display:none}
@@ -4076,6 +4123,8 @@ body.pplay .frc{bottom:62px}
 .frb{position:relative;margin-bottom:8px;max-width:min(240px,60vw);background:#fffdf5;color:#2b2b3a;border:3px solid #2b2b3a;border-radius:14px;padding:6px 12px;font-size:19px;font-weight:700;line-height:1.35;box-shadow:0 3px 0 rgba(0,0,0,.2);direction:rtl}
 .frb::after{content:'';position:absolute;left:20px;bottom:-11px;border:8px solid transparent;border-top-color:#2b2b3a;border-bottom:0}
 .frb[hidden]{display:none}
+.frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
+.frb.over::after{display:none}
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -4159,6 +4208,9 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
+/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
+#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
+@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -4517,6 +4569,9 @@ button.shake{animation:holdshake .5s}
 .actc .ai .czp{width:54px;height:54px}
 @media (max-width:760px){.cz .czsub{font-size:16px}.czbig .czp{width:90px;height:90px}.czhead .czp{width:48px;height:48px}.czhead b{font-size:24px}.czb{border-width:4px}}
 @media (prefers-reduced-motion:reduce){.czb .cq.hint,.czb .cq.bad{animation:none}}
+/* #6406 phone, light/dark task: the board leaves room for answers, help, skip and the help box on a short screen; help and skip share a row */
+@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}
+.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}}
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -5007,8 +5062,12 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6108 every keypad row stays on screen: what is above it scrolls (#6102 had this on a phone only). Not in a very low window (a laptop zoomed to 150%): there the keypad would cover the buttons */
 @media (max-width:440px),(min-height:600px){#sPlay .pad{position:sticky;bottom:0;z-index:2}}
 @media (min-width:761px){#sPlay .pad{bottom:8px}}/* room for a pressed key and its shadow */
+/* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
+#sPlay .play:has(.helpq.sim) .pad{display:none}
+#sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
+/* #6405 every phone too: help and skip stacked were under the keypad before a scroll */
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
-@media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
+@media (max-width:440px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
  #sPlay .left>*{flex:0 1 100%}
  #sPlay .left>.talk{justify-content:center}
@@ -5017,13 +5076,24 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .left>.helpq:has(>.helpbox:not([hidden])){flex:0 1 100%}
  #sPlay .play{gap:8px}
 }
-@media (max-width:440px) and (max-height:700px){
+@media (max-width:440px) and (max-height:760px){
  #sPlay .pad{grid-template-columns:repeat(6,1fr)}
+ #sPlay .key{height:46px}
  #sPlay .left{row-gap:6px}
  #sPlay .wcard{line-height:1.5;padding-block:7px}
  #sPlay .scn.build{padding-top:18px}
 }
 @media (min-width:761px) and (max-height:800px){#sPlay .pad{grid-template-columns:repeat(6,62px);gap:8px}#sPlay .key{height:54px;font-size:27px}}
+/* #6212 keep the sticky keypad beside the question controls in short desktop windows. */
+@media (min-width:761px) and (min-height:600px) and (max-height:960px){
+ #sPlay .play:has(>.pad:not([hidden])):not(:has(.helpq.sim)){grid-template-columns:minmax(0,1fr) auto}
+ #sPlay .pad{grid-template-columns:repeat(3,62px);align-self:start;top:8px;bottom:auto}
+}
+/* #6405 on a phone the corner friend's bubble sat on the number keys: with the keypad up it is at the top, over the scene */
+@media (max-width:520px){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{position:fixed;top:calc(env(safe-area-inset-top) + 88px);left:10px;right:10px;width:fit-content;max-width:calc(100vw - 20px);margin:0 auto}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb::after{display:none}
+}
 /* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
 #sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
 #sPlay .left:has(>.scn.run){width:100%}
@@ -5193,6 +5263,9 @@ svg.tl{width:60px;height:60px;display:block}
 .fr .frstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
 .fr .frnum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
 .fr .frcheck{min-width:140px;min-height:48px}
+.fr-equivalence .frhead{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 14px}
+.fr-equivalence .frref,.fr-equivalence .frmine{padding-block:4px}
+.fr-equivalence .frmine>.frcircle,.fr-equivalence .frref>.frcircle{width:min(36vw,104px)}
 @media (max-width:480px){.fr .frsay{font-size:18px}.fr .frsym{font-size:30px}}
 @media (prefers-reduced-motion:reduce){.fr .frpart{transition:none}}
 /* #3194 the fraction bridge: planks (pieces) fill a river gap of one whole */
@@ -5312,7 +5385,7 @@ svg.tl{width:60px;height:60px;display:block}
 .dlrow .dli{display:inline-block;width:1.2em;text-align:center}
 .dlrow.dl-q,.dlrow.dl-s{opacity:.75}
 .pnow .dlnow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.pnow .dlnow .pchip{margin:0}
-.dlrow .dlgoal{font-size:.85em;opacity:.8;white-space:nowrap}
+.dlrow .pn{flex:none;overflow-wrap:anywhere}.dlrow .dlgoal{display:block;font-size:.85em;opacity:.8}
 
 /* #660 */
 .dlsum{font-size:15px;font-weight:700;margin:2px 0 8px}.dlhard{font-weight:400;color:#c0392b;margin-top:2px}.dldet>summary{cursor:pointer;font-size:14px;margin:0 0 6px;color:#555}
@@ -5715,7 +5788,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={FREE_B,storyStepPick,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleCard,stay,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={actOff,FREE_B,storyStepPick,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleCard,stay,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -6048,7 +6121,7 @@ function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,tota
   const run=()=>{const p=rounds[r];T.evq('mus-rhythm','r'+r+':'+p.join(''),patOnsets(p).length);T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
     const msg=h('div','lcap','לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
     let taps=[],t0=0,running=false;const beat=60/80;const tap=()=>{if(!running)return;taps.push(performance.now());drum.classList.remove('hit');void drum.offsetWidth;drum.classList.add('hit');if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
-    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();tap();}});
+    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)tap();}else if(e.key==='Enter'&&e.repeat)e.preventDefault();});/* #6205 a held Space is one tap; #6233 also a held Enter (the browser clicks the drum again on every repeat) */
     go.onclick=()=>{go.disabled=true;running=true;taps=[];const now=performance.now();for(let k=0;k<4;k++){T.stay(bar,()=>{sfx.key();msg.textContent=['1','2','3','4'][k];},D(k*beat*1000));}
       t0=now+4*beat*1000*(window.__fast?1/15:1);
       p.forEach((b,i)=>setTimeout(()=>{const el=bar.querySelector(`[data-i="${i}"]`);if(el){el.classList.add('now');setTimeout(()=>el.classList.remove('now'),D(beat*900));}},D((4+i)*beat*1000)));
@@ -6110,12 +6183,14 @@ const BODY=[['רֹאשׁ',[50,34]],['שֵׂעָר',[50,19]],['עֵינַיִם',
 TAL.addChoices([...BODY.map(b=>b[0]),'תָּצוּף','תִּשְׁקַע','יָצוּף','יִשְׁקַע','כֵּן','לֹא']);   /* #1412 science answers (float, magnet, body) */
 /* plant simulator */
 const Q_PLANT=[['מָה צָרִיךְ צֶמַח כְּדֵי לִגְדֹּל?','מַיִם וְאוֹר',['רַק חֹשֶׁךְ','מוּזִיקָה']],['מָה קוֹרֶה לְצֶמַח בְּלִי מַיִם?','הוּא נוֹבֵל',['הוּא גָּדֵל מַהֵר','הוּא עָף']],['מֵאַיִן הַצֶּמַח מְקַבֵּל אוֹר?','מֵהַשֶּׁמֶשׁ',['מֵהָאֲדָמָה','מֵהַגֶּשֶׁם']]];
-function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.';const s=$('#sTal');s.innerHTML='';
+const PLANT_SAY='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.',PLANT_DRY='הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.',PLANT_DARK='בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';TAL.addSay([PLANT_DRY,PLANT_DARK]);   /* #6205 for pregen */
+function plant(back){let day=1,stage=0,water=false,sun=true,told=false;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow=PLANT_SAY;const s=$('#sTal');s.innerHTML='';
   const view=h('div','plantv');const info=h('div','lcap');const row=h('div','btnrow');const wb=h('button','bigbtn blue sm','💧 <span>לְהַשְׁקוֹת</span>');const sb=h('button','bigbtn gold sm','☀️ <span>שֶׁמֶשׁ</span>');const nb2=h('button','bigbtn',ICON.play+'<span>הַיּוֹם הַבָּא</span>');row.append(wb,sb,nb2);s.append(view,info,row);
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
-    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
+    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);
+    if(told){told=false;O.quiet(()=>{O.sayNow=PLANT_SAY;});}};/* #6205 the reason left the screen: the voice button has the instruction again, nothing is said by itself */
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?PLANT_DRY:PLANT_DARK;}water=false;draw();if(why){info.innerHTML=why;O.sayNow=why;told=true;}/* #6117 after draw(), which writes the soil line; #6205 a new sayNow is said once by itself */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -6319,23 +6394,28 @@ function makeAmb(kind){const a=O.audio();if(!a)return null;const c=a.ctx,out=c.c
   else if(kind==='birds'){f.type='lowpass';f.frequency.value=500;g.gain.value=.03;const chirp=()=>{const t=c.currentTime+Math.random()*.4,b=2000+Math.random()*1800,n=rand(2,5);for(let k=0;k<n;k++)O.tone(b,t+k*.11,.08,{type:'sine',vol:.05,slide:b*(1.2+Math.random()*.3),bus:out});};ivs.push(setInterval(()=>{if(Math.random()<.6)chirp();},900));}
   src.start();
   return {stop:()=>{ivs.forEach(clearInterval);out.gain.setTargetAtTime(0,c.currentTime,.3);setTimeout(()=>{nodes.forEach(n=>{try{n.stop();}catch(e){}});out.disconnect();},1500);}};}
-const SOUND_SEC=60;
-function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal','forest',bk);quiet();T.hudT('צְלִילִים מַרְגִּיעִים');O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.';const s=$('#sTal');s.innerHTML='';let cur=null,t0=0,fin=false;
-  s.appendChild(h('div','lsent','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב 🎧'));const g=h('div','ambg');
-  Object.entries(AMB).forEach(([k,[n,e]])=>{const b=h('button','ambb',`<span class="ae">${e}</span><span>${n}</span>`);b.onclick=()=>{if(fin)return;stopAmb();g.querySelectorAll('.ambb').forEach(x=>x.classList.remove('on'));if(cur===k){cur=null;return;}cur=k;b.classList.add('on');amb=makeAmb(k);if(!t0)t0=Date.now();};g.appendChild(b);});
-  O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
+const SOUND_SEC=60,SOUND_PICK='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב',SOUND_OFF='הַצְּלִילִים כְּבוּיִים. לְחַץ עַל הָרַמְקוֹל לְמַעְלָה.';
+function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal','forest',bk);quiet();T.hudT('צְלִילִים מַרְגִּיעִים');const s=$('#sTal');s.innerHTML='';let cur=null,used=0,since=0,fin=false,off=false,pickSay='';
+  const line=h('div','lsent',`<span>${SOUND_PICK} 🎧</span>`),words=line.firstChild;/* the words are their own node: the read-aloud button added to the line stays */s.appendChild(line);const g=h('div','ambg');
+  /* #6132 a button is marked only while its sound is heard, and only those seconds count down */
+  const silent=()=>(O.save.snd|0)<1;
+  const left=()=>Math.max(0,SOUND_SEC-(((used+(since?Date.now()-since:0))/1000)|0));
+  const show=()=>{const r=left();tm.textContent=`🕰️ ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`;};
+  const halt=()=>{if(since){used+=Date.now()-since;since=0;}cur=null;stopAmb();g.querySelectorAll('.ambb').forEach(x=>x.classList.remove('on'));};
+  const setOff=v=>{if(v===off)return;off=v;words.textContent=v?SOUND_OFF:SOUND_PICK+' 🎧';O.sayNow=v?SOUND_OFF:pickSay;};
+  Object.entries(AMB).forEach(([k,[n,e]])=>{const b=h('button','ambb',`<span class="ae">${e}</span><span>${n}</span>`);b.onclick=()=>{if(fin)return;const was=cur;halt();show();if(was===k)return;if(silent()){setOff(true);return;}setOff(false);if(O.ambLocked())return;amb=makeAmb(k);if(!amb)return;cur=k;since=Date.now();b.classList.add('on');};g.appendChild(b);});
+  pickSay=SOUND_PICK+'.'+T.choiceSay(g,'.ambb span:last-child');O.sayNow=pickSay;const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
   const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);{const first=!(T.S().tl['mind-sounds']||{}).n;T.record('mind-sounds',3);if(first)O.addGems(3);}/* #2728 every play is recorded (so today's list d.q has it and the feel offer does not repeat it); gems only the first time */
-    s.querySelector('.lsent').innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
+    line.innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
     moodRow(s,bk);};
-  const left=()=>t0?Math.max(0,SOUND_SEC-(((Date.now()-t0)/1000)|0)):SOUND_SEC;
-  const on=O.sameScr(),iv=setInterval(()=>{if(!on()){clearInterval(iv);stopAmb();return;}if(t0&&cur&&!fin){const r=left();tm.textContent=`🕰️ ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`;if(r<=0)done();}},1000);timers.push(iv);
+  const on=O.sameScr(),iv=setInterval(()=>{if(!on()){clearInterval(iv);stopAmb();return;}if(fin)return;if(off&&!silent())setOff(false);if(cur){if(silent()||O.ambLocked())halt();show();if(left()<=0)done();}},250);timers.push(iv);
   window.__sounds={sec:SOUND_SEC,get left(){return left();},get text(){return tm.textContent;},get fin(){return fin;},finish:done};}
 /* --- feelings check-in --- */
 /* #836 each face: its calm line + the missions that fit it, best first; the offer skips what he already played today (path d.t, quick exits d.q) */
 const REPLY={happy:['אֵיזֶה כֵּיף! 🌞',['mind-jar','mind-sounds','mind-breath']],calm:['נִפְלָא. רֹגַע זֶה כֹּחַ.',['mind-sounds','mind-breath','mind-scan']],excited:['וָאוּ, יֵשׁ לְךָ הַרְבֵּה אֵנֶרְגִּיָּה!',['mind-breath','mind-scan','mind-sounds']],
   tired:['זֶה בְּסֵדֶר לִהְיוֹת עָיֵף.',['mind-scan','mind-sounds','mind-breath']],sad:['זֶה בְּסֵדֶר לִהְיוֹת עָצוּב. כָּל רֶגֶשׁ עוֹבֵר.',['mind-breath','mind-sounds','mind-scan']],angry:['גַּם כַּעַס הוּא רֶגֶשׁ רָגִיל.',['mind-breath','mind-sounds','mind-scan']]};
 const OFFER={'mind-jar':'רוֹצֶה לְהוֹסִיף מַשֶּׁהוּ לְצִנְצֶנֶת הַתּוֹדָה?','mind-sounds':'אֶפְשָׁר לְהַקְשִׁיב לִצְלִילִים מַרְגִּיעִים.','mind-breath':'בּוֹא נִנְשֹׁם לְאַט כְּמוֹ בּוּעָה.','mind-scan':'אוּלַי סְרִיקַת גּוּף קְטַנָּה, שֶׁהַגּוּף יָנוּחַ?'};
-function feelPick(k){const d=T.S().daily,played=d&&d.d===O.today()?[].concat(d.t||[],d.q||[]):[];return (REPLY[k][1]).find(id=>!played.includes(id))||null;}
+function feelPick(k){const d=T.S().daily,played=d&&d.d===O.today()?[].concat(d.t||[],d.q||[]):[];return (REPLY[k][1]).find(id=>!T.actOff(id)&&!played.includes(id))||null;/* #6131 never offer a switched-off activity */}
 function logMood(k){const s=T.S();s.mood.push({d:O.today(),f:k,t:Date.now()});if(s.mood.length>120)s.mood=s.mood.slice(-120);s.moodT=Date.now();O.persist();}
 function feel(back){clearT();O.setScreen('sTal','forest',back);T.hudT('אֵיךְ אֲנִי מַרְגִּישׁ?');O.sayNow='אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?';const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<h1>אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?</h1>`));const g=h('div','faces');
@@ -6346,7 +6426,7 @@ function feel(back){clearT();O.setScreen('sTal','forest',back);T.hudT('אֵיך�
 /* --- gratitude jar --- */
 const THX=[['🏠','הַמִּשְׁפָּחָה שֶׁלִּי'],['🧑‍🤝‍🧑','חֲבֵרִים'],['🐱','חַיּוֹת'],['🍎','אֹכֶל טָעִים'],['☀️','מֶזֶג אֲוִיר יָפֶה'],['⚽','מִשְׂחָק בַּחוּץ'],['📚','סִפּוּר טוֹב'],['🎨','צִיּוּר'],['🛏️','מִטָּה חַמָּה'],['🎵','מוּזִיקָה'],['🤗','חִבּוּק'],['🏫','מַשֶּׁהוּ שֶׁלָּמַדְתִּי']];
 /* the kid sees 6 of them (saved days keep the index into THX) */
-const JAR6=[0,1,2,3,5,10];T.addChoices(Object.values(FACES).map(f=>f.n).concat(JAR6.map(k=>THX[k][1]),Object.values(AMB).map(a=>a[0]),['נְגִינָה חָפְשִׁית','שִׁיר']));T.addSay(Object.values(REPLY).map(r=>r[0]).concat(Object.values(OFFER)));T.addSay(['מָה נְנַגֵּן?','בַּחֲרוּ שְׁנֵי צְבָעִים וְעַרְבְּבוּ.','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.','אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?','עַל מָה אַתָּה מוֹדֶה הַיּוֹם? בְּחַר שְׁלוֹשָׁה דְּבָרִים.']);
+const JAR6=[0,1,2,3,5,10];T.addChoices(Object.values(FACES).map(f=>f.n).concat(JAR6.map(k=>THX[k][1]),Object.values(AMB).map(a=>a[0]),['נְגִינָה חָפְשִׁית','שִׁיר']));T.addSay(Object.values(REPLY).map(r=>r[0]).concat(Object.values(OFFER)));T.addSay([SOUND_OFF,'מָה נְנַגֵּן?','בַּחֲרוּ שְׁנֵי צְבָעִים וְעַרְבְּבוּ.','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.','אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?','עַל מָה אַתָּה מוֹדֶה הַיּוֹם? בְּחַר שְׁלוֹשָׁה דְּבָרִים.']);
 const BALL=['#e63946','#ffd166','#4fae4f','#3a8fc4','#8e6fd1','#ff9cc2','#ff8a3d','#7fd6f5'];
 function jarSVG(n){const k=Math.min(n,40);let b='';for(let i=0;i<k;i++){const x=24+((i*37)%5)*14+(i%2)*5,y=150-Math.floor(i/5)*12;b+=`<circle cx="${x}" cy="${y}" r="7" fill="${BALL[i%BALL.length]}"/>`;}
   return `<svg viewBox="0 0 120 170" class="jarsvg" aria-hidden="true"><rect x="30" y="4" width="60" height="14" rx="4" fill="#c8925a"/><path d="M28 20 H92 Q100 24 100 34 V156 Q100 166 90 166 H30 Q20 166 20 156 V34 Q20 24 28 20Z" fill="rgba(200,235,255,.35)" stroke="#5a7f9a" stroke-width="3"/>${b}<path d="M30 34 V150" stroke="#fff" stroke-opacity=".6" stroke-width="4" stroke-linecap="round"/></svg>`;}
@@ -6433,9 +6513,14 @@ const plays=id=>((T.S().tl[id]||{}).n|0);
 /* --- sudoku 4x4 --- */
 function sudokuGrid(){const base=[[0,1,2,3],[2,3,0,1],[1,0,3,2],[3,2,1,0]];const sym=shuffle([0,1,2,3]);let rows=[...(Math.random()<.5?[0,1,2,3]:[1,0,3,2])];
   if(Math.random()<.5)rows=[rows[2],rows[3],rows[0],rows[1]];const cols=Math.random()<.5?[0,1,2,3]:[1,0,2,3];const g=rows.map(r=>cols.map(c=>sym[base[r][c]]));if(Math.random()<.5)return g[0].map((_,c)=>g.map(r=>r[c]));return g;}
+/* #6128 how many full grids fit the shown cells (-1 = hidden) */
+function sudokuCount(cur){const i=cur.indexOf(-1);if(i<0)return 1;const r=(i/4)|0,c=i%4;let n=0;
+  for(let v=0;v<4;v++)if(!cur.some((x,j)=>x===v&&(((j/4)|0)===r||j%4===c||(((j/8)|0)===(r>>1)&&((j%4)>>1)===(c>>1)))))n+=sudokuCount(cur.map((x,j)=>j===i?v:x));return n;}
+/* #6128 hide `holes` cells; drawn again until only the stored grid fits, so a picture that is not the stored one is really wrong (at 10 cells about 1 draw in 4 is good) */
+function sudokuHide(sol,holes){for(;;){const cells=shuffle([...Array(16).keys()]).slice(0,holes),cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);if(sudokuCount(cur)===1)return cur;}}
 function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','car','bird','cake']).slice(0,4);const R=3;let r=0,err=0,gems=0;O.setScreen('sTal','mount',back);const s=$('#sTal');
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
-    T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
+    T.evq('think-sudoku','r'+r+':'+holes,holes);const cur=sudokuHide(sol,holes);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
     const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת');};
@@ -6459,7 +6544,8 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
 function genMaze(n){const W=Array.from({length:n*n},()=>[1,1,1,1]);const vis=new Set([0]);const st=[0];const D4=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
   while(st.length){const c=st[st.length-1],x=c%n,y=(c/n)|0;const nb=shuffle(D4).filter(([dx,dy])=>{const nx=x+dx,ny=y+dy;return nx>=0&&ny>=0&&nx<n&&ny<n&&!vis.has(ny*n+nx);});
     if(!nb.length){st.pop();continue;}const [dx,dy,a,b]=nb[0];const id=(y+dy)*n+x+dx;W[c][a]=0;W[id][b]=0;vis.add(id);st.push(id);}return W;}
-function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=genMaze(n);let p=0;const goal=n*n-1;O.setScreen('sTal','forest',back);T.hudT('מָבוֹךְ');O.sayNow='עִזְרוּ לַחָתוּל לְהַגִּיעַ לָעוּגָה';
+const MAZE_LINE='עִזְרוּ לֶחָתוּל לְהַגִּיעַ לָעוּגָה!';T.addSay([MAZE_LINE]);
+function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=genMaze(n);let p=0;const goal=n*n-1;O.setScreen('sTal','forest',back);T.hudT('מָבוֹךְ');O.sayNow=MAZE_LINE;
   const s=$('#sTal');s.innerHTML='';const wrap=h('div','mzw');const sz=100/n;
   let svg=`<svg viewBox="0 0 ${n*10} ${n*10}" class="mz" aria-hidden="true"><rect width="${n*10}" height="${n*10}" fill="#eaf6e1"/>`;
   W.forEach((w,c)=>{const x=(c%n)*10,y=((c/n)|0)*10;if(w[0])svg+=`<line x1="${x}" y1="${y}" x2="${x+10}" y2="${y}"/>`;if(w[1])svg+=`<line x1="${x+10}" y1="${y}" x2="${x+10}" y2="${y+10}"/>`;if(w[2])svg+=`<line x1="${x}" y1="${y+10}" x2="${x+10}" y2="${y+10}"/>`;if(w[3])svg+=`<line x1="${x}" y1="${y}" x2="${x}" y2="${y+10}"/>`;});
@@ -6471,7 +6557,7 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
   const pad=h('div','cpad');['U','L','R','D'].forEach(k=>{const b=h('button','cdir d'+k,{U:'⬆',D:'⬇',L:'⬅',R:'➡'}[k]);b.onclick=()=>mv(k);pad.appendChild(b);});
   wrap.onclick=e=>{const r=wrap.getBoundingClientRect();const x=Math.floor((e.clientX-r.left)/r.width*n),y=Math.floor((e.clientY-r.top)/r.height*n);const px=p%n,py=(p/n)|0;
     if(x===px&&y===py-1)mv('U');else if(x===px&&y===py+1)mv('D');else if(y===py&&x===px+1)mv('R');else if(y===py&&x===px-1)mv('L');};
-  s.append(h('div','lsent','עִזְרוּ לֶחָתוּל לְהַגִּיעַ לָעוּגָה!'+(matchMedia('(pointer:coarse)').matches?'':' (אֶפְשָׁר גַּם עִם הַחִצִּים)')),wrap,pad);
+  s.append(h('div','lsent',MAZE_LINE+(matchMedia('(pointer:coarse)').matches?'':' (אֶפְשָׁר גַּם עִם הַחִצִּים)')),wrap,pad);
   T.setKey(e=>{const k={ArrowUp:'U',ArrowDown:'D',ArrowLeft:'L',ArrowRight:'R'}[e.key];if(k){e.preventDefault();mv(k);}});
   T.evq('think-maze','n'+n,n);let done=false;function win(){if(done)return;done=true;T.eva('think-maze',1,n,0);T.setKey(null);sfx.build&&sfx.build();T.stay(wrap,T.settleCard('think-maze',0,1,3,back,()=>maze(back),'יָצָאתָ מֵהַמָּבוֹךְ!'),D(600));}
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
@@ -6485,12 +6571,13 @@ const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.pi
   ...[['code','code-maze'],['sudoku','think-sudoku'],['maze','think-maze'],['memory','think-mem']].map(([id,act])=>({id,act,name:null,icon:()=>T.ACT[act].icon(),run:b=>T.ACT[act].run(b)}))];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
-  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
-  s.appendChild(grid);window.__gamesHub={tiles:GAMES.map(g=>g.id)};}
+  const open=GAMES.filter(g=>!g.act||!(T.actOff(g.act)||T.S().set.hide[T.ACT[g.act].b.id]));/* #6131 the parent's switch: a switched-off puzzle or its hidden building has no tile (a building only locked keeps it) */
+  open.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
+  s.appendChild(grid);window.__gamesHub={tiles:open.map(g=>g.id)};}
 /* --- memory --- */
 function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
   const deck=shuffle([...pool,...pool]);let open=[],moves=0,found=0,lock=false;O.setScreen('sTal','city',back);T.hudT('זִכָּרוֹן');O.sayNow='מִצְאוּ זוּגוֹת';const s=$('#sTal');s.innerHTML='';
-  const info=h('div','lcap','מִצְאוּ אֶת כָּל הַזּוּגוֹת');const g=h('div','memg c'+(pairs>6?4:pairs>4?4:4));
+  const info=h('div','lcap','מִצְאוּ אֶת כָּל הַזּוּגוֹת');const g=h('div','memg c4');
   deck.forEach((k,i)=>{const c=h('button','mc',`<span class="fr">${ALLSPR(k)}</span><span class="bk2">?</span>`);c.dataset.k=k;c.setAttribute('aria-label','קלף '+(i+1));
     c.onclick=()=>{if(lock||c.classList.contains('flip'))return;c.classList.add('flip');sfx.pop(2);open.push(c);if(open.length===2){moves++;lock=true;const [a,b]=open;
       if(a.dataset.k===b.dataset.k){const card=++found===pairs?win():null;T.stay(g,()=>{a.classList.add('got');b.classList.add('got');sfx.ok(found-1);open=[];lock=false;info.textContent=`מָצָאתָ ${found} מִתּוֹךְ ${pairs}`;if(card)T.stay(g,card,D(600));},D(350));}
@@ -6498,19 +6585,11 @@ function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8
   s.append(info,g);
   T.evq('think-mem','p'+pairs,lv);function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;T.eva('think-mem',err===0,lv,Math.max(0,extra));return T.settleCard('think-mem',err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל בְּ-${moves} נִסְיוֹנוֹת!`);}
   window.__mem={solve:()=>{const by={};[...g.children].forEach(c=>(by[c.dataset.k]=by[c.dataset.k]||[]).push(c));let t=0;Object.values(by).forEach(([a,b])=>{setTimeout(()=>{a.click();b.click();},t);t+=D(500);});}};}
-/* --- patterns --- */
-const PS=['apple','ball','fish','sun','heart','car','bird','cake','boat','star'];
-function patGen(i){const lv=Math.min(3,Math.floor(i/2));const kinds=[['AB','AAB','ABB'],['ABC','AABB','ABB'],['ABCD','AABC','num'],['num','num2','ABAC']][lv];const k=pick(kinds);
-  if(k==='num'||k==='num2'){const st=rand(1,k==='num'?5:10),d=k==='num'?pick([2,3,5,10]):pick([2,3,4,5]);const sq=Array.from({length:5},(_,j)=>st+d*j);const a=sq[4];const opts=shuffle([a,a+d,a-1].filter((v,j,arr)=>arr.indexOf(v)===j));
-    return {pr:`<div class="pat num">${sq.slice(0,4).map(v=>`<b>${v}</b>`).join('')}<b class="q">?</b></div><div class="qq">אֵיזֶה מִסְפָּר בָּא אַחַר כָּךְ?</div>`,opts:opts.map(String),ans:opts.indexOf(a),cls:'num',key:sq.join(),explain:`כָּל פַּעַם מוֹסִיפִים ${d}`};}
-  const syms=shuffle(PS).slice(0,4);const unit=[...k].map(c=>syms[c.charCodeAt(0)-65]);const len=unit.length*2+(unit.length<3?2:1);const seq=Array.from({length:len+1},(_,j)=>unit[j%unit.length]);const a=seq[len];
-  const opts=shuffle([...new Set([a,...syms.slice(0,unit.length<3?3:4)])]).slice(0,3);if(!opts.includes(a))opts[0]=a;const o2=shuffle(opts);
-  return {pr:`<div class="pat">${seq.slice(0,len).map(x=>`<span>${ALLSPR(x)}</span>`).join('')}<span class="q">?</span></div><div class="qq">מָה בָּא אַחַר כָּךְ?</div>`,opts:o2.map(x=>`<span class="pic sm">${ALLSPR(x)}</span>`),ans:o2.indexOf(a),cls:'pc',key:seq.join()};}
 building({id:'think',name:'מִגְדַּל הַחֲשִׁיבָה',color:'#e8a33d',bg:'mount',icon:()=>X.puzzle,blurb:'חִידוֹת שֶׁמְּאַמְּנוֹת אֶת הַמֹּחַ.',acts:[
   {id:'think-sudoku',name:'סוּדוֹקוּ',icon:()=>X.puzzle,run:back=>window.LESSONS?window.LESSONS.first('think-sud',back,()=>sudoku(back)):sudoku(back)},
   {id:'think-maze',name:'מָבוֹךְ',icon:()=>'<span style="font-size:34px">🌀</span>',run:maze},
   {id:'think-mem',name:'זִכָּרוֹן',icon:()=>'<span style="font-size:34px">🃏</span>',run:memory},
-  {id:'think-pat',name:'מָה בָּא אַחַר כָּךְ?',icon:()=>'<span style="font-size:34px">🔁</span>',run:back=>quiz({id:'think-pat',title:'מָה בָּא אַחַר כָּךְ?',bg:'mount',back,n:5,gen:patGen})}]});
+  {id:'think-pat',name:'מָה בָּא אַחַר כָּךְ?',icon:()=>'<span style="font-size:34px">🔁</span>',run:()=>{}/* think.js sets the real run; this entry holds the tile's place */}]});
 building({id:'games',name:'עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה',color:'#6b4f3a',bg:'valley',icon:()=>'<span style="font-size:34px">♟️</span>',blurb:'מִשְׂחָקִים שֶׁל חֲשִׁיבָה, אֶחָד אַחַר אֶחָד.',acts:[
   {id:'games-hub',name:'עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה',icon:()=>'<span style="font-size:34px">♟️</span>',noDaily:1,peer:1,run:gamesHub}]});
 })();
@@ -6542,7 +6621,7 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const ink=new Uint8Array(1e4);let inkN=0;
     const bg=()=>{c.clearRect(0,0,R,R);c.fillStyle='#fffaf0';c.fillRect(0,0,R,R);c.strokeStyle='#e3d6b8';c.lineWidth=2;c.setLineDash([8,8]);c.beginPath();c.moveTo(0,R*.25);c.lineTo(R,R*.25);c.moveTo(0,R*.82);c.lineTo(R,R*.82);c.stroke();c.setLineDash([]);
       c.font=FONT;c.textAlign='center';c.textBaseline='middle';c.fillStyle='rgba(120,130,140,.28)';c.fillText(l,150,160);};
-    bg();let down=false,last=null;
+    bg();let down=false,last=null,pid=null/* #6130 the first finger */,passed=false,failed=false/* #6130 'done' already judged */,was=false;
     const pt=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width*R,(e.clientY-r.top)/r.height*R];};
     const mark=(x,y)=>{const gx=Math.round(x/3),gy=Math.round(y/3);for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){if(dx*dx+dy*dy>16)continue;const xx=gx+dx,yy=gy+dy;if(xx>=0&&yy>=0&&xx<100&&yy<100){const k=yy*100+xx;if(!ink[k]){ink[k]=1;inkN++;}}}};
     const strokes=[];let cur=null;
@@ -6552,18 +6631,18 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const redraw=()=>{ink.fill(0);inkN=0;bg();for(const st of strokes)for(let k=0;k<st.length;k++)seg(st[Math.max(0,k-1)],st[k]);};
     const dropStray=()=>{let n=0;for(let k=strokes.length-1;k>=0;k--)if(strayStroke(strokes[k])){strokes.splice(k,1);n++;}if(n)redraw();return n;};
     const say=t=>{fb.innerHTML=t;O.say&&O.say(T.plainHe(t));};
-    const pdown=p0=>{down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
+    const pdown=p0=>{was=failed;failed=false;down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
     const pmove=p=>{if(!down)return;cur.push(p);seg(last,p);last=p;};
-    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
-    cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
-    cv.onpointermove=e=>pmove(pt(e));cv.onpointerup=cv.onpointercancel=pup;
+    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);failed=was;redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
+    cv.onpointerdown=e=>{e.preventDefault();if(pid!==null)return;pid=e.pointerId;try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
+    cv.onpointermove=e=>{if(e.pointerId===pid)pmove(pt(e));};cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(e.pointerId!==pid)return;pid=null;pup();};
     const score=()=>{let cov=0,out=0;for(let k=0;k<1e4;k++){if(guide[k]&&ink[k])cov++;if(ink[k]&&!near[k])out++;}return {cov:cov/gN,out:inkN?out/inkN:1};};
     /* which part of the letter is still empty: top, bottom, right or left half */
     const gap=()=>{const m={t:0,b:0,r:0,l:0};for(let k=0;k<1e4;k++)if(guide[k]&&!ink[k]){const x=k%100,y=(k/100)|0;if(y<50)m.t++;else m.b++;if(x<50)m.l++;else m.r++;}const q=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0];return {t:'הָעֶלְיוֹן',b:'הַתַּחְתּוֹן',r:'הַיְמָנִי',l:'הַשְּׂמָאלִי'}[q];};
-    clr.onclick=()=>{strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    clr.onclick=()=>{failed=false;strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
+    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN||passed||failed)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){passed=true;T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';const card=qi+1>=queue.length?T.settleCard('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue)):null;T.stay(box,()=>{qi++;if(card)card();else run();},D(1100));}
-      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');}};
+      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');failed=out<=.3;/* an outside-the-line drawing was just erased: it changed */}};
     window.__wr={mask:()=>guide.slice(),guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
@@ -6649,16 +6728,10 @@ T.profile=profile;T.hello=()=>hello();
 /* ---------- personal greeting in the hub ---------- */
 const hour=()=>new Date().getHours();
 const hello=()=>{const H=hour();return H<12?'בֹּקֶר טוֹב':H<17?'צָהֳרַיִם טוֹבִים':'עֶרֶב טוֹב';};
-function suggestion(){const s=T.S(),pr=prof()||{};const on=BUILD.filter(b=>T.bState(b)==='on');
-  const g=SET().grad;const gi=gradInfo();if(g.on&&gi.open.length>(g.seen|0)){const nb=BUILD.find(b=>b.id===gi.open[gi.open.length-1]);g.seen=gi.open.length;O.persist();if(nb)return {t:`🎉 נִפְתַּח בִּנְיָן חָדָשׁ: ${nb.name}!`,b:nb};}
-  const fav=on.find(b=>b.id===pr.love);if(fav){const a=fav.acts.find(x=>!(s.tl[x.id]||{}).n&&!(s.set.offA||{})[x.id]&&(!x.avail||x.avail()));if(a)return {t:`רוֹצֶה לְנַסּוֹת "${a.name}"?`,a};}
-  const fresh=shuffle(on.flatMap(b=>b.acts)).find(x=>!(s.tl[x.id]||{}).n&&!(s.set.offA||{})[x.id]&&(!x.avail||x.avail()));
-  if(s.last&&s.last.d!==O.today()&&ACT[s.last.id]&&T.bState(ACT[s.last.id].b)==='on')return {t:`בַּפַּעַם הַקּוֹדֶמֶת הָיִיתָ בְּ"${ACT[s.last.id].name}". מַמְשִׁיכִים?`,a:ACT[s.last.id]};
-  if(fresh)return {t:`עוֹד לֹא נִסִּיתָ אֶת "${fresh.name}". בּוֹא נְנַסֶּה!`,a:fresh};
-  return {t:'אַתָּה כְּבָר מַכִּיר אֶת כָּל הָעִיר! אֵיזֶה אַלּוּף!'};}
+function newBuilding(){const g=SET().grad,gi=gradInfo();if(g.on&&gi.open.length>(g.seen|0)){const nb=BUILD.find(b=>b.id===gi.open[gi.open.length-1]);g.seen=gi.open.length;O.persist();if(nb)return `🎉 נִפְתַּח בִּנְיָן חָדָשׁ: ${nb.name}!`;}}
 O.on('hub',s=>{const pr=prof();if(!pr){setTimeout(()=>profile(T.openHub),0);return;}
   const fg=T.GROUPS.findIndex(g=>g.ids.includes(pr.love));s.querySelectorAll('.gdoor').forEach(c=>{if(c.querySelector('b').textContent===(T.GROUPS[fg]||{}).n){c.classList.add('fav');c.appendChild(h('span','favh','❤️'));}});
-  const sg=suggestion();if(sg.b)T.stay(s,()=>toast(sg.t),D(300));O.sayNow=(sg.b?T.spk(sg.t):'עִיר הַכִּשְׁרוֹנוֹת. בְּחַר דֶּלֶת.')+T.choiceSay(s,'.gdoor b');});
+  const nt=newBuilding();if(nt)T.stay(s,()=>toast(nt),D(300));O.sayNow=(nt?T.spk(nt):'עִיר הַכִּשְׁרוֹנוֹת. בְּחַר דֶּלֶת.')+T.choiceSay(s,'.gdoor b');});
 T.addSay(['עִיר הַכִּשְׁרוֹנוֹת. מָה נְשַׂחֵק?','עִיר הַכִּשְׁרוֹנוֹת. בְּחַר דֶּלֶת.']);
 O.on('group',s=>{const pr=prof();if(!pr)return;s.querySelectorAll('.bld').forEach(c=>{const b=BUILD.find(x=>x.name===c.querySelector('.nm').textContent);if(b&&b.id===pr.love){c.classList.add('fav');c.appendChild(h('span','favh','❤️'));}});});
 /* remember the last activity */
@@ -6965,7 +7038,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw 0;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(()=>{send.disabled=false;fail.hidden=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.innerHTML=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את <a href="/api/tts/listen" target="_blank" rel="noopener">דף ההאזנה</a> עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';/* #6419 the link: that page says how to add the key */fail.hidden=false;});};
     box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
@@ -7036,12 +7109,14 @@ function progTab(box){const sv=O.save,s0=T.S();
   const rs=sec(box,'איפוס מלא','<div class="pnote">מוחק את כל ההתקדמות של נועם. הסיסמה, ההגדרות והכרטיס האישי נשמרים.</div>');
   const rr=h('div','popt');rr.appendChild(armBtn('🗑️ איפוס כל ההתקדמות','bad',()=>{const keep={set:SET(),prof:prof()};O.resetAll(keep);}));rs.appendChild(rr);}
 /* --- #4474 bring back an earlier version of the family save: built only inside the parents' panel (after the parent login); no kid screen links here --- */
-function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=at=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes());};
+function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=(at,sec)=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes())+(sec?':'+two(d.getSeconds()):'');};
+  /* #6419 no two versions share a label: versions of one minute also show the seconds, of one second also a number */
+  const names=l=>{const n={},seen={},out=l.map(x=>fmt(x.at));out.forEach(t=>{n[t]=(n[t]||0)+1;});return out.map((t,i)=>{if(n[t]>1)t=fmt(l[i].at,true);seen[t]=(seen[t]||0)+1;return seen[t]>1?t+' ('+seen[t]+')':t;});};
   const s=sec(box,'שמירות קודמות','<div class="pnote">אפשר להחזיר את השמירה המשפחתית של נועם למצב שהיה בתאריך קודם. לפני כל שחזור השמירה של עכשיו נשמרת, ואפשר לחזור אליה מאותה רשימה.</div>');
   const msg=h('div','pnote pbkmsg'),conf=h('div','pbkconf'),list=h('div','popt');s.append(msg,conf,list);msg.setAttribute('role','status');
   const fill=()=>{list.textContent='';O.famHist().then(l=>{list.textContent='';if(!l.length){list.textContent='אין עדיין שמירות קודמות.';return;}
-    l.forEach(x=>{const b=h('button','pchip pbk',fmt(x.at));b.dataset.h=x.h;b.onclick=()=>ask(x);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
-  const ask=x=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${fmt(x.at)}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
+    const name=names(l);l.forEach((x,i)=>{const b=h('button','pchip pbk',name[i]);b.dataset.h=x.h;b.onclick=()=>ask(x,name[i]);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
+  const ask=(x,name)=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${name}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
     no.onclick=()=>{conf.textContent='';};
     yes.onclick=()=>{yes.disabled=no.disabled=true;msg.textContent='משחזרים...';O.famRestore(x.h).then(()=>{sfx.ok(1);conf.textContent='';msg.textContent='השמירה שוחזרה. המכשיר של נועם יתעדכן בסנכרון הבא.';fill();}).catch(()=>{yes.disabled=no.disabled=false;msg.textContent='לא הצלחנו לשחזר, כלום לא השתנה. אפשר לנסות שוב.';});};
     const r=h('div','btnrow');r.append(yes,no);conf.append(q,r);};
@@ -7536,7 +7611,8 @@ function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.tra
 function stopRound(why){
   if(!AT)return;
   const box=AT.box;
-  leaveRound(why);
+  // Normal completion clears the round without logging a departure.
+  if(why)leaveRound(why);else AT=null;
   if(cur)cur.stop();
   cur=null;
   T.setKey(null);
@@ -7554,7 +7630,7 @@ function frame(id,title){const gm=G(id);subRound();O.setScreen('sTal','final',()
   AT={id,box,t:Date.now(),pz0:O.evPz?O.evPz():0};
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
-  return {box,top,field,rule:(html,say)=>{top.querySelector('.rule').innerHTML=html;top.querySelector('.rule').classList.remove('pulse');void top.offsetWidth;top.querySelector('.rule').classList.add('pulse');if(say)O.say(say);},
+  return {box,top,field,complete:()=>{if(AT&&AT.box===box)stopRound();},rule:(html,say)=>{top.querySelector('.rule').innerHTML=html;top.querySelector('.rule').classList.remove('pulse');void top.offsetWidth;top.querySelector('.rule').classList.add('pulse');if(say)O.say(say);},
     score:v=>{top.querySelector('.sc b').textContent=v;},time:t=>{top.querySelector('.tm').textContent=t;}};}
 function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3;const tick=()=>{if(!c.isConnected)return;if(n>0){c.textContent=n;c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.blip?sfx.blip():sfx.pop(1);n--;setTimeout(tick,D(650));}
   else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{if(!c.isConnected)return;c.remove();go();},D(550));}};tick();}
@@ -7870,7 +7946,7 @@ function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSe
   function bump(o){o.done=1;hits++;inv=1100;sfx.no();me.classList.add('oops');setTimeout(()=>me.classList.remove('oops'),D(500));}   /* calm: a stumble costs nothing but a moment */
   const loop=now=>{if(!alive||!F.field.isConnected){alive=false;return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}
     const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=(practice?PRACTICE_MS:ROUND)){done();return;}requestAnimationFrame(loop);};
-  function done(){if(!alive)return;alive=false;if(practice){if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
+  function done(){if(!alive)return;alive=false;if(practice){F.complete();if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
   /* test + no-hands helper: the next thing ahead is answered the right way */
   const hit=()=>{const o=items.filter(x=>!x.done&&x.x>PX&&x.x<PX+.2).sort((a,b)=>a.x-b.x)[0];if(!o)return;if(o.kind==='rock'&&o.x<PX+.12)jump();else if(o.kind==='bar'&&o.x<PX+.12)duck();else if(o.kind==='star'&&o.y&&o.x<PX+.1)jump();};
   K.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)stars=sc;done();},hit,get score(){return stars;}});
@@ -8282,6 +8358,7 @@ async function readSeq(els,mark){const tok=++seqTok;for(let i=0;i<els.length;i++
 const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q,.lcap,#sTal .rule';/* #1421 + the caption of rhythm / circuit and the arcade rule line */
 const fs=s=>{try{return window.__fullSpell?window.__fullSpell(String(s).replace(/\d/g,d=>String.fromCharCode(0xE000+ +d))).replace(/[\uE000-\uE009]/g,c=>c.charCodeAt(0)-0xE000):String(s);}catch(e){return String(s);}};/* compare as the voice says it (full spelling, #405) */
 const nw=s=>fs(String(s).replace(/🔊/g,' ')).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
+const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');   /* the same text without ו/י: the plain spelling on the screen may differ in them from the voice's (#6112, #6157) */
 const at=(a,b)=>{if(!b.length||b.length>a.length)return -1;for(let i=0;i+b.length<=a.length;i++)if(b.every((x,j)=>a[i+j]===x))return i;return -1;};
 let fol=null;
 function folStop(){if(!fol)return;const r=fol;fol=null;r.timers.forEach(clearTimeout);r.words.forEach(w=>w.classList.remove('on'));}
@@ -8315,14 +8392,16 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
    reads alone = the text's 🔊 shows only after a wrong answer, never read by itself */
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
-  if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
+  /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
+     when the whole line is that text (a story question): compared by bone(), never searched by its letters. */
+  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
-     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
+     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question, compared by bone(): it may be shown without nikud): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */
   if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
     if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
-    else if(nw(q.say).join(' ')===nw(target.textContent).join(' '))rest='';
-    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
+    else if(bone(q.say)===bone(target.textContent))rest='';
+    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim().replace(/^\. /,'');O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
@@ -8337,7 +8416,9 @@ T.rdA=(q,tries,b)=>{if(!Q||Q.q!==q||!Q.target)return;clearQ();if(tries||Q.heard|
   else if(r.solo%4===1)O.floatText(Q.card,'קָרָאתָ לְבַד! ⭐');
   O.persist();};
 O.on('screen',()=>{clearQ();Q=null;seqTok++;stop();folStop();});
-O.on('tq',(id,right)=>{if(!right&&Q&&Q.target)Q.target.classList.remove('rdhide');});   /* reads alone: a wrong answer brings the 🔊 */
+O.on('tq',(id,right)=>{if(!right&&Q?.target?.classList.contains('rdhide')){
+  decorate(Q.target);Q.target.classList.remove('rdhide');
+}});   /* reads alone: reveal the 🔊, adding it for a word that decorateAll skips */
 
 /* ---- parent: one setting "עזרה בקריאה" (#613): the main choice in one row, the rest folded under "עוד"; defaults = the game as it was ---- */
 let moreOpen=false;
@@ -8587,7 +8668,7 @@ T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ ל
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
-   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; synced like set.rem; only the kid's play device
+   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; both devices' lists are joined by id (core lqJoin, #6153); only the kid's play device
    asks and acts (O.kidDev, #617); the parent's phone only answers. At most 3 requests a day, one open at a time (2 h), a reason the parent refused is not asked again today. */
 const LQ_MAX=3,LQ_OLD=2*3600e3,NUDGE='אוּלַי נְנַסֶּה מַשֶּׁהוּ אַחֵר?',LQ_WHAT={lock:'לנעול',no:'לא לנעול',nudge:'לנדנד'};
 H.lq=()=>{const l=(T.S().set||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
@@ -8609,22 +8690,112 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
-let ppBusy=false,ppFail=false,ppPanelOpen=false;
-O.on('screen',id=>{ppPanelOpen=id==='sPar';if(!ppPanelOpen)ppFail=false;});
-H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
-  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
-  if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
-    const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
-    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await post('sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
-  const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
+const ppPost=(fam,p,b,signal)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal});
+const ppClear=()=>{try{localStorage.removeItem(PPK);}catch(e){}};
+let ppBusy=false,ppFail='',ppPanelOpen=false,ppVersion=0;
+async function ppCheck(fam,current){
+  if(window.Notification?.permission!=='granted')return true;
+  if(!ppCan())return false;
+  const reg=await navigator.serviceWorker.getRegistration();
+  const sub=await reg?.pushManager.getSubscription();
+  if(!sub)return true;
+  if(!current())return false;
+  const reply=await ppPost(fam,'sub',{endpoint:sub.endpoint});
+  return reply.status>=400&&reply.status<500;
+}
+O.on('screen',id=>{
+  if(id!=='sPar'){ppPanelOpen=false;ppFail='';return;}
+  if(ppPanelOpen)return;
+  ppPanelOpen=true;
+  const version=++ppVersion,fam=O.family;
+  if(ppBusy||!ppOn())return;
+  // A tap or a later opening owns the switch once the version changes.
+  const current=()=>ppPanelOpen&&ppVersion===version&&O.family===fam;
+  ppCheck(fam,current).catch(()=>false).then(invalid=>{
+    if(!invalid||!current())return;
+    ppClear();
+    window.PDAY?.refresh();
+  });
+});
+H.pushSub=async on=>{
+  if(!ppCan()||(on&&Notification.permission==='denied'))return false;
+  const fam=O.family,controller=new AbortController(),{signal}=controller;
+  let remaining=15000,started,timer;
+  const timeout=new Promise(resolve=>{
+    signal.addEventListener('abort',()=>resolve(false),{once:true});
+  });
+  const startTimer=()=>{
+    started=performance.now();
+    timer=setTimeout(()=>controller.abort(),remaining);
+  };
+  // A browser operation may finish after the timeout even if fetch was aborted.
+  const wait=async promise=>{
+    const value=await promise;
+    signal.throwIfAborted();
+    return value;
+  };
+  const change=async()=>{
+    const reg=await wait(navigator.serviceWorker.register('/sw.js'));
+    await wait(navigator.serviceWorker.ready);
+    if(on){
+      const reply=await wait(fetch('/api/pp/key',{signal}));
+      const {key}=await wait(reply.json());
+      if(!key)return false;
+      clearTimeout(timer);
+      remaining-=performance.now()-started;
+      if(remaining<=0)return false;
+      const permission=await Notification.requestPermission();
+      if(permission!=='granted')return false;
+      startTimer();
+      const b=atob(key.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);
+      for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
+      const sub=await wait(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a}));
+      if(!(await wait(ppPost(fam,'sub',{endpoint:sub.endpoint},signal))).ok)return false;
+      try{localStorage.setItem(PPK,'1');}catch(e){}
+    }else{
+      const sub=await wait(reg.pushManager.getSubscription());
+      if(sub){
+        await wait(ppPost(fam,'unsub',{endpoint:sub.endpoint},signal));
+        await wait(sub.unsubscribe());
+      }
+      ppClear();
+    }
+    return true;
+  };
+  startTimer();
+  try{return await Promise.race([change(),timeout]);}
+  finally{clearTimeout(timer);}
+};
+const ppLabel=on=>ppBusy
+  ?(on?'⏳ מבטלים…':'⏳ מפעילים…')
+  :(on?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
-  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
+  if(can&&d===O.today()){
+    const on=ppOn(),b=h('button','pchip hppbtn'+(on?' on':''),ppLabel(on));
+    const error=ppFail?h('div','pnote hpperr',ppFail):null;
     b.disabled=ppBusy;
-    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;
-      H.pushSub(on).catch(()=>false).then(done=>{ppBusy=false;ppFail=ppPanelOpen&&on&&!done;re&&re();});};
+    b.onclick=()=>{
+      if(ppBusy)return;
+      const wasOn=ppOn();
+      ppBusy=b.disabled=true;
+      ++ppVersion;
+      ppFail='';
+      error?.remove();
+      b.textContent=ppLabel(wasOn);
+      H.pushSub(!wasOn).catch(()=>false).then(done=>{
+        ppBusy=false;
+        if(ppPanelOpen&&!done)ppFail=wasOn
+          ?'ההתראות לא בוטלו. אפשר לנסות שוב.'
+          :window.Notification?.permission==='denied'
+            ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
+            :'ההתראות לא הופעלו. אפשר לנסות שוב.';
+        re&&re();
+      });
+    };
     s.appendChild(b);
-    if(ppFail)s.appendChild(h('div','pnote hpperr','ההתראות לא הופעלו. אפשר לנסות שוב.'));}
+    if(error)s.appendChild(error);
+  }
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
     if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}
@@ -8947,9 +9118,21 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
+/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+let overB=null,overW=null;
+function placeChessBubble(){
+  const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
+  bub.classList.toggle('over',!!card);
+  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  if(!card)return;
+  overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
+  if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
+}
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
-  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
+  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
+  placeChessBubble();
+  void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
 function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
@@ -9104,7 +9287,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -9232,10 +9415,22 @@ O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.
 const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
-const HB=()=>window.HELP&&HELP.BT;
-FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
+function helpVoiceList(){
+  const H=window.HELP;if(!H)return [];
+  const {BT,GEN}=H, generic=Object.values(GEN), texts=[...new Set(window.HELP_TEXTS||[])];
+  const clues=[BT.elim,BT.again,...generic.map(g=>g.think),...texts];
+  const narrows=[BT.elim,...generic.map(g=>g.narrow),...texts];
+  return [
+    ...[BT.clue,BT.offer].flatMap(head=>clues.map(text=>head+': '+text)),
+    ...narrows.map(text=>BT.narrow+': '+text),
+    ...(window.CHESS?.boardHelpVoiceList?.(BT)||[])
+  ];
+}
+FR.voiceList=()=>{
+  const chess=window.CHESS;
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
-    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
+    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...helpVoiceList(),
+    ...(chess?.COACH?[...Object.values(chess.COACH),chess.NOW]:[]),
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
@@ -9396,7 +9591,18 @@ const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
   if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep',O.ICON.say);rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
-    const e=ov.querySelector('.tch.'+c);if(e){const w=b.offsetWidth,x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;/* --tx counts from inside the border (#5583) */b.style.setProperty('--tx',Math.max(18,Math.min(w-18,x))+'px');}}}}   /* the tail points at who speaks; offset sizes ignore the pop animation's scale (#5512) */
+    const e=ov.querySelector('.tch.'+c);
+    if(e){
+      // Layout offsets ignore the pop animation's scale. The tail starts inside the border.
+      b.style.left='';
+      const x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;
+      const tail=Math.max(18,Math.min(b.offsetWidth-18,x));
+      // A short bubble may end before the speaker. Move it just far enough to keep the tail attached.
+      b.style.left=(x-tail)+'px';
+      b.style.setProperty('--tx',tail+'px');
+    }
+  }}
+}
 /* ---------- the overlay ---------- */
 function build(cast){close(true);if(T.uncoach)T.uncoach(true);/* #6047 no hint bubble over the visit */O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
@@ -11701,6 +11907,12 @@ const theoryOpen=()=>ST().good>=GOOD;
 /* ---------- sound (exact pitch through the game's own synth: O.NT = 440·2^((n-69)/12)) ---------- */
 const play=(m,dur=.7,vol=1,at=0)=>{if(T.playMidi)return T.playMidi(m,dur,vol,at);if((O.save.snd|0)<1||!O.audio())return;O.tone(O.NT(m),O.A.ctx.currentTime+at,dur,{type:'triangle',vol:.2*vol,rel:.35,lp:3200});};
 const drum=()=>{if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
+function drumInput(button,hit){
+  button.onclick=()=>hit();
+  // The button handles the first Enter natively. Suppress the repeat clicks.
+  button.onkeydown=e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();};
+  T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+}
 const click=hi=>{if(O.audio()&&(O.save.snd|0)>=1)O.tone(hi?1760:1320,O.A.ctx.currentTime,.03,{vol:.07,lp:6000});};
 
 /* ---------- on-screen piano (one octave). Keys are the children of .chs so the shared test loop can press children[ans]. ---------- */
@@ -11785,7 +11997,7 @@ const KIND={
     wrap.append(card,msg,dr,go);O.sayNow='לְחַץ הַתְחֵל. קֹדֶם תִּשְׁמַע אֶת הַקֶּצֶב, אַחַר כָּךְ תּוֹפֵף אוֹתוֹ.';
     const lit=j=>{const g=card.querySelector(`.m2n[data-k="${j}"]`);if(g){g.classList.add('now');setTimeout(()=>g.classList.remove('now'),D(beat*BEATS[pat[j]]*.8));}};
     const hit=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();if(phase==='tap')taps.push(performance.now());};
-    dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+    drumInput(dr,hit);
     const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const judge=()=>{phase='idle';const tol=window.__fast?60:200;const used=new Set();let hits=0;
       on.forEach(o=>{const at=t0+o*D(beat);const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-at)<tol);if(k>=0){used.add(k);hits++;}});
@@ -11817,7 +12029,7 @@ const KIND={
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=T.stay(wrap,judge,D(3*beat));};
-    dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+    drumInput(dr,hit);again.onclick=()=>{if(phase==='tap')demo();};
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
   /* #615 color memory: the colored keys light up and play a melody, the kid presses them in the same order */
@@ -12275,8 +12487,11 @@ const mid=s=>(s>>3)>0&&(s>>3)<7;   /* pawns never stand on the first or last ran
 const near=(a,b)=>Math.max(Math.abs((a&7)-(b&7)),Math.abs((a>>3)-(b>>3)));
 
 /* ---------- 1. the board and the pieces ---------- */
+const NAME_CLUE='הִסְתַּכֵּל עַל הַצּוּרָה שֶׁל הַכְּלִי. מָה יֵשׁ לוֹ לְמַעְלָה?';
 function nameTask(u){const opts=shuffle([u,...shuffle(ORDER.filter(x=>x!==u)).slice(0,2)]);
-  return choiceTask(`<div class="czbig">${piece(Math.random()<.5?u:u.toLowerCase())}</div><div class="qq">אֵיזֶה כְּלִי זֶה?</div>`,opts.map(x=>NM[x][0]),opts.indexOf(u),null,{clue:()=>'הִסְתַּכֵּל עַל הַצּוּרָה שֶׁל הַכְּלִי. מָה יֵשׁ לוֹ לְמַעְלָה?',explain:LOOKS[u]});}
+  return choiceTask(`<div class="czbig">${piece(Math.random()<.5?u:u.toLowerCase())}</div><div class="qq">אֵיזֶה כְּלִי זֶה?</div>`,opts.map(x=>NM[x][0]),opts.indexOf(u),null,{clue:()=>NAME_CLUE,explain:LOOKS[u]});}
+const BOARD_FINDS=['K','Q','R','B','N','P','k','q','r','n'];
+const findClue=pc=>`${isW(pc)?'הַכֵּלִים הַלְּבָנִים לְמַטָּה.':'הַכֵּלִים הַשְּׁחֹרִים לְמַעְלָה.'} ${LOOKS[pc.toUpperCase()]}`;
 function findTask(pc){return (wrap,done)=>{const u=pc.toUpperCase(),c=side(pc),[ind,def,fem]=NM[u];const uniq=u==='K'||u==='Q';
   const txt=uniq?`אֵיפֹה ${def} ${COL[c][1][fem]}? גַּע ${fem?'בָּהּ':'בּוֹ'}.`:`אֵיפֹה יֵשׁ ${ind} ${COL[c][0][fem]}? גַּע בּוֹ.`;
   prompt(wrap,txt);const b=fromFEN(START).b;let tries=0,lock=false;
@@ -12284,9 +12499,10 @@ function findTask(pc){return (wrap,done)=>{const u=pc.toUpperCase(),c=side(pc),[
   const miss=s=>{tries++;sfx.no();flashSq(el,s);helpAfter(hb,tries,3,end);};
   const el=boardEl((s)=>{if(lock)return;if(b[s]===pc){lock=true;paint(el,b,{good:new Set([s])});sfx.ok(tries);done(Math.max(tries,helped(hb)),el.querySelector(`[data-s="${s}"]`));return;}miss(s);});
   paint(el,b);wrap.appendChild(el);
-  const hb=boardHelp(wrap,{clue:()=>`${c==='w'?'הַכֵּלִים הַלְּבָנִים לְמַטָּה.':'הַכֵּלִים הַשְּׁחֹרִים לְמַעְלָה.'} ${LOOKS[u]}`,
+  const hb=boardHelp(wrap,{clue:()=>findClue(pc),
     answer:()=>{end();return `הִנֵּה ${def} ${COL[c][1][fem]}, בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה. ${LOOKS[u]}`;},wrong:()=>{if(!lock)miss(b.findIndex(x=>x!==pc));}});
   return {solve:()=>el.querySelector(`[data-s="${b.indexOf(pc)}"]`).click()};};}
+const ROW_CLUE='שׁוּרָה: מִשְּׁמֹאל לַמֶּלֶךְ וּמִיָּמִין לוֹ, עַד הַקָּצֶה.', COL_CLUE='עַמּוּד: יָשָׁר מֵעַל הַמֶּלֶךְ וּמִתַּחְתָּיו, עַד הַקָּצֶה.';
 /* #1742 the board itself: a row goes side to side, a column up and down (tap every square of the king's row / column) */
 function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6));b[s]='K';
   const tgt=new Set([...Array(8).keys()].map(j=>col?at(s&7,j):at(j,s>>3)).filter(x=>x!==s));
@@ -12297,16 +12513,21 @@ function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.fl
   const el=boardEl(t=>{if(lock||t===s||got.has(t))return;if(tgt.has(t)){got.add(t);sfx.pop(2);paint(el,b,{sel:s,good:got});
     if(got.size===tgt.size){lock=true;msg.textContent=col?'מְצֻיָּן! זֶה עַמּוּד!':'מְצֻיָּן! זוֹ שׁוּרָה!';sfx.ok(errs);done(Math.max(errs>3?2:errs>1?1:0,helped(hb)),el);}return;}miss(t);});
   paint(el,b,{sel:s});wrap.appendChild(el);
-  const hb=boardHelp(wrap,{clue:()=>col?'עַמּוּד: יָשָׁר מֵעַל הַמֶּלֶךְ וּמִתַּחְתָּיו, עַד הַקָּצֶה.':'שׁוּרָה: מִשְּׁמֹאל לַמֶּלֶךְ וּמִיָּמִין לוֹ, עַד הַקָּצֶה.',
+  const hb=boardHelp(wrap,{clue:()=>col?COL_CLUE:ROW_CLUE,
     answer:()=>{end();return col?'הִנֵּה כָּל הַמִּשְׁבָּצוֹת בָּעַמּוּד שֶׁל הַמֶּלֶךְ.':'הִנֵּה כָּל הַמִּשְׁבָּצוֹת בַּשּׁוּרָה שֶׁל הַמֶּלֶךְ.';},wrong:()=>{if(!lock)miss([...Array(64).keys()].find(x=>x!==s&&!tgt.has(x)));}});
   return {el,col,sq:s,target:tgt,lit:[...tgt],get got(){return got;},solve:()=>[...tgt].forEach(t=>{if(!lock&&!got.has(t))el.querySelector(`[data-s="${t}"]`).click();})};};}
 /* light or dark: the colour of the king's square (a1 is dark) */
 const isDark=s=>((s>>3)+(s&7))%2===0;
-function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);paint(el,b);
+const COLOR_CLUE='הִסְתַּכֵּל עַל הַצֶּבַע מִסָּבִיב לַמֶּלֶךְ.';
+function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);el.classList.add('clr');paint(el,b);
   const t=choiceTask('<div class="qq">הַמֶּלֶךְ עוֹמֵד עַל מִשְׁבֶּצֶת בְּהִירָה אוֹ כֵּהָה?</div>',['בְּהִירָה','כֵּהָה'],dark?1:0,null,
-    {clue:()=>'הִסְתַּכֵּל עַל הַצֶּבַע מִסָּבִיב לַמֶּלֶךְ.',explain:`הַמִּשְׁבֶּצֶת שֶׁל הַמֶּלֶךְ ${dark?'כֵּהָה':'בְּהִירָה'}.`})(wrap,done);
+    {clue:()=>COLOR_CLUE,explain:`הַמִּשְׁבֶּצֶת שֶׁל הַמֶּלֶךְ ${dark?'כֵּהָה':'בְּהִירָה'}.`})(wrap,done);
   wrap.insertBefore(el,wrap.querySelector('.chs'));t.el=el;t.sq=s;t.dark=dark;return t;};}
-function runBoard(back){const finds=shuffle(['K','Q','R','B','N','P','k','q','r','n']).slice(0,2);   /* #59 at most 6 tasks: row, light/dark, name, 2 x find, column */
+const boardHelpVoiceList=bt=>[
+  ...[bt.clue,bt.offer].flatMap(head=>[LOOK_BOARD,COLOR_CLUE,NAME_CLUE].map(line=>head+': '+line)),
+  ...[ROW_CLUE,COL_CLUE,...BOARD_FINDS.map(findClue)].map(line=>bt.idea+': '+line)
+];
+function runBoard(back){const finds=shuffle(BOARD_FINDS).slice(0,2);   /* #59 at most 6 tasks: row, light/dark, name, 2 x find, column */
   const tasks=[lineTask(0),colorTask(),nameTask(pick(ORDER)),findTask(finds[0]),findTask(finds[1]),lineTask(1)];
   lesson('chess-board','הַלּוּחַ וְהַכֵּלִים',tasks,back,{coach:COACH.board,done:'מַכִּיר אֶת הַכֵּלִים!',again:()=>runBoard(back)});}
 
@@ -12911,7 +13132,7 @@ function lead(id){const l=id==='chess-rmate'?leadsTo(ST()):null;return l&&!fin0(
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList,speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
@@ -12969,6 +13190,8 @@ const TEXT={
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
   end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+const DEMO_NEXT='הַמְשֵׁךְ';
+T.addSay([...Object.values(TEXT),DEMO_NEXT]);
 /* ---------- tutorial positions (synthetic) ---------- */
 const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
   cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
@@ -13020,7 +13243,7 @@ function run(back,screen){
   function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
-    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    const btn=h('button','ckn',DEMO_NEXT);btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
@@ -13082,25 +13305,44 @@ const sameMove=(a,b)=>a.f===b.f&&a.t===b.t&&a.d===b.d;
 function botPick(st,dice,rr){const ts=turns(st,dice);const s=st.t;let best=ts[0],bs=-1e9;
   for(const t of ts){let sc=rr()*7;for(const m of t){if(m.hit)sc+=2;if(m.t==='off')sc+=2;sc+=m.d*.2;}if(sc>bs){bs=sc;best=t;}}
   return best;}
+/* ---------- kid text: every sentence of the pack (#6135: all of them are registered for the voice, T.addSay below) ---------- */
+const TEXT={
+  split:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',
+  splitWin:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!',
+  hit:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',
+  hitWin:'תָּפַסְתָּ אוֹתוֹ!',
+  blocked:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',
+  blockedWin:'מָצָאתָ אֶת הַדֶּרֶךְ!',
+  doubles:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',
+  doublesWin:'אַרְבַּע פְּעָמִים בְּדִיּוּק!',
+  play:'מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.',
+  again:'כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.',
+  hint:'הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.',
+  turn:'עַכְשָׁו אַתָּה!',
+  noMove:'אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.',
+  black:'הַתּוֹר שֶׁל הַשָּׁחֹר',
+  win:'נִצַּחְתָּ!',
+  lose:'מִשְׂחָק יָפֶה!'};
 /* ---------- the guided lessons: synthetic positions and rolls; goal(final position) says whether the allocation was the right one ---------- */
 const STEPS=[
   {id:'split',pos:mk({10:1,8:1},{19:2}),dice:[4,2],star:6,goal:st=>st.pts[6]===2,
-   cap:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',win:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!'},
+   cap:TEXT.split,win:TEXT.splitWin},
   {id:'hit',pos:mk({9:1,12:1},{4:1,20:2}),dice:[3,2],star:4,goal:st=>st.bar.b===1,
-   cap:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',win:'תָּפַסְתָּ אוֹתוֹ!'},
+   cap:TEXT.hit,win:TEXT.hitWin},
   {id:'blocked',pos:mk({10:1,14:1},{6:2,20:2}),dice:[4,3],star:3,goal:st=>st.pts[3]>=1,
-   cap:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',win:'מָצָאתָ אֶת הַדֶּרֶךְ!'},
+   cap:TEXT.blocked,win:TEXT.blockedWin},
   {id:'doubles',pos:mk({12:2},{19:2}),dice:[2,2],star:8,goal:st=>st.pts[8]===2,
-   cap:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',win:'אַרְבַּע פְּעָמִים בְּדִיּוּק!'}];
+   cap:TEXT.doubles,win:TEXT.doublesWin}];
 /* the first move of a winning allocation (what the hint lights) */
 function hintMove(step,from){const sp=from||step.pos;const t=turns(step.pos,step.dice).find(x=>step.goal(finalOf(step.pos,x)));return t?t[0]:null;}
-const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,hintMove,homeOf,cnt};
+const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,TEXT,hintMove,homeOf,cnt};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.BGM=Object.assign({},ENG);
 const O=window.OREN,T=window.TAL;if(!O||!T)return;
 const {h,$}=O;const sfx=O.sfx,D=O.D;
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
+T.addSay(Object.values(TEXT));
 const ST=()=>{const s=T.S();s.bg=s.bg||{n:0,w:0};return s.bg;};
 const TITLE='שֵׁשׁ-בֵּשׁ';
 /* ---------- the board: two rows of 12 points, the middle strip has the bar and "out"; the page is RTL, the board is not ---------- */
@@ -13153,11 +13395,11 @@ function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st,seq,delay)=>{if(!ui.wrap.isConnected)return;
       if(S.goal(st)){gone=true;sfx.build&&sfx.build();const g=ST();g.n=Math.max(g.n,i+1);O.persist();
         T.stay(ui.wrap,T.settleCard('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(delay)+D(700));}
-      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';
-        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(delay)+D(800));}}});}
+      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent=TEXT.again;if(tries<2)say(TEXT.again);   /* from the second wrong try the hint line is said instead */
+        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent=TEXT.hint;say(TEXT.hint);}else ui.msg.textContent=TEXT.again;},D(delay)+D(800));}}});}
   start();
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
-/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
+/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice and start from window.__bgmPos) ---------- */
 const roll=()=>{const q=window.__bgmDice;if(q&&q.length)return q.shift();return [1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)];};
 /* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -13166,15 +13408,22 @@ function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.n
   t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
   un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
   return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
-function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
-  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
+/* go on once the line t was heard: after 2.5 s and once the voice is done with it, 6 s at most; nothing if the kid left the screen */
+function heard(el,t,f){const t0=Date.now(),go=()=>{const ms=Date.now()-t0,it=window.__sq&&window.__sq.cur;if(ms>=D(6000)||!it||it.t!==T.spk(t))f();else T.stay(el,go,Math.min(100,D(6000)-ms));};T.stay(el,go,D(2500));}
+function play(back){const cap=TEXT.play;
+  const ui=screen(back,cap);say(cap);let st=window.__bgmPos||SHORT,C=null,kid=false,over=false,kmv=0,first=true;
   const alive=()=>ui.wrap.isConnected&&!over;
   function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
-    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.settleCard('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!'),D(delay)+D(700));}
-  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
-    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
-  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
+    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),TEXT.win):T.settleCard('bg-play',5,1,1,back,()=>play(back),TEXT.lose),D(delay)+D(700));}
+  function kidTurn(){if(!alive())return;const dice=roll();
+    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;kmv++;
+      if(!seq.length){ui.msg.textContent=TEXT.noMove;say(TEXT.noMove);st=endTurn(s2);return heard(ui.wrap,TEXT.noMove,botTurn);}
+      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});
+    const canMove=C.cands[0].length>0;
+    ui.msg.textContent=canMove?TEXT.turn:'';
+    if(canMove&&!first)say(TEXT.turn);   /* the first turn: the game's opening sentence is being read */
+    first=false;}
+  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.black;ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
       const w=won(s2);st=endTurn(s2);if(w)return finish(w);T.stay(ui.wrap,kidTurn,D(500));};
@@ -13265,6 +13514,7 @@ const TEXT={
   draw:'תֵּיקוּ! הַלּוּחַ מָלֵא. שִׂחַקְתֶּם יָפֶה!',
   sunWins:'הַשֶּׁמֶשׁ נִצְּחָה! כָּל הַכָּבוֹד!',
   moonWins:'הַיָּרֵחַ נִצֵּחַ! כָּל הַכָּבוֹד!'};
+T.addSay(Object.values(TEXT));
 /* ---------- art (original): the sun has rays, the moon is a crescent; the board is a blue frame with round holes ---------- */
 const piece=t=>t==='s'
   ?`<svg class="fp s" viewBox="0 0 100 100" aria-hidden="true"><g stroke="#e08a00" stroke-width="7" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>`<line x1="50" y1="12" x2="50" y2="20" transform="rotate(${a} 50 50)"/>`).join('')}</g><circle cx="50" cy="50" r="30" fill="#ffc83d" stroke="#e08a00" stroke-width="5"/><circle cx="41" cy="44" r="4" fill="#7a4a00"/><circle cx="59" cy="44" r="4" fill="#7a4a00"/><path d="M38 58 Q50 69 62 58" fill="none" stroke="#7a4a00" stroke-width="4" stroke-linecap="round"/></svg>`
@@ -13997,6 +14247,8 @@ const SCI=[
 const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: פיזיקה (כוח משיכה, מגנטים, צף ושוקע, אור וצל, מנוף, מדרון)'],
  ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
  ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
+const SCI_CLUE='תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat(SCI_CLUE);
 /* one play = one lesson: predict → see → why (→ a home experiment with a parent) */
 function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false,X=ls;/* X: the lesson now played; #2388 a lesson with `again` is played a second time with ONE changed variable */
   O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
@@ -14005,7 +14257,7 @@ function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};c
     const card=h('div','prq tqc e2pred',`<div class="e2art sm">${X.art}</div>${X.chg?`<div class="e2change hintbox">${X.chg}</div>`:''}<div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${X.q}</div>`);const chs=h('div','chs');
     opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===X.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
-    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===X.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:X.why,reveal:()=>{},first:()=>true});
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===X.a),clue:SCI_CLUE,explain:X.why,reveal:()=>{},first:()=>true});
     setStep(()=>{const b=[...chs.children].find(x=>x.textContent===X.a);if(b)b.click();});};
   const see=()=>{bar(1);O.sayNow=spk(X.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${X.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
     let fin=false,cur=null;const live=()=>card.isConnected;
@@ -16534,6 +16786,7 @@ window.ARR={says,gen,stages,arrayH,shareH,LEVELS};
    (no limit, only the first check is marked). Three fractions = one mission (a mission of the thinking tower). Skill 'a:fraction-forms', levels 1-5. No timer.
      FR.gen(l,rand)       three tasks {n,d,n2,d2,form} of level l (rand(min,max) injectable: synthetic tests); n2/d2 is what he colours
      FR.picture(form,n,d) the html of one picture; forms: 'circle' | 'bar' | 'line'
+     FR.EQ                the list of equivalence pairs [n,d,n2,d2]
      FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
@@ -16546,7 +16799,9 @@ const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צ
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
 const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
 const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
+/* #6145 the same two lines when the picture below has fewer parts (two quarters as one half) */
+const HCF='הַחֲלָקִים לְמַטָּה גְּדוֹלִים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNF='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ פָּחוֹת חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE,HCF,HNF]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
 const nameOf=(n,d)=>NAME[n+'/'+d]||'';
@@ -16579,7 +16834,7 @@ function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill
   return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
 const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
 const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
-const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,HCF,HNF,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
@@ -16587,6 +16842,13 @@ function run(back){const LN=window.LEARN;let lv=1;
   const wrap=h('div','fr');s.appendChild(wrap);
   wrap.innerHTML=`<div class="frq"></div><div class="frref"></div><div class="frmine"></div><button class="bigbtn frsw"></button><div class="frsay"></div><div class="frstep"><button class="bigbtn frminus" aria-label="-">−</button><b class="frnum ltr">0</b><button class="bigbtn frplus" aria-label="+">+</button></div><button class="bigbtn frcheck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.frq'),ref=q('.frref'),mine=q('.frmine'),sw=q('.frsw'),say=q('.frsay'),num=q('.frnum'),chk=q('.frcheck');
+  if(lv>=4){
+    // Keep room below the two pictures for Check and the friend's help bubble.
+    wrap.classList.add('fr-equivalence');
+    const header=h('div','frhead');
+    wrap.prepend(header);
+    header.append(qq,sw);
+  }
   const cur=()=>tasks[i],eq=()=>cur().d!==cur().d2||cur().n!==cur().n2&&lv>=4;
   const paint=()=>{const c=cur();mine.innerHTML=picture(form,val,c.d2);ref.innerHTML=eq()?picture(form,c.n,c.d):'';ref.style.display=eq()?'':'none';
     sw.textContent=NAMEF[form];num.textContent=val;};
@@ -16598,7 +16860,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const fewer=()=>cur().d2<cur().d;
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?fewer()?HCF:HCE:HC,narrow:()=>eq()?fewer()?HNF:HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
@@ -16660,7 +16923,7 @@ const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span
 addAct('think',actB);
 T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
 window.FB={says:fsays,gen:genB,units,WHOLE};
-window.FR={says,gen,picture,LEVELS,FORMS};
+window.FR={says,gen,picture,LEVELS,FORMS,EQ};
 })();
 
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
@@ -16696,10 +16959,11 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event log */
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
-/* ---------- speech: numbers and signs as words (voice only) ---------- */
+/* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
-     .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
+  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
@@ -17192,10 +17456,14 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
-  function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
+  /* #6208 the solved example is taller than the room above the keypad: the keypad is away while it is open (learn.css .sim), its button brings the keypad back */
+  const aside=()=>{const pad=document.querySelector('#sPlay:not([hidden]) #pad:not([hidden])');if(!pad||!pad.parentNode.contains(w))return;
+    box.appendChild(btn('bigbtn hq-go','<span>עַכְשָׁו תּוֹרִי!</span>',()=>{box.hidden=true;w.classList.remove('sim');try{O().hush&&O().hush();}catch(e){}}));
+    w.classList.add('sim');box.scrollIntoView({block:'nearest'});};
+  function tap(auto){if(n>=S||!w.isConnected)return;n++;w.classList.remove('sim');track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
     if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;hint(t);}
     else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;hint(t);}
-    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
+    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);aside();}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
   const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
   w._help=api;return api;}
@@ -17326,7 +17594,6 @@ const G={T:{
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
  'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד רֶוַח וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','place-blocks':'לְחַבֵּר וּלְחַסֵּר עִם מוֹטוֹת וְקֻבִּיּוֹת','array-share':'לְסַדֵּר שׁוּרוֹת וּלְחַלֵּק בְּשָׁוֶה','fraction-bridge':'לִבְנוֹת גֶּשֶׁר מִשְּׁבָרִים','fraction-forms':'לִרְאוֹת שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
- 'games-hub':'לְבַחֵר מִשְׂחָק שֶׁל חֲשִׁיבָה וְלִשְׂחֹק בּוֹ',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
@@ -17413,13 +17680,14 @@ const now=()=>mark(cur?cur.id:null);
 DL.beat=()=>{const par=document.querySelector('#sPar');if(par&&!par.hidden)return;mark(cur&&!cur.end?cur.id:null);};
 const lvOf=id=>{const k=((O.save.lrn||{}).k||{})['a:'+id];return k&&k.n?k.l|0:0;};
 function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q',0,cur.id===id?'same':'next');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id),att:O.evAttClaim?O.evAttClaim(id,null):''};/* #4245 the line keeps its own attempt from its begin */now();O.emit('dlBegin',id);}
-function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);evEnd(c.id,o,c.t,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
-  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;{const sc=Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000);/* #1528 not the time the tab was hidden */if(sc>=30)x.sc=Math.min(sc,7200);}/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
+function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);
+  const sc=Math.min(7200,Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000));/* #1528 not the time the tab was hidden; #6115 the end event and the line say the same seconds */evEnd(c.id,o,sc,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
+  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;if(sc>=30)x.sc=sc;/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
   add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();if(q&&why!=='next'&&why!=='same')O.emit('dlLeft',c.id,why||'screen');}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
 /* #1077 why = how it ended: done · skip · back (the ‹ button) · next (another began) · hub (the city doors) · screen (any other screen) */
-function evEnd(id,o,t,sc,why,att){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track){const a=att||(O.evAttOf?O.evAttOf(id):'');/* #4064 the attempt of THIS mission, also when the next one already started */O.track(k,Object.assign({m:id,sec:Math.round((Date.now()-t)/1000)},sc!=null?{sc}:{},why?{why}:{},a?{att:a}:{}));}}
+function evEnd(id,o,sec,sc,why,att){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track){const a=att||(O.evAttOf?O.evAttOf(id):'');/* #4064 the attempt of THIS mission, also when the next one already started */O.track(k,Object.assign({m:id,sec},sc!=null?{sc}:{},why?{why}:{},a?{att:a}:{}));}}
 function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
@@ -17431,7 +17699,7 @@ DL.start=id=>{if(O.isParentPlay)return false;const c=cur;if(c&&!c.end&&c.id===id
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
 function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q',0,'next');
-  const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?t-x.sec*1000:t,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
+  const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?Math.round(x.sec):0,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
 O.on('tlDone',(id,st,x)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0),x));
 O.on('levelDone',(lv,st)=>{if(lv&&lv.id)done('lv:'+lv.id,st);});
 O.on('tq',(id,ok)=>{if(cur&&!cur.end){cur.n++;if(ok)cur.ok++;now();}});
@@ -17836,21 +18104,21 @@ const WD=['יוֹם רִאשׁוֹן','יוֹם שֵׁנִי','יוֹם שְׁל
 const ago=n=>{const x=new Date();x.setDate(x.getDate()-n);return dstr(x);};
 function dayHead(d){if(d===ago(0))return ['☀️','הַיּוֹם'];if(d===ago(1))return ['🌙','אֶתְמוֹל'];return ['📅',WD[new Date(d+'T12:00').getDay()]];}
 /* what a log id opens; null when it is gone or turned off */
-function target(id){
+function target(id,pool){
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));const off=(T.S().set.offW||{});if(!lv||off[lv.w.id])return null;
     return {ic:lv.w.icon(),n:lv.u.name,c:lv.w.color,run:()=>O.startLevel(lv)};}
-  const a=T.ACT[id];if(!a||!T.dailyPool().includes(id))return null;return {ic:a.icon(),n:a.name,c:a.b.color,run:()=>a.run(O.showMap)};}
-/* [[day, [ids newest first]], ...] newest day first */
-function list(){const log=O.save.alog||{};return Object.keys(log).sort().reverse().map(d=>{const e=(log[d]||{}).e||[];const seen=new Set(),ids=[];
-    e.map((x,i)=>[x,i]).filter(([x])=>x&&x[6]!=='s').sort((p,q)=>(q[0][0]-p[0][0])||(q[1]-p[1])).forEach(([x])=>{const id=x[1];if(seen.has(id)||!target(id))return;seen.add(id);ids.push(id);});
+  const a=T.ACT[id];if(!a||!pool.includes(id))return null;return {ic:a.icon(),n:a.name,c:a.b.color,run:()=>a.run(O.showMap)};}
+/* [[day, [ids newest first]], ...] newest day first; not a path step he did not reach ('s') or the parent skipped ('p', #6115) */
+function list(pool=T.dailyPool()){const log=O.save.alog||{};return Object.keys(log).sort().reverse().map(d=>{const e=(log[d]||{}).e||[];const seen=new Set(),ids=[];
+    e.map((x,i)=>[x,i]).filter(([x])=>x&&x[6]!=='s'&&x[6]!=='p').sort((p,q)=>(q[0][0]-p[0][0])||(q[1]-p[1])).forEach(([x])=>{const id=x[1];if(seen.has(id)||!target(id,pool))return;seen.add(id);ids.push(id);});
     return [d,ids];}).filter(([,ids])=>ids.length);}
-A.list=list;
+A.list=()=>list();
 A.button=s=>{if(!list().length)return;const b=h('button','againbtn','<span class="agic">🔁</span><b>עוֹד פַּעַם</b>');b.onclick=()=>{O.sfx.pop(2);open();};
   (s.querySelector('.dpick')||s.appendChild(h('div','dpick'))).appendChild(b);};
 function open(){O.setScreen('sTal','meadow',O.showMap);O.hud('');O.sayNow='';const s=$('#sTal');s.innerHTML='';
-  s.appendChild(h('div','whead','<span class="gd">🔁</span><h1>עוֹד פַּעַם</h1>'));const box=h('div','again');
-  list().forEach(([d,ids])=>{const [pic,t]=dayHead(d);const day=h('div','agday',`<div class="aghead"><span class="agpic">${pic}</span><b class="agt">${t}</b></div>`);const g=h('div','dall');
-    ids.forEach(id=>{const x=target(id);const b=h('button','dcard agtile',`<span class="dic">${x.ic}</span><b>${x.n}</b>`);b.dataset.id=id;b.style.setProperty('--dc',x.c);b.onclick=()=>{O.sfx.pop(3);x.run();};g.appendChild(b);});
+  s.appendChild(h('div','whead','<span class="gd">🔁</span><h1>עוֹד פַּעַם</h1>'));const box=h('div','again'),pool=T.dailyPool();/* #6115 once per screen, not once per line */
+  list(pool).forEach(([d,ids])=>{const [pic,t]=dayHead(d);const day=h('div','agday',`<div class="aghead"><span class="agpic">${pic}</span><b class="agt">${t}</b></div>`);const g=h('div','dall');
+    ids.forEach(id=>{const x=target(id,pool);const b=h('button','dcard agtile',`<span class="dic">${x.ic}</span><b>${x.n}</b>`);b.dataset.id=id;b.style.setProperty('--dc',x.c);b.onclick=()=>{O.sfx.pop(3);x.run();};g.appendChild(b);});
     day.appendChild(g);box.appendChild(day);});
   s.appendChild(box);}
 A.open=open;

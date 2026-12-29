@@ -22,6 +22,7 @@ import json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent / "runner"))
 import testguard
+import job_reason
 
 SITE = os.environ.get("OREN_SITE", "https://oren-game.pages.dev")
 HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
@@ -82,6 +83,15 @@ def read_token():
     return ""
 
 
+def day_read_key():
+    """Prefer LOG_READ_KEY, then fall back to the private parent key file."""
+    key = read_token()
+    parent_key = HOME / "diag.key"
+    if not key and parent_key.is_file():
+        return parent_key.read_text(encoding="utf-8").strip()
+    return key
+
+
 def day_range(day):
     """'YYYY-MM-DD' -> (from_ms, to_ms) of that local day (DST-safe)."""
     t = time.strptime(day, "%Y-%m-%d")
@@ -112,7 +122,7 @@ def starter(by=None):
 
 
 def http_get(key, who="playlog", by=None):
-    ua = f"game-{who}/{'pc' if key else 'cloud'}/{starter(by)}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
+    ua = f"game-{who}/{'pc' if key and key != os.environ.get('LOG_READ_KEY', '').strip() else 'cloud'}/{starter(by)}"   # (#5260) a key from the environment is a cloud session's (#715). #5391 the server counts raw log reads per caller: which script, with a key saved on the machine (pc) or not (cloud)
     def get(q):
         testguard.play_read()   # #5974
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
@@ -365,19 +375,18 @@ def main(argv, get=None):
     try: day_range(day)
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
     if get is None:
-        key, kf = read_token(), HOME / "diag.key"
-        if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
+        key = day_read_key()
         get = http_get(key, by=by)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
     else: key = "x"
     try: p, merged, n_new, n_old, whole = fetch_day(get, day)
     except testguard.PlayReadBlocked as e:
-        print(e)
+        print(e); job_reason.say("read failed")   # #6441
         return 1
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         if getattr(e, "code", 0) == 401 and not key:
-            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); return 2
-        if getattr(e, "code", 0) == 429: print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
-        print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
+            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {HOME / 'diag.key'})"); job_reason.say("no key"); return 2
+        if getattr(e, "code", 0) == 429: job_reason.say("read failed"); print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
+        job_reason.say("read failed"); print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     for line in summary(merged, inc): print(line)
     if whole and n_new < n_old:
         print(f"server returned {n_new} events, local copy has {n_old}: kept the local events (merged by id)")

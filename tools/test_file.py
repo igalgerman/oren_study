@@ -279,3 +279,102 @@ rc, warn, posts = _file(_old, "log", "--dry-run"); assert rc == 0 and len(warn) 
 rc, warn, posts = _file("Daily upkeep closes protected tasks without undo", "log", "--wait"); assert rc == 2 and not posts, "the same title in the cache list is refused as before"
 os.environ.pop("HYGIENE_INTAKE_RULES")
 print("ok: #5704 similar tasks warning")
+
+# #6348: the CLI writes one text-free timing record even for a refusal.
+timings = Path(os.environ["RUNNER_RUNS"]) / "file-timing.jsonl"
+before = timings.read_text().splitlines() if timings.exists() else []
+assert _run("--body", "private filing text")[0] == 2
+after = timings.read_text().splitlines()
+assert after[:-1] == before
+row = json.loads(after[-1])
+assert row["outcome"] == "refused" and row["kind"] == "issue"
+assert row["total_s"] >= row["steps_s"]["imports"] >= 0
+assert "private filing text" not in after[-1]
+
+# A fresh cache allows no GitHub calls. A stale cache allows only the list read.
+# Record unexpected calls too, since the production gates catch network failures.
+import jobq
+from unittest.mock import patch
+import task_hygiene as TH
+
+jobq.beat()
+park_body = "Problem: the watchdog restarts lanes\nGain: speed, fewer lost runs\nMeasured: 4 failed runs in the log\n" + ACC
+recent = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
+pool = [
+    {"number": n, "title": f"An existing retro task {n}", "created_at": recent,
+     "createdAt": recent, "labels": ["creator:retro"], "state": "OPEN"}
+    for n in range(1, intake_cap.PER_CREATOR + 1)
+]
+pool.append({"number": 99, "title": "Already filed before", "labels": [], "state": "OPEN"})
+for fresh_cache in (True, False):
+    GC.CACHE.write_text(json.dumps({"ts": _t.time() - (0 if fresh_cache else 86400),
+                                   "open_complete": True, "open": pool, "closed": []}))
+    calls = []
+
+    def only_issue_list(args, **kw):
+        calls.append(args)
+        expected = ["api", f"repos/{GC.REPO}/issues?state=all&per_page=100&page=1"]
+        assert not fresh_cache and args == expected, args
+        return subprocess.CompletedProcess(args, 0, json.dumps(pool), "")
+
+    F.gh = only_issue_list
+    os.environ["HYGIENE_INTAKE_CAP"] = "on"
+    os.environ["HYGIENE_INTAKE_RULES"] = "log"
+    for case, title, body, extra, expected in (
+        ("queued", "Paint the barn door", _body, [], 0),
+        ("parked", "Stop the lanes restarting", park_body, ["--area", "factory", "--label", "P2"], 0),
+        ("listed", "Weekly indexing concern", _body, ["--creator", "retro"], 0),
+        ("refused", "Already filed before", _body, [], 2),
+    ):
+        os.environ["HYGIENE_VALUE_GATE"] = "on" if case == "parked" else "off"
+        calls.clear()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(TH, "similar", wraps=TH.similar) as similar:
+                rc = F.main(["issue", "--title", f"{title}{' live' if not fresh_cache and expected == 0 else ''}",
+                             "--body", body, *extra])
+        assert rc == expected, (case, rc, out.getvalue())
+        assert len(calls) == (0 if fresh_cache else 1), (case, calls)
+        row = json.loads(timings.read_text().splitlines()[-1])
+        assert row["outcome"] == case and row["steps_s"]["list_cache"] > 0, row
+        assert (row["steps_s"]["list_live"] > 0) == (not fresh_cache), row
+        if case in ("parked", "listed"):
+            assert out.getvalue().startswith("parked: queued j"), out.getvalue()
+        if case == "queued":
+            assert similar.call_count == 1, similar.call_args_list
+
+# A broken log destination cannot change a successful result.
+def blocked_log(path, *args, **kwargs):
+    if path == timings:
+        raise PermissionError("timing log unavailable")
+    return real_open(path, *args, **kwargs)
+
+
+real_open = Path.open
+with patch.object(Path, "open", blocked_log):
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert F.main(["comment", "--issue", "1", "--body", "test", "--dry-run"]) == 0
+print("ok: #6348 timing, one comparison and cache/live network limits")
+
+# A fuzzy match from the current list still reaches both the warning and intake.
+GC.CACHE.write_text(json.dumps({"ts": _t.time(), "open_complete": True, "open": [],
+                               "closed": [{"number": 98, "title": "Cloud backups skip the final checkpoint"}]}))
+os.environ["HYGIENE_INTAKE_RULES"] = "on"
+calls.clear()
+with patch.object(TH, "similar", wraps=TH.similar) as similar:
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        rc = F.main(["issue", "--title", "Cloud backups skip the final checkpoints. ", "--body", _body])
+assert rc == 2 and not calls and similar.call_count == 1
+assert "#98 (closed)" in err.getvalue() and "near-same as closed #98" in err.getvalue(), err.getvalue()
+
+# Failed GitHub writes and help have their own outcomes.
+with patch.object(F, "gh", return_value=subprocess.CompletedProcess([], 2, "", "")):
+    assert F.main(["comment", "--issue", "1", "--body", "fixture", "--wait"]) == 2
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "failed"
+with contextlib.redirect_stdout(io.StringIO()):
+    try:
+        F.main(["--help"])
+    except SystemExit as exc:
+        assert exc.code == 0
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "help"

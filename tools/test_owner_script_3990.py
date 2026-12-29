@@ -93,7 +93,8 @@ ns["stop_tts"]({"data": base64.b64encode(json.dumps({"costAmount": 3, "budgetAmo
 assert posts[1][0].endswith(f"/services/{S.API}:disable"), "the service name never comes from the message"
 assert len(re.findall(r"googleapis\.com/v1/projects/%s/services/%s", S.FUNCTION_SRC)) == 1 and S.FUNCTION_SRC.count(":disable") == 1
 # held: registry blocked + owner-only money + note; every mode refuses (exit 1), unknown flags still exit 2 through argparse
-reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"]}["3990"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {e["id"]: e for e in _load_registry(HERE / "owner_scripts" / "registry")}["3990"]
 assert reg["file"] == SCRIPT.name and reg["status"] == "blocked" and reg["kind"] == "owner-only" and reg["reason"] == "money" and reg["note"], reg
 for fl in ([], ["--check"], ["--undo"]):
     r = subprocess.run([sys.executable, "-B", str(SCRIPT), *fl], cwd=ROOT, capture_output=True, text=True); assert r.returncode == 1 and "held" in r.stdout.lower(), (fl, r.stdout, r.stderr)

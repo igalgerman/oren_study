@@ -52,7 +52,7 @@ for lv_, x in [((27, 1, 17), gv(lanes=17)), ((5, 0, 17), gv(lanes=17)), ((27, 0,
 assert U.fresh_read(T - 100, T) and not U.fresh_read(T - 130, T)
 print("test_use_it: ok")
 
-# wiring: a dry governor_pass with 5% of the week left, 60 min to the reset, 27 ready, the pace brake on -> the queue never raises the count (#3751)
+# wiring: a dry governor_pass with 5% of the week left, 60 min to the reset, 27 ready, an owner limit of 2 -> the queue never raises the count (#3751)
 sys.argv.append("--dry-run")
 import runner as R, ghcache, json, time
 from datetime import datetime, timezone
@@ -60,13 +60,10 @@ def iso(t): return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H
 now = time.time()
 R.RUNS.mkdir(exist_ok=True)
 (R.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 95.0, "at": iso(now - 30), "week_reset": iso(now + 3600)}))
-R.CFG["governor_ceiling"] = 17
-_pace = R.pace_step
-R.pace_step = lambda gv, now: {**gv, "lanes": 0, "pace_brake": True, "why": "pace brake"}
+(R.RUNS / "override.json").write_text(json.dumps(R.override_make("2", now - 1)))
 g = R.governor_pass(0, now=now, ready=27, models={})
-assert g["lanes"] < 17 and g.get("rule") != "use it or lose it", g
+assert g["lanes"] == 2 and g["formula_lanes"] > 2, g
 assert not hasattr(R, "use_it_step")
-R.pace_step = _pace
 # the owner login is NOT global: ghauth does not know the window, only the launch read (ghcache.use_it_read) may use it, and the #911 guard still holds
 import ghauth
 assert not hasattr(ghauth, "use_it_owner")

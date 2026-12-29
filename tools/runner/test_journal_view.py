@@ -86,7 +86,12 @@ assert JV.build(TMP, NOW, model(), NOW, {"retro_hour": 0})["forecast"]["windows"
 s = JV.build(TMP, NOW, model(), None, {})
 assert s["forecast"]["state"] == "unknown", "a model with no build time is unknown"
 s = JV.build(TMP, NOW, model(), NOW - 7200, {})
-assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
+assert s["forecast"]["state"] == "stale", "a model built over 90 min ago is stale (the ETA is shown with its age, flagged)"
+# #5696 the model is built once an hour: 'stale' starts later than that, else every forecast would be stale for half of each hour
+aged = lambda m: JV.build(TMP, NOW, model(), NOW - m * 60, {})["forecast"]["state"]
+assert (aged(70), aged(100)) == ("ok", "stale"), (aged(70), aged(100))
+import console_now as CN
+assert JV.FORECAST_STALE_S == 90 * 60 > CN.BUILD_EVERY_S
 
 # ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
 w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]
@@ -222,7 +227,7 @@ assert JV.snapshot_tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False a
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
-assert body.index("console_now_tick()") < body.index("journal_view_tick()"), "the view tick runs after console_now (it reads that tick's model)"
+assert 0 <= body.find("console_now_tick),") < body.find("journal_view_tick)"), "the view tick runs after console_now (it reads that tick's model)"
 
 # ---- #2895: 90 days of history in the store; the console still gets a small row, with no events in it (#4264: the diary has them)
 reset()

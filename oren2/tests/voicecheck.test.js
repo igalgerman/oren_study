@@ -32,7 +32,8 @@ global.Date = class extends RealDate {
   constructor(...args) { super(...(args.length ? args : [now])); }
   static now() { now += 10; return now; }
 };
-global.setTimeout = cb => { cb(); };
+global.setTimeout = (cb, ms) => { now += ms; cb(); };
+let staged = false;
 global.fetch = async (url, opts) => {
   const route = new URL(url).pathname;
   const body = opts.body && JSON.parse(opts.body);
@@ -40,8 +41,17 @@ global.fetch = async (url, opts) => {
   const json = (obj, status = 200) => Response.json(obj, { status });
   if (route === '/api/tts/fix') return json(body ? { ok: true, changed: Object.keys(body.words).length > 0 } : {});
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
+  if (route === '/api/tts/candidate' && process.env.FIXTURE_WAITING && new URL(url).searchParams.get('t') === 'a blue cat' && !staged) return json({}, 404);
+  if (route === '/api/tts/candidate') return new URL(url).searchParams.get('v').startsWith('en-')
+    ? new Response(null, { headers: { 'x-voice-candidate': 'english-candidate' } })
+    : json({}, 404);
+  if (route === '/api/tts/verify' && process.env.FIXTURE_WAITING && body.t === 'a blue cat' && !body.candidate) {
+    staged = true; return json({why:'audio 409'}, 409);
+  }
   if (route === '/api/tts/verify') return json({ res: { heard: body.t } });
-  if (route === '/api/tts/nikud') return json({}, 400);
+  if (route === '/api/tts/nikud') return process.env.FIXTURE_NIKUD_BUSY
+    ? json({ status: 503 }, 503)
+    : json({}, 400);
   return json({ ok: true });
 };
 `);
@@ -60,6 +70,7 @@ global.fetch = async (url, opts) => {
     });
     assert.equal(run.status, 0, run.stderr || run.stdout || String(run.error));
     return {
+      log: fs.readFileSync(path.join(cache, 'log.txt'), 'utf8'),
       output: fs.existsSync(summary) ? fs.readFileSync(summary, 'utf8') : '', state: JSON.parse(fs.readFileSync(state, 'utf8')),
       calls: fs.readFileSync(requests, 'utf8').trim().split('\n').map(line => JSON.parse(line)),
     };
@@ -90,7 +101,14 @@ const cases = {
     // Compare the write count with the same sweep without the English clip.
     const withoutEnglish = fixture(clips)('2026-12-01', { choices: { votes: { שלום: 'שאלום' } } });
     assert.equal(result.state.writes, withoutEnglish.state.writes);
-    assert.ok(result.calls.some(x => x.route === '/api/tts/verify' && x.body.v === english.v));
+    assert.ok(result.calls.some(x => x.route === '/api/tts/verify' && x.body.v === english.v && x.body.candidate === 'english-candidate'));
+    assert.ok(result.calls.some(x => x.route === '/api/tts/publish' && x.body.candidate === 'english-candidate' && x.body.verdict === 'pass'));
+  },
+  waiting() {
+    const result = fixture([english])('2026-12-01', { env: { FIXTURE_WAITING: '1' } });
+    const checked = result.calls.filter(x => x.route === '/api/tts/verify').map(x => [x.body.t, x.body.candidate]);
+    assert.deepEqual(checked, [['a blue cat', undefined], ['a blue cat', 'english-candidate']]);
+    assert.ok(result.calls.some(x => x.route === '/api/tts/publish' && x.body.t === 'a blue cat'));
   },
   nikud() {
     const run = fixture(['שלום חבר']);
@@ -108,7 +126,7 @@ const cases = {
     })('2026-12-01');
     assert.match(old.output, /0 checked · 1 to check/);
     assert.ok(old.calls.some(x => x.route === '/api/tts/nikud'));
-    assert.deepEqual(old.calls.filter(x => x.route === '/api/tts/review').at(-1).body, []);
+    assert.deepEqual(old.calls.filter(x => x.route === '/api/tts/review').at(-1).body.filter(row => row.t), []);
   },
   stop() {
     const full = fixture([])('2026-12-01');
@@ -120,6 +138,16 @@ const cases = {
     const reserve = fixture([english])('2026-12-01', { env: { DAILY: '5' } });
     assert.match(reserve.output, /reserve kept: 5 calls per model/);
     assert.doesNotMatch(reserve.output, /sweep complete/);
+  },
+  retryDeadline() {
+    const result = fixture(['שלום חבר'])('2026-12-01', {
+      env: { MAX_MIN: '1', FIXTURE_NIKUD_BUSY: '1' },
+    });
+    assert.match(result.output, /sweep stopped: time box of 1 min used up/);
+    assert.match(result.log, /^20:01:00 sweep stopped:/m);
+    const attempts = result.calls.filter(x => x.route === '/api/tts/nikud');
+    assert.equal(attempts.length, 3);
+    assert.match(result.output, /0 checked · 1 to check/);
   },
 };
 

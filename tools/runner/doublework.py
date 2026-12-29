@@ -16,7 +16,7 @@ def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
     return ""
 
 LIVE_MIN = 20   # #2751: a cloud session with no comment for this long is stale (never hold an issue for hours)
-REFUSED = "Runner: cloud start refused"
+REFUSED = ("Runner: cloud start refused", "Runner: cloud start network error")
 
 CANARY = "Canary run"   # #3523: the canary's own trigger comment is not a sign of life of a worker
 

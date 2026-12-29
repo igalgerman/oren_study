@@ -15,7 +15,8 @@ State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order, review_cut, severity
+from runner_pause import TRANSIENT_RE
 from claude_path import claude
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -76,7 +77,9 @@ def parse_start(out):
     if "Created cloud session" in out and m:
         return {"ok": True, "session": m[1], "url": m[0], "error": ""}
     lines = [l.strip() for l in out.splitlines() if l.strip()]
-    err = next((l for l in lines if "rror" in l or "fail" in l), lines[-1] if lines else "no output")
+    err = next((line for line in lines if TRANSIENT_RE.search(line)), None)
+    if err is None:
+        err = next((line for line in lines if "rror" in line or "fail" in line), lines[-1] if lines else "no output")
     return {"ok": False, "session": "", "url": "", "error": err}
 
 PERMISSION_MODE = "bypassPermissions"
@@ -137,6 +140,10 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
+# #6467: in every cloud prompt whose run changes files: a script written and run by the shell is judged whole by guard #800 and refused.
+EDIT_TOOLS = ("Change and create files with the Edit and Write tools, never with a script or heredoc you write and send through the shell; "
+              "if the guard refuses a command, stop and report, and try no other way. ")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
@@ -182,6 +189,14 @@ def cap_prompt(task, limit):
         size = len(task.encode("utf-8", "replace"))
         if size <= MAX_ARG_BYTES: return task
         limit = len(task) * MAX_ARG_BYTES // size                  # #5686: Hebrew and symbols are 2-3 bytes a char: cap by bytes too
+    if (i := task.rfind(review_cut.ONE_CONTEXT_MARK)) >= 0 and (j := task.find(review_cut.ONE_CONTEXT_END, i)) >= 0:      # #5615: the block (the last one: a delta may quote it) and the severity rubric stay whole
+        j += len(review_cut.ONE_CONTEXT_END)
+        rest, rubric = task[:i] + task[j:], severity.RUBRIC_TEXT
+        keep = "\n" + (rubric + "\n" if rubric in rest else "") + task[i:j]
+        if limit - len(keep) >= MIN_TASK_CHARS:
+            out = cap_prompt(rest.replace(rubric, "").replace(review_cut.ONE_CONTEXT_MARK, "ONE CONTEXT"), limit - len(keep)) + keep
+            size = len(out.encode("utf-8", "replace"))
+            return out if size <= MAX_ARG_BYTES else cap_prompt(task, limit * MAX_ARG_BYTES // size * 9 // 10)
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0
@@ -205,7 +220,7 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
     waited = 0
     while True:
         res = parse_start(run([TA.CMD, "read", name, "--lines", "200"])[1])
-        if res["ok"] or re.search("rror|fail", res["error"]): return res
+        if res["ok"] or TRANSIENT_RE.search(res["error"]) or re.search("rror|fail", res["error"]): return res
         if waited >= (START_WAIT_S if wait_s is None else wait_s): return {**res, "pending": True}
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
@@ -213,38 +228,24 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused because of that flag is tried once more without it (logged); other errors are not retried (#1453)."""
+    base = starts.count(n) if starts.issue_of(n) else 0
     s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
-    if not s["ok"]: return s
+    if not s["ok"]:
+        if not s.get("limit") and TRANSIENT_RE.search(s["error"]):
+            starts.refund(n, base, why="cloud network error")
+        return s
     name = s["name"]
     run([TA.CMD, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
     if not res["ok"]:
         starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
+        if TRANSIENT_RE.search(res["error"]):
+            starts.refund(n, base, why="cloud network error")
+            return res
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
     return res
-
-def stop(session):
-    """Archive the cloud session using the subscription login before starting a replacement."""
-    if os.environ.get("OREN_TEST") or not re.fullmatch(r"session_\w+", session or ""):
-        return False
-    from urllib.request import Request, urlopen
-
-    credentials = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / ".credentials.json"
-    try:
-        token = json.loads(credentials.read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"]
-        if not token:
-            return False
-        request = Request(f"https://api.anthropic.com/v1/sessions/{session}/archive", method="POST", headers={
-            "Authorization": f"Bearer {token}",
-            "anthropic-version": "2023-06-01",
-            "anthropic-beta": "ccr-byoc-2025-07-29",
-        })
-        with urlopen(request, timeout=30) as response:
-            return 200 <= response.status < 300
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
 
 def send(session, text, run=sh, n=None):
     """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
@@ -497,7 +498,7 @@ def step_cancelled():
     return c is not None and c.is_set()
 
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
-_sleep = time.sleep
+_sleep = testguard.retry_sleep                      # #5547: real time, none under a test
 
 def retry_in(e, default=RETRY_GAP, cap=60):
     """#2185: the seconds a refused read says to wait (the guard's 'retry in N s'), bounded; default RETRY_GAP when the text names none."""
@@ -638,26 +639,37 @@ def answer_after_question(comments, n=None):
         if a and (want is None or a[0] == want): out.append(a[1])                       # from the shared account (orchestrator, bots, sessions) is no answer
     return "\n".join(out)
 
-VERDICT = re.compile(r"^\s*VERDICT:.*", re.M)
+VERDICT = re.compile(r"^\s*(?:[*_`#]+[ \t]*)?VERDICT:.*", re.M)
+
+def _plain(line):
+    """#6384: a bold or marked verdict line -> the plain `VERDICT: ...` line every reader knows."""
+    line = line.strip(); tail = line.split("VERDICT:", 1)[1].strip()
+    return line if line.startswith("VERDICT:") and not tail.startswith(("*", "_", "`")) else "VERDICT: " + tail.strip("*_` ")
 
 def verdict_from(comments):
     """#134: (last VERDICT line on its own line, that comment's body) from PR comments; ('', '') when none yet."""
     for body in reversed(comments):
         hits = VERDICT.findall(body or "")
         if hits:
-            try: import severity; return severity.normalize_verdict(hits[-1].strip(), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
-            except Exception: return hits[-1].strip(), body
+            try: import severity; return severity.normalize_verdict(_plain(hits[-1]), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
+            except Exception: return _plain(hits[-1]), body
     return "", ""
 
 def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
     rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")   # #792: the PR's repo
+    comments, extra = [], {}
     try:
-        comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
+        if rc != 0: raise ValueError
+        new = [c for c in json.loads(out).get("comments", []) if not since or c.get("createdAt", "") >= since]
+        mine = trust.only(new)
+        comments = [c.get("body", "") for c in mine]
+        ignored = sum(1 for c in new if c not in mine and VERDICT.search(c.get("body") or ""))      # #6384: named in the block, never read
+        if ignored: extra["untrusted"] = ignored
     except ValueError:
-        comments = []
+        extra["error"] = (out or "").strip()[:200] or f"exit {rc}"      # #6384: a failed read is not 'no verdict'
     line, body = verdict_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments, **extra}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 
 SESSION = re.compile(r"https://claude\.ai/code/session_\w+")
 STALE_MIN = int(float(CFG.get("stuck_hours", 1)) * 60)   # same threshold as the runner's stuck rule and the watchdog alarm

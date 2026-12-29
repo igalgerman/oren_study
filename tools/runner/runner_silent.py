@@ -4,7 +4,7 @@ import json, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['RED_DEAD_S', 'silent_action', 'push_silent', 'record_silence', 'silence_line', 'wait_remote', 'stop_silent_fix']
+__all__ = ['RED_DEAD_S', 'silent_action', 'push_silent', 'record_silence', 'silence_line', 'wait_remote', 'note_restart']
 
 RED_DEAD_S = 600      # #5576: a silent session on a red-main P0 is replaced after 10 min, at once (never back to the queue first)
 
@@ -42,17 +42,22 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
     #841: life() = a signature of the session's signs of life (comments, branch heads); it and the status unchanged for dead_s -> {'state': 'dead', 'minutes': n}.
     A life() that fails is no news either way (never counts as death).
     #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored.
-    #1339: warn() is called ONCE when the run is warn_s old (warn only, nothing is stopped; warn_s None = off). A failing warn is ignored."""
+    #1339: warn() is called ONCE when the run is warn_s old (warn only, nothing is stopped; warn_s None = off). A failing warn is ignored.
+    #6057: waiting_on() = is the round we wait for (the fix lock's holder) still alive? No longer -> one last status read (its RESULT may have come
+    between the two reads), then {'state': 'lock_released'}. timeout_s None = no time limit (the holder's lock limit ends the wait)."""
+    def read():
+        try: return get_status()
+        except _R().subprocess.TimeoutExpired: return {}         # #284: a gh timeout under load: just poll again
     start = clock(); sig = None; seen = start; nudged = False; warned = False
     while True:
-        try: st = get_status()
-        except _R().subprocess.TimeoutExpired: st = {}         # #284: a gh timeout under load: just poll again
+        st = read()
         if st.get("state") in ("done", "stuck", "question"):
             return st
         if ended and ended():
             return {**st, "state": "ended", "line": ""}
         if waiting_on is not None and not waiting_on():
-            return {"state": "lock_released"}
+            st = read()
+            return st if st.get("state") in ("done", "stuck", "question") else {"state": "lock_released"}
         if timeout_s is not None and clock() - start >= timeout_s:
             return {**st, "state": "timeout", "line": ""}
         if warn and warn_s and not warned and clock() - start >= warn_s:
@@ -72,8 +77,9 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
                     return {**st, "state": "dead", "line": "", "minutes": int((clock() - seen) // 60)}
         sleep(poll_s)
 
-def stop_silent_fix(n, session, minutes, clock, stop):
-    """Record the first silence even when stopping and replacing the session fails."""
+def note_restart(n, what, minutes, clock):
+    """#6057: a red main replaces a silent session at once: record this first silence and log it, before the new session starts (also when that start is refused).
+    The old session is not stopped: that needs the Claude login token, which the factory never reads or sends (owner, 29 Dec)."""
     R = _R()
     R.record_silence(n, minutes, now=clock())
-    return bool(session and (stop or R.remote.stop)(session))
+    R.log_line(f"{R.now()} #{n}: cloud {what} session silent for {minutes} min and main is red: starting one new session (the old one is not stopped)")

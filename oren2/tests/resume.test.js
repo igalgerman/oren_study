@@ -66,6 +66,14 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   await p.click('#btnBack'); await sleep(400);
   ok('back from the level: the place is forgotten', await here() === null);
 
+  // --- #6115 a skipped question is remembered over a reload: skip, reload, finish = 2 stars, not 3 ---
+  const lid = await p.evaluate(() => { const O = window.OREN, lv = O.ALLLV.find(x => x.type === 'chal'); O.save.story[lv.w.id + '-in'] = 1; delete O.save.s[lv.id]; O.persist();
+    window.__oren4.playLevel(lv, [5, 6, 7].map(a => ({ k: 'bin', l: a - 3, op: '+', r: 3, res: a, miss: 'res', ans: a }))); return lv.id; });
+  await ansMath(); await p.click('#sPlay .skipbtn'); await sleep(500); const k0 = await mathAt(); await reopen(); const k1 = await mathAt(); await ansMath();
+  const ks = await p.evaluate(id => window.OREN.stars(id), lid);
+  ok('#6115 skip, reload, finish: the level keeps the skip (2 stars)', k0 && k0.i === 2 && k1 && k1.id === lid && k1.i === 2 && ks === 2, JSON.stringify({ k0, k1, ks }));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(300);
+
   // --- quiz activity ---
   await p.evaluate(() => window.TAL.ACT['read-first'].run(window.OREN.showMap)); await sleep(500);
   const ansQ = async () => { await sleep(500); await p.evaluate(() => { const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); }); await sleep(1500); };

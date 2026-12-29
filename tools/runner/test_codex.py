@@ -181,6 +181,16 @@ def events(text="", done=True, extra=()):
     if done: ev.append({"type": "turn.completed", "usage": {}})
     return "\n".join(json.dumps(e) for e in ev)
 P = T.parse
+for why in ("stopped: tests are red", "codex exit"):
+    got = P(events(f"RESULT: FAILED {why}"), "", 0, False)
+    check((got["status"], got["kind"], got["why"]) == ("failed", "reported", why), f"worker text stays a reported failure: {got}")
+    check(T.public_line(got["status"], got["kind"]) == "RESULT: FAILED Codex reported FAILED", f"fixed public line for {why}")
+check(P("", "", 1, False)["kind"] == "exit", "a genuine early exit")
+check(T.public_line("failed", "exit") == "RESULT: FAILED Codex ended early", "a genuine early exit has a distinct public line")
+check(T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a retained folder has the early-end public line")
+check(T.public_line("failed", "stopped") == "RESULT: LIMIT plan limit", "a watch stop with no plan reading is published as the plan limit (#6272)")
+check(T.public_line("limit", "stopped") == "RESULT: LIMIT plan limit", "the watch confirmed a plan limit")
+check(P("", "Your workspace is out of credits", 1, False)["kind"] == "limit", "a genuine plan limit")
 check(P(events("SUMMARY: x\nRESULT: DONE"), "", 0, False)["status"] == "ok", "a completed turn with RESULT: DONE")
 check(P(events("I cannot write, the workspace is read-only."), "", 0, False)["status"] == "failed", "exit 0 alone is not success")
 check(P(events("RESULT: DONE", done=False), "", 0, False)["status"] == "failed", "no completed turn is not success")
@@ -240,7 +250,7 @@ os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 
 # #4669: an unreadable temp folder (tmp + 8 random characters) that is not in the manifest is skipped and named; anything else still refuses
-_scan = T._scandir
+_scan = T.B._scandir
 def closed(*names):
     def scan(path):
         if Path(path).name in names: raise PermissionError(13, "denied", str(path))
@@ -250,25 +260,25 @@ try:
     for where in ("", "sub/"):
         task, dest, m, made = fresh()
         T._put(task / f"{where}tmpm8tzk6hk" / "x.txt", b"x"); (task / "a.txt").write_text("two\n")
-        T._scandir = closed("tmpm8tzk6hk"); skipped = []
+        T.B._scandir = closed("tmpm8tzk6hk"); skipped = []
         got = T.hand_back(Sys(), task, dest, m, made, skipped)
         check("a.txt" in got and set(skipped) == {".codex-tmp", f"{where}tmpm8tzk6hk"} and (dest / "a.txt").read_text() == "two\n",
               f"an unreadable temp folder {where!r} is skipped and named: {got} {skipped}")
     task, dest, m, made = fresh()
-    T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T._scandir = closed("tmpm8tzk6hk")
+    T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T.B._scandir = closed("tmpm8tzk6hk")
     refused(lambda: T.hand_back(Sys(), task, dest, {**m, "tmpm8tzk6hk/x.txt": "0" * 64}, made), "cannot be read", "an unreadable folder holding a manifest file refuses")
     for name in ("secretfolder", "tmp123", "tmpm8tzk6hkk", "TMPm8tzk6hk!"):
         task, dest, m, made = fresh()
-        T._put(task / name / "x.txt", b"x"); T._scandir = closed(name)
+        T._put(task / name / "x.txt", b"x"); T.B._scandir = closed(name)
         refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", f"an unreadable folder named {name} refuses")
     task, dest, m, made = fresh()
-    T._scandir = _scan; (task / "a.txt").chmod(0)
+    T.B._scandir = _scan; (task / "a.txt").chmod(0)
     class Deny(Sys): pass
     orig = Path.read_bytes
     Path.read_bytes = lambda self: (_ for _ in ()).throw(PermissionError(13, "denied")) if self.name == "a.txt" and self.parent == task else orig(self)
     try: refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", "an unreadable manifest file refuses")
     finally: Path.read_bytes = orig
-finally: T._scandir = _scan
+finally: T.B._scandir = _scan
 
 # #5472: skipped folders are opaque even when they can be opened.
 task, dest, m, made = fresh()
@@ -284,14 +294,14 @@ def no_temp_scan(path):
     if Path(path).name in {".backup-snapshot", ".tmp-cache", "tmpabcd1234"}:
         raise AssertionError(f"opened a stray temporary folder: {path}")
     return _scan(path)
-T._scandir = no_temp_scan
+T.B._scandir = no_temp_scan
 try:
     skipped = []
     try: got = T.hand_back(Sys(), task, dest, m, made, skipped)
     except L.Refused as e: got = str(e)
     check(got == ["a.txt"] and not attempted and (dest / "a.txt").read_text() == "two\n", f"only the real change comes back: {got}")
     check(set(skipped) >= {".backup-snapshot", "sub/.tmp-cache", "tmpabcd1234"}, f"stray folders are named: {skipped}")
-finally: T._scandir = _scan
+finally: T.B._scandir = _scan
 
 class LinkedTemp(Sys):
     def is_link(self, p):
@@ -308,7 +318,7 @@ check(got == [tracked_temp, "sub/.codex-tmp/file.txt"] and (dest / tracked_temp)
       "a temp-like folder holding tracked files and a nested .codex-tmp are handled normally")
 
 # The factory's first delete removed the branch files, but the OS refused two temp files.
-_rmtree = T._rmtree
+_rmtree = T.B._rmtree
 def leave_temp(path, ignore_errors=False):
     remaining = Path(path)
     if remaining != task: return  # the factory still cannot delete the worker-only file after the move
@@ -316,7 +326,7 @@ def leave_temp(path, ignore_errors=False):
     T._put(task / ".codex-tmp" / "read-only.txt", b"leftover")
     (task / ".codex-tmp" / "read-only.txt").chmod(0o400)
     T._put(task / "sub/.tmp-stray" / "worker-only.txt", b"leftover")
-T._rmtree = leave_temp
+T.B._rmtree = leave_temp
 said = []
 try:
     try: T.clear_folder(task, Sys(), m, said.append)
@@ -324,7 +334,7 @@ try:
     check(not task.exists(), "a fix can hand in fresh files at the original session path")
     check(len(said) == 1 and "temp files left" in said[0], "the factory reports where any undeletable temp files went")
 finally:
-    T._rmtree = _rmtree
+    T.B._rmtree = _rmtree
     for read_only in TMP.glob(f"{task.name}-temp-*/workspace/.codex-tmp/read-only.txt"):
         read_only.chmod(0o600)
 
@@ -407,7 +417,8 @@ class Env(T.Env):
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return self._points
-    tester = ""; merge_state = "MERGEABLE"
+    tester = ""; merge_state = "MERGEABLE"; going = False
+    def ci_going(self, n, pr): return self.going
     def tester_points(self, n): return self.tester
     def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
@@ -451,6 +462,7 @@ check(any("taskkill.exe" in c[0] for c in env.system.calls), "the Codex user's p
 (num, event, f), = env.stats
 check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
       == (1, "worker_done", "codex", "some-model", "high", 12.0, 14.0, 400, 20, 100), f"usage, harness, model, effort and plan before/after: {f}")
+check(f["worker_elapsed_s"] >= 0, "successful Codex completions carry elapsed worker time")
 check(any("plan_week_before=12% plan_week_after=14%" in t for t in env.said), "the owner sees usage before and after")
 comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
 check("plan" not in comment and "%" not in comment, f"no usage figure on GitHub: {comment}")
@@ -512,11 +524,11 @@ def refuse_temp_delete(path, ignore_errors=False):
     for read_only in path.glob("workspace/.codex-tmp/read-only.txt"): read_only.chmod(0o600)
     return _rmtree(path, ignore_errors=ignore_errors)
 (first_folder / ".codex-tmp" / "read-only.txt").chmod(0o400)
-T._rmtree = refuse_temp_delete
+T.B._rmtree = refuse_temp_delete
 try:
     check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with read-only and worker-only leftovers: {env.said}")
 finally:
-    T._rmtree = _rmtree
+    T.B._rmtree = _rmtree
     read_only = first_folder / ".codex-tmp" / "read-only.txt"
     if read_only.exists(): read_only.chmod(0o600)
 fl = env.codex.lines[-1]
@@ -550,7 +562,7 @@ check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1 and " resu
 check(env.said[-1].startswith("RESULT: FAILED") and not any("could not be resumed" in t for t in env.said), f"#4158: it is reported FAILED, no fallback line: {env.said}")
 check(remote("lane/20")[1] == "third\n", "#4158: a crashed resume pushes nothing")
 # #4158: a run folder that is still there after the delete refuses the run (before the first hand-in, and before the fallback hand-in)
-_rmtree = T._rmtree
+_rmtree = T.B._rmtree
 def leaky(skip_first=0):
     calls = []
     def rm(path, ignore_errors=False):
@@ -561,17 +573,17 @@ try:
     env = with_session(Codex({"a.txt": "stale\n"}))
     old = Path(json.loads(keep)["task"]); T._put(old / "stale.txt", b"left from an earlier run")
     before = T.rounds(env, 20)
-    T._rmtree = leaky()
+    T.B._rmtree = leaky()
     check(go(env, 20, "fix", quote="") == 1 and not env.codex.lines, f"#4158: a folder that cannot be removed: no Codex start: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the refusal names the folder: {env.said[-1]}")
-    check(T.rounds(env, 20) == before + 1, f"#4158: the refusal counts as a fix round: {T.rounds(env, 20)}")
+    check(T.rounds(env, 20) == before and T.fix_mark(env, 20), f"#6272: the refusal counts no fix round, and the run is marked as pushed nothing: {T.rounds(env, 20)}")
     check(remote("lane/20")[1] == "third\n" and not (MAIN.parent / "wt-codex-20" / "stale.txt").exists(), "#4158: nothing copied or pushed")
     env = with_session(Codex({"a.txt": "stale\n"})); env.codex.no_session = True
-    T._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
+    T.B._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
     check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1, f"#4158: no new session when the folder stays: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the fallback refusal names the folder: {env.said[-1]}")
-    check(T.rounds(env, 20) == 1 and remote("lane/20")[1] == "third\n", f"#4158: a round, nothing pushed: {T.rounds(env, 20)}")
-finally: T._rmtree = _rmtree
+    check(T.rounds(env, 20) == 0 and T.fix_mark(env, 20) and remote("lane/20")[1] == "third\n", f"#6272: no round, nothing pushed: {T.rounds(env, 20)}")
+finally: T.B._rmtree = _rmtree
 # no stored session at all: a new session, no pretend resume
 env = Env(Codex({"b.txt": "x\n"}), pr=77)
 check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.stats[-1][2]["session"] == "new session", f"fix with no record: {env.said}")
@@ -621,7 +633,7 @@ check(go(env, 10) == 1 and "login could not be read" in env.said[-1] and remote(
 env = Env(Codex({"a.txt": "half\n"}, "QUESTION: eyJdummyAccessToken0123456789 ? (recommend: a)"))
 go(env, 11)
 comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
-check("eyJ" not in comment and "Codex asked a question" in comment, f"Codex's question never goes to GitHub: {comment}")
+check("eyJ" not in comment and "RESULT: FAILED question" in comment, f"Codex's question never goes to GitHub: {comment}")
 env = Env(Codex({"a.txt": "again\n"}))
 check(go(env, 5) == 0 and remote("lane/5")[1] == "again\n", f"a new run after a refused one starts clean: {env.said}")
 
@@ -809,6 +821,48 @@ try:
 finally: CP.verify_all = _old
 check(_rc == 1 and "boom" in _buf.getvalue() and "FAILED" not in _buf.getvalue(), "main refuses with the error, names no file as bad")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
+
+# ---------------------------------------------------------------- #6272: a fix round counts only when the run pushed; the public line names the kind of failure
+def fixed(env): return (T.rounds(env, 1), bool(T.fix_mark(env, 1)))
+def said(env): return next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"]).split("\n")[0]
+env = Env(Codex({"a.txt": "half\n"}, "RESULT: FAILED Zorblat at C:\\Users\\x"), pr=77)
+check(go(env, 1, "fix", quote="run it with codex") == 1 and fixed(env) == (0, True), f"a FAILED run: no round, marked: {fixed(env)} {env.said}")
+check(said(env) == "RESULT: FAILED Codex reported FAILED", f"no word of Codex's: {said(env)}")
+env = Env(Codex({"CLAUDE.md": "mine\n"}), pr=77)
+check(go(env, 1, "fix") == 1 and fixed(env) == (0, True) and said(env) == "RESULT: FAILED push check", f"a push-check refusal: no round, marked: {fixed(env)} {said(env)}")
+env = Env(Codex({"b.txt": "pushed\n"}), pr=77)
+check(go(env, 1, "fix") == 0 and fixed(env) == (1, False), f"a pushed fix adds 1 and leaves no mark: {fixed(env)} {env.said}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77, busy=True)
+check(go(env, 1, "fix") == 1 and fixed(env) == (0, False), f"a refusal before the start: no round, no mark: {fixed(env)}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77); env.going = True
+check(go(env, 1, "fix") == 1 and not env.codex.prompt and fixed(env) == (0, False) and "still going" in env.said[-1], f"CI of the failed check still going: no start: {env.said[-1]}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77); env.going, env.merge_state = True, "CONFLICTING"
+check(go(env, 1, "fix") == 0 and "conflicts with main" in env.codex.prompt, f"a conflict does not wait: {env.said}")
+for want, out, err, rc, late in (("timed out", "", "", 0, True), ("tool host missing", events("RESULT: DONE", extra=[HOSTLESS]), "", 0, False), ("Codex ended early", events(done=False), "boom", 1, False),
+                                 ("no RESULT line", events("I did it"), "", 0, False), ("Codex reported FAILED", events("RESULT: FAILED Zorblat"), "", 0, False),
+                                 ("question", events("QUESTION: Zorblat?"), "", 0, False), ("plan limit", "", "usage limit reached", 1, False)):
+    got = T.parse(out, err, rc, late); line = T.public_line(got["status"], got["kind"])
+    check(line == ("RESULT: LIMIT " if want == "plan limit" else "RESULT: FAILED ") + want, f"the public line of {want}: {line}")
+check(T.public_line("refused", "reported") == "RESULT: FAILED push check" and T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a push check; a resume whose folder stays")
+# the real reading of "still going": the failed check's own CI run, by gh's own words
+import types, runner_checks as RC, precheck, remote
+GOING = "run 7 is still in progress; logs will be available when it is complete\n"
+def factory(log, review="", test=""):
+    R = types.SimpleNamespace(precheck=precheck, remote=remote, head_fix_points=lambda pr: review, gh=lambda *a, **k: (1 if log == GOING else 0, log),
+                              read_checks=lambda pr, log=None: [{"name": "build", "bucket": "fail", "link": "https://github.com/o/r/actions/runs/7/job/1"}, {"name": "tests-tree", "bucket": "fail", "link": ""}])
+    R.ci_run_going = RC.ci_run_going
+    return types.SimpleNamespace(R=R, tester_points=lambda n: test)
+keep, sys.modules["runner"] = sys.modules.get("runner"), factory(GOING).R
+try:
+    ask = lambda *a, **k: (lambda f: (sys.modules.__setitem__("runner", f.R), T.Env.ci_going(f, 1, 77))[1])(factory(*a, **k))
+    check(ask(GOING) is True, "the failed check's run is still going")
+    check(ask("build  step  error: x\n") is False, "the log can be read: the fix starts")
+    check(ask(GOING, review="VERDICT: FIX 1. the button is red") is False, "a review FIX does not wait")
+    check(ask(GOING, review="VERDICT: FIX pre-check (no review was started): CI check failed: build") is True, "a pre-check FIX that only says CI failed does wait")
+    check(ask(GOING, test="the tester failed") is False, "a tester FAIL does not wait")
+finally:
+    if keep: sys.modules["runner"] = keep
+    else: del sys.modules["runner"]
 
 shutil.rmtree(TMP, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)

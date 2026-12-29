@@ -45,22 +45,22 @@ def session(silent):      # -> (start, get_status, starts): the first `silent` s
     def start(n, task, cwd=None, **kw): started.append(T[0]); return {"ok": True, "url": f"s{len(started)}", "session": f"s{len(started)}"}
     def status(): return {"state": "done", "line": "RESULT: DONE u", "comments": ["TOKENS: input=1 output=1 cache_read=1"]} if len(started) > silent else {"state": "running"}
     return start, status, started
-def stopped_first(start, started):
-    stopped = []
-    def stop(session):
-        assert started == [0] and T[0] == 600
-        stopped.append(session)
-        return True
+SILENCE = R.RUNS / "silence.jsonl"
+def silences(): return [json.loads(l) for l in SILENCE.read_text(encoding="utf-8").splitlines()] if SILENCE.exists() else []
+def recorded_first(start, started):
+    """#6057: the first silence is in the record and the log before the replacement starts."""
+    before, logs = len(silences()), []
+    R.log_line = logs.append
     def launch(*args):
-        if started:
-            assert stopped == ["s1"], "replacement started before the first session stopped"
+        if len(started) == 1:
+            assert [d["min"] for d in silences()[before:]] == [10], "the first silence is recorded before the replacement starts"
+            assert any("silent for 10 min" in m and "not stopped" in m for m in logs), logs
         return start(*args)
-    return launch, stop
+    return launch
 
 def worker(labels):
     T[0] = 0; start, status, started = session(1)
-    launch, stop = stopped_first(start, started)
-    try: out = R.remote_worker(2, "pack", False, launch, status, sleep, clock, labels=labels, life=lambda: "same", dead_s=2700, nudge=lambda: None, nudge_s=1800, stop=stop)
+    try: out = R.remote_worker(2, "pack", False, recorded_first(start, started), status, sleep, clock, labels=labels, life=lambda: "same", dead_s=2700, nudge=lambda: None, nudge_s=1800)
     except R.Dead as e: out = f"dead after {e.minutes}"
     return out, started
 assert worker(RED) == ("RESULT: DONE u", [0, 600]), worker(RED)                      # a new session at 10 min, in this same run
@@ -80,31 +80,27 @@ assert life_signature() == baseline
 comments.append({"body": "STATUS: testing a fix"})
 assert life_signature() != baseline
 
-def fix(labels, stop_ok=True, restart_ok=True):
-    stopped = []
-    silence_log = R.RUNS / "silence.jsonl"
-    previous_records = silence_log.read_text().splitlines()
-    def stop(session):
-        assert json.loads(silence_log.read_text().splitlines()[len(previous_records)])["min"] == 10
-        assert started == [0] and T[0] == 600, "stop the old session before starting its replacement"
-        stopped.append(session)
-        return stop_ok
+def fix(labels, restart_ok=True, lock=None):
+    T[0] = 0; start, status, started = session(1)
+    recorded = recorded_first(start, started)
     def launch(*args):
         assert args[2] == "routed-checkout", "restart must use the same checkout as the first fix"
-        if started and not restart_ok:
-            assert stopped == ["s1"]
-            return {"ok": False, "error": "quota"}
-        return start(*args)
-    T[0] = 0; start, status, started = session(1)
+        if started and not restart_ok: return {"ok": False, "error": "quota"}
+        return recorded(*args)
     with patch.object(R, "fix_start", return_value=(launch, "routed-checkout")):
-        out = R.remote_fix(2, None, "1. x (a.py:1)", None, launch, status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels, stop=stop)
-    return out, started, stopped
-assert fix(RED) == ("RESULT: DONE u", [0, 600], ["s1"]), fix(RED)
+        out = R.remote_fix(2, None, "1. x (a.py:1)", None, launch, status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels, lock=lock)
+    return out, started
+assert fix(RED) == ("RESULT: DONE u", [0, 600]), fix(RED)
 assert fix([])[0].startswith("RESULT: STUCK remote fix silent for 60 min") and len(fix([])[1]) == 1, fix([])
 
-assert fix(RED, stop_ok=False)[1:] == ([0], ["s1"])
+before = len(silences())
 refused = fix(RED, restart_ok=False)[0]
 assert "restart" in refused and "quota" in refused and "silent" not in refused, refused
+assert [d["min"] for d in silences()[before:]] == [10], "recorded also when the restart is refused"
+
+marks = []
+fix(RED, lock=(lambda: (True, ""), lambda: None, lambda: marks.append(T[0]), lambda: True))
+assert marks == [0, 600], ("the lock's time is renewed at the restart", marks)
 
 T[0] = 0
 res = R.remote_fix(2, None, "1. x (a.py:1)", None, lambda *a: (_ for _ in ()).throw(AssertionError("duplicate fix")),
@@ -115,8 +111,7 @@ assert res == "RESULT: DONE u" and T[0] == 1200, res
 
 def task(labels, silent=1):
     T[0] = 0; start, status, started = session(silent)
-    launch, stop = stopped_first(start, started)
-    return R.remote_task(2, "resolve", launch, status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels, stop=stop), started
+    return R.remote_task(2, "resolve", recorded_first(start, started), status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels), started
 assert task(RED) == ("RESULT: DONE u", [0, 600]), task(RED)
 assert task(RED, silent=9)[0].startswith("RESULT: STUCK") and len(task(RED, silent=9)[1]) == 2, "one restart, never a loop"
 assert task([])[0].startswith("RESULT: STUCK cloud resolve silent for 60 min"), task([])
