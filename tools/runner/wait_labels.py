@@ -11,7 +11,6 @@ import json, re, sys
 from pathlib import Path
 
 import atomic_io, auto_wait as AW, blocker_hygiene as BH, due, no_lane as NL, trust
-import world_map as WM
 
 UNDO = "wait_relabel_undo.json"
 MERGES = "wait_merges.json"
@@ -51,6 +50,7 @@ def recall(cache, runs, lookup, now, limit=LOOKUPS_MAX):
     """The PR cache holds the last 100 PRs only, so 'not in it' is not 'never merged'. For each held task that may wait for a reading and has no PR
     in the cache: the kept record, else a live lookup(n). -> ({n: merge time}, {n that cannot be told now}); both go to blocker_hygiene.with_readings."""
     if not cache or cache.get("prs") is None: return {}, set()
+    import world_map as WM      # here, not at the top: a broken world_map must not stop this module from loading (#6209)
     cached = {WM._pr_issue(p) for _, p in WM.all_prs(cache)}
     path = Path(runs) / MERGES
     try: kept = json.loads(path.read_text(encoding="utf-8"))
