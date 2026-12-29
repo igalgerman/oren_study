@@ -352,7 +352,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if not NL.is_task(cached) or not labels & (eligible | WAIT_LABELS) or "in-progress" in labels:
             continue
         _, lines, dated = until(cached)
-        candidate = (n not in prs and cards is not None and n not in cards and labels & eligible
+        candidate = (not cached.get("merge_unknown") and n not in prs and cards is not None and n not in cards and labels & eligible
                      and (any(b in closed or by.get(b, {}).get("reading_only") for line in lines for b in BH.refs(line))
                           or (dated and not lines and (dated[1] <= now or "last_merge" not in cached))))      # #6594: with no merged code a date holds nothing
         # A known comment hold also needs a body line when there is no dependency to release.

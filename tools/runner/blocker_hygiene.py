@@ -61,8 +61,9 @@ def reading_edge(number, lines, blocker):
     )
 
 
-def with_readings(cache):
-    """Identify merged tasks explicitly awaiting a reading, including runner live-proof notes."""
+def with_readings(cache, found=None, unknown=()):
+    """Identify merged tasks explicitly awaiting a reading, including runner live-proof notes.
+    found / unknown (wait_labels.recall): merges that left the PR cache, and tasks where that cannot be told now."""
     import trust
     import world_map as WM
 
@@ -77,6 +78,8 @@ def with_readings(cache):
             at = event_time(pr.get("mergedAt"))
             previous = merged.get(n, 0)
             merged[n] = None if at is None or previous is None else max(previous, at)
+    for n, at in (found or {}).items():
+        merged.setdefault(n, at)
     out = []
     for i in cache.get("open", []):
         n = i["number"]
@@ -91,7 +94,8 @@ def with_readings(cache):
                 for c in trust.only(i.get("comments"))
             ))
         )
-        out.append({**i, "reading_only": reading, **({"last_merge": merged[n]} if n in merged else {})})
+        out.append({**i, "reading_only": reading, **({"last_merge": merged[n]} if n in merged else {}),
+                    **({"last_merge": None, "merge_unknown": True} if n in unknown else {})})
     return out, set(merged) | open_pr
 
 

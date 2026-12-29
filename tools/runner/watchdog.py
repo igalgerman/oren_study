@@ -3694,7 +3694,8 @@ def blockers_tick():
 def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile, wait_labels as WL; importlib.reload(AW); importlib.reload(WL)
-    issues, _ = AW.BH.with_readings(c)
+    found, unknown = WL.recall(c, R.RUNS, lambda n: WL.merge_time(R, n), time.time())      # #6594: a merge older than the 100-PR cache
+    issues, _ = AW.BH.with_readings(c, found, unknown)
     releases = (wait_state or {}).get("releases", {})
     prs, game = c.get("prs"), ready_hold.game_prs(c)
     issues = [

@@ -11,8 +11,11 @@ import json, re, sys
 from pathlib import Path
 
 import atomic_io, auto_wait as AW, blocker_hygiene as BH, due, no_lane as NL, trust
+import world_map as WM
 
 UNDO = "wait_relabel_undo.json"
+MERGES = "wait_merges.json"
+LOOKUPS_MAX, MERGED_TTL_S, UNMERGED_TTL_S = 10, 86400, 3600      # a merge stays a merge (re-read for a reopen); a new one shows up in the PR cache
 EDITS_MAX = 10
 STATE_LINE = re.compile(r"^(?:Stuck|Waiting for the owner): .*\(auto\)\s*$")
 OWNER_LABELS = {NL.OWNER_STEP, "ready-for-human", "needs-info", "owner-decision"}
@@ -34,10 +37,49 @@ def named(i, by, edges):
              for b in BH.refs(ln) if b != n and b in by and not BH.never_blocks(by[b])]
     return edges.get(n, []) + waits
 
+def merge_time(R, n):
+    """The merge time of issue n's PR read live, 0 = none (or an open PR resumes). Raises when it cannot be told."""
+    if R.remote.find_pr_repo(n, R.run)[0]: return 0
+    pr = R.remote.find_pr_repo(n, R.run, "merged", merged_since=R.reopened_at(n, 1, strict=True) or None,
+                               fields="number,headRefName,mergedAt")[0]
+    if not pr: return 0
+    at = BH.event_time(pr.get("mergedAt"))
+    if at is None: raise ValueError(f"#{n}: merged PR with no merge time")
+    return at
+
+def recall(cache, runs, lookup, now, limit=LOOKUPS_MAX):
+    """The PR cache holds the last 100 PRs only, so 'not in it' is not 'never merged'. For each held task that may wait for a reading and has no PR
+    in the cache: the kept record, else a live lookup(n). -> ({n: merge time}, {n that cannot be told now}); both go to blocker_hygiene.with_readings."""
+    if not cache or cache.get("prs") is None: return {}, set()
+    cached = {WM._pr_issue(p) for _, p in WM.all_prs(cache)}
+    path = Path(runs) / MERGES
+    try: kept = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): kept = {}
+    old, found, unknown, asked = dict(kept), {}, set(), 0
+    for i in cache.get("open", []):
+        n, L, body = i["number"], BH.names(i), i.get("body") or ""
+        if (n in cached or "in-progress" in L or not L & (NL.HELD | AW.DEPENDENCY_HOLDS) or not trust.ok(i)
+                or not ("verifying" in L or due.due_of(body) or BH.READING.search(body)
+                        or any("The issue stays open:" in (c.get("body") or "") for c in trust.only(i.get("comments"))))):
+            continue
+        row = kept.get(str(n))
+        if not row or now - row["checked"] >= (MERGED_TTL_S if row["at"] else UNMERGED_TTL_S):
+            if asked < limit:
+                asked += 1
+                try: row = kept[str(n)] = {"at": lookup(n), "checked": now}
+                except Exception: pass      # an older record stands; with none it is unknown
+        if not row: unknown.add(n)
+        elif row["at"]: found[n] = row["at"]
+    if kept != old:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_io.write_text(path, json.dumps(kept))
+    return found, unknown
+
 def _state(i, by, edges, active_prs):
     """-> (the one label the held or merged task should carry or None, what ends it)."""
     L, body = BH.names(i), i.get("body") or ""
     if named(i, by, edges): return ("blocked" if L & NL.HELD else None), ""
+    if i.get("merge_unknown"): return None, ""      # merged or not cannot be told: the hold stays as it is
     held = BH.comment_hold(i) is not None or bool(BH.BODY_HOLD.search(body))
     merged = i.get("reading_only") or ("last_merge" in i and i["number"] not in active_prs and due.due_of(body))
     if merged and not L & OWNER_LABELS and not held and NL.is_task(i) and (L & NL.HELD or "ready-for-agent" not in L):
@@ -156,7 +198,9 @@ def main(argv):
     if not c or not c.get("open_complete"):
         print("the open list is not complete in the GitHub cache: try again after the next watchdog tick"); return 1
     import ready_hold
-    issues, _ = BH.with_readings(c)
+    import time
+    found, unknown = recall(c, R.RUNS, lambda n: merge_time(R, n), time.time(), limit=len(c.get("open", [])))
+    issues, _ = BH.with_readings(c, found, unknown)
     once(issues, read, edit, R.RUNS, ready_hold.open_pr_issues(c.get("prs")) | ready_hold.open_pr_issues(ready_hold.game_prs(c)), check=argv == ["--check"])
     return 0
 
