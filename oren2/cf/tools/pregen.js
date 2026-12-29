@@ -108,6 +108,25 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
   return out; };
 
+// Runs in the page, like STATIC. A failed start must leave the rest of the levels collectable.
+async function startLevels() {
+  const O = window.OREN, G = window.__oren4;
+  for (const lv of O.ALLLV) {
+    try {
+      if (lv.type === 'learn') {
+        delete O.save.seen[lv.u.id];
+        O.startLevel(lv);
+      } else {
+        G.playLevel(lv);
+      }
+    } catch (e) {
+      (window.__failed = window.__failed || []).push('level ' + lv.id);
+    }
+    await new Promise(r => setTimeout(r, 80));
+    window.__sweep();
+  }
+}
+
 /* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
 async function collectParts(key, names, run) {
   const file = path.join(DIR, 'collect.json'); let saved = {};
@@ -176,7 +195,7 @@ async function collect(key) {
     // journey: worlds and every level start
     ev.at = 'journey';
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
-    await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){(window.__failed=window.__failed||[]).push('level '+lv.id);}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
+    await ev(startLevels, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
     tier[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
@@ -297,7 +316,7 @@ async function main(collectFn = collect) {
   if (!arg('--collect')) await upload(list, key, failed.length);
 }
 
-module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, startLevels, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }

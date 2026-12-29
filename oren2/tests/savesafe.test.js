@@ -165,9 +165,32 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
   ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));
   /* the check after an upload re-uploads only what another upload overwrote: a change waiting for the 25 s gap is not sent early */
-  await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
-  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
-  ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
+  await Q.waitForFunction(()=>!cloudInit.busy&&!cloud.busy);
+  await Q.evaluate(async()=>{
+    window.__famGap=60000;
+    // Hold the verification timer until the next save has actually been deferred by the upload gap.
+    const verifyDelay=window.__famVerify=1e9;
+    const schedule=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>{
+      if(ms!==verifyDelay)return schedule(fn,ms,...args);
+      window.runSaveVerification=fn;
+      return schedule(()=>{},2**30);
+    };
+    try {
+      await window.OREN.famNow();
+    } finally {window.setTimeout=schedule;}
+  });
+  const uploaded=JSON.parse(KV.get(FIX)).gems;
+  await Q.waitForFunction(()=>Date.now()>window.OREN.save.ft.gems);
+  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});
+  await Q.waitForFunction(()=>FAM.tm&&cloud.dirty&&!cloud.busy);
+  const requests=[];
+  Q.on('request',req=>{if(req.url()===BASE()+'/api/save/'+FIX)requests.push(req.method());});
+  await Q.evaluate(()=>window.runSaveVerification());
+  ok('a change waiting for the upload gap makes no extra upload after the check',
+    requests.join() === 'GET' && JSON.parse(KV.get(FIX)).gems === uploaded,requests.join());
+  await Q.context().close();}
+
  // 12 #4474 a backup imported after a family restore (this device's rst is higher) still takes effect
  {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
   await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=7;O.persist();});
