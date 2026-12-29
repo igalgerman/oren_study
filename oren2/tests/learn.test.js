@@ -549,6 +549,8 @@ async function ui(variant) {
           const visibility = await seen('#sPlay ' + selector);
           ok(visibility === true, V + '#6405 390x' + height + ' mul-0-1: ' + selector + ' is not covered by the number pad', visibility);
         }
+        const keypad = await seen('#pad:not([hidden]) .key');
+        ok(keypad === true, V + '#6405 390x' + height + ' mul-0-1: the number pad is fully visible and clickable', keypad);
         await shot(p, '4-mul-0-1-390x' + height);
         await clueClear('mul-0-1', height);
         await shot(p, '4-mul-0-1-clue-390x' + height);

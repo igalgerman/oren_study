@@ -506,7 +506,7 @@ async function local() {
     await review();
   } finally { ear.close(); }
 }
-const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
+const checker = () => sid(['voicelocal.js', 'voicelocal.py', 'nikud.js', '../../voice-words.json'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
 /* the parent's marks against the local check: the numbers and the clips go to a private file only */
 async function measureLocal(nik, ear) {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
@@ -523,7 +523,7 @@ async function measureLocal(nik, ear) {
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
   return cachedMeasure({ ...m, by: checker(), sig });
 }
-if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
+if (!MAIN) module.exports = { checker, clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
   if (arg('--local') && arg('--measure')) return local();   // reads the site only, so a dummy-name build may run it
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
