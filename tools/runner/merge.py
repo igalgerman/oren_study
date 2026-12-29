@@ -924,6 +924,9 @@ def _approver_ask_locked(pr, sha, issues, d, log=None):
             budget["blocked"] = True
             _R().starts.save_approver_budget(n, pr, _R().cur_repo(), budget, _R().RUNS)
             return False
+        live = _R().head_oid_live(pr)      # #6547: read fresh right before the start: no run for a head that moved; no marker is written. An unreadable head (not a sha) starts as before
+        if re.fullmatch(r"[0-9a-f]{40}", live) and live != sha:
+            _approver_note(pr, sha, issues, log, f"the PR head moved to {live[:7]}"); return False
         code = approver.new_code(kinds := approver.approver_kinds(files, d.get("labels"), pt))
         prompt = approver.prompt(n, pr, sha, _R().REPO, code, _R().remote.NO_MERGE, kinds, pr_repo=_R().cur_repo())
         mark.write_text(code, encoding="utf-8")
@@ -1587,7 +1590,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             if why and _R().time.time() - _noted[0] > 600: _noted[0] = _R().time.time(); _R().log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
         except Exception: pass
         return c
-    stamp, rerun = _R().ci_rerunner(lambda c: _R().run(c, log=log), lambda t: _R().log_to(log, t), _R().cur_repo(), br, lambda: sha, lambda rid: _R().rerun_failed(rid, _R().cur_repo(), log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
+    stamp, rerun = _R().ci_rerunner(lambda c: _R().run(c, log=log), lambda t: _R().log_to(log, t), _R().cur_repo(), br, lambda: sha, lambda rid: _R().rerun_failed(rid, _R().cur_repo(), log=log), live=lambda: _R().head_oid_live(pr))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for; #6547: only of the current head
     def refused():
         w = _R().merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
