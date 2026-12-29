@@ -63,6 +63,7 @@ from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
 from runner_projects import *   # #5832: mech_root, project_worker_prompt, fix_start, live_tree ...
+from runner_live import *   # #4915, #5376: pr_live_check, live_merge_wait, LIVE_MERGE_NOT_RUN
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 from runner_holder import *   # #5323: not_here
@@ -766,17 +767,6 @@ def merged_is_game(n):
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
     except Exception: return True
 
-def pr_live_check(n):
-    """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
-    True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, or unreadable."""
-    try:
-        import live_cmd
-        p = remote.find_pr(n, run=run, state="merged", fields="number,body,author")
-        if not p or not trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
-        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        with live_tree(n) as cwd: return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, cwd, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))   # #5832: a project PR: its own repo's main
-    except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
-
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 def has_causes_line(comments):
@@ -881,7 +871,8 @@ def finish_issue(n, text, live=None):
             body_c = redact(text + "\n" + line_c)
             return after_ok(n, gh("issue", "comment", str(n), "--body", body_c)[0] == 0) if closed else after_ok(n, gh("issue", "close", str(n), "--comment", body_c)[0] == 0)
         note = reopen_note(n, closed)
-        gh("issue", "comment", str(n), "--body", ("" if ok_c is None and "program not found:" not in line_c else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
+        detail = ok_c is False or "program not found:" in line_c or line_c.startswith(LIVE_MERGE_NOT_RUN)
+        gh("issue", "comment", str(n), "--body", (redact(line_c) + "\n" if detail else "") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
         tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
