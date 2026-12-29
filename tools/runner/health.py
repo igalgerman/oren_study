@@ -136,18 +136,27 @@ def iso(s):
 def labels(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 def _med(xs): return statistics.median(xs) if len(xs) >= MIN_N else None
 
-def run_table(events, now, hours=24, *, per_attempt=False):
-    """Keep the current cycle per issue, or the latest attempt for worker time."""
+def run_table(events, now, hours=24, *, per_attempt=False, closes=None):
+    """Keep the current cycle per issue, or the latest attempt for worker time.
+    #6573: closes = {issue: [close times]} (note_closes): a start after a close that came with no merge begins a new cycle (`closed` = that close).
+    #6573: a worker_done with via "none" (an auto-resume: no model ran) or from Codex (no runner start) marks the PR of a cycle, but `timed` is False:
+    it is no worker time. Per attempt, a resume is no attempt: the one before it stays."""
     per = {}
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n, ev, ts = e.get("issue"), e.get("event"), e.get("ts", 0)
         p = per.get(n)
         if ev == "start":
-            if per_attempt or p is None or "merged" in p:
-                per[n] = {"issue": n, "start": ts, "model": e.get("model")}
+            cut = max((t for t in (closes or {}).get(n, ()) if p["start"] < t <= ts), default=None) if p and "merged" not in p else None
+            if per_attempt or p is None or "merged" in p or cut:
+                per[n] = {"issue": n, "start": ts, "model": e.get("model"), **({"closed": cut} if cut else {})}
+                if per_attempt and p: per[n]["prev"] = {k: v for k, v in p.items() if k != "prev"} if "wd" in p else p.get("prev")
         elif p is not None and (per_attempt or "merged" not in p):
             if ev == "worker_done" and "wd" not in p:
-                p["wd"] = ts
+                if per_attempt and e.get("via") == "none":
+                    p = per.pop(n).get("prev")
+                    if p: per[n] = p
+                    continue
+                p["wd"], p["timed"] = ts, e.get("via") != "none" and e.get("lane") != "codex"
                 p["model"] = e.get("model") or p.get("model")
             elif ev == "merged" and "merged" not in p:
                 p["merged"] = ts
@@ -185,18 +194,18 @@ def f1(c):
 
 @metric("F2", "FLOW", "start to PR, median 24 h (min)", th=(45, 90))
 def f2(c):
-    return _med([(p["wd"] - p["start"]) / 60 for p in run_table(c.get("events") or [], c["now"]) if "wd" in p and c["now"] - DAY < p["wd"] <= c["now"]])
+    return _med([(p["wd"] - p["start"]) / 60 for p in run_table(c.get("events") or [], c["now"], closes=c.get("closes")) if p.get("timed") and c["now"] - DAY < p["wd"] <= c["now"]])
 
 @metric("F3", "FLOW", "PR to merge, median 24 h (min)", th=(40, 90))
 def f3(c):
-    return _med([(p["merged"] - p["wd"] - p.get("held", 0)) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
+    return _med([(p["merged"] - p["wd"] - p.get("held", 0)) / 60 for p in run_table(c.get("events") or [], c["now"], closes=c.get("closes")) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
 
 @metric("F4", "FLOW", "issue to merge, median 24 h (min)", th=(180, 360))
 def f4(c):
     seen, xs = c["ready_free_seen"] if "ready_free_seen" in c else (c.get("ready_seen") or {}), []   # #3161: same free-lane rule as F1 (brake / full-lane time is not a wait)
-    for p in run_table(c.get("events") or [], c["now"]):
+    for p in run_table(c.get("events") or [], c["now"], closes=c.get("closes")):
         if "merged" in p and c["now"] - DAY < p["merged"] <= c["now"]:
-            wait = max(0, p["start"] - seen[p["issue"]]) if p["issue"] in seen else 0
+            wait = max(0, p["start"] - seen[p["issue"]]) if seen.get(p["issue"], -1) >= p.get("closed", 0) else 0      # #6573: ready before the close = the cycle before
             xs.append((wait + p["merged"] - p["start"] - p.get("held", 0)) / 60)      # the owner wait F3 leaves out (#6372)
     return _med(xs)
 
@@ -729,7 +738,7 @@ def flaky_text(st):
 
 def flaky_line_now(runs=None):
     """#2246: the flaky-cause line (count by job + step) for the night report, read from the health state; '' when none."""
-    try: return flaky_text(load_state(hdir(runs)))
+    try: return flaky_text(load_state(hdir(runs)).get("track") or {})      # #6573: tick() keeps the trackers under `track`
     except Exception as e: return f"Q6 flaky causes: unavailable ({e!r})"
 
 def probe_site(st, now, url, http):
@@ -852,6 +861,19 @@ def track(st, ctx, now):
         ctx["reopened"] = reop
     return ctx
 
+CLOSES_KEEP_S = 60 * DAY      # a task reopened later than this keeps its first start
+
+def note_closes(st, cache, now):
+    """#6573: remember every close time of the closed issues in the GitHub cache copy (an open issue no longer shows it), so F2-F4 can tell a reopened task's
+    new cycle. All closes of an issue, not the last one: the close by its merge must not hide the close before it. -> {issue: [times]}"""
+    d = {int(n): set(ts) for n, ts in (st.get("closes") or {}).items()}
+    for i in (cache.get("closed") or []) + (cache.get("closed_history") or []):
+        t = iso(i.get("closedAt"))
+        if t: d.setdefault(i["number"], set()).add(t)
+    d = {n: sorted(t for t in ts if now - t < CLOSES_KEEP_S) for n, ts in d.items()}
+    st["closes"] = {str(n): ts for n, ts in d.items() if ts}
+    return d
+
 def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None, conf=None, R=None):
     """The ctx of one tick, read from the existing state files. Every part is isolated; a part that fails is listed in ctx['_errors'] and its metrics stay grey."""
     runs = Path(runs or RUNS)
@@ -868,6 +890,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         if cache_stale(ctx["cache"], now): ctx["cache_stale"], ctx["cache"] = True, None      # #3658: nothing below reads, tracks or resets from the old copy
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
+    def p_closes(): ctx["closes"] = note_closes(st, ctx.get("cache") or {}, now)      # also with a stale copy (F3 reads no cache): what is remembered counts
     def p_lanes():
         if ctx.get("cache_stale"): return      # #3658: trackers neither updated nor reset
         Rr = R or __import__("runner")
@@ -992,7 +1015,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         if url: probe_site(st, now, url, http or _http)
         ctx["probes"] = st.get("probes") or []
         ctx["site_hist"] = st.get("site_hist") or []
-    for name, fn in (("events", p_events), ("cache", p_cache), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("gov", p_gov), ("lock", p_lock), ("budget", p_budget),
+    for name, fn in (("events", p_events), ("cache", p_cache), ("closes", p_closes), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("gov", p_gov), ("lock", p_lock), ("budget", p_budget),
                      ("canary", p_canary), ("owner", p_owner), ("git", p_git), ("gh", p_gh), ("deploy", p_deploy), ("site", p_site)):
         part(name, fn)
     ctx["sust"] = {k: v for k, v in (st.get("sust") or {}).items()}
@@ -1051,7 +1074,7 @@ def text(runs=None, conf=None):
         for id, spec in SPECS.items():
             if spec["group"] == g and id in ms:
                 m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
-    fx = flaky_text(st)
+    fx = flaky_text(st.get("track") or {})
     if fx: lines.append(fx)
     if conf is None:
         try: conf = localcfg.load(HERE)
