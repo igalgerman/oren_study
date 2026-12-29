@@ -100,8 +100,11 @@ COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION
 
 BODY_HOLD = re.compile(r"^[ \t>*-]*Hold:[ \t*]*\S", re.I | re.M)
 GUARD_REFUSAL = re.compile(
-    r"\bguard\b[^.!?\n]*?\b(?:refused|denied|blocked|rejected|would not allow)\b"
+    r"\bguard\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks?|blocked|rejects?|rejected|"
+    r"would not allow)\b(?!\s+(?:nothing|no\b|zero\b))"
     r"|\b(?:refused|denied|blocked|rejected) by (?:the )?(?:command |start )?guard\b", re.I)
+GUARD_PROGRESS = re.compile(r"^(?:Runner: started\b|RESULT: DONE\b)", re.I)
+GUARD_END = re.compile(r"\buntil[ \t]+(.+?)(?:[.!?](?=\s|$)|$)", re.I)
 HOLD_TOPIC = r"permission|money|privacy|owner(?:['’]s)?(?: approval| decision| action)?"
 ACTIVE_HOLD = re.compile(
     rf"\b(?P<topic>{HOLD_TOPIC}) hold\s+(?:is (?:still )?in force|remains|is (?:still )?active)\b"
@@ -132,21 +135,25 @@ def comment_hold(issue):
     comments = issue.get("comments")
     if not isinstance(comments, list):
         return ""
+    progressed = False
     for comment in reversed(sorted(only(comments), key=lambda c: c.get("createdAt") or "")):
         for line in reversed((comment.get("body") or "").splitlines()):
-            if not line.lstrip().startswith(">") and re.match(r"^[ \t*-]*Hold (?:cleared|released):", line, re.I):
+            if re.match(r"^[ \t*-]*Hold (?:cleared|released):", line, re.I):
                 return ""
-            if GUARD_REFUSAL.search(line):
-                end = "the inbox verifies that the guard allows the refused step"
-            elif match := ACTIVE_HOLD.search(line):
+            if mark := COMMENT_HOLD.match(line):
+                return re.sub(r"^Hold:[ \t*]*", "", line[mark.start():].lstrip(" \t>*-"), flags=re.I)
+            if match := ACTIVE_HOLD.search(line):
                 topic = next(value for value in match.groups() if value).lower().split()[0]
                 end = HOLD_END["owner" if topic.startswith("owner") else topic]
-            elif COMMENT_HOLD.match(line):
-                end = "the inbox verifies that the hold recorded in the trusted comment has ended"
+            elif (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
+                  and GUARD_REFUSAL.search(line)):
+                end = "the inbox verifies that the guard allows the refused step"
             else:
+                progressed |= bool(GUARD_PROGRESS.match(line.strip()))
                 continue
-            explicit_end = re.search(r"\buntil[ \t]+(.+)", line, re.I)
-            return explicit_end[1].strip().rstrip(".") if explicit_end else end
+            explicit_end = GUARD_END.search(line)
+            return f"until {explicit_end[1] if explicit_end else end}."
+
     return ""
 
 

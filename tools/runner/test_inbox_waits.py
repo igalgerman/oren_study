@@ -27,9 +27,9 @@ class InboxWaits(unittest.TestCase):
     def test_guard_refusal_in_live_comments_is_recorded_before_release(self):
         from trust import BOTS
 
-        # Representative wording for the two reported command-guard holds.
+        # The review supplied the #6061 excerpt. The original #6041 comment is unavailable.
         for n, note in (
-            (6061, "The command guard refused the step. Keep blocked until the guard accepts the command."),
+            (6061, "the command guard blocks writing its test (#5311)"),
             (6041, "RESULT: STUCK the comment could not be posted: the guard refused it"),
         ):
             with self.subTest(issue=n):
@@ -46,6 +46,63 @@ class InboxWaits(unittest.TestCase):
                 self.assertIn("Blocked by: #9", body)
                 self.assertIn("\nHold:", body)
                 self.assertIn("until", body)
+
+    def test_comment_migration_preserves_explicit_end_conditions(self):
+        from trust import BOTS
+
+        for note, expected in (
+            ("Hold: PR 6414 waits for a free worker slot for a fix round",
+             "PR 6414 waits for a free worker slot for a fix round"),
+            ("Parked until a worker is free", "Parked until a worker is free"),
+            ("Waits for: the permission check", "Waits for: the permission check"),
+            ("The command guard blocks the step until the check passes. Unrelated text.",
+             "until the check passes."),
+        ):
+            with self.subTest(note=note):
+                task = issue(1, "Blocked by: #9", comments=[{"author": {"login": BOTS[0]}, "body": note}])
+                self.assertEqual(self.release(task), [(1, [], [], f"Blocked by: #9\n\nHold: {expected}")])
+
+    def test_non_holds_and_superseded_guard_refusals_release(self):
+        from trust import BOTS
+
+        for notes in (
+            ["The guard refused nothing in this session"],
+            ["the GitHub budget guard refused reads"],
+            ["The command guard refused the step.", "Runner: started"],
+            ["The command guard refused the step.", "RESULT: DONE"],
+        ):
+            with self.subTest(notes=notes):
+                task = issue(1, "Blocked by: #9", comments=[
+                    {"author": {"login": BOTS[0]}, "body": note} for note in notes
+                ])
+                self.assertEqual(self.release(task), [(1, ["ready-for-agent"], ["blocked"], "")])
+
+    def test_comment_migration_is_bounded_without_releasing_remaining_tasks(self):
+        from trust import BOTS
+
+        tasks = [issue(n, "Blocked by: #9", comments=[
+            {"author": {"login": BOTS[0]}, "body": "The command guard blocks the step."}
+        ]) for n in range(10, 10 + AW.EDITS_MAX + 1)]
+        rows = {task["number"]: task for task in tasks}
+        rows[9] = {"state": "CLOSED"}
+        edits = []
+        self.assertEqual(AW.release_waits(tasks, rows.get, lambda *args: edits.append(args) or True,
+                                          {9}, 1800000000), [])
+        self.assertEqual(len(edits), AW.EDITS_MAX)
+        self.assertTrue(all(not add and not remove and "Hold:" in body for _, add, remove, body in edits))
+
+    def test_old_guard_refusal_does_not_hide_a_file_wait(self):
+        from trust import BOTS
+
+        running = issue(1, "Files: tools/a.py", ("in-progress",))
+        task = issue(2, "Files: tools/a.py", ("ready-for-agent",), comments=[
+            {"author": {"login": BOTS[0]}, "body": note}
+            for note in ("The command guard blocks the step.", "Runner: started")
+        ])
+        edits = []
+        AW.tick([running, task], {2: task}.get, lambda *args: edits.append(args) or True)
+        self.assertEqual(edits[0][:3], (2, ["auto-wait", "blocked"], ["ready-for-agent"]))
+        self.assertIn("Waits for #1: same file tools/a.py (auto)", edits[0][3])
 
     def test_unreadable_live_comments_keep_both_kinds_of_wait(self):
         cached = issue(1, "Blocked by: #9", ("blocked", AW.MARK))

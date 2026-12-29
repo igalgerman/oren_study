@@ -165,7 +165,10 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
         live = read(i["number"])      # the cache may be minutes old: decide again on the live labels and body
         if not live or live.get("state", "OPEN") != "OPEN": continue
         labels = BH.names(live)
-        if "in-progress" not in labels and remember_comment_hold(i["number"], live, edit, judge):
+        end = BH.comment_hold(live) if BH.comments_read(live) else ""
+        if end and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
+            if remember_comment_hold(i["number"], live, end, edit, judge):
+                done.append(i["number"])
             continue
         cur = {**i, **live, "comments": live.get("comments"), "body": live.get("body") or "",
                "labels": sorted(labels)}
@@ -196,18 +199,11 @@ def protected(issue):
         for line in (issue.get("body") or "").splitlines()))
 
 
-def remember_comment_hold(n, issue, edit, judge):
+def remember_comment_hold(n, issue, end, edit, judge):
     """Write the end condition without touching labels or dependencies."""
-    if not BH.comments_read(issue):
-        return False
-    end = BH.comment_hold(issue)
-    if not end:
-        return False
-    body = issue.get("body") or ""
-    if not BH.BODY_HOLD.search(body):
-        judge(n)
-        edit(n, [], [], f"{body.rstrip()}\n\nHold: until {end}.".lstrip("\n"))
-    return True
+    judge(n)
+    body = (issue.get("body") or "").rstrip()
+    return edit(n, [], [], f"{body}\n\nHold: {end}".lstrip("\n"))
 
 
 def due_hold(issue):
@@ -245,6 +241,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
 
     eligible = DEPENDENCY_HOLDS | {"blocked", MARK, "ready-for-agent"}
     done = []
+    migrated = 0
     for cached in issues:
         n = cached["number"]
         labels = BH.names(cached)
@@ -261,7 +258,10 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if (current.get("state") != "OPEN" or "in-progress" in BH.names(current)
                 or not trusted(current) or not BH.comments_read(current)):
             continue
-        if remember_comment_hold(n, current, edit, judge):
+        if end := BH.comment_hold(current):
+            if migrated < EDITS_MAX and not BH.BODY_HOLD.search(current.get("body") or ""):
+                remember_comment_hold(n, current, end, edit, judge)
+                migrated += 1
             continue
         if not candidate or protected(cached) or guarded(n) or protected(current):
             continue
