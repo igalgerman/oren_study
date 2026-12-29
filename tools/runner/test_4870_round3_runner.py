@@ -40,7 +40,7 @@ assert len(logged) == 1, logged
 R.log_fix_first(["fix first: #5 before #11"]); assert len(logged) == 2, logged       # a new (waiter, pick) pair is said again
 R.log_fix_first([]); R.log_fix_first(["fix first: #5 before #11"]); assert len(logged) == 3, logged   # after the wait ended, a new wait is said again
 R.log_line = orig_log
-assert "log_fix_first(lines" in body("pass_choice"), "pass_choice must log the fix-first lines through log_fix_first"
+assert "log_fix_first(lines" in (Path(__file__).parent / "runner_gov_pass.py").read_text(encoding="utf-8").split("def pass_choice(", 1)[1].split("\ndef ", 1)[0], "pass_choice must log the fix-first lines through log_fix_first"
 
 # fp:af237bd1: the count-only flag is restored to its previous value, not reset to False
 orig = (R.gate, R.untrusted_not_ready, R.pass_now)
