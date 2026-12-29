@@ -532,8 +532,7 @@ OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-befo
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
 OTHER["idle_lanes.jsonl"] = APPEND_LOG
-OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update"
-OTHER["inspector_mod.json"] = DISPLAY_ONLY
+OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update (#6593 adds holds, guard_sent, decide_at, all read with .get)"OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
 OTHER["inspector_queue.lock"] = LOCK_BEAT
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
@@ -644,6 +643,7 @@ OTHER["usage_hist.jsonl"] = APPEND_LOG
 OTHER["usage_sessions.jsonl"] = APPEND_LOG
 OTHER["vapid_backup.json"] = OTHER_TOOL
 OTHER["wait.json"] = OTHER_TOOL
+OTHER["wait_checks.json"] = "New in #6593, with no older format; {done: {issue: {asked, at, result}}} read with .get, a missing or bad file checks an overdue task once more"
 OTHER["watchdog.beat"] = LOCK_BEAT
 OTHER["watchdog.lock"] = LOCK_BEAT
 OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
