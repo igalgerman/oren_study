@@ -41,7 +41,12 @@ const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: 
 /* #5772 the voice routes need a key: VOICE_KEY, made by voicekey.js in the deploy. Refused = stop with an error, never the wait-and-retry loop */
 const HD = () => ({ 'content-type': 'application/json', ...(process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {}) });
 class NoKey extends Error { constructor(u) { super('the site refused ' + u + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
-const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) }); if (r.status === 401) throw new NoKey(u); return r.json(); };
+const post = async (u, body) => {
+  const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) });
+  if (r.status === 401) throw new NoKey(u);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = a => process.argv.includes(a);
 /* #994 the daily 400 go to what the kid meets first: tiers in play order (home + daily path, then the journey, then the city and arcade,
@@ -72,7 +77,7 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
 const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
-  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (no __partEn = an older page, tests/nikud.test.js compares with main) */
+  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (older pages may lack __partEn) */
   const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 } : v ? { t, v, r: 0.9 } : t);
   const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...cut(s)); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
@@ -108,15 +113,27 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
   return out; };
 
-/* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
+/* #5307 save each successful part as soon as it ends. Return failed parts too, so this run can report their failures. */
 async function collectParts(key, names, run) {
   const file = path.join(DIR, 'collect.json'); let saved = {};
   if (key) try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   if (saved.key !== key || !saved.parts) saved = { key, parts: {} };
+  const parts = [];
   for (const n of names) {
-    if (saved.parts[n]) { console.log('collect part', n, ': saved by an earlier run of this build'); continue; }
-    saved.parts[n] = await run(n); if (key) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); } }
-  return names.map(n => saved.parts[n]);
+    if (saved.parts[n]) {
+      console.log('collect part', n, ': saved by an earlier run of this build');
+      parts.push(saved.parts[n]);
+      continue;
+    }
+    const part = await run(n);
+    parts.push(part);
+    if (key && !part.failed?.length) {
+      saved.parts[n] = part;
+      fs.mkdirSync(DIR, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(saved));
+    }
+  }
+  return parts;
 }
 
 /* the last step of one collected part. #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter).
