@@ -12,6 +12,7 @@ os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(T
 import sys
 sys.argv.append("--dry-run")
 import runner as R, console_mirror as CM, qwin as QW, merge_ok as M, approver as A, owner_why as OW
+M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H1 = "a" * 40
 REPO = "o/r"

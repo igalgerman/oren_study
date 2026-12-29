@@ -6,13 +6,13 @@ from pathlib import Path
 import runner as R, mergegap as MG, actions_health as AH, alarm_names as AN
 
 H = "c" * 40
-# --- PR #4188: the cap-refused alarm says a refused head is not retried (a new head or a hand approval is the way out)
+# --- PR #4188, #5299: the cap-refused alarm says no owner card is made, when the head is asked again, and the faster way (a raised cap and a push)
 row = {"pr": 7, "n": 5, "sha": H, "held": "tier-r", "untested": False, "since": 1.0, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
 told = []
 MG.tier_r_step([dict(row)], {}, lambda k: (0, ""), lambda rule, subj, text: told.append(text), 2_000_000_000.0, card=lambda r: "", gate=lambda r: "closed",
                rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: "slack-notify", stuck=lambda r: "refused", approved=lambda r: False)
 t = next((x for x in told if "#4004" in x), "")
-assert "not retried" in t and "new head" in t, told
+assert "no owner card" in t and "asked again after 6 h" in t and "raise the cap for the issue and push" in t, told
 
 # --- PR #4188: a non-cap start failure is named in the wait text (not only in the log)
 R.MERGE_OK = lambda *a: "closed"; R.BEHIND_BY = lambda pr, sha: 0
