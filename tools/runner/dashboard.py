@@ -90,7 +90,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     eff, marks = RR.raised_of(every), PL.project_marks()      # #5720
     rung = RR.ladder(every, eff, marks)
     left = [i["number"] for i in SK.leftovers(issues, [p for p in prs if p.get("state") == "OPEN"], set(qnums), now)]
-    rows = sorted(({"n": i["number"], "title": i["title"], "state": state_of(i, pend, bm, set(left)), "prio": prio_of(i), "rung": PL.RUNGS[rung[i["number"]]],
+    rows = sorted(({"n": i["number"], "title": i["title"], "state": state_of(i, pend, bm, set(left)), "prio": prio_of(i), "rung": PL.rung_name(i["labels"], rung[i["number"]]),
                     "batch": bm[i["number"]]["number"] if i["number"] in bm else None,
                     "age_h": (now - (created[i["number"]] or now)) / 3600,
                     "blockers": [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]} for i in op),
@@ -99,7 +99,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
         if rung[r["n"]] == 5 and r["state"] == "ready": r["state"] = "later"
     by_issue = {i["number"]: i for i in op}
     for r in rows: r["why"] = "nice to have: no worker starts it" if rung[r["n"]] == 5 and r["state"] == "later" else why_of(by_issue[r["n"]], r["state"], pend, bm, set(left))
-    by_rung = {w: sum(r["rung"] == w for r in rows) for w in PL.RUNGS.values()}
+    by_rung = {w: sum(r["rung"] == w for r in rows) for w in (*PL.RUNGS.values(), PL.FAST_LANE)}
     by_state = {k: [r for r in rows if r["state"] == k] for k, _ in STATES}
     by_prio = {p: sum(r["prio"] == p for r in rows) for p in ("P0", "P1", "P2", "P3", "-")}
     within = lambda t, h: t is not None and t > now - h * 3600

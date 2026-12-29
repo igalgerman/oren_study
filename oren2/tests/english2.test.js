@@ -343,8 +343,16 @@ ok([...SL].every(s => !HEB.test(s)), 'speakList is English only');
     await z(300); const a = await tap(), s = await tap(); await z(2600); const c = await tap(); return { a, s, c }; });
   ok(sl.a.length && sl.a.every(x => !x[1]) && sl.s.length && sl.s.every(x => x[1]) && sl.c.length && sl.c.every(x => !x[1]), '#425 second tap on 🔊 says it slowly; first and late taps normal, no new button', JSON.stringify(sl));
   /* #425: the slow version of every English string is made in advance (pregen at 0.7) */
-  const pg = fs.readFileSync(path.join(ROOT, 'cf', 'tools', 'pregen.js'), 'utf8');
-  ok(/ENGLISH2\.speakList\(\)[^\n]*r: 0\.85[^\n]*r: 0\.7|ENGLISH2\.speakList\(\)[^\n]*r: 0\.7[^\n]*r: 0\.85/.test(pg), '#425 pregen makes every English2 string at 0.85 and slow at 0.7');
+  const PG = require('../cf/tools/pregen.js');
+  const clips = new Set((await p.evaluate(PG.STATIC, {})).map(PG.idOf));
+  const parts = await p.evaluate(() => window.ENGLISH2.speakList()
+    .map(t => t.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(t => t && !/[א-ת]/.test(t))
+    .flatMap(t => window.__ttsParts(t)));
+  const missing = parts.flatMap(t => [0.85, 0.7]
+    .filter(r => !clips.has(PG.idOf({ t, v: 'en-US-Chirp3-HD-Despina', r }))));
+  ok(parts.length > 0 && missing.length === 0, '#425 pregen makes every English2 string at 0.85 and slow at 0.7',
+    missing.length + ' missing clips');
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   /* the activities-suite helper (window.__quiz) can play every act */
   ok(await p.evaluate(() => typeof window.__quiz.ans === 'number'), 'window.__quiz is there for the activities suite');

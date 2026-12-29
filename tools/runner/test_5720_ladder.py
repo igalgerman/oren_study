@@ -5,7 +5,7 @@ TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "herdr" / "factory-board"))
-import prio_ladder as PL, runner as r, runner_rungs as RR, dashboard as D, startable, eta, console_state as CS, board as B, file as F
+import prio_ladder as PL, runner as r, runner_rungs as RR, dashboard as D, startable, eta, console_state as CS, console_now as CN, board as B, file as F
 r.RUNS = Path(TMP)
 
 bad = []
@@ -84,6 +84,25 @@ check("console title", titles[0]["t"], "הזמנה שלך · t1")
 wk, part = B._work({"open": [I(1, "P3"), I(2, "area:game")], "open_complete": True}, set(), None, None)
 check("panel nice is parked", part[1], "parked")
 check("panel rung words", [x["rung"] for k in ("can_start", "parked") for x in wk["parts"][k]["items"]], ["פרויקט", "נחמד שיהיה"])
+
+# #6584: express shares a scheduling rung with owner orders.
+express = [I(1, "express"), I(2, "express", "owner-order"), I(3, "express", "owner-now")]
+check("express start order", r.queue_order(express), [3, 2, 1])
+gh = {"open": express, "open_complete": True}
+work, _ = B._work(gh, set(), None, None)
+expected = {1: "נתיב מהיר", 2: "הזמנה שלך", 3: "הזמנה שלך"}
+check("board express labels", {x["n"]: x["rung"] for x in work["parts"]["can_start"]["items"]}, expected)
+console = CN.payload("test", {"work": work}, "", False, "", scrub=lambda t: t)["state"]
+check("console express labels", {x["n"]: x["w"].split(" · ")[0] for x in console["tasks"]}, expected)
+waiting = [{**i, "labels": [*i["labels"], "ready-for-human"]} for i in express]
+card = CS.build(waiting, [], scrub=lambda t: t)
+check("status card express labels", {x["n"]: x["t"].split(" · ")[0] for x in card["titles"]}, expected)
+status = D.model(express, [], [], 1_800_000_000)
+check("status owner order count", status["by_rung"]["owner order"], 2)
+check("status fast lane count", status["by_rung"]["fast lane"], 1)
+r.write_queue(express)
+queue = B._queue(Path(TMP), gh, json.loads((Path(TMP) / "queue.json").read_text())["at"])
+check("board queue express labels", {x["n"]: x["rung"] for x in queue["next"]}, expected)
 
 if bad: sys.exit("FAIL #5720:\n  " + "\n  ".join(bad))
 print("OK test_5720_ladder")

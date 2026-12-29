@@ -43,7 +43,7 @@ out = D.tick(fake_gh, told.append, lambda s: None, now=now, ask=lambda w, q: ask
 assert out == [240], out
 coms = [a for a in calls if a[:2] == ("issue", "comment")]
 assert len(coms) == 1 and coms[0][2] == "240" and "Due reached" in coms[0][4], coms
-assert len(told) == 1 and "#240" in told[0] and "t240" in told[0], told
+assert not told, told  # the owner already receives the due question
 assert len(asked) == 1 and asked[0][0] == "#240" and asked[0][1].startswith("QUESTION:"), asked
 
 # owner popup only when labelled owner

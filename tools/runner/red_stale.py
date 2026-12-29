@@ -53,7 +53,7 @@ def tick(prs, now, io, path):
                     f"Issue #{n} goes back to the orchestrator to be re-split. Last review: {red[:300]}")
             if io.close(p["number"], n, text):
                 m["closed"] = True; mem[k] = m; out.append((p["number"], "closed"))
-                io.tell(f"#{n}: PR #{p['number']} stayed RED {2 * STALE_H}+ h with no new commit after a fix pickup; the PR is closed, please re-split the issue (blocked + needs-orchestrator)")
+                io.tell(f"NEEDS YOU: #{n}: PR #{p['number']} stayed RED {2 * STALE_H}+ h with no new commit after a fix pickup; the PR is closed, please re-split the issue (blocked + needs-orchestrator)")
     try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
     return out

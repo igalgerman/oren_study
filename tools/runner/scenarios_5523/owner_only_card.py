@@ -27,7 +27,7 @@ def scenario():
         if a[:2] == ("pr", "view"): return 0, json.dumps({f: prs[int(a[2])].get(f) for f in a[a.index("--json") + 1].split(",")})
         if a[:3] == ("api", "-X", "POST") and a[3].endswith("/labels"): added.append((int(a[3].split("/")[-2]), a[-1])); return 0, "[]"
         return 1, "not faked"
-    R.gh, R.APPROVER_FIRST = gh, lambda *a, **k: ""
+    R.gh, R.APPROVER_FIRST, R.ISSUE_LABELS = gh, lambda *a, **k: "", lambda n, log=None: []
     OQ.post = lambda target, text, **k: cards.append(text) or f"url-{len(cards)}"
     OQ.question_comments = lambda *a, **k: []
     M.auto_carry_live = lambda *a, **k: False
