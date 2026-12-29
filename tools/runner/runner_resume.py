@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester']
+__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -343,11 +343,22 @@ def cloud_test_job(n):
         return False, str(e)
 
 
+def tester_gate(n, review, run_tester, *, existing=None, **options):
+    """The merge gate may reuse a test result without starting a tester."""
+    R = _R()
+    step, level, text = R.fresh_tester().gate(review, run_tester, existing=existing, **options)
+    if existing and existing["line"] and (step == "fix" or step == "merge" and R.tester.needs_test(level)):
+        R.no_call(n, "tester")
+    return step, level, text
+
+
 def claimed_tester(n, pr, level, start, sleep, clock, timeout_s=5400, poll_s=60, ended=None, expected="", **hooks):
     """Use a recorded result, wait for the existing tester, or hold the claim across both providers and the dead-session retry."""
     R = _R()
     state, pj, result, token = R.tester_claim(pr, expected, 2 * timeout_s + 600, clock)
-    if state == "answered": return result["body"], result["line"]
+    if state == "answered":
+        R.no_call(n, "tester")
+        return result["body"], result["line"]
     if state not in ("go", "running"): return f"tester refused: {state}", ""
     head, repo = pj["headRefOid"], R.cur_repo()
     from provider_run import test as provider_test
@@ -366,6 +377,7 @@ def claimed_tester(n, pr, level, start, sleep, clock, timeout_s=5400, poll_s=60,
         with _waiting_for_tester(R._tester_file(n)):
             st = R.wait_remote(status, sleep, clock, timeout_s, poll_s, ended)
         if st["state"] == "ended": raise R.Ended("cloud test")
+        if st.get("line"): R.no_call(n, "tester")
         return st.get("body") or "running tester posted no TEST line before timeout", st.get("line", "")
     try:
         got = provider_test(R, n, pr, level, head=head)
@@ -388,7 +400,9 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     for attempt in (1, 2):
         if head:
             st = get_status()
-            if st["state"] in ("done", "stuck"): return st.get("body") or st["line"], st["line"]
+            if st["state"] in ("done", "stuck"):
+                if st["line"]: R.no_call(n, "tester")
+                return st.get("body") or st["line"], st["line"]
         T = R.tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
         with R.starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
             s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."),
