@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import review_claim, review_log, trust
 from reviewed_head import reviewed_head
+from runner_review import stuck_line
 
 _KINDS = {"PASS-NOTES": "notes", "PASS": "pass", "PURPLE": "purple", "FIX": "fix"}
 
@@ -103,7 +104,19 @@ def settle(pr, comments, head_now="", runs=None):
             break
     return wrote
 
-def settle_pending(read, runs=None, now=None):
+def settle_blocked(pr, comments, runs=None):
+    """#6546: a hand / gap start whose reviewer posted `RESULT: STUCK review of PR #<pr>` (on the issue or the PR) has ended: it is closed like a dead one and
+    its claim is freed, so the next review is not refused for TTL_S. -> starts closed."""
+    closed = 0
+    for st in pending(runs):
+        if st["pr"] != int(pr) or st.get("how") not in ("hand", "gap"): continue
+        if not any((c.get("createdAt") or "") >= st["since"] and re.search(rf"review of PR #{int(pr)}\b", stuck_line(c.get("body"))) for c in trust.only(comments)): continue
+        _append({"done": st["id"], "pr": st["pr"], "logged": False, "expired": "the reviewer is stuck"}, runs)
+        review_claim.release_head(runs or _file().parent, pr, st["head"], st["how"])
+        closed += 1
+    return closed
+
+def settle_pending(read, runs=None, now=None, issue_read=None):
     """#4720: settle only the PRs that have a pending start, each from its own small read `read(pr) -> (comments, head)` (None = unreadable, skipped).
     No whole PR-list read is needed, so a slow list read can never keep a finished hand review out of review_log. #5927: a start past the timeout that this last read did not settle is closed. -> rows written. Never raises."""
     wrote = 0
@@ -112,6 +125,10 @@ def settle_pending(read, runs=None, now=None):
             got = read(pr)
             if not got: continue
             wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
+            notes = list(got[0] or [])
+            for n in {s.get("n") for s in pending(runs) if s["pr"] == pr and s.get("how") in ("hand", "gap")}:      # #6546: the STUCK post goes to the issue
+                if issue_read and n: notes += issue_read(n) or []
+            settle_blocked(pr, notes, runs)
             for st in pending(runs):
                 if st["pr"] == pr and _too_old(st, now): _append({"done": st["id"], "pr": pr, "logged": False, "expired": "no verdict within the review timeout"}, runs)
         except Exception: continue

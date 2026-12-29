@@ -3018,7 +3018,10 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             rc, out = R.gh("pr", "view", str(n), "--json", "comments,headRefOid")
             if rc: return None
             d = json.loads(out); return d.get("comments"), d.get("headRefOid")
-        k = hand_review.settle_pending(_one, runs=R.RUNS)
+        def _notes(n):
+            rc, out = R.gh("issue", "view", str(n), "--json", "comments")
+            return [] if rc else json.loads(out).get("comments")
+        k = hand_review.settle_pending(_one, runs=R.RUNS, issue_read=_notes)
         if k: log(f"#4720 review log: {k} verdict(s) of a cloud review start logged before the PR list read")
     except Exception as e: log(f"#4720 review log settle failed: {e!r}")
     try:
@@ -3059,8 +3062,11 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         free = lambda: __import__("review_claim").release(R.RUNS, pr, tk[1], "gap")
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
-            with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
-                s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+            try:
+                with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
+                    s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+            except BaseException:
+                free(); raise      # #6546: a cancelled start leaves no claim
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: free()      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
