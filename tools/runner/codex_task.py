@@ -614,7 +614,18 @@ def reconcile_hands(env, cache, alive):
     """Retry missed handoffs for a dead worker whose lane PR exists or merged, and release once an open `hand` task from before the claim record."""
     import world_map as WM
 
-    held = {i["number"] for i in cache.get("open") or [] if NL.is_hand_work(i.get("labels"))}
+    for i in cache.get("open") or []:
+        n = i["number"]
+        # No claim record = from before it. No Codex run is going: the caller holds the one-at-a-time lock.
+        if not NL.is_hand_work(i.get("labels")) or _read_hand(_hand_file(env.runs, n)).get("pid") or not approved(env, n):
+            continue
+        # Its PR may be older than the cache's PR list: ask by branch.
+        try:
+            prs = json.loads(_sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--head", f"lane/{n}", "--state", "all", "--json", "state,isDraft"]))
+        except (Refused, ValueError):
+            continue
+        if any(p.get("state") in ("OPEN", "MERGED") and not p.get("isDraft") for p in prs):
+            handoff_after_delivery(env, n)
     for pr in cache.get("prs") or []:
         if pr.get("state") not in ("OPEN", "MERGED") or pr.get("isDraft"):
             continue
@@ -623,12 +634,7 @@ def reconcile_hands(env, cache, alive):
             continue
         n = int(match[1])
         claim = _read_hand(_hand_file(env.runs, n))
-        if not claim.get("pid"):
-            # No Codex run is going: the caller holds the one-at-a-time lock.
-            if n in held and approved(env, n):
-                handoff_after_delivery(env, n)
-            continue
-        if alive(claim["pid"]):
+        if not claim.get("pid") or alive(claim["pid"]):
             continue
         if claim.get("pr") == pr["number"] or WM._ep(pr.get("createdAt")) >= int(claim["started"]):
             handoff_after_delivery(env, n)

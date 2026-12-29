@@ -37,6 +37,9 @@ class IssueAPI:
                 return 1, "unknown flag: --slurp"
             assert "--paginate" in cmd and cmd[cmd.index("--jq") + 1] == ".[] | @json", cmd
             return 0, "\n".join(map(json.dumps, self.events))
+        if cmd[1:3] == ["pr", "list"]:
+            assert cmd[cmd.index("--head") + 1] == "lane/7", cmd
+            return 0, json.dumps([{"state": "MERGED", "isDraft": False}])
         if cmd[1:3] == ["issue", "view"]:
             return 0, json.dumps({"state": "OPEN", "title": "Task", "labels": [
                 {"name": label} for label in self.labels]})
@@ -184,8 +187,7 @@ class CodexHandoff(unittest.TestCase):
         env = self.env(api)
         T.record_approval(env, 7, "words")
         api.label("labeled")
-        pr = {"number": 41, "state": "MERGED", "headRefName": "lane/7"}
-        cache = {"prs": [pr], "open": [{"number": 7, "labels": [{"name": "hand"}]}]}
+        cache = {"prs": [], "open": [{"number": 7, "labels": [{"name": "hand"}]}]}      # its PR left the cached list
         T.reconcile_hands(env, cache, lambda pid: False)
         T.reconcile_hands(env, cache, lambda pid: False)
         self.assertNotIn("hand", api.labels)
