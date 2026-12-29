@@ -1,24 +1,23 @@
 #!/usr/bin/env node
-/* #5759 The blind listening test that chooses the game's voice: 40 game sentences, every candidate (voice + input form) heard by the
-   parent on the listening page with no names on it, then one table and one line with the chosen voice.
+/* #5759, #6447 The blind listening test for the game's Google voice input form.
+   See oren2/docs/voice-map.md for calibration, quota resume and the re-record gate.
    Usage:  node oren2/cf/tools/blindtest.js             the plan: candidates, characters, cost. Makes no call at all
            node oren2/cf/tools/blindtest.js --go        make the clips (PAID: only after the owner's yes), upload them, print the page's link
-           node oren2/cf/tools/blindtest.js --results   combine marks from our site with the local clip map and print the table and decision
+           node oren2/cf/tools/blindtest.js --results   read the private result and report the decision with sample clips
            node oren2/cf/tools/blindtest.js --pick      pick the 40 sentences again from the game's text into blindset.json (needs the built game;
                                                         a new sentence gets an empty "ipa", to be written by hand: --go refuses until it is)
    A vendor takes part when its key is in the environment: GEMINI_API_KEY, AZURE_SPEECH_KEY + AZURE_SPEECH_REGION, ELEVENLABS_API_KEY.
    All clips use 0.9×. Gemini and ElevenLabs need FFmpeg on PATH to set the tempo without changing the pitch.
    Google goes through our own site, so its characters count in the monthly voice cap (#3870). The site's parent key: DIAG_KEY or ~/.oren/diag.key.
-   Private (#786): local clips, the clip map and spending are kept in ~/.oren/blindtest/. The site stores uploaded clips and marks.
-   Keep this data and the printed results out of GitHub. A new test = delete the local folder.
+   Private (#786): local clips, the clip map and spending are kept in ~/.oren/blindtest/. The site stores uploaded clips, marks and the private result.
+   Keep this data and the printed results out of GitHub. Use a fresh private OREN_HOME for a separately approved test.
    HARD CAP: the cost of a call is written down BEFORE the call (a failed one stays counted); a call that would pass CAP_USD is not made.
    Prices: list prices read on 2026-12-25, free tiers not subtracted, so the real bill is lower or the same.
 
-   THE DECISION RULE (fixed before anyone listens; decide() below):
-   1. All 40 sentences are done on the page; before that nothing is chosen.
-   2. Only candidates with at least 3 more sentences with no wrong word than today's voice can replace it.
-   3. Among those, candidates at most 1 clean sentence behind the best count as equal: then fewer wrong words,
-      then picked nicest more often, then the cheaper one. If none qualify, today's voice stays. */
+   #6447 Decision rule, fixed before listening: all 40 clips of a form must be
+   judged good for words and stress. Unknowns block eligibility. When both forms
+   qualify, keep plain letters. If neither qualifies, choose neither. Naturalness
+   is a separate model opinion and never affects this decision. */
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');                  // oren2/
@@ -140,7 +139,7 @@ async function make(c, set, st, log, gap) {
   }
 }
 const shuffle = L => { const a = L.slice(); for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-async function site(p, o = {}) { const r = await fetch(SITE + '/api/tts/listen/blind' + p, { ...o, headers: { 'x-admin-key': siteKey() } }); if (!r.ok) throw new Error('site ' + p + ': ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json(); }
+async function site(p, o = {}, allowMissing = false) { const r = await fetch(SITE + '/api/tts/listen/blind' + p, { ...o, headers: { 'x-admin-key': siteKey() } }); if (allowMissing && r.status === 404) return null; if (!r.ok) throw new Error('site ' + p + ': ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json(); }
 const linkOf = st => SITE + '/api/tts/listen?b=' + st.k;
 
 async function go(set, log, gap = 4000) {                              // 15 calls a minute at most (Google 20 a minute, shared)
@@ -162,37 +161,245 @@ async function go(set, log, gap = 4000) {                              // 15 cal
   const full = C.filter(c => set.every((x, i) => fs.existsSync(clipFile(c, i))));
   log('complete: ' + (full.map(c => c.id).join(', ') || 'none') + ` · counted so far: $${st.spent.toFixed(3)}`);
   if (full.length < C.length || full.length < 2 || !full.some(c => c.id === TODAY)) throw new Error('not every candidate with a key is complete, nothing is on the page. Run --go again (only missing clips are made), or remove the key of the one that fails.');
-  /* a clip gets a random number; whose it is stays in the private folder only */
-  const slots = shuffle([...Array(set.length * full.length).keys()]), map = {}, s = [];
+  /* Only the parent-key route receives the clip map. */
+  const active = await site('/results', {}, true);
+  const used = new Set(active?.s.flatMap(x => x.c) || []);
+  const slots = shuffle(Array.from({ length: 1000 }, (_, n) => n).filter(n => !used.has(n))), map = {}, s = [];
   for (const i of shuffle(set.map((x, i) => i))) { const row = { t: set[i].t, c: [] };
     for (const c of shuffle(full)) { const n = slots.pop(); map[n] = c.id; await site('/clip?n=' + n, { method: 'POST', body: fs.readFileSync(clipFile(c, i)) }); row.c.push(n); } s.push(row); }
-  const k = crypto.randomBytes(16).toString('hex'); await site('/set', { method: 'POST', body: JSON.stringify({ k, s }) });
-  st.k = k; st.map = map; save(st); log('the page for the parent: ' + linkOf(st)); return st;
+  const k = crypto.randomBytes(16).toString('hex'); await site('/set', { method: 'POST', body: JSON.stringify({ k, s, map }) });
+  st.k = k; st.map = map; save(st); log('blind test uploaded: ' + linkOf(st)); return st;
 }
 
-/* ---- the results ---- */
-function table(map, marks) {
-  const T = {}; for (const id of new Set(Object.values(map))) T[id] = { id, clean: 0, wrong: 0, nicest: 0 };
-  for (const m of marks) { for (const { n, w } of m.c) { const r = T[map[n]]; if (!w.length) r.clean++; r.wrong += w.length; } if (m.best != null) T[map[m.best]].nicest++; }
-  return Object.values(T).sort((a, b) => b.clean - a.clean || a.wrong - b.wrong || b.nicest - a.nicest);
+/* ---- #6447 blind model ratings ---- */
+const { measure, ear } = require('./voicelocal.js');
+const MODELS = ['local', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview',
+  'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const ipaWords = ipa => ipa.trim().replace(/ɡ/g, 'g').replace(/[xħ]/g, 'χ')
+  .replace(/[rɾ]/g, 'ʁ').replace(/ʔ/g, '').replace(/[.,!?;:]/g, '').split(/\s+/);
+const sound = word => word.replace(/[ˈˌ]/g, '');
+const stressAt = word => word.includes('ˈ') ? (word.split('ˈ')[0].match(/[aeiou]/g) || []).length : -1;
+function compare(want, heard) {
+  if (typeof heard !== 'string' || heard.length > 2000 ||
+      !/^[a-zɡχħʁɾʔʃʒˈˌ\s.,!?;:]+$/iu.test(heard) || !/[aeiou]/.test(heard)) return null;
+  const expected = ipaWords(want), actual = ipaWords(heard), wrong = [], stress = [];
+  // Index stress by vowel in the continuous utterance so word breaks do not
+  // shift stress or turn a matching transcription into a pronunciation error.
+  if (sound(expected.join('')) === sound(actual.join(''))) {
+    const accents = new Set();
+    let vowel = 0;
+    for (const token of actual) {
+      if (stressAt(token) >= 0) accents.add(vowel + stressAt(token));
+      vowel += (token.match(/[aeiou]/g) || []).length;
+    }
+    vowel = 0;
+    let unclear = false;
+    expected.forEach((word, i) => {
+      const length = (word.match(/[aeiou]/g) || []).length;
+      const at = stressAt(word);
+      if (at >= 0 && !accents.has(vowel + at)) {
+        if ([...accents].some(x => x >= vowel && x < vowel + length)) stress.push(i);
+        else unclear = true;
+      }
+      vowel += length;
+    });
+    return unclear && !stress.length ? null : { wrong, stress };
+  }
+  if (expected.length !== actual.length) return { wrong: null, stress: [], wordCount: actual.length };
+  let unclear = false;
+  expected.forEach((word, i) => {
+    if (sound(word) !== sound(actual[i])) wrong.push(i);
+    else if (stressAt(word) >= 0 && stressAt(actual[i]) < 0) unclear = true;
+    else if (stressAt(word) >= 0 && stressAt(word) !== stressAt(actual[i])) stress.push(i);
+  });
+  return unclear && !wrong.length && !stress.length ? null : { wrong, stress };
 }
-/* the decision rule of the head comment; usd(id) = the price of the candidate */
-function decide(T, done, usd) {
-  if (done < 40) return { id: null, why: `not finished: ${done} of 40 sentences` };
-  const today = T.find(r => r.id === TODAY);
-  const eligible = T.filter(r => r.clean >= today.clean + 3);
-  if (!eligible.length) return { id: TODAY, why: `today's voice stays: the best other one is not at least 3 sentences better` };
-  const top = Math.max(...eligible.map(r => r.clean));
-  const w = eligible.filter(r => r.clean >= top - 1).sort((a, b) => a.wrong - b.wrong || b.nicest - a.nicest || usd(a.id) - usd(b.id))[0];
-  return { id: w.id, why: `${w.clean} of 40 sentences with no wrong word, today's voice ${today.clean}` };
+const clean = r => r && r.wrong?.length === 0 && !r.stress.length;
+
+/* A judge that keeps failing on one clip abstains on it after this many tries (one try a run). */
+const TRIES = 3;
+/* The reply of /api/tts/verify as a listen result. 429 is handled by the caller. */
+function heardFrom(status, answer) {
+  const code = status === 200 ? answer.status : status;
+  if (status === 200 && code === 404) return { gone: true };
+  if (status === 200 && answer.ok) return answer.res || { failed: 'unreadable reply' };
+  if ((code === 400 && !/api.?key/i.test(answer?.err)) || code === 413 || code === 500) return { failed: 'refused the listen (' + code + ')' };
+  throw new Error('blind verification unavailable (' + code + '); resume with --rate');
+}
+
+async function rate({ rows, marks, controls, models, progress, listen, save, log }) {
+  // At least ten independently verified clips, each giving a true and a false
+  // reference. Include current human marks as additional word-only checks.
+  const byClip = new Map(rows.flatMap(row => row.c.map(n => [n, row.ipa])));
+  if (controls.length < 10 || new Set(controls.map(c => c.n)).size !== controls.length ||
+      controls.some(c => !byClip.has(c.n) || !c.ipa || !c.wrong || !compare(c.ipa, c.wrong) || clean(compare(c.ipa, c.wrong)))) {
+    throw new Error('need ten distinct verified controls with true and deliberately wrong IPA references');
+  }
+  const human = new Map(marks.flatMap(m => m.c.map(c => [c.n, { ...c, none: !!m.none, note: m.note || '' }])));
+  const get = async (model, n) => {
+    const heard = progress[model] ??= {};
+    if (heard[n] && 'ipa' in heard[n]) return heard[n];
+    const answer = await listen(model, n);
+    if (answer?.deferred) return undefined;
+    if (answer?.gone) return null;
+    if (!answer || !(answer.ipa === null || typeof answer.ipa === 'string' && answer.ipa.length <= 2000)) {
+      const tries = (heard[n]?.tries || 0) + 1;
+      if (tries < TRIES) {
+        heard[n] = { tries };
+        await save();
+        throw new Error(model + ' ' + (answer?.failed || 'returned no transcription response') + '; resume with --rate');
+      }
+      log(model + ' failed ' + tries + ' times on one clip: no answer is kept for it');
+      heard[n] = { ipa: null, natural: null };
+    } else heard[n] = { ipa: answer.ipa, natural: typeof answer.natural === 'boolean' ? answer.natural : null };
+    await save();
+    return heard[n];
+  };
+  const judges = [], qualification = [];
+  let pending = false;
+  for (const model of models) {
+    const checks = [];
+    let deferred = false, gone = false;
+    for (const { n, ipa, wrong } of controls) {
+      const answer = await get(model, n);
+      if (answer === null) { gone = true; break; }
+      if (answer === undefined) { deferred = true; break; }
+      const yes = compare(ipa, answer?.ipa), no = compare(wrong, answer?.ipa);
+      checks.push({ good: true, passed: !!clean(yes) }, { good: false, passed: !no || !!clean(no) });
+    }
+    if (gone) { log('SKIP ' + model + ' · not available (404)'); continue; }
+    const proof = measure(checks);
+    if (!deferred) {
+      for (const [n, mark] of human) {
+        if (!byClip.has(n) || (mark.none && !mark.w.length)) continue;
+        const answer = await get(model, n);
+        if (answer === null) { gone = true; break; }
+        if (answer === undefined) { deferred = true; break; }
+        const reading = compare(byClip.get(n), answer?.ipa);
+        checks.push({ good: !mark.w.length, passed: reading ? reading.wrong?.length === 0 : !!mark.w.length });
+      }
+    }
+    if (gone) { log('SKIP ' + model + ' · not available (404)'); continue; }
+    if (deferred) { pending = true; continue; }
+    const combined = measure(checks);
+    const pass = proof.pass && combined.pass;
+    qualification.push({ model, pass, controls: proof, combined });
+    log(`${pass ? 'PASS' : 'FAIL'} ${model} · controls: ${proof.caught}/${proof.bad} caught, ${proof.alarms}/${proof.good} false alarms · with existing marks: ${combined.caught}/${combined.bad} caught, ${combined.alarms}/${combined.good} false alarms`);
+    if (pass) judges.push(model);
+    if (judges.length === 3) break;
+  }
+  if (pending && judges.length < 3) return { complete: false };
+  if (judges.length < 2) return { complete: false, reason: 'no judge qualified' };
+  const ratings = [];
+  for (const row of rows) for (const n of row.c) {
+    const votes = [];
+    for (const model of judges) {
+      const answer = await get(model, n);
+      if (answer === undefined) return { complete: false };
+      // A judge that disappeared during the rating: choose the judges again without it.
+      if (answer === null) return rate({ rows, marks, controls, models: models.filter(m => m !== model), progress, listen, save, log });
+      const reading = compare(row.ipa, answer?.ipa);
+      votes.push({ model, reading, natural: answer?.natural ?? null });
+      if (votes.length === 2 && votes[0].reading && JSON.stringify(votes[0].reading) === JSON.stringify(reading)) break;
+    }
+    const winner = votes.find(v => v.reading && votes.filter(w => JSON.stringify(w.reading) === JSON.stringify(v.reading)).length >= 2);
+    const opinions = votes.map(v => v.natural).filter(v => typeof v === 'boolean');
+    ratings.push({ n, status: winner ? clean(winner.reading) ? 'good' : 'bad' : 'unknown',
+      ...winner?.reading, votes, natural: opinions.length && opinions.every(v => v === opinions[0]) ? opinions[0] : null,
+      parent: human.get(n) || null });
+  }
+  return { complete: true, ratings, qualification };
+}
+
+function decide(ratings, map) {
+  const eligible = id => {
+    const clips = ratings.filter(r => map[r.n] === id);
+    return clips.length === 40 && clips.every(r => r.status === 'good');
+  };
+  return { id: [TODAY, 'google-nikud'].find(eligible) || 'neither' };
+}
+
+const post = body => ({ method: 'POST', body: JSON.stringify(body) });
+async function privateTest() {
+  const r = await site('/results');
+  if (r.map) return r;
+  const st = load();
+  if (st.k !== r.k || !st.map) throw new Error('existing blind test needs its original private clip map imported by the clip-making agent');
+  await site('/map', post({ k: st.k, map: st.map }));
+  return site('/results');
+}
+const label = id => ({ [TODAY]: 'plain letters', 'google-nikud': 'nikud', neither: 'neither is good' })[id];
+function report(r, log) {
+  const result = r.result;
+  if (!result) { log('Model ratings are pending.'); return; }
+  const url = SITE + '/api/tts/listen?b=' + r.k + '&result=1';
+  const unknown = result.ratings.filter(rating => rating.status === 'unknown').length;
+  log(`Voice test: ${label(result.id)}${unknown ? ` (${unknown} of 80 clips unknown)` : ''} · sample clips: ${result.samples.map(n => SITE + '/api/tts/listen/blind/clip?k=' + r.k + '&n=' + n).join(' ')}${result.natural ? ` · model naturalness opinions: ${result.natural.natural} natural, ${result.natural.unnatural} unnatural, ${result.natural.uncertain} uncertain` : ''} · object: ${url}`);
+  if (result.id === 'neither') {
+    log('QUESTION: May agents test alternative voices? Azure Hila is $16 per million characters (AZURE_SPEECH_KEY and AZURE_SPEECH_REGION); ElevenLabs is estimated at $80 per million characters (ELEVENLABS_API_KEY). (recommend: Azure Hila under a $2 cap)');
+  }
 }
 async function results(set, log) {
-  const st = load(); if (!st.k) throw new Error('no test is on the page yet (--go)');
-  const r = await site('/results'); if (r.k !== st.k) throw new Error('the page holds another test');
-  const T = table(st.map, r.marks), d = decide(T, r.marks.length, id => costOf(CANDS.find(c => c.id === id), set));
-  log('candidate      no wrong word  wrong words  nicest'); for (const x of T) log(x.id.padEnd(14) + String(x.clean).padStart(8) + ' / ' + r.marks.length + String(x.wrong).padStart(11) + String(x.nicest).padStart(8));
-  const c = CANDS.find(x => x.id === d.id); log(c ? `CHOSEN: ${c.v.voice}, ${c.form} (${d.why})` : 'NOT CHOSEN: ' + d.why);
-  return { T, d };
+  const r = await privateTest();
+  report(r, log);
+  return r;
+}
+async function runRatings(set, log) {
+  const r = await privateTest();
+  if (r.result) return report(r, log);
+  const candidates = new Map(set.map(x => [x.t, x.ipa]));
+  const rows = r.s.map(x => ({ ...x, ipa: candidates.get(x.t) }));
+  if (rows.length !== 40 || new Set(rows.map(x => x.t)).size !== 40 ||
+      rows.some(x => !x.ipa || x.c.length !== 2 || !x.c.some(n => r.map[n] === TODAY) ||
+        !x.c.some(n => r.map[n] === 'google-nikud'))) throw new Error('the current test must contain both Google forms of the 40 reference sentences');
+  const controls = r.controls;
+  if (!controls) throw new Error('no verified controls on the site; use --controls with a private reference manifest');
+  const st = load(), progress = st.rating?.k === r.k ? st.rating.progress : {};
+  st.rating = { k: r.k, progress };
+  const quotaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const localModel = env.VOICE_EAR || path.join(os.homedir(), '.cache', 'voice-ear');
+  let lastCall = 0, local;
+  const listen = async (model, n) => {
+    if (model === 'local') {
+      local ??= ear();
+      const response = await fetch(SITE + '/api/tts/listen/blind/clip?k=' + r.k + '&n=' + n);
+      if (!response.ok) throw new Error('clip unavailable; resume with --rate');
+      return { ipa: await local.hear(Buffer.from(await response.arrayBuffer())) };
+    }
+    const wait = 7500 - (Date.now() - lastCall);
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    const day = quotaDay();
+    if (st.quota?.day !== day) st.quota = { day, counts: {} };
+    if ((st.quota.counts[model] || 0) >= 15) return { deferred: true };
+    st.quota.counts[model] = (st.quota.counts[model] || 0) + 1;
+    save(st);
+    lastCall = Date.now();
+    const response = await fetch(SITE + '/api/tts/verify', {
+      ...post({ m: model, blindClip: { k: r.k, n } }),
+      headers: { 'x-admin-key': siteKey(), 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(60000),
+    });
+    const answer = response.ok ? await response.json() : null;
+    if (answer?.status === 429) {
+      st.quota.counts[model] = 15;
+      save(st);
+      return { deferred: true };
+    }
+    return heardFrom(response.status, answer);
+  };
+  let result;
+  try { result = await rate({ rows, marks: r.marks, controls, models: MODELS.filter(model => model !== 'local' || fs.existsSync(localModel)), progress, listen, log, save: () => save(st) }); }
+  finally { local?.close(); }
+  if (!result.complete) { log(result.reason || 'Daily quota reached. Resume with --rate after the Pacific quota reset.'); return; }
+  const { id } = decide(result.ratings, r.map);
+  const natural = result.ratings.reduce((count, row) => {
+    count[row.natural === null ? 'uncertain' : row.natural ? 'natural' : 'unnatural']++;
+    return count;
+  }, { natural: 0, unnatural: 0, uncertain: 0 });
+  const samples = id === 'neither' ? rows[0].c : rows.slice(0, 3).map(row => row.c.find(n => r.map[n] === id));
+  const finished = { id, ratings: result.ratings, qualification: result.qualification, samples, natural };
+  await site('/result', post({ k: r.k, result: finished }));
+  report({ ...r, result: finished }, log);
 }
 
 /* the game's own spelling of each sentence (what the voice gets today), from the built page */
@@ -204,9 +411,9 @@ async function pickFile(log) {
   const rows = L.map((x, i) => { const o = old.find(y => y.t === x.t) || {}; return { ...x, sent: sent[i], ...(/\d/.test(x.t) ? { say: o.say || '' } : {}), ipa: o.ipa || '' }; });
   fs.writeFileSync(SETF, '[\n' + rows.map(r => JSON.stringify(r)).join(',\n') + '\n]\n'); log(rows.filter(r => !r.ipa).length + ' sentences still need their ipa in ' + SETF);
 }
-module.exports = { pick, pool, bare, words, CANDS, TODAY, CAP_USD, costOf, readSet, plan, go, results, table, decide };
+module.exports = { pick, pool, bare, words, CANDS, TODAY, CAP_USD, costOf, readSet, plan, go, results, rate, decide, heardFrom };
 if (require.main === module) (async () => {
-  const a = process.argv.slice(2); if (a.length > 1 || (a[0] && !['--go', '--results', '--pick'].includes(a[0]))) { console.error('usage: blindtest.js [--go | --results | --pick]'); process.exitCode = 2; return; }
+  const a = process.argv.slice(2); if (a.length > 1 || (a[0] && !['--go', '--results', '--pick', '--rate', '--controls', '--notified', '--rerecord-ready'].includes(a[0]))) { console.error('usage: blindtest.js [--go | --results | --pick | --rate | --controls | --notified | --rerecord-ready]'); process.exitCode = 2; return; }
   if (a[0] && a[0] !== '--pick' && env.HTTPS_PROXY && !env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag
     spawn(process.execPath, process.argv.slice(1), { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...env, NODE_USE_ENV_PROXY: '1' } })
       .on('exit', c => { process.exitCode = c == null ? 1 : c; })
@@ -221,5 +428,21 @@ if (require.main === module) (async () => {
   const log = m => console.log(m);
   if (a[0] === '--pick') return pickFile(log);
   const set = readSet(); if (a[0] === '--results') return void await results(set, log);
+  if (a[0] === '--rate') return runRatings(set, log);
+  if (a[0] === '--controls') {
+    const r = await privateTest();
+    if (!env.BLIND_CONTROLS) throw new Error('BLIND_CONTROLS must point to a private JSON array of {n, ipa, wrong} verified by an agent listening to those clips');
+    return site('/controls', post({ k: r.k, controls: JSON.parse(fs.readFileSync(env.BLIND_CONTROLS, 'utf8')) }));
+  }
+  if (a[0] === '--notified') {
+    const r = await privateTest();
+    return site('/notified', post({ k: r.k }));
+  }
+  if (a[0] === '--rerecord-ready') {
+    const r = await privateTest();
+    if (!r.ready) throw new Error('re-record is waiting for a qualifying result and the owner objection window (#5763)');
+    log('Re-record ready for ' + label(r.result.id));
+    return;
+  }
   plan(set, log); if (a[0] === '--go') await go(set, log); else log('nothing was called. To make the clips: --go (paid, only after the owner said yes)');
 })().catch(e => { console.error(String(e && e.message || e)); process.exitCode = 1; });

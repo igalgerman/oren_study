@@ -16,6 +16,8 @@ governor_stop = 99              # 5h at/above this %: no new run (week-only plan
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
+usage_double_until = "2027-01-03 00:00"   # #6455: Israel time. Until then both usage limits count double (holiday usage); from then the plan counts the smaller limit
+usage_double_factor = 2                   # #6455: how much bigger the limits are until usage_double_until
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)

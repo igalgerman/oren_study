@@ -417,7 +417,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate.", "nightly_dated.json": "New in #6465, with no older format to migrate; a missing or bad file is read as nothing done."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"

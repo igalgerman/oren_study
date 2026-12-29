@@ -1722,7 +1722,8 @@ def idle_tick(now=None):
 
 _nightly = {}
 def nightly_ci_tick(now=None):
-    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises."""
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises.
+    #6465: the date-bound tests its moved-clock jobs name get their tasks (tools/file.py, state .runs/nightly_dated.json)."""
     try:
         import nightly_ci_watch
         def get(path):
@@ -1730,7 +1731,11 @@ def nightly_ci_tick(now=None):
             try: return json.loads(out) if rc == 0 else None
             except ValueError: return None
         def say(t): alarm("NIGHTLY-CI", "tests-nightly", t)
-        nightly_ci_watch.tick(_nightly, get, say, now)
+        def file(title, body, labels):
+            import main_red
+            r = subprocess.run(main_red.file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=R.no_window())
+            return main_red.issue_number(r.stdout) if r.returncode == 0 else None
+        nightly_ci_watch.tick(_nightly, get, say, now, file=file, state_file=R.RUNS / "nightly_dated.json")
     except Exception as e: log(f"nightly ci tick failed: {e!r}")
 
 def skeptic_tick():
@@ -3224,7 +3229,7 @@ def pace_tick():
     wk, reset = pace.week_of(usage)
     now = time.time()
     import usage_split
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 7 * 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,      # #6455: samples back to the week's last drop
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 def orphan_alarm(ws, terms, runs, alarm_fn):

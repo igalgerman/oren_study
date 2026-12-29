@@ -17,9 +17,10 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
 A day under the limit catches up (the limit follows what is left).
   usage reset (#5529) = the week meter drops RESET_DROP points or more inside the same week. From then to the window end: no daily band and no pace cap; what is left to the
                    target is spread evenly over the hours left (rate = spare / hours to the reset), recomputed every pass.
+  5h window (#6455) = the count is the smaller of what the week and the 5-hour window pay (limits.five_lanes); at the 5h cut no floor and no 30-minute hold.
   far_below (#5486) = today's use is under half of the elapsed share of today's limit (usage_alarms LANES-SHORT then compares the plan with the lanes allowed).
   need_lanes (#5529) = the lanes that reach the target, before the ceiling and the step (usage_alarms LANES-SHORT compares it with the lanes allowed). Pure functions, no IO, never raise."""
-import pace, lane_cost
+import pace, lane_cost, limits
 
 TARGET = 99.0           # owner target: the week ends at about 99 %
 BAND_HI = 18.0          # the most one day may use, points of the week (owner 5 Dec); the governor agent may calibrate it (gov_rules day_max)
@@ -144,14 +145,21 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
         r = g.get("rates")
         m = {"control": r["base_h"], "cost": r["cost"]} if r else lane_cost.measure(hist, now)      # #2875: the weekly view's own two numbers
         cost = m["cost"] or PRIOR_COST
+        five_n = limits.five_lanes(g.get("five"), now)
+        if five_n is not None: hi = min(int(gv.get("n_hi_week", gv["n_hi"])), int(g.get("ceiling") or gv.get("n_hi_week", gv["n_hi"])))      # #6455: the week count holds no 5h cap; the 5h window is compared below
         n = plan(st, m["control"], cost, lo, hi)
         need_lanes = int(round(max(0.0, st["need_rate"] - (m["control"] or 0.0)) / cost))
         if prev is not None and st["room"] > 0:             # a burst day (no room) drops to the floor at once; otherwise at most `step` per pass
             s = int(g.get("step", 2)); n = max(int(prev) - s, min(int(prev) + s, n))
         n = max(lo, min(n, max(hi, lo)))
+        week_n, binding = n, "week"      # #6455: the smaller of what the two windows pay
+        if five_n is not None:
+            five_n = min(five_n, max(hi, lo))
+            if five_n < n: n, binding, need_lanes = five_n, "5h", min(need_lanes, five_n)      # no LANES-SHORT alarm over the 5h cut
         why = (f"auto lanes: today {st['used']:.1f}% of the soft limit {st['limit']:.1f}% (day start {st['w0']:.0f}%, week {gv['week_pct']:.0f}%, target {g.get('target', TARGET):.0f}% minus reserve {float(g.get('reserve', RESERVE_DEFAULT)):g}%), "
                f"{st['hours_left']:.1f} h left" + (", usage reset seen: the rest is spread evenly to the week's end, no daily band" if st["reset_at"] else "") + (f", {st['kept']:.1f}% of today kept for the owner" if st["kept"] >= 0.05 else "") + f", burn {cost:.2f}%/h per agent{(' (' + r['source'] + ', base ' + format(r['base_h'], '.2f') + '%/h)') if r else '' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
+        why += f"; week pays {week_n} lanes, " + (f"5h pays {five_n} (5h {g['five']['pct']:.0f}% of cap {g['five']['cap']:.0f}%, {g['five']['k']:.1f}x the week cost)" if five_n is not None else "5h unknown") + f": the {binding} window binds"
         # #2995: plan_target / plan_reserve = the one week target the lanes use (goal - reserve)
-        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_need": plan_need(gv, target_of(g)), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "need_lanes": need_lanes, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
+        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_need": plan_need(gv, target_of(g)), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "week_lanes": week_n, "five_lanes": five_n, "binding": binding, "lanes": n, "need_lanes": need_lanes, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
     except Exception:
         return {**gv, "lanes": core_lanes} if isinstance(gv, dict) else gv
