@@ -47,7 +47,7 @@ def _pages(call, path, key=None):
     return got
 
 _PR_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){number url title body state isDraft mergeable createdAt "
-         "updatedAt mergedAt closedAt mergeCommit{oid} headRefNameheadRefOid baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} "
+         "updatedAt mergedAt closedAt mergeCommit{oid} headRefName headRefOid baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} "
          "author{__typename login} labels(first:100){nodes{name}}}} viewer{login} rateLimit{cost remaining limit resetAt}}")
 
 def _pull_gql(call, repo, n):
