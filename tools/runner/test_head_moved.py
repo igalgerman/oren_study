@@ -70,10 +70,13 @@ assert not r.head_modified("auto-merge is not allowed")
 assert r.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: "moved", lambda s: None) == ("moved",)
 
 # ci_integrate with fakes: reviewed A, head B = merge of main -> merges B; head C = code -> rc 8 (re-review), no merge
+import fakegh
 def ci(head, moved_once=False):
     calls, st = [], {"head": A if moved_once else head, "merged": False}
     def fake_gh(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % st["head"]      # #911: JSON, no -q

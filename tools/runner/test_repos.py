@@ -180,10 +180,13 @@ only_tools = [{"name": "tools", "bucket": "pass"}]
 assert RU.gate_checks(only_tools, G) == [] and RU.ci_verdict(RU.gate_checks(only_tools, G)) == "none"   # no `tests` yet: never green
 assert RU.gate_checks(chk, I) == chk                                         # INFRA: its own (tiny) check, all checks as today
 
+import fakegh
 def ci_run(prrepo):
     sent = []
     def fake(cmd, **k):
         sent.append(cmd); line = " ".join(cmd)
+        if reply := fakegh.main_ci_reply(cmd[1:]):
+            return reply
         if "isDraft,labels" in line: return 0, '{"isDraft":false,"labels":[]}'
         if "labels,body,title,files" in line: return 0, '{"labels":[]}'      # #1610: the merge-OK read (an empty answer now waits)
         if "mergeable" in cmd and "-q" in cmd: return 0, "MERGEABLE"
