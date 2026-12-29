@@ -7,6 +7,7 @@ _login = trust.login   # fixtures: answer records / ANSWERED come from the App b
 trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, merge as MG, qwin as QW
+M.CARD_ALLOWED = lambda *a: True; R.HIS_REASON = lambda pr, log=None: ""      # #5299, #6493: which changes are the owner's: test_5299_no_merge_card.py, test_6493_owner_gate.py
 R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False   # #1607: these tests cover the owner path; test_approver.py covers the approver
 
 H1, H2 = "a" * 40, "b" * 40
@@ -49,8 +50,11 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R
       "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
 CHECKS = [[{"name": "tests", "bucket": "pass"}]]
 ISSUE_L = {}
+import fakegh
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a):
+        return reply
     if a[:2] == ("pr", "view"):
         want = a[a.index("--json") + 1].split(",")
         return 0, json.dumps({k_: PR.get(k_) for k_ in want})
@@ -68,10 +72,11 @@ R.MERGE_OK = lambda pr, head, issues: state[0]
 R.REVIEW_OK = lambda *a, **k: True          # #2644: the Opus-review log is tested in test_automerge_gate.py
 R._approver_files = lambda pr, log=None: (None, {})   # #1945: no real gh; an unread patch keeps a workflow Tier R
 R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: the card's own file read (a failed read posts no card)
+R.APPROVER_FIRST = lambda *a, **k: ""          # #5937: the cases below are the owner-card mechanics (a PR the approver does not take; that one: test_5937_approver_owner_merge.py)
 try:
     R.merge_ok_wait(7, H1)
     raise SystemExit("closed gate did not wait")
-except R.MergeOkWaiting: pass
+except R.MergeOkWaiting as e0: assert e0.owner, "#6372: a wait for the owner's card is the owner's time"
 assert len(posted) == 1 and posted[0][:3] == (7, [5], H1) and posted[0][5] == R.REPO, posted
 assert posted[0][4] == "VERDICT: PASS"
 CHECKS[0] = [{"name": "tests", "bucket": "fail"}]            # red tests -> no item (still waits)
@@ -155,24 +160,26 @@ loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H2, [5], read
 assert M.gate_state(7, H1, [6], read=rd([q1])) == "closed", "another issue's question"
 OQ.CHAT_STATE = _cs
 
-# ---- #4488: a standing approval the owner gave in the inspector chat for NAMED tasks counts for their merge cards when they appear; a changed scope does not ----
+# ---- #4488: a standing approval the owner gave in the inspector chat for NAMED tasks counts for their PR while no merge card is up for it (#6493: a card that is up decides alone); a changed scope does not ----
+M.TASK_STATE = lambda n: "open"      # #6493: the end of a task, the end date and the question: test_6493_owner_gate.py
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)      # no card of PR 7 was put up by the tests above
 _cs, _st = OQ.CHAT_STATE, OQ.STANDING_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"; OQ.STANDING_STATE = OQ.CHAT_STATE.parent / "qwin_standing.json"
 def stand(*recs): OQ.STANDING_STATE.write_text(json.dumps(list(recs)), encoding="utf-8")
-S = lambda issues, **kw: {"issues": issues, "quote": "approve #5 and #6 merges", "at": "2030-01-01T00:00:00Z", **kw}
+S = lambda issues, **kw: {"issues": issues, "quote": "approve #5 and #6 merges", "question": "merge #5 and #6?", "at": "2030-01-01T00:00:00Z", "until": "2099-01-01T00:00:00Z", **kw}
 assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "no standing record: the card still waits"
-stand(S([5])); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "the named task: its card opens the gate when it appears"
-assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "no card for this head yet: nothing to approve (standing opens a card, never replaces it)"
-assert M.gate_state(7, H2, [5], read=rd([q1, q2])) == "open", "a new head of the named task gets its own card: covered"
-assert M.gate_state(7, H1, [5, 6], read=rd([q1])) == "closed", "scope changed: the PR now also carries an issue he did not name"
-stand(S([5, 6])); assert M.gate_state(7, H1, [5, 6], read=rd([q1])) == "open", "both named"
-stand(S([6])); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "another task's standing approval"
-stand(S([5], revoked=True)); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "revoked"
-stand(S([5], at="")); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "a record without a time still counts (the quote is what the owner said)"
-stand({"issues": [5]}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "no quote = not his words: refused"
-stand(S([5])); OQ.STANDING_STATE.write_text("not json", encoding="utf-8"); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "unreadable record: closed"
+stand(S([5])); assert M.gate_state(7, H1, [5], read=rd([])) == "open", "the named task, no card yet: covered"
+assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "its card is up with no answer: closed (#6493)"
+assert M.gate_state(7, H2, [5], read=rd([q1])) == "closed", "a new head of a PR that has a card: closed"
+assert M.gate_state(7, H1, [5, 6], read=rd([])) == "closed", "scope changed: the PR now also carries an issue he did not name"
+stand(S([5, 6])); assert M.gate_state(7, H1, [5, 6], read=rd([])) == "open", "both named"
+stand(S([6])); assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "another task's standing approval"
+stand(S([5], revoked=True)); assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "revoked"
+stand(S([5], at="")); assert M.gate_state(7, H1, [5], read=rd([])) == "open", "a record without the time it was given still counts (the quote is what the owner said)"
+stand(S([5], quote="")); assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "no quote = not his words: refused"
+stand(S([5])); OQ.STANDING_STATE.write_text("not json", encoding="utf-8"); assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "unreadable record: closed"
 stand(S([5])); loc({k1: {"answer": M.LATER, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "a 'not now' on the card beats the standing approval"
 loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open"
-stand(S([5, "x"])); loc({}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "junk entries in the list are ignored"
+stand(S([5, "x"])); loc({}); assert M.gate_state(7, H1, [5], read=rd([])) == "open", "junk entries in the list are ignored"
 assert M.standing_issues([S([5, 6]), S([7], revoked=True), {"issues": [8]}, "x", S([" 9 ", True, 0, -1, "a"])]) == {5, 6, 9}
 # #4523: the merge guard (runner.merge_block -> gate_status / gate_message) and gate_state share ONE standing decision (merge_ok._standing). Every scenario uses the
 # real owner_q (merge_state, gate, the local chat and standing records); only the reads of GitHub are fixed lists (rd). gate_state and merge_block must agree.
@@ -195,33 +202,30 @@ PR["labels"] = [{"name": "no-automerge"}]; PR["headRefOid"] = H1; PR["body"] = "
 ko = OQ.key_of("#5", "Other gated question about #5?"); qo = {"body": OQ.body(ko, "#5", "Other gated question about #5?", gates=(5,)), "author": {"login": "igalgerman"}}
 ko2 = OQ.key_of("#5", "Second gated question about #5?"); qo2 = {"body": OQ.body(ko2, "#5", "Second gated question about #5?", gates=(5,)), "author": {"login": "igalgerman"}}
 # the six Acceptance scenarios
-stand(S([5])); loc({}); both([q1], "open", "1: named, the head's card exists, no answer: allowed")
+stand(S([5])); loc({}); both([], "open", "1: named, no card yet: allowed")
+both([q1], "closed", "1b: the head's card is up, no answer: refused (#6493)")
 loc(ans(k1, M.LATER)); both([q1], "closed", "2: 'not now' on the head's card: refused")
 loc(ans(k2, M.LATER)); both([q1, q2], "closed", "3: 'not now' on an OLDER head's card (not carried): refused")
-loc(ans(ko, "no")); both([q1, qo], "closed", "4: another --gates 5 question answered 'no': refused")
-loc({}); both([q1, qo], "closed", "5: another --gates 5 question unanswered: refused")
-stand(S([6])); both([q1], "closed", "6: issue not named: refused")
-stand(S([5], revoked=True)); both([q1], "closed", "revoked: refused")
+loc(ans(ko, "no")); both([qo], "closed", "4: another --gates 5 question answered 'no': refused")
+loc({}); both([qo], "closed", "5: another --gates 5 question unanswered: refused")
+stand(S([6])); both([], "closed", "6: issue not named: refused")
+stand(S([5], revoked=True)); both([], "closed", "revoked: refused")
 # case A: an older head's card 'not now', a yes on another gated question (both orders): the later yes never hides the older refusal
 stand(S([5])); loc({**ans(k2, M.LATER, T1), **ans(ko, M.OK, T2)}); both([q1, q2, qo], "closed", "A1: 'not now' on the older card, then a yes elsewhere: refused")
 loc({**ans(ko, M.OK, T1), **ans(k2, M.LATER, T2)}); both([q1, q2, qo], "closed", "A2: a yes elsewhere, then 'not now' on the older card: refused")
 # case B: a 'not now' on one --gates 5 question, a yes on another (both orders)
-loc({**ans(ko, M.LATER, T1), **ans(ko2, M.OK, T2)}); both([q1, qo, qo2], "closed", "B1: 'not now' on one gated question, then a yes on another: refused")
-loc({**ans(ko2, M.OK, T1), **ans(ko, M.LATER, T2)}); both([q1, qo, qo2], "closed", "B2: a yes, then 'not now' on another gated question: refused")
+loc({**ans(ko, M.LATER, T1), **ans(ko2, M.OK, T2)}); both([qo, qo2], "closed", "B1: 'not now' on one gated question, then a yes on another: refused")
+loc({**ans(ko2, M.OK, T1), **ans(ko, M.LATER, T2)}); both([qo, qo2], "closed", "B2: a yes, then 'not now' on another gated question: refused")
 # the owner changed his mind on the SAME question: his latest answer there counts
-loc(ans(ko, M.OK, T2)); both([q1, qo], "open", "the other question: 'not now' (GitHub record, T1), then yes in the chat (T2): his latest answer there counts", ics=[rec(ko, M.LATER)])
-loc({}); both([q1, qo], "closed", "the 'not now' alone (GitHub record): refused", ics=[rec(ko, M.LATER)])
-loc({}); both([q1, q2], "open", "an older head's card unanswered: superseded, allowed")
-loc(ans(k2, M.OK)); both([q1, q2], "open", "an older head's card answered yes: allowed")
-# a carried card (the head moved by main only) answered 'not now', then a yes on the head's own card: refused (each card read on its own)
-ld = {k2: {"answer": M.LATER, "final": True, "at": T1}, k1: {"answer": M.OK, "final": True, "at": T2}}
-gate_ld = lambda n, i, q: OQ.gate(n, i, q, ld)
-assert not M.standing_open(7, H1, [5], {5: []}, [q1, q2], gate_ld, [S([5])], {f"7:{H1}": H2}), "a carried card's 'not now' holds"
-assert M.standing_open(7, H1, [5], {5: []}, [q1, q2], gate_ld, [S([5])], {}), "not carried: standing_open reads the head's card only (_standing checks the older card)"
+loc(ans(ko, M.OK, T2)); both([qo], "open", "the other question: 'not now' (GitHub record, T1), then yes in the chat (T2): his latest answer there counts", ics=[rec(ko, M.LATER)])
+loc({}); both([qo], "closed", "the 'not now' alone (GitHub record): refused", ics=[rec(ko, M.LATER)])
+# #6493: any card of this PR, also of an older head and also answered yes: the cards decide, the standing approval does not
+loc({}); both([q2], "closed", "an older head's card unanswered")
+loc(ans(k2, M.OK)); both([q2], "closed", "an older head's card answered yes: that yes is for that head")
 # both issues of a batch must be named; an unreadable record refuses
-PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([q1], "open", "both named", issues=(5, 6))
-stand(S([5])); both([q1], "closed", "#6 not named: refused", issues=(5, 6))
-PR["body"] = "Fixes #5"; real([q1], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
+PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([], "open", "both named", issues=(5, 6))
+stand(S([5])); both([], "closed", "#6 not named: refused", issues=(5, 6))
+PR["body"] = "Fixes #5"; real([], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
 # #4901: sibling PR 9 (Part of #5) approved; a merge-OK card of PR 8 gates #5: PR 9 is not refused with the CLOSED gate, PR 8's own card still refuses PR 8
 _h9 = "c" * 40; _h8 = "d" * 40
@@ -551,14 +555,18 @@ print("ok #1816 sweep x3 on one head: one card, one report")
 # ---- #3768 case 3: no approver approval; the card of head A was retired as rerouted to the approver, head B is carried from A: ONE new card is posted ----
 HA3, HB3 = "1" * 40, "2" * 40
 ka3, qa3 = qcomment(11, HA3)
-M.carry(11, HA3, HB3)
-posted11 = []
-def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
-RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
-OKB3 = lambda: ("OPEN", HB3)
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
-assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
+_cm3 = dict(M.carry_map())   # #3913: restore the carry map afterwards
+try:
+    M.carry(11, HA3, HB3)
+    posted11 = []
+    def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
+    RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+    OKB3 = lambda: ("OPEN", HB3)
+    assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
+    assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
+    assert M.gate_open(11, HB3, [5], {5: []}, [qa3, RET(ka3)], OQ.gate, M.carry_map()) is False   # the retired card is never an approval (#3913: the RET line is in the list)
+finally:
+    _s3 = OQ._state(); _s3["merge_carry"] = _cm3; OQ._save(_s3)
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
 
 # ---- #4004 reopened: the card of THIS head was retired as rerouted, the approver start was refused by the run cap: ONE new card for the same head ----
@@ -604,7 +612,13 @@ try:
 finally:
     _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
 assert M.closed_stale(qq, [qq]) is False
+# #3913: only the App bot may write the closing line (trust.answer_ok): the owner login's 'retired:' line does not drop a card
+OWN_RET = {"body": f"ANSWERED owner-q:{kq} retired: typed by hand\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}
+OWN_CLS = {"body": f"ANSWERED owner-q:{kq} {M.CLOSED_BY_RUNNER}\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}
+assert M.closed_stale(qq, [qq, OWN_RET]) is False and M.closed_stale(qq, [qq, OWN_CLS]) is False, "#3913: a non-bot retired line is no retirement"
+assert M.closed_stale(qq, [qq, OWN_RET, RET(kq)]) is True, "#3913: the bot's line still counts next to a stray one"
 print("ok #4255 closed_stale: retired ending and queued closing line")
+print("ok #3913 closed_stale takes the closing line from the bot only")
 
 # ---- #3451: declined(pr, head, issues): the owner's latest answer on a card of exactly this head is a 'not now'; a new head is a new question ----
 _cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"

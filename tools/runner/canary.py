@@ -51,7 +51,7 @@ def due(st, now, changed_at, gap_min=None):
     """-> why a new canary starts now, or None. #538: never within gap_min (canary_minutes) of the last start."""
     if st.get("run"): return None
     if not st.get("started"): return "first run"
-    if HF.on("canary") and now - st["started"] < DAY_S: return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
+    if HF.on("canary") and now - st["started"] < DAY_S: HF.acted("canary", key=st["started"]); return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
     if now - st["started"] < (GAP_MIN if gap_min is None else gap_min) * 60: return None
     if changed_at and changed_at > st["started"]: return "tools/runner or tools/mods changed"
     if now - st["started"] >= cadence_h(gap_min) * 3600: return f"every {cadence_h(gap_min):g} h"
@@ -222,6 +222,7 @@ def _open(run, st, now, why, log):
         if i.get("state") == "OPEN" and i is not roll:
             run(["gh", "issue", "close", str(i["number"]), "--repo", R.REPO, "--reason", "not planned", "--comment", "Leftover canary, closed by the next one (#330)."])
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     import remote
     running = bool(roll) and roll.get("state") == "OPEN" and (
         "in-progress" in {l["name"] if isinstance(l, dict) else l for l in roll.get("labels", [])}
@@ -240,21 +241,26 @@ def _open(run, st, now, why, log):
         for k in ("resume", "resume_sha", "resume_verdict"):   # #5507: a resume stored by the run before would start this one at merge; removed before the issue is ready again
             try: R._resume_file(n, k).unlink(missing_ok=True)
             except OSError as e: log(f"canary #{n} {k} not removed: {e}")
+        # #6349: leave a run comment for GitHub readers. #6359: persist the same boundary locally for the start gate.
+        rc, out = run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"{R.CANARY_RUN}{stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
+        if rc: log(f"canary #{n} not reused: {out.strip()[:200]}"); return False
+        try: R.record_canary_run(n, since)
+        except OSError as e: log(f"canary #{n} not reused: could not record the new run: {e}"); return False
         if roll.get("state") != "OPEN": run(["gh", "issue", "reopen", str(n), "--repo", R.REPO])
         rc, out = run(["gh", "issue", "edit", str(n), "--repo", R.REPO, "--body", issue_body(stamp), "--add-label", LABELS,
                        "--remove-label", "in-progress,blocked,manual,hand,parked-final"])   # #3866: a run the cap parked must not hold the next one
         if rc: log(f"canary #{n} not reused: {out.strip()[:200]}"); return False
         import starts
-        try: starts.reset(n); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
+        try: starts.reset(n, keep_approver=True); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
         except OSError as e: log(f"canary #{n} start counter not reset: {e}")
-        run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"Canary run {stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
+        __import__("loops").mark_decided(n, now=now, event="unblocked")   # #5666: rules 11/31 count per run: the earlier runs' failed attempts never refuse this one or raise its model
     else:
         creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")
         rc, out = run(["gh", "issue", "create", "--repo", R.REPO, "--title", TITLE, "--label", LABELS + "," + creator.label("canary"), "--body", issue_body(stamp)])
         try: n = int(out.strip().rstrip("/").rsplit("/", 1)[-1]) if rc == 0 else 0
         except ValueError: n = 0
         if not n: log(f"canary not opened: {out.strip()[:200]}"); return False
-    st["run"], st["started"] = {"n": n, "opened": now, "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "at": {}, "alarmed": []}, now
+    st["run"], st["started"] = {"n": n, "opened": now, "since": since, "at": {}, "alarmed": []}, now
     log(f"#{n} run started ({why})")
     return True
 

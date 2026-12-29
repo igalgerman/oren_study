@@ -32,6 +32,12 @@ def _waits(n):
     resolve step; a fix round takes both back (clear_pass)."""
     return _R().FREE_AT_PASS and _R().remote.waiting_core(n, _R().RUNS, "post_pass")
 
+def working_only(issues):
+    """#5758: [(n, body)] of the in-progress issues that hold their files: not one that only waits (#5670). The one list for every reader that counts (ready_hold, gap_check, the spent-budget checks)."""
+    return [(i["number"], i.get("body") or "") for i in issues if "in-progress" in _names(i) and not _waits(i["number"])]
+
+def _names(i): return [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or ()]
+
 def _resumes(n): return bool(_R()._resume_file(n, "resume").exists() or _R().pending_answer(n))
 
 def files_going(issues):
@@ -57,7 +63,7 @@ def pick_clashes(picks, going, skip, due=None, orders=()):
         if skip(c["number"]): continue
         why = file_clash(c, taken)
         if not why and not owner_order.is_order(c.get("labels")) and not _R().doublework.red_p0(c.get("labels")) and not _resumes(c["number"]):
-            why = _R().doublework.overlap_why(c["number"], c.get("body") or "", orders, "is an owner order that goes first and")
+            why = _R().doublework.overlap_why(c["number"], c.get("body") or "", orders, "is an owner order that goes first and", one=True)
         if why and not (due and due(c["number"])): out[c["number"]] = why
         else: taken.append((c["number"], c.get("body") or ""))
     return out

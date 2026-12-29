@@ -67,6 +67,7 @@ assert R.is_transient(R.GateUnreadable("cannot read the owner gate of #1")) and 
 assert not R.unreadable_gate("the owner gate of #1 is CLOSED (x)") and not R.unreadable_gate("")
 # #932: a rate-limited / empty `gh pr view` (labels, body) is unreadable (transient), never an empty PR and never BLOCKED
 _g = R.gh
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 try:
     for out, cause in (("GraphQL: API rate limit already exceeded for installation ID 1", "rate limit"), ("", "gh exit 1")):
         R.gh = lambda *a, _o=out, **k: (1, _o)
@@ -405,18 +406,16 @@ assert CJ.A is CRV and CJ.A._sdk_query is CRV._sdk_query                        
 # #2007: the guard covers EVERY window-opening start in tools/ (not only tools/runner/*.py): subprocess (also an alias), os.system / os.popen,
 # the SDK's anyio.open_process, asyncio subprocesses. Allow-list: only reviewed exceptions, each with its reason (owner-started tools only).
 ALLOW_TOOLS = {
-    "runner/dashboard.py": "the owner's own dashboard page is meant to open (webbrowser)",
     "runner/bench.py": "test harness: runs only in CI / from a console",
     "file.py": "kw: gets the flag via setdefault in the same file", "utf8run.py": "kw: gets the flag via setdefault",
     "move_to_data.py": "owner/agent one-off from a console, never a background task",
-    "privacy_cleanup.py": "owner/agent one-off from a console",
     "owner_run.py": "the owner runs it himself in his own terminal (#2547); secret steps type into that console; alarm_tick (watchdog) starts nothing",
 }
 ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486)"}   # #2450: tools/split is NOT exempt: the watchdog runs mirror_tick every minute
 _tools_bad = []
 for fp in sorted(TOOLS.rglob("*.py")):
     rel = fp.relative_to(TOOLS).as_posix()
-    if fp.name.startswith("test_") or "/test" in rel or rel in ALLOW_TOOLS or rel.split("/")[0] in ALLOW_DIRS or "__pycache__" in rel: continue
+    if fp.name.startswith("test_") or "/test" in rel or "/scenarios_5523/" in rel or rel in ALLOW_TOOLS or rel.split("/")[0] in ALLOW_DIRS or "__pycache__" in rel: continue
     src = fp.read_text(encoding="utf-8")
     aliases = re.findall(r"^\s*(\w+)\s*=\s*subprocess\.(?:run|Popen|call|check_output|check_call)\b", src, re.M)
     names = "|".join([r"subprocess\.(?:run|Popen|call|check_output|check_call)", r"os\.(?:system|popen|startfile)", r"anyio\.open_process",

@@ -99,13 +99,30 @@ def needs_second(findings):
     """The security-exception blockers that need the second reviewer's run (one run for all of them)."""
     return [effective(f) for f in findings or [] if security_exception(effective(f))]
 
+def rest_post(repo, number, name="<file>"):
+    """#6463: the post command of a CLOUD session: REST, since `gh pr|issue comment` needs GraphQL and a cloud session refuses it (HTTP 403)."""
+    return f"gh api repos/{repo}/issues/{number}/comments -F body=@{name}"
+
+def post_how(post):
+    """#6256: how a cloud reviewer posts its comment, in the one shape the command guard lets through (a refused post is a lost review)."""
+    return (f"`{post.replace('<file>', '/FULL/PATH/review.md')}` (first write the comment file with the Write tool, never with a shell command: in your scratch dir, outside the repo, "
+            "name ending in .md. Then run this command alone, the path written out in full in place of /FULL/PATH: no variable, no cd, no chain, no inline text, no other flag. "
+            "The command guard can refuse other shapes)")
+
+def stuck_how(n, pr, repo):
+    """#6463: a cloud reviewer whose post is refused reports it the same file way. Near the end of the prompt, so the launch length cap keeps it."""
+    return (" If that comment cannot be posted (a refused or failed command), do not put the verdict anywhere else and try no other shape: "
+            f"with the Write tool put the one line `RESULT: STUCK review of PR #{pr}: <why>` in a new .md file in your scratch dir, "
+            f"run `{rest_post(repo, n, '/FULL/PATH/stuck.md')}` alone (that path written out in full) and stop. "
+            "<why> says in words which shape was refused; never quote the command.")
+
 def _report(post):
     """How the answer reaches the runner: a cloud run posts ONE PR comment (the runner waits for it); a local run just ends with it."""
-    return (f" Then post ONE comment on the PR (`{post}`, file in your scratch dir) holding exactly those lines: the runner reads ONLY that comment." if post
+    return (f" Then post ONE comment on the PR ({post_how(post)}) with those lines: the runner reads ONLY that comment." if post
             else " Your final message is read by the runner.")
 
 def second_prompt(pr, repo, found, post=""):
-    """The task of the second reviewer: confirm or downgrade each security finding in ONE run (read-only). post = the `gh pr comment ...` command of a cloud
+    """The task of the second reviewer: confirm or downgrade each security finding in ONE run (read-only). post = the `rest_post` command of a cloud
     run (the runner reads ONLY that comment); empty = a local run whose final message is read."""
     where = ", post nothing" if not post else ""
     lines = "\n".join(f"- fp:{f['fp']} level {f['level']} [{f['kind']}] @{f['where']} {f['text']}" for f in found)
@@ -143,11 +160,17 @@ def normalize_verdict(line, body, second=None):
 # ---------- approver: one rubric, three checks
 # #4130: a REJECT that says the decision is not the approver's to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, 'only the owner')
 # is never turned into an approval. Two layers. (1) STRUCTURED and fail-closed: every REJECT carries one line `OWNER-ONLY: yes|no`; only a single clear `no` lets the
-# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands = the owner's card.
+# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands.
+# #5299 (owner, 24 Dec 2026): a standing REJECT goes back to the worker as a fix; only the line `OWNER-CARD: secret-or-money` (owner_card) makes it the owner's card.
 # (2) a text net over the free wording (English and Hebrew; the approver writes its reason in Hebrew), for a `no` that contradicts its own reason.
 RE_OWNER_FLAG = re.compile(r"^[ \t>*_`-]*OWNER-ONLY[ \t]*:[ \t]*(.*)$", re.I | re.M)
 RE_OWNER_ONLY = re.compile(
-    r"\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b|\bthe\s+owner\s+(alone|must|has\s+to)\b"
+    r"\bonly\s+(the\s+)?owner\b|\bthe\s+owner\s+(alone|must|has\s+to|decides)\b"
+    # #6387: "owner-only" counts only about the DECISION ("this change is owner-only", "an owner-only area"), never as a word for a script, file or entry
+    r"|\b(this|that|the)\s+(change|decision|call|merge|pr|approval|matter)(\s+#\d+)?\s+(is|stays|remains)\s+(an?\s+)?owner[- ]only\b"
+    r"|\b(this|that)\s+is\s+(an?\s+)?owner[- ]only\b(?!\s+(script|file|entry|registry)\b)"
+    r"|\bowner[- ]only\s+(decision|call|change|merge|approval|matter|area)s?\b"
+    r"|\b(decision|call)\s+is\s+(the\s+)?owner'?s\b|\b(is|stays|remains)\s+the\s+owner'?s\s+(decision|call)\b"
     r"|\b(may|must|can|should)\s*(not|never)\s+(be\s+)?approve[ds]?\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
     r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b|\bnot\s+(for\s+)?an?\s+(automatic|automated)\b"
     r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+(לאשר|לאשרו)"
@@ -158,14 +181,21 @@ def owner_flag(body):
     vals = {re.sub(r"[\s*_`.!]", "", m.group(1).lower()) for m in RE_OWNER_FLAG.finditer(body or "")}
     return next(iter(vals)) if len(vals) == 1 and vals <= {"yes", "no"} else ""
 
+RE_OWNER_CARD = re.compile(r"^[ \t>*_`-]*OWNER-CARD[ \t]*:[ \t]*secret-or-money[ \t*_`.]*$", re.I | re.M)
+
+def owner_card(body):
+    """Pure (#5299): True when the approver, reading the change itself, found a real secret or a changed paid limit (its own line `OWNER-CARD: secret-or-money`): the one REJECT the owner decides."""
+    return bool(RE_OWNER_CARD.search(body or ""))
+
 def owner_only_reject(body):
-    """Pure (#4130): True when the approver's REJECT must stand as the owner's decision: its flag is not a clear `no`, or its own words say the call is the owner's."""
+    """Pure (#4130): True when the approver's REJECT must stand (the rubric never overrules it; #5299: it is no owner card by itself): its flag is not a clear `no`, or its own words say the call is the owner's."""
     if owner_flag(body) != "no": return True
     return bool(RE_OWNER_ONLY.search(RE_OWNER_FLAG.sub("", body or "")))
 
 def approver_decision(body):
     """-> ('approve'|'reject', why). The approver checks only: Acceptance met, tests green, blockers resolved (`CHECKS: acceptance=ok tests=ok blockers=ok`); it may add a NEW
     finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject. #4130: and only with a clear `OWNER-ONLY: no` line (fail-closed)."""
+    if owner_card(body): return "reject", "a real secret or paid limit: the owner decides (#5299)"
     if owner_only_reject(body): return "reject", "no clear `OWNER-ONLY: no` (or its words say the owner decides): the reject stands"
     m = re.search(r"^\s*CHECKS:(.*)$", body or "", re.I | re.M)
     fs = parse_findings(body)
@@ -179,7 +209,8 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
-                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: instruction files, settings, permissions, who counts as the owner, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: Claude settings, permissions, hooks, who counts as the owner, the script gates, keys, money, deletes that cannot be brought back; a missing or unclear line counts as yes). "
+                  "Every REJECT goes back to the worker as a fix. ONLY when the change itself really reads, shows, sends or stores a secret, or changes a paid limit (never because of a file name), also write the line `OWNER-CARD: secret-or-money`: that one is asked of the owner (#5299). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round

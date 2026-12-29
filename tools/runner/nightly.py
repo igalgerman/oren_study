@@ -1,6 +1,6 @@
 """#219 nightly jobs, run by the watchdog (everything automatic, nothing for the owner to type).
 1. Retro + handoff: once a day at retro_hour (config.toml, default 23, 0 = off) ONE background headless
-   `claude -p --model sonnet --no-session-persistence` (read-only tools, 15 min timeout, never two at once) follows
+   model call (row `checkers`, sonnet medium on Claude: model_call.py; read-only tools, 15 min timeout, never two at once) follows
    docs/agents/skills/retro.md over the DAY (runner/watchdog logs, stats.jsonl, trends summary, ai_observer.last, tails of the
    orchestrator/inspector transcripts) and docs/agents/skills/handoff.md. Python then:
    - posts ONE comment 'Daily retro <date>' on the standing issue 'Daily retro' (#4313; labels retro, P2, never closed) with at most 3 ranked proposals (#3761),
@@ -26,14 +26,12 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner as R
-import model_pins
 import creator   # #4315
 import private_jobs   # #5516
 
 STATE = R.RUNS / "nightly.state.json"
 MAX_PROPOSALS, TIMEOUT_S, MODEL = 3, 900, "sonnet"
 TOOLS = ["Read", "Grep", "Glob", "Bash(gh issue list:*)", "Bash(gh issue view:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)", "Bash(git log:*)"]
-RUN = subprocess.run         # tests swap in a fake claude
 GH = R.run                   # tests swap in a fake gh (argv list -> (rc, out))
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 _batch_chk = {"at": 0.0}  # the issue list is read at most every BATCH_CHECK_MIN
@@ -256,20 +254,12 @@ def build_prompt(now):
                          watchdog=today_lines(_read(R.RUNS / "watchdog.log"), date), stats=stats_today(_read(R.RUNS / "stats.jsonl"), now - 86400),
                          trends=trends_summary(now), eta=eta_line(), topics=topics_line(), observer=_read(R.RUNS / "ai_observer.last").strip() or "(none)", transcripts=transcripts(now))
 
-def command():
-    m, eff = R.floors("retro", MODEL)    # #714
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
-
 def ask_claude(prompt):
-    import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482
-    try:
-        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}: {((p.stderr or '') + (p.stdout or '')).strip()[:200]}"
-    import usage_entities as UE
-    return True, UE.unwrap(p.stdout or "", "retro", MODEL)
+    """-> (ok, text or why). private: the prompt holds pieces of the control sessions."""
+    import model_call
+    m, eff = R.floors("retro", MODEL)    # #714
+    a = model_call.ask(prompt, step="checkers", entity="retro", model=m, effort=eff, private=True, needs="commands", flags=("--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS), timeout=TIMEOUT_S, cwd=R.ROOT)
+    return a.ok, a.text if a.ok else a.why
 
 def gh(*args):
     return GH(["gh", *args, "--repo", R.REPO]) if args[0] != "api" else GH(["gh", *args])
@@ -577,9 +567,18 @@ def voice_line(get=None):
     """#994: the day's voice counts (made / missing / bad) from the 'voice-missing' status of the newest deploy; '' when unreadable."""
     try:
         if get is None:
-            import dashboard; get = dashboard.ci_voice
-        v = get()
-        return ("Voice recordings: " + v["text"]) if v and "made" in v["text"] else ""
+            import dashboard
+            import voice_health
+            v = dashboard.ci_voice()
+            health = voice_health.latest(R.RUNS / voice_health.FILE)
+        else:
+            v, health = get(), None
+        if not v or "made" not in v["text"]:
+            return ""
+        line = v["text"]
+        if health is not None:
+            line = re.sub(r"(· bad )(?:\d+|unknown)\b", lambda m: m[1] + str(health["bad"]), line)
+        return "Voice recordings: " + line
     except Exception: return ""
 
 # ---------- #849: game vs system share of the merged PRs ----------
@@ -709,19 +708,41 @@ def dirty_lines_now(api=_rest):
 PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
 
 def precheck_log_report(st, events, now, mode, post):
-    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
-    if mode != "log" or st.get("precheck_log_posted"): return
-    since = st.setdefault("precheck_log_since", now)
-    if now - since < PRECHECK_LOG_S: return
+    """Post the new three-day sample after the proof matcher changes (#5282)."""
     import precheck
-    n, by = precheck.would_counts(events, since)
-    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
-              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    rules = [rule for rule in precheck.NEW_RULES if (mode if isinstance(mode, str) else mode[rule]) == "log"]
+    if not rules or st.get("precheck_log_v2_posted"): return
+    since = st.setdefault("precheck_log_v2_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    n, by = precheck.would_counts(events, since, rules)
+    labels = {"files": "over 10 files", "proof": "missing proof line"}
+    counts = ", ".join(f"{labels[rule]}: {by[rule]}" for rule in rules)
+    switches = ", ".join(f'`precheck_{rule} = "on"`' for rule in rules)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs ({counts}). "
+              f'After reviewing the sample, use {switches} in tools/runner/config.toml to enable enforcement.')
     except Exception: return       # not posted: tried again the next night
-    st["precheck_log_posted"] = True
+    st["precheck_log_v2_posted"] = True
+
 
 def _post_5282(text):
     rc, out = R.gh("issue", "comment", "5282", "--body", text)
+    if rc: raise RuntimeError(out)
+
+def weak_log_report(st, events, now, mode, post):
+    """#5904: once, 3 days after the first night in log mode, `post` every PR the tests-weakened rule would have refused, to be judged. st keeps the start and the done mark."""
+    # The revised checker gets a fresh window, independent of the first rollout.
+    if mode != "log" or st.get("precheck_weak_v2_posted"): return
+    since = st.setdefault("precheck_weak_v2_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    found = {e.get("pr"): e.get("found", "") for e in events if e.get("event") == "precheck_weak" and e.get("ts", 0) >= since}
+    try: post("\n".join([f"Tests-weakened check, log mode, {int((now - since) // 86400)} days: would have refused {len(found)} PRs. Nothing was refused.",
+                         *[f"- #{p}: {w[:200]}" for p, w in list(found.items())[:50]],
+                         'Orchestrator: judge each line; if false alarms are under 1 in 10, set `precheck_tests = "on"` in tools/runner/config.toml, else file the fix.']))
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_weak_v2_posted"] = True
+
+def _post_5904(text):
+    rc, out = R.gh("issue", "comment", "5904", "--body", text)
     if rc: raise RuntimeError(out)
 
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
@@ -736,8 +757,11 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
     try:
-        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+        import precheck, stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, precheck.cfg_new_mode(R.CFG), _post_5282); save_state(st)      # #5282
     except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
+    try:
+        import stats; weak_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_tests", "log"), _post_5904); save_state(st)      # #5904
+    except Exception as e: log(f"night report: #5904 tests-weakened log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
@@ -796,6 +820,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
+    try:
+        import value_gate; text += "\n" + value_gate.weekly_line(now)      # #5716: accepted / parked / dropped, the last 7 days
+    except Exception as e: text += f"\nVALUE GATE: unavailable ({e!r})"
     try:
         import inspector_notes; text += "\n" + inspector_notes.night_now(now)      # #3357: tagged / untagged notes to the inspector (counts only); more than 5 untagged = ONE alarm
     except Exception as e: text += f"\ninspector notes: unavailable ({e!r})"

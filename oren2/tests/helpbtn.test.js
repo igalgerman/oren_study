@@ -168,6 +168,33 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
   await L.sleep(1200); ok(await pvb.isVisible(), 'the bridge stays after the friend bubble is gone');
   const chips = p.locator('#hint .pvc'); for (let k = 0; k < 3; k++) await chips.nth(k).evaluate(e => e.click()); /* #2268: a real mouse click is intercepted by the random run-mode scene (.scn.run) on phone, so flaky; the handler is what is tested */
   ok(await p.locator('#hint .pvb.done').count() === 1, 'real clicks on hundreds, tens, ones finish the guided attempt');
+  /* #6114 the clue picture of tap 2 (math): every timed part (data-t: jumps, labels, frames, totals, moving blocks) really ends visible, wherever the
+     picture lands: the pet's speech text, the friend's own bubble (a scene level has no pet) and the help box (no friend at all) */
+  const Q = { line: { l: 63, op: '−', r: 27, res: 36 }, ten: { l: 8, op: '+', r: 5, res: 13 }, tensOnes: { l: 23, op: '+', r: 45, res: 68 }, longest: { l: 99, op: '−', r: 89, res: 10 } };
+  const WHERE = { pet: '#sPlay #bText', bubble: '.frc .frb', box: '#sPlay .helpbox' };
+  const clue = (p, q, where) => p.evaluate(async ([q, where, sel]) => { const O = window.OREN, G = window.__oren4, FR = window.FRIEND || window.__fr6114; window.__fr6114 = FR;
+    const want = Object.assign({ k: 'bin', miss: 'res', ans: q.res }, q), lv = O.ALLLV.find(l => l.type !== 'learn' && l.type !== 'boss' && l.gen(0).k === 'bin');
+    window.FRIEND = where === 'box' ? null : FR; if (where === 'box') FR.unmount();
+    G.playLevel(Object.assign({}, lv, { type: 'game', mode: where === 'pet' ? 'classic' : 'mine', n: 1 }), [want]);
+    for (let k = 0; k < 2; k++) await new Promise(r => setTimeout(r, 300));   /* the level's own opening lines (0 and 150 ms timers) come first, as for a kid */
+   
+    const pl = G.play; pl.qs[pl.i] = want; pl.choice = null; window.HELP.stop(); pl.help = false;
+    const b = document.querySelector('#sPlay .helpbtn'); b.click(); b.click();
+    const pic = document.querySelector(sel + ' .hlp-svg'); return { pic: !!pic, timed: pic ? pic.querySelectorAll('[data-t]').length : 0, jumps: pic ? pic.querySelectorAll('path[data-dash]').length : 0, labels: pic ? pic.querySelectorAll('text[data-t]').length : 0 }; }, [q, where, WHERE[where]]);
+  const parts = (p, where) => p.evaluate(sel => { const pic = document.querySelector(sel + ' .hlp-svg'); if (!pic || !pic.getClientRects().length) return { shown: false, left: ['no picture'] };
+    const left = [...pic.querySelectorAll('[data-t]')].filter(e => { const c = getComputedStyle(e), d = e.dataset;
+      return (d.op != null && Math.abs(+c.opacity - +d.op) > .01) || (d.dash && parseFloat(c.strokeDashoffset) !== 0) || (d.to && c.transform === 'none'); }).map(e => e.tagName + '@' + e.dataset.t);
+    return { shown: true, left }; }, WHERE[where]);
+  const ends = async (p, where, ms) => { let r; for (const t0 = Date.now(); Date.now() - t0 < ms;) { r = await parts(p, where); if (!r.left.length) break; await L.sleep(50); } return r; };
+  /* real speed (in __fast the bubble closes in under half a second); one page per place, side by side, so the real waits overlap */
+  const real = async f => { const g = await ctx.newPage(); g.on('pageerror', e => errs.push(e.message)); await g.goto(L.URL); await L.noCoach(g); await g.evaluate(() => { window.__fast = false; }); await f(g); await g.close(); };
+  await Promise.all([...Object.keys(WHERE).map(where => real(async g => {
+    for (const k of ['line', 'ten', 'tensOnes']) { const c = await clue(g, Q[k], where), r = await ends(g, where, 6000);
+      ok(c.pic && c.timed > 0 && (k !== 'line' || (c.jumps === 3 && c.labels === 3)) /* −20, −3, −4 */ && r.shown && !r.left.length, `#6114 ${k} clue in the ${where}: all ${c.timed} timed parts end visible ${r.left.slice(0, 4).join(',')}`); }
+    await g.emulateMedia({ reducedMotion: 'reduce' }); await clue(g, Q.line, where); const r = await parts(g, where);
+    ok(r.shown && !r.left.length, `#6114 reduced motion: the finished picture shows at once in the ${where} ${r.left.slice(0, 4).join(',')}`); })),
+  real(async g => { const c = await clue(g, Q.longest, 'bubble'), r = await ends(g, 'bubble', 9000); await L.sleep(500); const still = (await parts(g, 'bubble')).shown;
+    ok(c.timed > 0 && r.shown && !r.left.length && still, `#6114 the longest clue (99 − 89) is finished, and still seen, before the bubble closes ${r.left.slice(0, 4).join(',')}`); })]);
   ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
   await b.close(); L.finish('helpbtn', res);
 })();

@@ -28,6 +28,7 @@ a = reason.alarm_why(runs)
 assert "NO-START" in a and "stop_filter:" in a, a
 import lane_count as L
 assert "stop_filter:" in L.factor({"why": "auto lanes"}, 2, True, "", a), "the lane line carries the step"
-# lane_busy: finished runs and live fix rounds follow the lane state's rule when the caller passes them
-assert reason.lane_busy([4, 5], lambda n: n == 4) == [5]
+# the pass's lane count: a finished or waiting run holds no lane, a live fix round does (#3574: lane_count.holders, the one count)
+_i = [{"number": n, "labels": ["in-progress"]} for n in (4, 5, 6)]
+assert L.holders(_i, runs, 0, off=lambda n: n in (4, 6), fin=lambda n: False, fx={6}) == [5, 6] and L.holders(_i, runs, 0, fin=lambda n: n == 5) == [4, 6]
 print("ok #4098 named step")

@@ -29,8 +29,9 @@ def _ask_owner(t):
     return {"window": head[0], "keep": head[1], "title": p[1], "reco": p[2], "why": p[3], "yes": p[4], "no": p[5], "question": p[6]} if len(p) == 7 and len(head) == 2 and all(p[1:]) else None
 def _todo(t):
     p = [x.strip() for x in t.split("|")]
-    if not 3 <= len(p) <= 5 or not all(p[:3]): return None
-    a = {"project": p[0], "title": p[1], "steps": p[2]}
+    head = p[0].split()      # #5668: <project> <keep>
+    if not 3 <= len(p) <= 5 or not all(p[:3]) or len(head) != 2: return None
+    a = {"project": head[0], "keep": head[1], "title": p[1], "steps": p[2]}
     if len(p) > 3 and p[3]: a["why"] = p[3]
     if len(p) > 4 and p[4]: a["why_you"] = p[4]
     return a
@@ -40,7 +41,7 @@ def _ci(t): return {} if not t else {"number": _num(t)} if _num(t) is not None e
 TYPED = {"COMMENT": ("issue_comment", "COMMENT <issue> <text>", _issue_text), "LABEL": ("issue_label", "LABEL <issue> <label>", _issue_label),
          "UNLABEL": ("issue_unlabel", "UNLABEL <issue> <label>", _issue_label), "TELL ORCHESTRATOR": ("task_orchestrator", "TELL ORCHESTRATOR <text>", _tell),
          "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>", _ask_owner),
-         "TODO ADD": ("owner_todo_add", "TODO ADD <project> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
+         "TODO ADD": ("owner_todo_add", "TODO ADD <project> <keep> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
          "CI": ("ci_state", "CI [<pr>]", _ci), "CARD": ("task_card", "CARD <issue>", _card), "BUGS": ("open_bugs", "BUGS", _none),
          "QUESTIONS": ("owner_questions_open", "QUESTIONS", _none), "USAGE": ("usage_line", "USAGE", _none), "THROUGHPUT": ("throughput", "THROUGHPUT", _none),
          "CUTOVER": ("cutover_state", "CUTOVER", _none)}
@@ -92,12 +93,30 @@ def wants_answerer(body):
 
 APPROVE_RE = re.compile(r"APPROVE\s+(\S+)\s+(?:\"([^\"]+)\"|\u201c([^\u201d]+)\u201d)", re.S)      # #4713 APPROVE <PR|card key|all> "<owner words>"
 
-def approve(m, owner_said, home=None):
+_YES = r"(?:approved?|yes|ok|okay|כן|אשר|אשרי|תאשר|תאשרי|מאשר|מאשרת|מאושר|אישור)"
+_ALL = r"(?:all|everything|הכל|הכול|כולם)"
+
+def bound(ref, quote):
+    """#5925 '' when the owner's words are, as a whole, a yes to THIS ref: yes word(s), an optional את / PR / #, then the PR number, the card key or 'all'. An allow list: any other word
+    (a negation in any spelling, a condition, a question) is not a yes. Else why not."""
+    pr = re.search(r"/pull/(\d+)", ref) or re.fullmatch(r"(\d+)", ref)
+    want = _ALL if ref.lower() == "all" else r"(?:https://\S+/pull/)?" + pr[1] if pr else "(?-i:" + re.escape(ref) + ")"
+    ok = re.fullmatch(_YES + r"(?:[\s,]+" + _YES + r")*[\s,]+(?:את\s+)?(?:ה-?)?(?:PR\s*)?#?\s*" + want + r"\s*[.!]*", D._plain(quote).strip(), re.I)
+    return "" if ok else "the owner's words are not a plain yes that names what is approved (like: approve " + ref + ")"
+
+def approve(m, owner_said, home=None, clock=time.time):
     """#4713 the Dot passes the owner's approval to the ONE answer function: only when the bridge found the owner's own typed message with these words (owner_said), never the Dot's text."""
     ref, quote = m[1], (m[2] or m[3]).strip()
     if not owner_said or not owner_said(quote): return "no", "not verified: the owner's own message with these words was not found in the last 10 minutes"
-    import qwin
-    rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+    import qwin, dot_do as DO
+    ref = qwin.norm_ref(ref)
+    why = bound(ref, quote)
+    if why: return "no", "refused: " + why
+    used, now = f"approve {ref.lower()}: {quote}", clock()
+    with DO._lock(home):      # #5925 the same words approve the same ref once
+        if DO.quote_used(home, used, now): return "no", "refused: these words were already used for this approval"
+        rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+        if rc == 0: DO._spend_quote(home, used, now)
     return ("ok" if rc == 0 else "no"), _line(msg)
 
 def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
@@ -107,7 +126,7 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, s
         r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
     ap = APPROVE_RE.fullmatch((body or "").strip())
-    if ap: return approve(ap, owner_said, home)
+    if ap: return approve(ap, owner_said, home, clock)
     t = TYPED_RE.fullmatch((body or "").strip())
     if t: return typed(t, call or D.call, alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())

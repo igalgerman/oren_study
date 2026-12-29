@@ -5,7 +5,9 @@ import json, os, re, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover as rc
-_rn = rc.rc_name; rc.rc_name = lambda role, now=None: _rn(role, 1796990400 if now is None else now)   # #3554: pinned clock
+def pin_title_clock():   # #3554: the title holds the minute; pinned, so a minute change between two reads never fails a test
+    real = rc.rc_name; rc.rc_name = lambda role, now=None: real(role, 1796990400 if now is None else now)
+pin_title_clock()
 
 def I(n, labels=()): return {"number": n, "labels": list(labels)}
 def T(name, state, addr): return {"name": name, "state": state, "address": addr}
@@ -484,6 +486,7 @@ print("ok")
 # #944: the REAL start_control (used by recover and the watchdog restart) passes tools/mods/oren-model to inspector/inbox/executor
 import importlib, tempfile, types
 _rc2 = importlib.reload(importlib.import_module("recover"))
+pin_title_clock()   # the reload put the real rc_name back (#5777)
 sys.modules["gitid"] = types.SimpleNamespace(set_email=lambda mc, run: None)
 _rc2.ensure_handoff = lambda live, tpl: False
 for _role in ("inspector", "inbox", "executor", "orchestrator"):
@@ -832,7 +835,7 @@ for _r in rc.CONTROL:
     assert _r + "-start.md" in _new and "do not run handoff.py show, state_packet.py or startup.py state" in _new, _new
     assert _UE4810.classify(_new, _UE4810.known_prompts()) == _r and rc.prompt_role(_new) == _r, "usage and the tab check still name the role"
     assert "\n" not in _new and '"' not in _new and "%" not in _new, "the prompt goes through claude.CMD: no newline, quote or percent"
-assert "Read ORCHESTRATOR.md" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1], "the role doc line stays as today"
+assert "Follow the role instructions in the pack" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1]
 _ins = rc.control_argv("inspector", "C:/m", "", pack="p")[1][-1]
 assert "handoff.py show inspector` first" not in _ins and "Read INSPECTOR_HANDOFF.md" in _ins and "The repo is C:/m" in _ins, _ins
 assert rc.INSPECTOR_SHOW in rc.INSPECTOR_PROMPT, "the inspector prompt still holds the line the pack replaces"

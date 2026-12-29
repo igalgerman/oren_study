@@ -17,6 +17,7 @@ def fake_gh(*a, **k):
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": []})
     return 0, ""
 R.gh = fake_gh
+R.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 R.time.sleep = lambda s: None
 asked, order = [], []
 R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: order.append("ask") or asked.append((pr, sha)) or True
@@ -25,7 +26,6 @@ R._approved_for = lambda pr, sha, issues: False                         # nobody
 R.REVIEW_OK = lambda pr, sha: False                                     # a Sonnet (canary) review: only the approver can clear the head
 R.MERGE_OK = lambda *a: "closed"
 R.held_red = lambda pr, log=None: []
-R.merge_rules_where_pc = lambda: True
 R.carry_main_moves = lambda pr, br, wt, sha, log=None: sha
 
 behind = [0]

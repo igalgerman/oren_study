@@ -12,6 +12,7 @@ asked, alarms, n = [], [], [0]
 def fake_ask(pr, sha, issues, d, log=None):
     asked.append(sha); m = R._approver_mark(pr, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); n[0] += 1; m.write_text("code%d" % n[0], encoding="utf-8"); return True
 R.APPROVER_ASK = fake_ask
+R.gh = lambda *a, **k: (0, '{"comments": []}')      # #5685: readable, no verdict yet (a failed read is its own state)
 import alerts
 alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject, text))
 stuck = ["no answer"]

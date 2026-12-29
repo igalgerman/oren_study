@@ -66,9 +66,20 @@ const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
   if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep',O.ICON.say);rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
-    const e=ov.querySelector('.tch.'+c);if(e){const w=b.offsetWidth,x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;/* --tx counts from inside the border (#5583) */b.style.setProperty('--tx',Math.max(18,Math.min(w-18,x))+'px');}}}}   /* the tail points at who speaks; offset sizes ignore the pop animation's scale (#5512) */
+    const e=ov.querySelector('.tch.'+c);
+    if(e){
+      // Layout offsets ignore the pop animation's scale. The tail starts inside the border.
+      b.style.left='';
+      const x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;
+      const tail=Math.max(18,Math.min(b.offsetWidth-18,x));
+      // A short bubble may end before the speaker. Move it just far enough to keep the tail attached.
+      b.style.left=(x-tail)+'px';
+      b.style.setProperty('--tx',tail+'px');
+    }
+  }}
+}
 /* ---------- the overlay ---------- */
-function build(cast){close(true);O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
+function build(cast){close(true);if(T.uncoach)T.uncoach(true);/* #6047 no hint bubble over the visit */O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
   document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
   const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(!mb)return;sb.innerHTML=mb.innerHTML;sb.title=mb.title;sb.setAttribute('aria-label',mb.title);sb.classList.toggle('off',mb.classList.contains('off'));};sync();   /* #2707 the top bar is under the overlay: its sound button again here */

@@ -99,8 +99,45 @@ def test_two_model_or_effort_labels():
         ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 1
         ob.run_once(now=NOW + 7 * 24 * 3600 + 60); assert len(f.told) == 2
 
+def test_hand_and_manual_get_only_the_missing_p():   # #5711
+    for mark in ("hand", "manual"):
+        for extra in ((), ("ready-for-human",)):
+            s = snap(issue(30, mark, *extra, "needs-triage", "ready-for-agent", "blocked", times={"ready-for-agent": 5, "blocked": 9}))
+            sel = ob.select_actions(ob.label_rules(s), s, {}, NOW)
+            assert [a[:2] for a in sel] == [("fix_labels", 30)], (mark, extra, sel)
+            with Fake() as f:
+                assert ob.execute("fix_labels", 30, "x", s) is True
+                assert f.labels == [(30, ["P2"], [])] and any(g[:2] == ("issue", "comment") for g in f.gh), (mark, extra, f.labels)
+        s = snap(issue(31, mark, "bug", "ready-for-human"))
+        with Fake() as f:
+            ob.execute("fix_labels", 31, "x", s); assert f.labels == [(31, ["P1"], [])]
+
+def test_hand_and_manual_change_no_other_label():   # #5711
+    for mark in ("hand", "manual"):
+        two_p = issue(32, mark, "P1", "P3", "ready-for-agent", "needs-triage")
+        both = issue(33, mark, "P2", "ready-for-agent", "blocked", times={"ready-for-agent": 5, "blocked": 9})
+        stuck = issue(34, mark, "P0", "blocked", "needs-orchestrator"); stuck["touched_min_ago"] = 99
+        lost = issue(35, mark, "P2", "in-progress"); lost["no_run_min"] = 99
+        s = {**snap(two_p, both, stuck, lost), "orchestrator": "idle", "orchestrator_idle_min": 99}
+        with Fake() as f:
+            ob.snapshot = lambda now=None, st=None: s
+            ob.run_once(now=NOW)
+            assert f.labels == [] and f.told == [], (mark, f.labels, f.told)
+
+def test_observer_gives_the_same_p_as_filing():   # #5711
+    import task_hygiene as TH
+    cases = [("Add a thing", ["core"]), ("Broken thing", []), ("Crash on start", ["pack"]), ("x", ["bug"]), ("x", ["main-red"]), ("x", ["creator:main-red"]),
+             ("x", ["polish"]), ("x", ["creator:polish"]), ("Polish the list", []), ("x", ["ready-for-human"]), ("Broken x", ["ready-for-human", "needs-triage"])]
+    for title, labels in cases:
+        i = issue(40, *labels); i["title"] = title
+        s = snap(i)
+        assert [a[:2] for a in ob.select_actions(ob.label_rules(s), s, {}, NOW)] == [("fix_labels", 40)], (title, labels)
+        with Fake() as f:
+            ob.execute("fix_labels", 40, "x", s)
+            assert f.labels == [(40, TH.priority_for(title, labels), [])], (title, labels, f.labels)
+
 def test_skips_and_limits():
-    assert not label_acts(issue(5, "ready-for-human"), issue(6, "manual"))
+    assert not label_acts(issue(5, "P2", "ready-for-human"), issue(6, "P2", "manual"))
     assert not ob.label_unclear(snap(issue(5, "ready-for-human", "model:opus", "model:low")), {}, NOW)
     sel = lambda s, st={}: ob.select_actions(ob.label_rules(s), s, st, NOW)
     s = snap(*[issue(n) for n in range(10, 20)])                      # ten fixes: the existing MAX_ACTIONS limit applies

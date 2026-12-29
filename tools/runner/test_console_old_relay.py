@@ -1,5 +1,5 @@
 """#3733 the OLD console site (the game site) redirects the page and answers 410 on every console door, so nothing can be answered there any more: the watchdog asks it for
-nothing (no read of answers, no receipt), even while console.json still keeps old_url / old_read_key / old_push_key (the one-time copy needs them). The hits on the old routes
+nothing (no read of answers, no receipt), even while console.json still keeps old_url / old_read_key / old_push_key. The hits on the old routes
 are counted in the journal, and a watchdog poll every tick would keep that count from ever going quiet. The own site is read as always and its failure still counts.
 Run: python3 tools/runner/test_console_old_relay.py"""
 import os, tempfile
@@ -44,6 +44,14 @@ assert not any(site == OLD for _, site, _, _ in net.calls)
 net.down = {NEW}; assert CM.pull({REPO: set()}, CONF, {}) is True, "the new site unreadable IS a failure"
 net.down = set()
 
+# #5709 an answered row whose `via` is not one the site writes (console, chat-card) is not his answer: not relayed, not marked done, and the card is opened again, once
+for bad in ("web", "dot", "", None):
+    answers.clear(); net.calls.clear(); net.rows = {NEW: [row("q5", "כן", bad)], OLD: []}; st = {}; opens = {REPO: {"q5"}}
+    CM.pull(opens, CONF, st); CM.pull(opens, CONF, st)
+    assert answers == [] and REPO + "|q5" not in st["pulled"] and "q5" not in st["pulled"], (bad, answers, st)
+    assert sum("question-reopen" in str(c) for c in net.calls) == 1, (bad, net.calls)
+answers.clear(); net.rows = {NEW: [row("q6", "כן", "chat-card")], OLD: []}; CM.pull({REPO: {"q6"}}, CONF, {}); assert answers == [("q6", "כן", "chat-card")], answers
+
 # a merge-card tap: the receipt goes to the NEW site only; a receipt entry left from before (marked old) is dropped, never posted to the old site
 text = M.question(7, H1, "Tier R rule", "VERDICT: PASS", REPO); st = {}; CM.remember_cards(st, [{"key": "card1", "text": text}], REPO)
 answers.clear(); net.receipts.clear(); net.rows = {NEW: [row("card1", M.OK)], OLD: []}
@@ -53,4 +61,8 @@ assert net.receipts == [(NEW, "NPK", "merged")], net.receipts
 net.receipts.clear(); CM.receipts(CONF, st); assert not net.receipts, "once"
 st = {"receipts": {f"{REPO}|old1": {"repo": REPO, "key": "old1", "pr": 7, "head": H1, "prrepo": REPO, "at": time.time(), "old": True}}}
 assert CM.receipts(CONF, st) is False and not net.receipts and not st["receipts"], "a receipt owed to the old site is dropped, not sent"
+
+# a card push goes to the `url` of console.json with the push key, never to the old address (was in test_console_copy.py, #5709)
+net.calls.clear(); CM.push([{"key": "qk", "text": "שאלה", "gates": [], "at": "2026-12-12T10:00:00Z"}], CONF, {}, "infra", 1_800_000_000, repo=REPO)
+assert any(p == "question" or p == "questions" for _, _, p, _ in net.calls) and all(site == NEW and key == "NPK" for _, site, _, key in net.calls), net.calls
 print("OK console old site is not asked (#3733)")

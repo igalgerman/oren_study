@@ -450,7 +450,7 @@ def why_kind(why):
     return "unknown"
 
 PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "TIME-LIMIT": "no start", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
-            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
+            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused", "CI-QUEUE": "ci gate"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
 
 def why_of_pass(kind, runs, now):
     """#5061 a missing-worker sample whose lane factor names no cause ('governor', 'unknown') takes the reason the last runner pass saved (.runs/pass.json, reason.saved);
@@ -599,6 +599,10 @@ def task_lines(runs, n, now=None):
         out.append(f"usage total: input={t['input']} output={t['output']} cache_read={t['cache_read']} runs={t['runs']} unknown_runs={t['unknown_runs']}")
     return out[-40:]
 
+def short_task(lines, k=9):
+    """#5674: the newest k lines of task_lines, with a line that says how many are left out (`task <n> --full` prints all)."""
+    return lines if len(lines) <= k else [f"({len(lines) - k} earlier lines: --full)"] + lines[-k:]
+
 def main(argv=None):
     a = (argv if argv is not None else sys.argv[1:])
     if a[:1] == ["workers"]: print(json.dumps(workers_view(None), ensure_ascii=False)); return 0
@@ -606,7 +610,8 @@ def main(argv=None):
     if a[:1] == ["incidents"]: print(json.dumps(incidents_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
-    if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
+    if a[:1] == ["task"] and len(a) in (2, 3) and a[1].isdigit() and a[2:] in ([], ["--full"]):
+        ls = task_lines(None, int(a[1])); print("\n".join(ls if a[2:] else short_task(ls))); return 0
     if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
         wait = "--wait" in a; a = [x for x in a if x != "--wait"]
         import jobq      # #5283: queued while the watchdog drains; a refusal is still told at once
@@ -616,6 +621,6 @@ def main(argv=None):
             if not ok: print("refused (looks private or too long)"); return 1
             print("queued " + jobq.enqueue("note", {"source": a[1], "text": " ".join(a[2:])})); return 0
         e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
-    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n> [--full]|note <source> <text>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

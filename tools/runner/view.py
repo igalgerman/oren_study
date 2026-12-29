@@ -7,9 +7,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import trust
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
+def _head(d, kind):
+    """#5881 Pure: the first line; the title only from a trusted author."""
+    return f"{kind} #{d.get('number')}: {d.get('title', '') if trust.ok(d) else '[title hidden]'}"
+
 def render(d, kind="issue"):
     """Pure: gh JSON (number,title,body,author,comments[,url]) -> text with trusted parts only."""
-    out = [f"{kind} #{d.get('number')}: {d.get('title', '')}"]
+    out = [_head(d, kind)]
     if trust.ok(d): out += ["", d.get("body") or ""]
     else: out += ["", f"[body hidden: written by an untrusted author ({trust.login(d) or 'unknown'})]"]
     cs = d.get("comments") or []
@@ -21,7 +25,7 @@ def render(d, kind="issue"):
 def acceptance(d, kind="issue"):
     """#4356 Pure: the reviewer packet of an issue = title + its '## Acceptance' section (up to the next heading of the same or a higher level) from the body of a
     TRUSTED author; no comments. No such section = the whole body (the reviewer still gets the spec)."""
-    out = [f"{kind} #{d.get('number')}: {d.get('title', '')}", ""]
+    out = [_head(d, kind), ""]
     if not trust.ok(d): return "\n".join(out + [f"[body hidden: written by an untrusted author ({trust.login(d) or 'unknown'})]"])
     body = d.get("body") or ""
     m = re.search(r"^(#{2,3})\s*Acceptance\b.*$", body, re.I | re.M)

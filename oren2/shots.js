@@ -12,7 +12,7 @@ const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal'
 const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,idleQ:null,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
-/* the privacy rule: a kid screen, no parent anything, no typed text on screen */
+/* the privacy rule: a kid screen, no parent anything, no typed text on screen (also the problem report's text, core.html diagSnap, #5926) */
 function allowed(){try{if(O.isParentPlay)return false;const b=document.body;if(!b||b.classList.contains('inpar'))return false;
   if(KID.indexOf(curScreen())<0)return false;const par=document.getElementById('sPar');if(vis(par))return false;
   for(const el of document.querySelectorAll('.plog,input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable]:not([contenteditable=false])'))if(vis(el))return false;

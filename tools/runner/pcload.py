@@ -7,6 +7,7 @@ new LOCAL work and a cloud start that failed with no output sets no cloud pause 
 alarm (red): free RAM < 15% for more than 30 min AND local work failed in that time and in the last 30 min (local_failure,
 .runs/pc_fail.json). Then, at most once per 60 min: one watchdog.log line with the top 3 processes by RAM and their owner, and one
 console notice. No PC load message is ever typed into a session. It never kills anything (owner rule)."""
+import atomic_io as AW   # #5692
 import json, os, re, subprocess, time
 from pathlib import Path
 
@@ -140,7 +141,7 @@ def local_failure(error, runs=None, now=None):
     runs = Path(runs or RUNS)
     try:
         runs.mkdir(parents=True, exist_ok=True)
-        (runs / "pc_fail.json").write_text(json.dumps({"at": now or time.time(), "what": (error or "no output")[:200]}), encoding="utf-8")
+        AW.write_text(runs / "pc_fail.json", json.dumps({"at": now or time.time(), "what": (error or "no output")[:200]}))
     except OSError: pass
 
 PS = ("$o=Get-CimInstance Win32_OperatingSystem;$c=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;"
@@ -201,12 +202,32 @@ def record_mem(s, now, runs):
         f.parent.mkdir(parents=True, exist_ok=True)
         rows = (f.read_text(encoding="utf-8").splitlines() if f.exists() else [])[-(MEM_KEEP - 1):] + [json.dumps(mem_row(s, now))]
         while len(rows) > 1 and sum(len(r) + 1 for r in rows) > MEM_MAX_BYTES: rows.pop(0)
-        f.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        AW.write_text(f, "\n".join(rows) + "\n")
     except OSError: pass
 
 _st = {"at": None}
 
-def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=None):
+LOAD_FOR_S, ABANDONED_MAX, MAX_RSS = 600, 5, {"watchdog": 800, "poller": 600}      # #5847
+
+def overload(procs, st, now, load, cpus, abandoned, restarts, watchdog_pid, limits, terms=None):
+    """#5847: the overload alarm's text, or None. load over 2x the processors for LOAD_FOR_S, the watchdog or a lanes poller over its memory limit,
+    or more than ABANDONED_MAX abandoned watchdog steps in the last hour. Names and numbers only, never a command line."""
+    limits, why = {**MAX_RSS, **limits}, []
+    if load is not None and load > 2 * cpus:
+        since = st.setdefault("load_since", now)
+        if now - since >= LOAD_FOR_S: why.append(f"load {load:.1f} on {cpus} processors for {int((now - since) / 60)} min")
+    else: st.pop("load_since", None)
+    for p in procs:
+        cmd = p.get("cmd") or ""
+        kind_ = "watchdog" if p.get("pid") == watchdog_pid else "poller" if "runner.py" in cmd and "--lanes" in cmd else None
+        mb = (p.get("rss") or 0) / 1024 ** 2
+        if kind_ and mb > limits[kind_]: why.append(f"{kind_} pid {p.get('pid')} holds {mb:.0f} MB (limit {limits[kind_]} MB)")
+    if abandoned > ABANDONED_MAX: why.append(f"{abandoned} abandoned steps in the last hour")
+    if not why: return None
+    return (f"WATCHDOG (#5847): the server is overloaded: {'; '.join(why)}. Top 3 processes: {'; '.join(top3(procs, terms or {}))}. "
+            f"Watchdog memory restarts: {restarts} today. Nothing was killed. Who must act: the orchestrator.")
+
+def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=None, watch=None):
     """Every EVERY_S: sample and write pc.json; alarm (log line + console notice) only for a real failure.
     -> True when the alarm was raised now. Never kills anything, never talks to a session."""
     now, st, runs = now or time.time(), _st if st is None else st, Path(runs or RUNS)
@@ -225,8 +246,9 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     at = float(fail.get("at", 0))
     alarm = since is not None and now - since > RAM_LOW_S and at >= since and now - at <= RAM_LOW_S
     runs.mkdir(parents=True, exist_ok=True)
-    (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "why": dict(found), "alarm": alarm, "ram_since": since,
-                                              "at": now, "counts": cnt, "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}), encoding="utf-8")   # #1222: cpu + ram_free are read by health I4
+    AW.write_text(runs / "pc.json", json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "why": dict(found), "alarm": alarm, "ram_since": since,
+                                              "at": now, "counts": cnt, "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}))   # #1222: cpu + ram_free are read by health I4
+    if watch: watch(s, now)      # #5847: the watchdog's overload alarm reads the same sample
     if not alarm or now - float(_read(runs / "pc_alarm.json").get("at", -ALARM_EVERY_S)) < ALARM_EVERY_S: return False
     try: (runs / "pc_alarm.json").write_text(json.dumps({"at": now}), encoding="utf-8")
     except OSError: pass

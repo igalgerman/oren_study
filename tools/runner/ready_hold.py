@@ -2,13 +2,18 @@
 A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual / later / open 'Blocked by') is
   owner   - held by the owner: its own Tier R label (no-automerge / owner-merge) or an open PR of it with one, or the runner's merge_ok_hold file for it (#2730, no label needed) (waits for the owner's merge-OK),
   core    - a core issue while the core limit is full (max_core, core_held),
-  pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
+  pr_wait - an open PR with no resume step (the pass's pr_waits rule, #4707, or its recent refusal when cached comments are cut, #6271),
+  same_file - the file-overlap rule or a recent same-file refusal from the pass (#6271),
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
   due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
+  stopped - rule 11 stopped it after 3 failed worker attempts (loops.retry_stopped, as the pass, #1832): it waits for the groomer's decision,
+  locked  - a live run holds its lock, or it is held for 1 h after its own refused cloud start (the pass's `locked` check, #3574),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
+import json
 import no_lane as NL
 import re
+import time
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
@@ -42,33 +47,60 @@ def _hold_file(R, n):
     f = R._resume_file(n, "merge_ok_hold")
     if not f.exists(): return None
     try:
-        import json; d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+        d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
 def game_prs(cache):
     """#5047: the GAME repo's PR list of the gh cache (None when both projects share one repo)."""
     return ((cache or {}).get("game") or {}).get("prs")
 
-def cached_lookup(prs, R, game=None):
-    """#4707: runner.resume_lookup's answer built from the gh cache's PR list (no gh read): n -> pr_resume_info of n's open PR, None when n has no open PR,
-    the PR is a draft (resume_info: a draft resumes at the worker) or its cached comments are cut (unknown: the issue keeps its old reading)."""
+def _cached_pr_lookup(prs, R, game):
     by_n = {}
     for p in prs or []:
         if p.get("state", "OPEN") != "OPEN": continue
         for n in open_pr_issues([p]): by_n.setdefault(n, p)
     def f(n):
-        p = by_n.get(n) or next((g for g in game or [] if g.get("state", "OPEN") == "OPEN"      # #5047: a GAME PR (its bare #n is a GAME number: remote.belongs)
-                                 and R.remote.belongs(n, g.get("headRefName"), g.get("body"), R.remote.repos.GAME)), None)
-        if not p or p.get("isDraft") or p.get("comments_cut") or p.get("_nocomments"): return None
+        return by_n.get(n) or next((g for g in game or [] if g.get("state", "OPEN") == "OPEN"
+                                   and R.remote.belongs(n, g.get("headRefName"), g.get("body"), R.remote.repos.GAME)), None)
+    return f
+
+def _comments_cut(p):
+    return p.get("comments_cut") or p.get("_nocomments")
+
+def cached_lookup(prs, R, game=None):
+    """#4707: cached resume info. Missing PRs, drafts and PRs with cut comments give no resume info."""
+    find = _cached_pr_lookup(prs, R, game)
+    def f(n):
+        p = find(n)
+        if not p or p.get("isDraft") or _comments_cut(p): return None
         return R.pr_resume_info(p)
     return f
 
-def _pr_wait_fn(prs, R, game=None):
-    """#4707: n -> True when runner.pr_waits would refuse n (an open PR with no resume step), from the cache. Same rule, same function as the pass."""
+PASS_HOLDS = "pass_holds.json"
+PASS_HOLD_S = 10 * 60      # #6271: same freshness window as the start guard's refusal memory
+
+def _pass_holds(R, now=None):
+    """The latest real fill's local refusals. Older or unreadable evidence leaves the queue count alone."""
+    try:
+        record = json.loads((R.RUNS / PASS_HOLDS).read_text(encoding="utf-8"))
+        if 0 <= (time.time() if now is None else now) - record["at"] < PASS_HOLD_S:
+            holds = record["holds"]
+            if isinstance(holds, dict): return holds
+    except (AttributeError, OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+def _pr_wait_fn(prs, R, game, holds):
+    """Use the pass's own PR rule, with its recent refusal as evidence when cached comments are cut."""
     if prs is None or not (hasattr(R, "pr_waits") and hasattr(R, "pr_resume_info")): return lambda n: False
     look = cached_lookup(prs, R, game)
+    find = _cached_pr_lookup(prs, R, game) if "pr_wait" in holds.values() else None
     def f(n):
-        try: return bool(R.pr_waits(n, lookup=look))
+        try:
+            if find and holds.get(str(n)) == "pr_wait":
+                p = find(n)
+                if p and not p.get("isDraft") and _comments_cut(p): return True
+            return bool(R.pr_waits(n, lookup=look))
         except Exception: return False
     return f
 
@@ -87,6 +119,16 @@ def _cap_why(n, labels, R):
     try: return cap.refused(n, labels) if cap else ""
     except Exception: return ""
 
+def _stopped(n):
+    """#1832: True when rule 11 stops n (loops.retry_stopped, the pick's own check): the pick refuses it, so it is not startable work."""
+    try: return bool(__import__("loops").retry_stopped(n))
+    except Exception: return False
+
+def _locked(n, R):
+    """#3574: True when the pass refuses n by its lock check (runner.pass_now): a live run holds issue-<n>.lock, or n is held after its own refused cloud start."""
+    try: return bool(R.FileLock(f"issue-{n}").held_by_other() or R.issue_held(n))
+    except Exception: return False
+
 def startable_now(issues, max_core, core_held=0, runner=None):
     """#5222: the start counters' number: split() over the CACHED open PRs (None when there is no cache: unknown, never an empty list)."""
     try: import ghcache; cache = ghcache.load() or {}
@@ -104,7 +146,8 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
     waits = waits or (lambda n: _hold_file(R, n) is not None)      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
-    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs)
+    pass_holds = _pass_holds(R)
+    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs, pass_holds)
     stacked = _stack_fn(prs, R, game_prs)
     due = getattr(R, "due_hold", lambda n, body: "")
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
@@ -112,12 +155,14 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
         elif due(i["number"], i.get("body")): out.setdefault("due", []).append(i["number"])      # #5455: merged, waits for its Due time
         elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
         elif _cap_why(i["number"], i["labels"], R): out.setdefault("run_cap", []).append(i["number"])      # #5222
-        elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
+        elif pass_holds.get(str(i["number"])) == "same_file" or same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
         elif stacked(i["number"]): out.setdefault("stacked", []).append(i["number"])      # #5222: before the owner bucket: a stacked PR's merge step leaves a hold file too
         elif waits(i["number"]) or i["number"] in held or (OWNER_LABELS & set(i["labels"]) and (with_pr is None or i["number"] in with_pr)):
             h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
             out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
         elif pr_wait(i["number"]): out.setdefault("pr_wait", []).append(i["number"])      # #4707: its open PR has no resume step: pr_waits refuses it, so not startable
+        elif _stopped(i["number"]): out.setdefault("stopped", []).append(i["number"])      # #1832: after the PR holds (they keep their own name), before core: it takes no core slot
+        elif _locked(i["number"], R): out.setdefault("locked", []).append(i["number"])      # #3574
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
@@ -136,10 +181,11 @@ def _parked_fn(R):
 def _same_file_fn(issues):
     """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs).
     #5597: or, for a task that is no owner order, a ready owner order names it (the order goes first)."""
-    import doublework
-    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    import doublework, runner, runner_samefile      # #5758: runner first: runner_samefile reads it
+    others = runner_samefile.working_only(issues)      # #5670/#5758: a run that only waits holds no files here either
     orders = doublework.ready_orders(issues)
-    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
+    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others)
+            or ("owner-order" not in i["labels"] and doublework.overlap_why(i["number"], i.get("body") or "", orders, one=True))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -173,7 +219,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due", "stopped", "locked", "guard") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -211,10 +257,13 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp["owner"]: out[n] = "held by the owner (Tier R label or PR waiting for the merge-OK)" + (" [open PR]" if n in held else "")
         elif n in sp.get("approver", []): out[n] = "held by the Opus approver (no owner card needed)"
         elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
+        elif n in sp.get("same_file", []): out[n] = "waits for another task that names the same file"
         elif n in sp.get("pr_wait", []): out[n] = "its open PR waits (no resume step: an owner question on the PR)"
         elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
         elif n in sp.get("due", []): out[n] = R.due_hold(n, i.get("body"))
         elif n in sp.get("run_cap", []): out[n] = "held by the run cap: " + _cap_why(n, i["labels"], R)
+        elif n in sp.get("stopped", []): out[n] = "stopped by rule 11 (3 failed worker attempts: waits for the groomer's decision)"
+        elif n in sp.get("locked", []): out[n] = "locked (a live run holds it, or its own cloud start was refused under 1 h ago)"
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out
@@ -240,14 +289,15 @@ def idle_cause(allowed, busy, total, refusal=""):
     return "no refusal and the governor allows more lanes: the pass is not starting it (check pass.lock, the start guard and fresh-work probe)"
 
 def owner_line_cached(cache="load", runner=None):
-    """#3118: owner_line() from the gh cache (no gh call), '' when unreadable. For the governor status and the IDLE alarm text."""
+    """#3118: owner_line() from the gh cache, '' when unreadable. For the governor status and the IDLE alarm text. No GitHub call at all (#5758: answers_from_cache; a stacked PR and a task over its run cap too, #5857)."""
     try:
         if cache == "load": import ghcache; cache = ghcache.load()
         if not cache: return ""
         R = runner or __import__("runner")
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
         prs = cache.get("prs")
-        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
+        with __import__("runner").answers_from_cache(issues, (prs or []) + (game_prs(cache) or [])):
+            return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
     except Exception: return ""
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)

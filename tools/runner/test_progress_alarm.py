@@ -3,6 +3,8 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 os.environ["OREN_TEST"] = "1"
 import time
 import progress_alarm as P
+REAL_BEAT = str(P.BEAT)
+P.BEAT = os.path.join(tempfile.mkdtemp(prefix="beat-"), "none.json")   # #6449: never the real manager beat file
 
 T0 = 1_800_000_000; M = 60
 ts = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -142,3 +144,91 @@ f = Fake(); at(f, 0)
 assert at(f, 61, ready=P.startable_count(held, _hp, FR, 3, 0)) is None and not f.tg    # nothing startable: quiet
 assert at(f, 62, ready=P.startable_count([{"number": 20, "labels": ["pack"]}], [], FR, 3, 0)), "one startable alarms"
 print("ok #3044")
+
+# #6449 standstill at 0 ready tasks reaches the phone. Fake beat file, fake clock, fake senders.
+import json
+from pathlib import Path
+assert Path(REAL_BEAT) == Path.home() / "link" / "watch" / "beat.json"
+class Still(Fake):
+    def __init__(s, ok=True):
+        super().__init__(); s.phone, s.ok = [], ok; s.beat = os.path.join(s.runs, "beat.json")
+    def ring(s, m):
+        s.phone.append(m); return 1 if s.ok else 0
+    def put(s, now, age=1, standing=False, id="a", since=0, told=None):
+        with open(s.beat, "w") as f: json.dump({"at": now - age * M, "standing": standing, "id": id, "since": now - since * M, "told_at": told}, f)
+    def at(s, mins, prog=0, ready=0, work=True, hour=12, frozen=False, beat=None):
+        now = T0 + mins * M
+        if beat is None: 
+            if os.path.exists(s.beat): os.remove(s.beat)     # manager silent: no file
+        else: s.put(now, **beat)
+        return P.tick(now, cache(T0 + prog * M, now), (), ready, 0, lambda: {"beat_age_s": 10}, s.tg.append, s.hc.append, log=lambda m: None, runs=s.runs,
+                      hour=hour, frozen=frozen, ring=s.ring, open_work=work, beat_path=s.beat)
+def still(**k):
+    f = Still(**k); f.at(0); return f
+
+# manager silent (no file) + factory standstill: one line, once; Hebrew, to phone and orchestrator, no reminders
+f = still()
+assert f.at(59) is None and not f.phone
+m = f.at(61)
+assert m and f.phone == [m] and f.hc == [m] and not f.tg and "אין אף משימה מוכנה" in m, (m, f.phone, f.hc, f.tg)
+assert f.at(66) is None and f.at(61 + 13 * 60) is None and len(f.phone) == 1 and len(f.hc) == 1
+assert P.count(f.runs, T0 + 70 * M) == 1
+# silent = old 'at' (over 10 min) or unreadable; 10 min or younger is fresh
+f = still(); assert f.at(61, beat={"age": 11}) and len(f.phone) == 1
+f = still(); assert f.at(61, beat={"age": 9}) is None and not f.phone
+f = still()
+with open(f.beat, "w") as h: h.write("{broken")
+assert P.tick(T0 + 61 * M, cache(T0, T0 + 61 * M), (), 0, 0, dict, f.tg.append, f.hc.append, log=lambda m: None, runs=f.runs, ring=f.ring, open_work=True, beat_path=f.beat)
+# the stop ends with progress or a ready task: the next standstill is told again
+f = still(); assert f.at(61)
+assert f.at(70, prog=69) is None and f.at(100, prog=69) is None and f.at(130, prog=69) and len(f.phone) == 2
+f = still(); assert f.at(61)
+f.at(66, ready=1)                                            # (here the ready > 0 alarm has its own say)
+assert f.at(71) and len(f.phone) == 2
+
+# fresh beat, standing, not told, 30 min old: one line per beat id (factory progress may be recent)
+f = still()
+assert f.at(40, prog=39, beat={"standing": True, "since": 29}) is None and not f.phone
+m = f.at(41, prog=39, beat={"standing": True, "since": 30})
+assert m and f.phone == [m] and f.hc == [m] and "המנהל" in m, m
+assert f.at(46, prog=39, beat={"standing": True, "since": 35}) is None
+assert f.at(50, prog=49, beat={"standing": True, "since": 39}) is None       # progress came back, same id: not again
+assert f.at(55, prog=49, beat={"standing": True, "since": 30, "id": "b"}) and len(f.phone) == 2
+
+# nothing is sent
+for why, k in {"standing false": {"beat": {"standing": False, "since": 90}}, "told_at set": {"beat": {"standing": True, "since": 90, "told": T0}},
+               "since under 30": {"beat": {"standing": True, "since": 29}}, "ready task (silent)": {"ready": 1}, "ready task (standing)": {"ready": 1, "beat": {"standing": True, "since": 90}},
+               "no open work (silent)": {"work": False}, "no open work (standing)": {"work": False, "beat": {"standing": True, "since": 90}},
+               "frozen (silent)": {"frozen": True}, "frozen (standing)": {"frozen": True, "beat": {"standing": True, "since": 90}}}.items():
+    f = still()
+    if "ready task" in why: k = {**k, "prog": 60}       # recent progress: the ready > 0 alarm (its own path) stays out of the way
+    assert f.at(61, **k) is None and not f.phone and not f.hc, (why, f.phone)
+
+# one stop, one line: silent -> back standing, standing -> silent, watchdog restart, freeze
+f = still(); assert f.at(61)
+assert f.at(95, beat={"standing": True, "since": 90}) is None and f.at(200) is None and len(f.phone) == 1
+f = still(); assert f.at(41, beat={"standing": True, "since": 35})
+assert f.at(90) is None and f.at(120, beat={"standing": True, "since": 100, "id": "b"}) is None and len(f.phone) == 1
+import importlib
+beat_fake = P.BEAT; P = importlib.reload(P); P.BEAT = beat_fake     # a restart: only the state file is left
+assert f.at(130) is None and len(f.phone) == 1
+assert f.at(140, frozen=True) is None and f.at(260) is None and len(f.phone) == 1
+
+# rings in quiet hours; a send that returns 0 is not marked sent and is tried again
+P.QUIET = "23-7"
+f = still(); assert f.at(61, hour=3) and len(f.phone) == 1
+P.QUIET = ""
+for k in ({}, {"beat": {"standing": True, "since": 61}}):
+    f = still(ok=False)
+    assert f.at(61, **k) is None and f.at(66, **k) is None and len(f.phone) == 2 and not f.hc
+    assert f.phone[0] == f.phone[1], "the retried text is the same (the phone push path de-duplicates by it)"
+    f.ok = True
+    assert f.at(71, **k) and f.hc == [f.phone[-1]] and f.at(76, **k) is None and len(f.phone) == 3
+
+# open work: a task not labelled later
+assert P.open_work([{"labels": ["blocked"], "title": "x"}])
+assert not P.open_work([{"labels": ["later"]}, {"labels": ["not-a-task"]}, {"labels": ["standing"]}]) and not P.open_work([])
+# the watchdog step feeds it: the open-work rule and the ringing push
+src = open(os.path.join(os.path.dirname(P.__file__), "watchdog.py"), encoding="utf-8").read()
+assert "ring=owner_push.ring, open_work=PA.open_work(issues)" in src
+print("ok #6449 standstill at 0 ready")

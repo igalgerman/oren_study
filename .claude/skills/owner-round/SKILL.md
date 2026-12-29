@@ -12,7 +12,7 @@ Goal: the owner answers every waiting item in one sitting, one question at a tim
 3. The owner to-do list: search `gh issue list -R igalgerman/oren_study --state open --search "owner to-do"`; if none exists, grep open issue bodies for `## Owner step` and Hebrew owner steps.
 4. PRs waiting on him, as ONE short list with one plain sentence each (#2781): `python3 tools/runner/owner_cards.py list` (each line `#pr title - אצלך כי: <why>`; it uses the same narrower rule as the merge gate). Below the cards it lists asks between roles that start `NEEDS OWNER` / `NEEDS YOU` and are still open (#4549: `from>to ASK <id> - waits on the owner for N min`, no text; each is one item, the asking role holds the question). Also `gh pr list -R igalgerman/oren_study --state open --label owner-merge` and `--label no-automerge` for PRs he labelled by hand.
 The open merge-OK cards (owner_q questions that start with the merge-OK words) are NOT separate items: they are ONE item, the daily table (#3596): `python3 tools/runner/owner_cards.py table` (a row per PR: what changes, why it is his, short version; Hebrew). Show it once; he answers with one digit per row in row order (`1` = approve the merge, `2` = not now), e.g. `1,1,2`.
-Judgment items (voice, story/text, screen design, weekly report) are not asked by hand: the sessions file them with `owner_q.py ask <window> "<question>" --why "<why>" --keep judgment --title "<up to 60 chars>" --reco "<the recommendation>" --yes "<what happens on yes>" --no "<what happens on no>" --round <kind> [--min n]` (#1079) and the console shows them one at a time under the weekly cap; if you must ask one yourself, file it that way.
+Judgment items (voice, story/text, screen design, weekly report): While self-managed is on (CLAUDE.md 'Self-managed'), they are not asked; take the recommended option, do it, and list it in the round as a notice he can override. While it is off, they are not asked by hand: the sessions file them with `owner_q.py ask <window> "<question>" --why "<why>" --keep judgment --title "<up to 60 chars>" --reco "<the recommendation>" --yes "<what happens on yes>" --no "<what happens on no>" --round <kind> [--min n]` (#1079) and the console shows them one at a time under the weekly cap; if you must ask one yourself, file it that way.
 Dedupe: EN/HE pairs and re-asks of the same question are ONE item. Keep the newest per issue + topic and use its key.
 
 ## 2. Order
@@ -40,5 +40,5 @@ Say the count once ("5 items, first: ...") and start. No long list.
 ## 5. Close the round
 - Answered: one line each (item, his answer, what it unlocks, link).
 - Still open: one line each with the link, and why (not asked, he skipped it).
-- Reminders: name the existing mechanism (the daily owner to-do reminder; the old 2 h Telegram reminder is gone, #896). Say "no checkpoint exists" if none; never promise a manual check later.
+- Reminders: name the existing mechanism (the daily owner to-do reminder). Say "no checkpoint exists" if none; never promise a manual check later.
 - Anything you can do now (unblock, rebase, file the follow-up issue) do it now.

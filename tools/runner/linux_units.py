@@ -2,7 +2,7 @@
 write() only puts the two files there; enable() switches the timer on; remove() switches it off and deletes our files (what the job started keeps running)."""
 import os
 from pathlib import Path
-import localcfg
+import localcfg, israel_time
 
 def unit_dir(env=None):
     env = os.environ if env is None else env
@@ -15,8 +15,8 @@ def _q(s, command=False):
 
 def service_text(what, python, script, path):
     """KillMode=process: the job starts the terminals and the watchdog and ends; systemd must not stop them with it.
-    PATH: a user service gets a bare one, without the folders of claude and gh."""
-    return (f"[Unit]\nDescription={what}\n\n[Service]\nType=oneshot\nKillMode=process\nEnvironment={_q('PATH=' + path)}\n"
+    PATH: a user service gets a bare one, without the folders of claude and gh. TZ: the job reads Israel time (#5688)."""
+    return (f"[Unit]\nDescription={what}\n\n[Service]\nType=oneshot\nKillMode=process\nEnvironment={_q('PATH=' + path)}\nEnvironment={_q('TZ=' + israel_time.ZONE)}\n"
             f"ExecStart={_q(python, True)} {_q(script, True)}\n")
 
 def timer_text(what, when):

@@ -4,6 +4,7 @@
         thing that opens an archive. The public key stays in the private folder (backup.pub); it can only lock
   python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing. While it works it says
         where it is (stderr): each entry, every few seconds the file it is at, and each large file before it is searched
+  python3 tools/backup/backup.py size --counts             only numbers: files and bytes per entry of the list, packed and per reason left out; no file name (#6460)
   python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file); needs only the public key
   python3 tools/backup/backup.py restore FILE --key PRIVATE_KEY [--to DIR] [--overwrite]
         every entry goes back to its place in the settings file, or under DIR/<entry name> with --to; a target that holds files is refused without --overwrite
@@ -13,7 +14,7 @@ Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. 
 the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
-import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib
+import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib, zlib
 from collections import Counter
 from pathlib import Path
 
@@ -23,8 +24,10 @@ import atomic_io, ghauth, localcfg, scrub
 SETTINGS, PUBLIC = "backup.toml", "backup.pub"
 MAGIC = b"factory-backup-1\n"
 SHOW = 30                     # left-out files printed per reason
+NOT_LISTED = "a folder that could not be listed"
 QUEUE = "executor_queue"      # the entry that is there also without a line in the settings file (config.toml: executor_queue)
 EVERY_S, BIG_B = 10, 20e6     # `size`: a progress line at most this often; a file above this size gets its own line first
+STEP = 1000                   # listed_bytes: a line per this many files
 
 
 class Refused(Exception):
@@ -32,19 +35,22 @@ class Refused(Exception):
 
 
 # ---------- settings and keys ----------
-def settings():
-    """-> (public key file, {entry name: path})."""
+def settings(restoring=False):
+    """-> (public key file, {entry name: path}). restoring: a queue that is not there yet has its place too."""
     p = scrub.HOME / SETTINGS
     try: d = tomllib.loads(p.read_text(encoding="utf-8-sig"))
     except OSError: raise Refused(f"no settings file {p}: copy tools/backup/backup.example.toml there and edit it")
     except ValueError as e: raise Refused(f"{p} is not valid TOML ({e})")
     pack = d.get("pack")
+    if isinstance(pack, dict) and "public_key" in pack:
+        del pack["public_key"]
+        print(f"backup: ignoring public_key under [pack]: the public key is always {scrub.HOME / PUBLIC}", file=sys.stderr)
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
     pack = {k: Path(v).expanduser() for k, v in pack.items()}
     queue = Path(runner_config(pack).get(QUEUE) or "")
-    if queue.is_absolute(): pack.setdefault(QUEUE, queue)      # #5604
-    return Path(d.get("public_key") or scrub.HOME / PUBLIC).expanduser(), pack
+    if queue.is_absolute() and (restoring or queue.exists()): pack.setdefault(QUEUE, queue)      # #5604; no queue yet: nothing to pack
+    return scrub.HOME / PUBLIC, pack
 
 def runner_config(pack):
     """-> the runner's settings beside the `config` entry of the list (this checkout's without one); {} when they cannot be read."""
@@ -127,6 +133,18 @@ NAME_OK = frozenset((QUEUE, "work/executor_queue.md", "runs/owner_todo.json", "m
                        one-pr-path plan-table-replies quality-over-usage talk-in-english""".split())))
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
+_TOKEN = re.compile(f"(?:{SECRET.pattern})[\\w-]*")      # a SECRET match with the rest of the token after it
+
+def blank_secrets(text):
+    """Pure (#5661): text with every token that looks like a secret replaced -> (text, how many). A private key header is left: its
+    body follows it, so the SECRET check must go on refusing that text."""
+    n = 0
+    def one(m):
+        nonlocal n
+        if m[0].startswith("-----"): return m[0]
+        n += 1; return "[secret removed]"
+    return _TOKEN.sub(one, text), n
+
 def slug(work):
     """Pure: the start of the name of Claude's memory folders for the checkouts in the work folder: the path with - for every other sign."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(work)) if work else ""
@@ -148,6 +166,7 @@ CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item|thread\.star
 NIKUD = re.compile(r"[\u0591-\u05c7]")
 KID_WORD = re.compile(r"\b(?:the|my|our) (?:kid|child)\b|(?<!\w)[ולבכמש]{0,2}ה?ילד(?!\w)", re.I)      # sessions write this and not the name: only a person can tell
 ABOUT_CHILD, TALK, NOT_TEXT = "play data or about the child", "session transcripts and session data", "not text, so it cannot be checked"
+CACHE = "a cache of GitHub answers, it fills itself again"      # #5758: .runs/gh_etag, up to 5000 files (~275 MB)
 # left out on purpose: how to get each one on a new machine (the rest: docs/setup-secrets.he.md)
 MAKE_NEW = ("private_names.txt: write the names again by hand (the factory's own privacy checks need it)", "diag.key: the read key, from the Pages secrets",
             ".env of the checkout, unless the list has it: the tokens named in it",
@@ -164,6 +183,7 @@ def by_path(f, top):
     parts = f.parts[1:] if f.anchor else f.parts
     if any(CHILD.search(x) for x in own_parts(f, top)): return ABOUT_CHILD
     if any(TRANSCRIPT.search(x) for x in parts) or SESSION_LOG.search(f.as_posix()) or (".codex" in parts and "sessions" in parts): return TALK
+    if ".runs" in parts and "gh_etag" in parts: return CACHE
     if ".claude" in parts:
         tail = "/".join(parts[len(parts) - parts[::-1].index(".claude"):])
         if tail == ".credentials.json": return "Claude login"
@@ -171,8 +191,21 @@ def by_path(f, top):
     return ""
 
 # the factory's own window, task and folder names ({n} = a listed name, {l} = in lower case) are not about a person
-PROJECT = r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
+# #6460: since #6353 the public scrub replaces a name before a hyphen; these hyphenated factory names stay in the backup (scrub.py itself is unchanged)
+FACTORY_WORDS = ("study", "game", "lanes", "pregen", "workers", "voicecheck", "model", "inspector", "inbox", "orchestrator", "dayq", "executor", "console",
+                 "audio", "tasks", "runner", "questions", "page", "deploy", "world", "logkey", "home",
+                 "news", "dot", "skipped", "question", "merges", "todo", "alarms")
+PROJECT = rf"(?<!\w)(?i:{{n}})-(?i:{'|'.join(FACTORY_WORDS)})(?!\w)|" r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
 PROJECT_PATH = r"^\.?{l}$|^(?i:{n})[-_](?i:study|lanes|model|console|workers|control)(?![^\W_])"
+# Keep separators intact when recognizing log tokens, before unescaping prose.
+# A separator between components counts, so sentence-final punctuation does not.
+# Hyphenated prose and hyphenated identifiers have the same shape and both count as tokens.
+# In a drive path, an escape after a file extension ends the path.
+LOG_WORD = r"[\w\u0591-\u05c7]+"
+LOG_TOKEN = re.compile(
+    rf"(?<!\w)(?:[A-Za-z]:[/\\]+{LOG_WORD}(?:(?!\.{LOG_WORD}\\+[nrtbf])[-_./\\]+{LOG_WORD})*"
+    rf"|{LOG_WORD}(?:(?:[-_./]+|\\+/|\\+(?![nrtbf\\])){LOG_WORD})+)"
+)
 
 def _less_project(text, names, pattern):
     """Pure: text without the project's own uses of its name."""
@@ -186,7 +219,7 @@ def named_lines(text, names):
     """Pure: the lines of the text where a name stands, also between nikud. The slow name patterns get only these: over the whole
     list of files they take minutes (#5493), and none of them goes over a line end. A name of two words counts by its first."""
     bare = text if text.isascii() else NIKUD.sub("", text)
-    at = re.compile("|".join(re.escape(n.split()[0]) for n in names), re.I)
+    at = re.compile("|".join(re.escape(NIKUD.sub("", n).split()[0]) for n in names), re.I)
     hit, n, pos = [], 0, 0
     for m in at.finditer(bare):                  # one pass over the text, not a search per line
         n += bare.count("\n", pos, m.start()); pos = m.start()
@@ -195,9 +228,14 @@ def named_lines(text, names):
     lines = text.split("\n")
     return "\n".join(lines[i] for i in hit)
 
-def names_child(text, names):
+def names_child(text, names, *, run_log=False):
     if not names: return False
-    text = named_lines(re.sub(r'\\+[nrtbf/]', " ", plain(text)).replace('\\"', '"'), names)
+    text = plain(text)
+    if run_log:
+        # Scan only candidate lines and leave escaped prose (such as JSON's
+        # newline before a name) for the normal name check.
+        text = LOG_TOKEN.sub(" ", named_lines(text, names))
+    text = named_lines(re.sub(r'\\+[nrtbf/]', " ", text).replace('\\"', '"'), names)
     text = _less_project(text, names, PROJECT)
     return any(scrub.scrub(t, names) != t for t in (text, NIKUD.sub("", text)))
 
@@ -217,22 +255,26 @@ def shown(arc, names):
 
 def decode(data): return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
 
-def by_content(data, mark, names):
+def by_content(data, mark, names, *, run_log=False):
     """Pure: why a file with these bytes is never packed, or ''."""
     try: text = decode(data)
     except UnicodeDecodeError: return NOT_TEXT
     if "\0" in text: return NOT_TEXT
     if mark and holds_private_key(text, mark): return "holds the backup's private key"
-    if all(r.search(text) for r in PLAY_TEXT) or names_child(text, names): return ABOUT_CHILD
+    if all(r.search(text) for r in PLAY_TEXT) or names_child(text, names, run_log=run_log): return ABOUT_CHILD
     if all(r.search(text) for r in TALK_TEXT) or CODEX_TALK.search(text): return TALK
     return ""
+
+def by_rules(data, mark, names, listed, *, run_log=False):
+    """Pure: by_content, and for a file of NAME_OK (listed): no name check, but nothing that looks like a secret."""
+    return by_content(data, mark, [] if listed else names, run_log=run_log) or ("looks like a secret" if listed and SECRET.search(decode(data)) else "")
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
 def listing(top, found):
-    """-> every file (and linked folder) under top, sorted. found: gets the count so far after every folder."""
+    """-> every file (and linked folder, and folder that cannot be listed) under top, sorted. found: gets the count so far after every folder."""
     out = []
-    for d, ds, fs in os.walk(top):
+    for d, ds, fs in os.walk(top, onerror=lambda e: out.append(Path(e.filename))):
         out += [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]
         found(len(out))
     return sorted(out)
@@ -240,12 +282,15 @@ def listing(top, found):
 def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
-        if name == QUEUE and not top.exists(): continue      # no queue yet: nothing to pack
-        if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
+        if not top.exists():
+            if name == QUEUE:
+                print(f"backup: {QUEUE}: missing file, skipped", file=sys.stderr)
+                continue
+            raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else listing(top, found):
             rel = "" if f == top else f.relative_to(top).as_posix()
-            why = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real)
+            why = by_path(f.resolve(), real) if not os.path.isdir(f) else "a link to another folder (give that folder its own entry)" if rel and linked(f) else NOT_LISTED
             if not why and path_names_child(less_claude_folder(f, rel or f.name), names): why = ABOUT_CHILD
             yield f"{name}/{rel}" if rel else name, f, why
 
@@ -258,11 +303,14 @@ def listed_bytes(pack, say):
     """-> bytes of the files the list takes by their paths, from file sizes only: at least as much as gets packed. say: progress lines."""
     total, names = 0, child_names()
     for name, top in pack.items():
-        part = 0
-        for n, (_, f, why) in enumerate(walk({name: top}, names), 1):
+        part = told = 0
+        def found(n):
+            nonlocal told
+            if n - told >= STEP: told = n; say(f"  {name}: listing, {n} files so far")
+        for n, (_, f, why) in enumerate(walk({name: top}, names, found), 1):
             if not why:
                 with contextlib.suppress(OSError): part += f.stat().st_size      # gone or unreadable: `make` says so
-            if n % 1000 == 0: say(f"  {name}: {n} files ...")
+            if n % STEP == 0: say(f"  {name}: {n} files ...")
         say(f"  {name}: {part / 1e6:.1f} MB"); total += part
     return total
 
@@ -288,20 +336,35 @@ def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
         tell(lambda: f"{name}: listing ...", True)
         done = 0
         for done, (arc, f, why) in enumerate(walk({name: top}, names, found), 1):
+            tell(lambda: f"{name}: {done - 1} of {max(total, done)} files checked, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s; at {shown(arc, names)}")
             data = b""
             if not why:
                 try:
                     st = f.stat()
                     if stats is not None: stats[arc] = st
                     if st.st_size > BIG_B: tell(lambda: f"{shown(arc, names)} is {st.st_size / 1e6:.1f} MB: it is read whole and searched for the names and for play data, so it is slow", True)
-                    data = f.read_bytes(); read += len(data); ok = name_ok(arc, start); why = by_content(data, mark, [] if ok else names)
-                    if ok and not why and SECRET.search(decode(data)): why = "looks like a secret"
+                    data = f.read_bytes(); read += len(data)
+                    why = by_rules(data, mark, names, name_ok(arc, start), run_log=f.name == "run.log")
                 except OSError as e: why = f"could not be read ({e.strerror})"
             if why: left.append((why, arc))
             else: files.append((arc, f, keep(data)))
-            tell(lambda: f"{name}: {done} of {max(total, done)} files checked, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s; at {shown(arc, names)}")
         tell(lambda: f"{name}: {done} files, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s", True)
     return files, left
+
+def breakdown(pack, mark):
+    """#6460: the lines of `size --counts`: files and bytes per entry of the list, packed and per reason left out. No file name, no content."""
+    stats = {}
+    files, left = collect(pack, mark, stats, keep=len)
+    count, size = Counter(), Counter()
+    def add(entry, what, n): count[entry, what] += 1; size[entry, what] += n
+    for arc, _, n in files: add(arc.partition("/")[0], "", n)
+    for why, arc in left:
+        entry, _, rel = arc.partition("/"); f = pack[entry] / rel if rel else pack[entry]
+        n = 0
+        with contextlib.suppress(OSError):
+            if f.is_file(): n = f.stat().st_size
+        add(entry, why, n)
+    return [f"{e}: {'left out, ' + w if w else 'packed'}{':' if w else ''} {count[e, w]} files, {size[e, w]} bytes" for e in pack for w in sorted({w for x, w in count if x == e})]
 
 def make_again(): print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
 
@@ -344,7 +407,10 @@ def restore(src, places, private, to=None, overwrite=False, mine=()):
     """mine = the settings, public key and names files of this machine: they have to be there first, so they do not count as `holds files` and are never replaced."""
     try: blob = src.read_bytes()
     except OSError as e: raise Refused(f"cannot read {src} ({e.strerror})")
-    with tarfile.open(fileobj=io.BytesIO(unseal(private, blob)), mode="r:gz") as t: items = [(i, t.extractfile(i).read() if i.isfile() else None) for i in t.getmembers()]
+    plain_tar = io.BytesIO(unseal(private, blob))
+    try:
+        with tarfile.open(fileobj=plain_tar, mode="r:gz") as t: items = [(i, t.extractfile(i).read() if i.isfile() else None) for i in t.getmembers()]
+    except (tarfile.TarError, OSError, EOFError, zlib.error): raise Refused(f"{src} opened with this key, but what is inside is not a backup: nothing was written")
     todo, tops = [], {}
     for i, data in items:
         name, _, rel = i.name.partition("/")
@@ -366,17 +432,20 @@ def restore(src, places, private, to=None, overwrite=False, mine=()):
 def main(argv):
     ap = argparse.ArgumentParser(prog="backup.py"); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("new-key").add_argument("private_key", type=Path, help="a new file OFF this machine")
-    sub.add_parser("size"); sub.add_parser("make").add_argument("file", type=Path)
+    sub.add_parser("size").add_argument("--counts", action="store_true", help="numbers per entry and per reason left out, no file name")
+    sub.add_parser("make").add_argument("file", type=Path)
     r = sub.add_parser("restore"); r.add_argument("file", type=Path); r.add_argument("--key", type=Path, required=True, help="the private key file made by new-key")
     r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
     a = ap.parse_args(argv)
     os.umask(0o077)              # what is written (keys, archive, restored secrets) is for this user only
     try:
-        public, pack = settings()
-        if a.cmd == "new-key":
-            new_key(a.private_key, public)
-            print(f"private key: {a.private_key} (keep it off this machine; without it no archive opens)\npublic key: {public} (stays here)")
-        elif a.cmd == "make": make(a.file, pack, public)
+        if a.cmd == "new-key":       # the owner's first command: it needs no settings file (#5260)
+            public = scrub.HOME / PUBLIC; new_key(a.private_key, public)
+            print(f"private key: {a.private_key} (keep it in your Google Drive, never left on this machine or in the repo; without it no archive opens)\npublic key: {public} (stays here)")
+            return 0
+        public, pack = settings(a.cmd == "restore")
+        if a.cmd == "make": make(a.file, pack, public)
+        elif a.cmd == "size" and a.counts: print("\n".join(breakdown(pack, private_mark(public) if public.exists() else b"")))
         elif a.cmd == "size":
             files, left = collect(pack, private_mark(public) if public.exists() else b"", say=lambda line: print(line, file=sys.stderr, flush=True), keep=summary)
             report([(arc, *s) for arc, _, s in files], left)

@@ -4,6 +4,7 @@
 Acceptance -> test: filters (the read side, see the JS suite for the page), unknown/stale shown as such, one real stall end to end, next-24-hours forecast
 kept apart from the events and never written to the history, existing scheduler data only.
 Run: python3 tools/runner/test_journal_view.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
@@ -85,7 +86,12 @@ assert JV.build(TMP, NOW, model(), NOW, {"retro_hour": 0})["forecast"]["windows"
 s = JV.build(TMP, NOW, model(), None, {})
 assert s["forecast"]["state"] == "unknown", "a model with no build time is unknown"
 s = JV.build(TMP, NOW, model(), NOW - 7200, {})
-assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
+assert s["forecast"]["state"] == "stale", "a model built over 90 min ago is stale (the ETA is shown with its age, flagged)"
+# #5696 the model is built once an hour: 'stale' starts later than that, else every forecast would be stale for half of each hour
+aged = lambda m: JV.build(TMP, NOW, model(), NOW - m * 60, {})["forecast"]["state"]
+assert (aged(70), aged(100)) == ("ok", "stale"), (aged(70), aged(100))
+import console_now as CN
+assert JV.FORECAST_STALE_S == 90 * 60 > CN.BUILD_EVERY_S
 
 # ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
 w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]
@@ -221,7 +227,7 @@ assert JV.snapshot_tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False a
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
-assert body.index("console_now_tick()") < body.index("journal_view_tick()"), "the view tick runs after console_now (it reads that tick's model)"
+assert 0 <= body.find("console_now_tick),") < body.find("journal_view_tick)"), "the view tick runs after console_now (it reads that tick's model)"
 
 # ---- #2895: 90 days of history in the store; the console still gets a small row, with no events in it (#4264: the diary has them)
 reset()
@@ -258,6 +264,7 @@ print("ok #2910 store numbers are whole numbers")
 
 # ---- #3738 every stretch with no data says why (PC off / the sampler was silent while the PC was up / unknown), and the timeline has per-project bands
 import pc_down as PD, journal_items as JI
+PD.IS_PC = True  # simulate a Windows PC
 reset()
 T8 = NOW + 400; B8 = T8 // 900 * 900                     # the newest quarter starts at B8; quarter k = B8 - k * 900
 def _smp(k): JE.record_sample(__import__("pathlib").Path(TMP), B8 - k * 900 + 60, why="governor", workers=1, allowed=2, can_start=1, waits_you=0, blocked=0, prs=0, merged=0, problems=0)

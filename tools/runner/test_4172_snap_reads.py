@@ -47,7 +47,7 @@ print("ok net_tick: PRs from the loop snapshot, no live PR read")
 # ---- orphan_tick: an in-progress cloud issue with no live run and an open claude/* PR -> resumed, its PR from the snapshot ----
 gh_reads.clear()
 issues = [{"number": n, "labels": [{"name": "in-progress"}], "title": "t", "createdAt": iso(NOW - 86400), "comments": [], "body": ""} for n in (210, 211, 212)]
-ghcache.load = lambda *a, **k: {"open": issues, "open_complete": True}
+ghcache.load = ghcache.view = lambda *a, **k: {"open": issues, "open_complete": True}
 for n in (210, 211, 212): (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (R.RUNS / str(n) / "where").write_text("remote")
 (R.RUNS / "orphans_seen.json").write_text(json.dumps({str(n): NOW - 3600 for n in (210, 211, 212)}))
 W._orphan["last"] = 0

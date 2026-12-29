@@ -56,6 +56,15 @@ def cmt(body): return [{"body": f"{body}\napprover PR #5 head {H} REJECT {CODE}"
 check(approver.approval_state(5, H, cmt("CHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no\nFINDING: 3 style nit"), CODE) == "approved", "approval_state: a REJECT line whose checks are all ok and only 3-5 findings is no reject")
 check(approver.approval_state(5, H, cmt("CHECKS: acceptance=no tests=ok blockers=ok"), CODE) == "rejected", "approval_state: a failed check still rejects")
 check(approver.approval_state(5, H, cmt("no good"), CODE) == "rejected", "approval_state: old-style reject stays")
+# #5927: an approver-first kind (its rule says "if unsure, REJECT"): a REJECT with every check ok stands; an ordinary PR keeps the #3675 rule
+UNSURE = "I am not sure.\nCHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no"
+for kinds, want in ((["merge-system"], "rejected"), (["privacy", "merge-system"], "rejected"), ([], "approved")):
+    c5 = approver.new_code(kinds)
+    check(bool(__import__("re").fullmatch(r"[0-9a-f]{16}", c5)), f"code shape {c5}")
+    got = approver.approval_state(5, H, [{"body": f"{UNSURE}\napprover PR #5 head {H} REJECT {c5}"}], c5)
+    check(got == want, f"#5927 {kinds or 'ordinary'}: unsure REJECT -> {want}, got {got}")
+    check(approver.approval_state(5, H, [{"body": f"{UNSURE}\napprover PR #5 head {H} APPROVE {c5}"}], c5) == "approved", f"#5927 {kinds}: an APPROVE is an APPROVE")
+check("REJECT stands" in approver.prompt(7, 3, H, "o/r", CODE, kind=["merge-system"]) and "REJECT stands" not in approver.prompt(7, 3, H, "o/r", CODE), "#5927: the kind prompt says so, the ordinary one does not")
 # #4130: a REJECT is overruled only with a clear `OWNER-ONLY: no` (fail-closed); the three real rejections are replayed in test_owner_only_reject.py
 OKC = "CHECKS: acceptance=ok tests=ok blockers=ok"
 check(ap(OKC) == "reject", "#4130: all checks ok but NO `OWNER-ONLY:` line = the rejection stands (fail-closed)")
@@ -233,14 +242,14 @@ check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))
 # ---------- review round 1 fixes: cloud side runs post ONE comment, a tie-breaker PARK applies the run-cap park, the state lands in .runs/
 post_cmd = "gh pr comment 5 --repo o/r --body-file <file>"
 for nm, pl, pr_ in (("second", S.second_prompt(5, "o/r", [sf], post_cmd), S.second_prompt(5, "o/r", [sf])), ("tiebreak", S.tiebreak_prompt(5, "o/r", "x", "h", post_cmd), S.tiebreak_prompt(5, "o/r", "x", "h"))):
-    check("post nothing" not in pl and post_cmd in pl and "ONE comment" in pl, f"{nm}: a cloud run is told to post one PR comment, never 'post nothing'")
+    check("post nothing" not in pl and S.post_how(post_cmd) in pl and "ONE comment" in pl, f"{nm}: a cloud run is told to post one PR comment, never 'post nothing'")
     check("post nothing" in pr_ and "gh pr comment" not in pr_, f"{nm}: a local run still posts nothing")
 seen_post = []
 def mk_post_side(ans):
     def side(tag, prompt): seen_post.append((tag, prompt)); return ans[tag]
     return side
 R.severity_round(110, 5, 1, sec_rv, "VERDICT: FIX token in the log", side=mk_post_side({"second": f"SECOND: CONFIRM fp:{fp}\nVERDICT: FIX x"}), poster=poster, state_runs=RD, post=post_cmd)
-check(seen_post and post_cmd in seen_post[0][1] and "post nothing" not in seen_post[0][1], "severity_round hands the post command to the second reviewer prompt")
+check(seen_post and S.post_how(post_cmd) in seen_post[0][1] and "post nothing" not in seen_post[0][1], "severity_round hands the post command to the second reviewer prompt")
 
 stages, comments_, flags = [], [], []
 real_on_cap, real_cap_adapters, real_disable = R.run_cap.on_cap, R.cap_adapters, R.disable_auto

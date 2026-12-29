@@ -148,7 +148,8 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
                 log(f"stuck: OWNER REMINDER NOT DELIVERED {ref}: no console push is set up, so no push exists for it")
             log(f"stuck: re-push {ref}")
         else:
-            ans = f"No answer in {AUTO_H} h and the question said skip is safe: the recommended option is applied: {opt} (#280)."
+            import owner_q
+            ans = f"{owner_q.AUTO_ANSWER}{AUTO_H} h and the question said skip is safe: the recommended option is applied: {opt} (#280)."
             m = re.match(r"#(\d+)$", PK.owner_q_ref(q) or "")
             if m: gh("issue", "comment", m[1], "--body", ans)       # a cloud worker resumes on this reply (#135)
             mark(q["key"], ans)

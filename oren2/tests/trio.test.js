@@ -52,6 +52,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('the first meeting is once: not repeated on the next home', !again.a && again.met === 1);
   const sync = await p.evaluate(() => { const o = window.OREN; const keep = o.save.trio; o.save.trio = {}; o.mergeIn({ trio: { met: 1, n: 3 } }); const r = o.save.trio.met === 1; o.save.trio = keep; return r; });
   ok('the flag syncs: a save from another device with it set stops the meeting here', sync);
+  // --- #6047 the home hint bubble never shows while the friends visit scene is open ---
+  { await p.evaluate(() => { const R = window.TRIO, O = window.OREN; if (R.active()) R.skip(); window.__keepTrio = O.save.trio; window.__keepCoach = window.TAL.S().coach; O.save.trio = {}; window.TAL.S().coach = { tour: 1 }; window.__trioAuto = 60000;
+      window.__both = 0; window.__sawTrio = 0; window.__bw = setInterval(() => { const t = !!document.querySelector('.trio'); if (t) window.__sawTrio++; if (t && document.querySelector('.coach')) window.__both++; }, 10); O.showMap(); });
+    await p.waitForSelector('.trio', { timeout: 5000 }).catch(() => {}); await sleep(600);
+    const A = await p.evaluate(() => { const T = window.TAL, b = document.querySelector('#sHome .bigbtn.huge'); const open = !!document.querySelector('.trio'); T.coach(b, 'רֶמֶז', 'c6047', 1);
+      return { open, btn: !!b, saw: window.__sawTrio, both: window.__both, now: !!document.querySelector('.coach'), used: T.S().coach.c6047 | 0, home: T.S().coach.home | 0 }; });
+    ok('#6047 the visit opens on home with the hint due: no hint bubble over the scene, and a hint asked for during it is not shown and not used up', A.open && A.btn && A.saw > 0 && !A.both && !A.now && !A.used && !A.home, JSON.stringify(A));
+    const B = await p.evaluate(async () => { const T = window.TAL; window.TRIO.skip(); window.OREN.showMap(); for (let i = 0; i < 40 && !document.querySelector('.coach'); i++) await new Promise(r => setTimeout(r, 50)); clearInterval(window.__bw);
+      const r = { trio: !!document.querySelector('.trio'), hint: !!document.querySelector('.coach'), home: T.S().coach.home | 0 }; window.OREN.save.trio = window.__keepTrio; T.S().coach = window.__keepCoach; delete window.__trioAuto; window.OREN.showMap(); return r; });
+    ok('#6047 after the visit the next home shows the hint', !B.trio && B.hint && B.home === 1, JSON.stringify(B)); }
   // --- #2707 polish: sound button, replay, layout, pacing on the end of speech, finite pulse, one day source ---
   const P = await p.evaluate(async () => { const R = window.TRIO, t = R.state(); R._setDue(0); t.used = R.SCENES.filter(s => s.id !== 'tower').map(s => s.id); window.__trioAuto = 60000; R.visit(() => {});
     for (let i = 0; i < 60 && !(document.querySelector('.trio .tbub') && !document.querySelector('.trio .tbub').hidden); i++) await new Promise(r => setTimeout(r, 100)); const ov = document.querySelector('.trio'), q = s => ov.querySelector(s);
@@ -132,16 +142,22 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1));
   const day = await p.evaluate(() => { const R = window.TRIO, t = R.state(); t.used = R.SCENES.map(s => s.id); R._setDue(0); const none = !R.due(); t.day = '2000-01-01'; const next = R.due(); return { none, next }; });
   ok('all scenes used today: no more visits; a new day brings a fresh set', day.none && day.next);
-  // #5512 the FIRST line of a visit, on the real clock (no __fast): the tail points at the speaker once the bubble's pop is over
+  // #5512 the FIRST line of a visit, on the real clock (no __fast): the tail points at the speaker once the bubble's pop is over.
+  // Every scene, not only the one the date picks (the 'prank' scene was wrong, and only on its own day)
   const rc = await b.newContext(L.VIEWPORT);
   await rc.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; });
-  const q = await rc.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(L.URL); await L.noCoach(q);
-  await q.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; O.save.trio = { met: 1 }; window.TRIO.state().used = []; window.TRIO._setDue(0); window.TRIO.visit(() => {}); });
-  await q.waitForSelector('.trio .tbub:not([hidden])', { timeout: 10000 }); await sleep(600);
-  const TL = await q.evaluate(() => { const bub = document.querySelector('.trio .tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(document.querySelector('.trio .tch.' + c)), br = window.__zr(bub);
-    const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
-    return { lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)) }; });
-  ok('#5512 first line of a visit: the bubble tail points at the speaker (real clock)', TL.lines === 1 && Math.abs(TL.off) <= 2, JSON.stringify(TL));
+  const firstLine = async id => { const q = await rc.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(L.URL); await L.noCoach(q);
+    await q.evaluate(id => { const O = window.OREN, T = window.TAL, R = window.TRIO; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; O.save.trio = { met: 1 }; R.state().used = R.SCENES.map(s => s.id).filter(x => x !== id); R._setDue(0); R.visit(() => {}); }, id);
+    await q.waitForSelector('.trio .tbub:not([hidden])', { timeout: 10000 }); await sleep(600);
+    const r = await q.evaluate(() => { const ov = document.querySelector('.trio'), bub = ov.querySelector('.tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(ov.querySelector('.tch.' + c)), br = window.__zr(bub), o = window.__zr(ov);
+      const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
+      return { scene: ov.dataset.scene, lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)), inside: br.left >= o.left && br.right <= o.right }; });
+    await q.close(); return r; };
+  const all = await p.evaluate(() => window.TRIO.SCENES.map(s => s.id)), lines = [];
+  for (let i = 0; i < all.length; i += 3) lines.push(...await Promise.all(all.slice(i, i + 3).map(firstLine)));   // three pages at a time
+  for (const [i, id] of all.entries()) { const TL = lines[i];
+    ok(`#5512 first line of scene ${id}: the bubble tail points at the speaker, the bubble is on the screen (real clock)`, TL.scene === id && TL.lines === 1 && Math.abs(TL.off) <= 2 && TL.inside, JSON.stringify(TL)); }
+  ok('#5512 the prank opens with an outside speaker', lines[all.indexOf('prank')]?.c === 'g', JSON.stringify(lines[all.indexOf('prank')]));
   await rc.close();
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('trio', res);

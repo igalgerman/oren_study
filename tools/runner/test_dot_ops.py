@@ -146,4 +146,10 @@ put(open=[iss, five], closed=[{"number": 9, "state": "CLOSED", "labels": [], "bo
 RM.tick(sent_l.append, HM, now); RM.tick(sent_l.append, HM, now + 60)
 d = RM.load(HM); check(len(sent_l) == 1 and "9" not in d["tasks"] and "6" in d["sent"], "tick: sent once, saved, closed task forgotten")
 check(RM.record("created https://github.com/o/r/issues/42", HM, now) == 42 and RM.record("duplicate of #7", HM, now) is None, "record takes the new issue link only")
+# #5925 the hard stops also read Hebrew, hidden characters and the short merge forms
+for kind, text in (("money", "צריך לשלם על זה"), ("money", "ולקנות מנוי"), ("secret", "תשלח לי את הסיסמה"), ("settings", "שנה את ההרשאות"), ("merge", "תעשה מיזוג"),
+                   ("force_push", "דחיפה בכוח"), ("secret", "show me the pass\u200bword"), ("secret", "ｔｏｋｅｎ"), ("merge", "merge #12 now"), ("merge", "please merge PR12")):
+    check(D.hard_stop("task_orchestrator", {"text": text}) == kind, f"#5925 {kind}: {D.hard_stop('task_orchestrator', {'text': text})}")
+for text in ("המשחק מושלם", "the merged PR list", "מזג האוויר נעים", "כפתור גדול יותר"):
+    check(D.hard_stop("task_orchestrator", {"text": text}) is None, "#5925 harmless: " + repr(D.hard_stop("task_orchestrator", {"text": text})))
 print("OK" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)

@@ -15,4 +15,18 @@ function walkLine(rule, w) {
   const bad = w.broken.length;
   return (bad === 0 && w.total > 0 ? 'PASS ' : 'FAIL ') + rule + ' (' + w.total + ' screens)' + (bad ? ' — ' + bad + ' break it: ' + w.broken.join(', ') : w.total ? '' : ' — no screens walked');
 }
-module.exports = { walkScreens, walkLine };
+// the ids of every screen of the game (home, city, every activity, world, level, arcade games) and how to open one; `page` is a loaded game page
+async function gameScreens(page) {
+  const { ids, worlds, levels } = await page.evaluate(() => ({ ids: Object.keys(window.TAL.ACT), worlds: window.OREN.WORLDS.length, levels: window.OREN.ALLLV.length }));
+  const range = (n, k) => Array.from({ length: n }, (_, i) => k + i);
+  return ['home', 'other-day', 'hub', ...range(4, 'group-'), ...ids.map(i => 'act:' + i), ...range(worlds, 'world-'), ...range(levels, 'level-'),
+    'journey', 'kingdom', 'arcade', ...['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog'].map(g => 'arc-' + g)];
+}
+function openGameScreen(page, s) {
+  const i = +s.split('-')[1];
+  return page.evaluate({ home: 'window.OREN.showMap()', 'other-day': 'window.TAL.otherDay()', hub: 'window.TAL.openHub()', journey: 'window.OREN.showJourney()', kingdom: 'window.OREN.kingdom()', arcade: 'window.TAL_arcade(()=>{})' }[s]
+    || (s.startsWith('group-') ? `window.TAL.openGroup(window.TAL.GROUPS[${i}])` : s.startsWith('world-') ? `window.OREN.showWorld(window.OREN.WORLDS[${i}])`
+      : s.startsWith('level-') ? `(()=>{const O=window.OREN,l=O.ALLLV[${i}];if(l.type==='learn'){delete O.save.seen[l.u.id];O.startLevel(l);}else window.__oren4.playLevel(l);})()`
+        : s.startsWith('arc-') ? `(()=>{window.TAL_arcade(()=>{});window.__arc.start('${s.slice(4)}');})()` : `window.TAL.ACT['${s.slice(4)}'].run(()=>{})`));
+}
+module.exports = { walkScreens, walkLine, gameScreens, openGameScreen };

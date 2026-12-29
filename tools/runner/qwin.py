@@ -8,15 +8,15 @@ The owner answers on the console card, on the panel (not built yet, #3313), or i
     held) does not end it; a parent created after its child (a reused pid) or one that cannot be opened ends it.
   - #875, #4488 a merge-ok question (Tier R PR) is answered on the console card or in the inspector chat, console up or down (`merge_ok.WHERE`): the chat takes
     only the two exact options. There is no page fallback any more (it replaced #1301's).
-  - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" [--revoke]` (inspector only, local private file): the merge
-    card of a PR whose every issue is named counts as approved when it appears; a changed scope, or his 'not now' on the card, does not.
+  - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" --question "<what he was asked>"` (`--revoke` instead of --question; inspector only, local
+    private file): a PR whose every issue is named counts as approved while no merge card is up for it; a changed scope does not. #6493: it ends after 7 days or when a task closes.
   - a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
   - #4959 fast: chat-answer finds the card in the open list (a cached one is fine; GitHub too slow -> the watchdog's own entry), checks a merge card against the
     cached PR state, writes the local record (in force at once: the gate reads it, #2634) and QUEUES every GitHub post; at most FG_BUDGET_S on GitHub, no post.
     The next watchdog loop posts the queue (owner_q.flush_pending) and then does the relay (qwin.tick -> chat_flush: ANSWERED, orchestrator, cloud session).
   - #5406 a merge card he answered 'not now' takes one LATER chat yes for the same head (key or PR number; never from the console, never re-asked).
 Usage: python tools/runner/qwin.py chat-answer <key>[,<key>...] "<answer>" --quote "<quote>"
-       python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
+       python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" (--question "<question>" | --revoke)
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
 """
 import atomic_io as AW
@@ -184,12 +184,14 @@ def _answer(key, text, records, via):
                                       "gates": q.get("gates", [])}
                                      for q in OQ.open_list() or [] if q["key"] == key), {})
     n, src, done = info.get("issue", 0), info.get("source", ""), {}
+    card = OQ.card_text(key, info.get("text", "") or qt)                             # #5701: read before the entry changes
+    unclear = bool(info.get("gates")) and not OQ.answer_kind(text, card)
     if records:                                          # #3399: every recorded answer is ONE owner_answer journal event: key + channel only (never the text)
         try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)
         except Exception: pass
-    if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via))      # #800: the record is written only by the App bot; queued when it cannot
+    if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via, card))      # #800: the record is written only by the App bot; queued when it cannot
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
-        done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
+        done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via, card))
     twins = [] if other else _twins(key)                 # #2096: read BEFORE the mark: open_list drops an answered key and then no twin is found
     done["answered"] = OQ.mark_answered(key, text)
     for d in twins: OQ.mark_answered(d, text)            # one record per gate decision: its duplicates (same gate, same text) are closed with it
@@ -199,7 +201,9 @@ def _answer(key, text, records, via):
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.", n=n).get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
         + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
-        + "Unpark the issue if it was parked.", timeout=30)
+        + (f"UNCLEAR ANSWER (#5701): no yes, no no and no option of the card, so it opens no gate of {', '.join(f'#{g}' for g in info['gates'])}. Never act on it as a yes: "
+           + (f"ask him in the chat; the inspector records his clear answer on this same card (qwin.py chat-answer {key}). " if is_merge_ok(info) else "ask him ONE clear yes/no card with --gates (docs/agents/flow-owner-questions.md). ")
+           if unclear else "Unpark the issue if it was parked."), timeout=30)
     if not other:                                        # remembered for owner_q.answered_elsewhere (an answer in another channel whose record is not on GitHub yet)
         st.setdefault(key, {"name": win_name({**info, "key": key}), "issue": n, "source": src, "text": info.get("text", ""), "gates": info.get("gates", [])})["answered"] = True; save(st)
     return done
@@ -231,7 +235,9 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     ins = [t for t in terminals if t.get("state", "live") == "live" and recover.control_role(t) == "inspector"]
     if len(ins) != 1: return False
     t = ins[0]; a = recover._argv(t)
-    if not a or not re.match(r"claude(\.exe|\.cmd)?$", re.split(r"[\\/]", a[0])[-1].lower()): return False
+    if not a: return False
+    exe = re.split(r"[\\/]", a[0])[-1].lower()
+    if not re.match(r"claude(\.exe|\.cmd)?$", exe): return False
     if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
@@ -317,6 +323,14 @@ def live_terminals():
 
 def _inspector_dir(): return Path(R.MAIN_CHECKOUT).parent
 def _chain(): return chain_pids()
+def _on_codex(): import codex_role; return codex_role.on_codex("inspector", R.RUNS)
+
+def _not_inspector():
+    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) the inspector runs on Codex."""
+    if _on_codex():
+        import role_switch; log(f"chat-answer REFUSED: {role_switch.NO_ANSWER}"); return f"refused: {role_switch.NO_ANSWER}"
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return "refused: not the inspector"
+    return ""
 
 def whoami():
     """#907 read-only self-test: the caller's parent chain, the inspector terminal herdr shows, and the verdict chat-answer
@@ -328,7 +342,7 @@ def whoami():
     lines.append("herdr: unreadable" if ts is None else "inspector terminals: " + (", ".join(
         f"{t.get('address') or t.get('name')} pid {_term_pid(t)} cwd {_term_cwd(t)}" for t in ins) or "none"))
     lines.append(f"inspector folder: {d}")
-    ok = is_inspector([p for p, _ in chain], ts, d)
+    ok = not _on_codex() and is_inspector([p for p, _ in chain], ts, d)
     lines.append("verdict: INSPECTOR (chat-answer would run)" if ok else "verdict: NOT the inspector (chat-answer would refuse)")
     return (0 if ok else 1), "\n".join(lines)
 
@@ -353,7 +367,7 @@ def chat_answer(keys, text, quote):
 def _chat_answer(keys, text, quote):
     if not (quote or "").strip(): return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not keys: return 2, "a question key is required"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if no := _not_inspector(): return 1, no
     rc, out, ql = 0, [], OQ.open_list()                   # #4959: one read (or cache hit) for all the keys
     for k in keys:
         r = _record(k, text, quote, "inspector-chat", ql)
@@ -424,7 +438,7 @@ def owner_answer(channel, ref, text, quote, verified=False):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "the owner's exact words are required (1-500 characters)"
     if channel == "inspector":
-        if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+        if no := _not_inspector(): return 1, no
     elif not verified: return 1, f"refused: the {channel} caller did not verify the words are the owner's"
     with R.ghcache.quick(FG_BUDGET_S), OQ.cache_age(CACHE_OK_S): return _owner_answer(channel, ref, text, quote)     # #4959: GitHub posts wait for the watchdog
 
@@ -475,12 +489,12 @@ def _record(key, text, quote, via, ql=_UNREAD):
         why = MOK.stale_why(info["text"], *live) if live else ""
         if why:
             return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
-        if late and text != MOK.OK: return 1, f"refused: '{MOK.LATER}' is already recorded for this head; only a later '{MOK.OK}' changes it"
+        if late and text != MOK.OK and MOK.declined(mk[0], mk[1], info["gates"]): return 1, f"refused: '{MOK.LATER}' is already recorded for this head; only a later '{MOK.OK}' changes it"
         if late and not MOK.is_rejection(info["text"]) and MOK.approver_rejected(mk[0], mk[1], info["gates"]):
             return 1, "refused: the merge approver rejected this head after the card; a late yes does not override it"
         noted = (MOK, mk)
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
-    body = OQ.chat_answer_body(key, text, quote)
+    body = OQ.chat_answer_body(key, text, quote, card=OQ.card_text(key, info["text"]))
     for n in _issues_of(info): OQ.queue_answer(n, body)    # #4959: queued, never posted here: the watchdog's flush_pending (or qwin.chat_flush) posts it
     cs = load_chat(); c = cs[key] = {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
                                      "gates": info["gates"], "merge_ok": is_merge_ok(info), "text": info["text"],
@@ -506,18 +520,26 @@ def pr_state(pr, repo=None):
     except Exception: pass
     return MOK.pr_live(pr, repo)
 
-def chat_standing(issues, quote, mode=""):
-    """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`).
-    Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It opens only the merge
-    CARD of a PR whose every issue is named (merge_ok.standing_open): review, CI and the head check stay, a 'not now' on the card beats it, a changed scope is not covered.
-    -> (exit code, message)."""
-    quote = R.redact((quote or "").strip())
+STANDING_DAYS = 7      # #6493: a standing approval ends by itself after this many days
+
+def chat_standing(issues, quote, mode="", question=""):
+    """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`, the `question` they answered).
+    Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It counts for a PR whose every issue is
+    named and that has no merge card yet (merge_ok.standing_open): review, CI and the head check stay, a changed scope is not covered.
+    #6493: once a card is up only his answer on it counts (`chat-answer`); it ends after STANDING_DAYS or when its task closes; it never opens a change of his fixed list or of who approves
+    (merge_ok.card_only). -> (exit code, message)."""
+    quote, question = R.redact((quote or "").strip()), R.redact((question or "").strip())
     nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []
     if not nums: return 2, "issue numbers are required, like 61,62"
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if mode != "revoke" and (not question or len(question) > 500): return 2, "--question is required (1-500 characters: the question his words answered)"
+    if no := _not_inspector(): return 1, no
+    if mode != "revoke":
+        import merge_ok as MOK
+        if bad := [f"#{n}" for n in nums if MOK.TASK_STATE(n) != "open"]: return 2, f"{', '.join(bad)}: closed, closed once before, or not readable now: a standing approval does not count there, his answer goes on the merge card"
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)); now = time.time()
     recs = OQ.local_standing()
-    recs.append({"issues": sorted(set(nums)), "quote": quote, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"revoked": True} if mode == "revoke" else {})})
+    recs.append({"issues": sorted(set(nums)), "quote": quote, "at": iso(now), **({"revoked": True} if mode == "revoke" else {"question": question, "until": iso(now + STANDING_DAYS * 86400)})})
     if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval
         for r in recs[:-1]:
             if isinstance(r, dict) and set(r.get("issues") or []) & set(nums): r["revoked"] = True
@@ -577,11 +599,11 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "chat-answer":
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = chat_answer(argv[1], argv[2], quote); print(msg); return rc
-    if len(argv) >= 2 and argv[0] == "chat-standing":      # #4488: chat-standing <issues> --quote "<his exact words>" [--revoke]
-        rest = argv[2:]
-        if any(a not in ("--quote", "--revoke") and not (i and rest[i - 1] == "--quote") for i, a in enumerate(rest)): print("unknown flag; use --quote <words> [--revoke]"); return 2
-        quote = rest[rest.index("--quote") + 1] if "--quote" in rest[:-1] else ""
-        rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else ""); print(msg); return rc
+    if len(argv) >= 2 and argv[0] == "chat-standing":      # #4488: chat-standing <issues> --quote "<his exact words>" (--question "<what he was asked>" | --revoke)
+        rest = argv[2:]; words = ("--quote", "--question")
+        if any(a not in (*words, "--revoke") and not (i and rest[i - 1] in words) for i, a in enumerate(rest)): print("unknown flag; use --quote <words> (--question <question> | --revoke)"); return 2
+        quote, question = (rest[rest.index(w) + 1] if w in rest[:-1] else "" for w in words)
+        rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else "", question); print(msg); return rc
     if len(argv) >= 2 and argv[0] == "approve":      # #4713 approve <ref|all> --quote "<his words>" (the inspector's channel; Dot / app / console call owner_answer directly)
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = owner_answer("inspector", argv[1], "approve", quote); print(msg); return rc

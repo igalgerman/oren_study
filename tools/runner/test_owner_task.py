@@ -22,7 +22,8 @@ def unknown_flags(cmd):
     while i < len(cmd) and cmd[i].startswith("-"):       # options end at the program
         if cmd[i] not in KNOWN: bad.append(cmd[i])
         i += 2 if KNOWN.get(cmd[i]) else 1
-    assert cmd[i] == "claude" and cmd[i + 1:-1][::2] in ([], ["--model"], ["--model", "--effort"]), (bad, cmd[i:])
+    assert cmd[i] == "claude" and cmd[i + 1:-1][::2] in (["--model", "--effort", "--disallowedTools", "--settings"], ["--model", "--effort", "--settings"],
+                                                         ["--model", "--settings"]), (bad, cmd[i:])      # #5717: the lean flags, --settings last
     return bad
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
@@ -151,6 +152,11 @@ assert O.reconcile(ws, term("working"), NOW) == [] and O.reconcile(ws, {}, NOW)[
 assert O.reconcile(ws, term("idle", 3600), NOW)[0]["kind"] == "idle" and O.reconcile(ws, term("idle", 60), NOW) == []
 bl = O.workers_of({"open": [{"number": 9001, "state": "OPEN", "labels": lbl("owner-worker", "ready-for-human")}], "prs": []})
 assert O.reconcile(bl, term("idle", 60), NOW)[0]["kind"] == "parked"
+# #6546: a held worker with a future Due line gets no parked reminder (500+ repeats on #6019); a passed Due still does
+import time as _T
+def held_due(at): return O.workers_of({"open": [{"number": 9001, "state": "OPEN", "labels": lbl("owner-worker", "blocked"), "body": "Due: " + _T.strftime("%Y-%m-%d %H:%M", _T.localtime(at))}], "prs": []})
+assert O.reconcile(held_due(NOW + 86400), term("idle", 60), NOW) == []
+assert O.reconcile(held_due(NOW - 86400), term("idle", 60), NOW)[0]["kind"] == "parked"
 # usage: the tracker's real numbers go into the log line of the run, only a known number replaces 'unknown'
 lg2 = os.path.join(runs, "o2.log")
 O.write_log(O.log_line("2026-12-07 09:00", None, "dummy", "local", 9001, None, "started"), lg2)
@@ -369,7 +375,7 @@ print("ok 4910")
 assert O.KEEP_S == 1800
 _old = {"name": "owner-task-9201", "state": "live", "labels": ["role=owner-worker", "herdr.space=spc9"], "foreground": {"argv": ["claude", "--model", "opus", "--effort", "xhigh", "Owner task: x (issue #9201; ..."]}}
 _rc = O.resume_cmd("hc", 9201, _old, ".")
-assert _rc and unknown_flags(_rc[:_rc.index("claude")] + ["claude", "x"]) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
+assert _rc and unknown_flags(_rc) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
 _i = _rc.index("claude"); assert _rc[_i:_i + 5] == ["claude", "--model", "opus", "--effort", "xhigh"], _rc
 assert "(issue #9201; branch lane/9201;" in _rc[-1] and "resume of issue #9201" in _rc[-1] and "read it first" in _rc[-1] and O.progress_path(9201) in _rc[-1], _rc[-1]
 import usage_entities as _UE; assert _UE.OWNER_TASK_RE.match(_rc[-1]).group(1) == "9201", "the fresh worker keeps its own usage entity"

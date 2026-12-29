@@ -1,0 +1,9 @@
+{
+ "id": "1881",
+ "file": "1881_restart_all.py",
+ "status": "blocked",
+ "kind": "owner-only",
+ "note": "needs the other scripts first, restarts the runner",
+ "reason": "gate",
+ "gate_reason": "never: an irreversible delete"
+}

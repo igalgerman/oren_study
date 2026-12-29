@@ -147,4 +147,21 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const bad=bare(src);ok('#1444 no delayed line skips O.later (would speak after the kid left)',!bad.length,bad.join(' '));
    const pl=bare({'x.js':'a();\nsetTimeout(()=>{if(card.isConnected)O.say(t);},D(400));\nO.later(D(400),()=>O.say(t),"q");\nsetTimeout(()=>{if(s.isConnected)voice(\n t);},D(9));'});
    ok('#1444 checker: a planted bare delayed line fails (also over two lines), O.later passes',pl.join(' ')==='x.js:2 x.js:4',pl.join(' '));}
+ // #6138 offline and Claude voice: a Latin word inside a Hebrew line is its own part in English; the whole line is one sentence. And the add-8 unit name
+ { const q=await ctx.newPage();q.on('pageerror',e=>errs.push(e.message));await q.goto(L.URL);await L.noCoach(q);await sleep(300);
+   const run=voice=>q.evaluate(async voice=>{const O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms)),log=[];window.__noAuto=true;O.hush();await sl(100);window.__fast=false;
+     if(voice==='browser'){const f=speechSynthesis;f.speak=u=>{log.push([u.text,u.lang]);f.speaking=true;u.onstart&&u.onstart();setTimeout(()=>{f.speaking=false;u.onend&&u.onend();},400);};}
+     else{const open=[];window.__tts.ns={speak:(t,o)=>{log.push([t,o.language]);return new Promise(r=>{open.push(r);setTimeout(r,400);});},stop:()=>{open.splice(0).forEach(r=>r());return Promise.resolve();}};window.__tts.he=window.__tts.en=true;window.__tts.blocked=false;}
+     const L1='לוֹחֲצִים עַל Enter עַכְשָׁו',L2='שָׁלוֹם';O.say(L1);O.say(L2);await sl(2500);const whole=log.splice(0);
+     O.say(L1);await sl(100);O.hush();await sl(1500);const cut=log.splice(0);window.__fast=true;window.__tts.ns=null;return {whole,cut};},voice);
+   for(const [voice,he,en] of [['browser','he-IL','en-US'],['claude','he','en']]){const r=await run(voice),w=r.whole;
+     ok(`#6138 ${voice} voice: a Latin word in a Hebrew line is its own English part, in order`,w.length===4&&w.slice(0,3).map(x=>x[1]).join()===[he,en,he].join()&&w[1][0]==='Enter'&&!/[A-Za-z]/.test(w[0][0]+w[2][0]),JSON.stringify(w));
+     ok(`#6138 ${voice} voice: the next sentence starts only after the last part`,w.length===4&&w[3][1]===he&&/שלום|שָׁלוֹם/.test(w[3][0]),JSON.stringify(w));
+     ok(`#6138 ${voice} voice: a stop drops the remaining parts`,r.cut.length===1,JSON.stringify(r.cut));}
+   const name='מַעֲבַר עֲשֶׂרֶת';
+   const u=await q.evaluate(()=>{const O=window.OREN,w=O.WORLDS.find(w=>w.units.some(u=>u.id==='add-8'));for(const l of w.levels){if(l.u.id==='add-8')break;O.save.s[l.id]=3;}O.save.story.intro=1;O.save.story[w.id+'-in']=1;O.showWorld(w);
+     return {ban:[...document.querySelectorAll('#sWorld .wban')].map(e=>e.textContent),shown:document.querySelector('#sWorld .wsay').textContent,said:O.sayNow};});
+   ok('#6138 the unit name has a patah on screen',[u.ban.join('|'),u.shown].every(t=>t.normalize('NFC').includes(name.normalize('NFC'))),JSON.stringify(u));
+   // showWorld applies plain() to the instruction before handing it to the voice path.
+   ok('#6138 the world instruction hands the unpointed unit name to the voice',u.said.includes('מעבר עשרת')&&!/[\u0591-\u05C7]/u.test(u.said),u.said);await q.close(); }
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();

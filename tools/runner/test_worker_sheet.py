@@ -9,7 +9,8 @@ import runner as r
 SHEET = Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md"
 text = SHEET.read_text(encoding="utf-8")
 assert len(text) <= 4000, f"the worker sheet is one page: {len(text)} chars, cap 4000"
-for must in ("view.py issue", "Acceptance", "grep -n", "build_talents.py", "{{KID_NAME}}", "name_guard.py", "only the runner merges", "RESULT: DONE", "QUESTION:", "file.py issue"):
+for must in ("view.py issue", "Acceptance", "grep -n", "build_talents.py", "{{KID_NAME}}", "name_guard.py", "only the runner merges", "RESULT: DONE", "QUESTION:", "file.py issue",
+             "permission card", "fresh output folder", "never delete files to clean up", "Read tool"):      # #6034
     assert must in text, must
 prompts = {"cloud": r.remote_worker_prompt(1, "pack"), "cloud tools": r.remote_worker_prompt(1, "pack", tools=True), "local": r.worker_prompt(1, "pack"),
            "cloud resolve": r.remote_resolve_prompt(1, ["a.js"], "lane/1")}

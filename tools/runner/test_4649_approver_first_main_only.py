@@ -5,6 +5,7 @@ import runner as R, approver
 H = "e" * 40
 D = {"labels": []}
 R.skip_model_run = lambda *a, **k: "main-merge"
+R.head_oid_live = lambda pr: H      # #6547: the head did not move
 calls = []
 R.remote.start = lambda *a, **k: calls.append(1) or {"ok": True}
 kinds = {"first": "privacy"}

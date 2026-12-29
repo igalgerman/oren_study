@@ -1,6 +1,6 @@
 # Dot protocol, Factory side (#2076)
 
-**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
+**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration; the quoted words must be his whole message and only a yes plus the PR number, the card key or `all` / `הכל`; they approve that once, #5925); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
 
 One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels, line formats and bridge rules: `slack-bridge.md` (the one Slack doc, #3370); the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
 
@@ -134,7 +134,7 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 | `ROY REQUEST <id> ADD TASK <text>` | files a task through the intake (needs-triage, never an owner order) | T1 | script (`dot_exec`, `add_task` op); owner words in the text also go to the inspector |
 | `ROY REQUEST <id> COMMENT <issue> <text>` / `LABEL <issue> <label>` / `UNLABEL <issue> <label>` | comment on or (un)label an issue; gate labels are refused | T1 | script (`dot_exec.TYPED`, `issue_*` ops); comment text is marked untrusted |
 | `ROY REQUEST <id> TELL ORCHESTRATOR <text>` / `TELL EXECUTOR <text>` | a message to that role, marked as untrusted text from the Dot | T1 | script (`task_*` ops) |
-| `ROY REQUEST <id> ASK OWNER <window> <keep> \| <title> \| <reco> \| <why> \| <yes> \| <no> \| <question>` / `TODO ADD <project> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
+| `ROY REQUEST <id> ASK OWNER <window> <keep> \| <title> \| <reco> \| <why> \| <yes> \| <no> \| <question>` / `TODO ADD <project> <keep> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
 | `ROY REQUEST <id> CI [<pr>]` / `CARD <issue>` / `BUGS` / `QUESTIONS` / `USAGE` / `THROUGHPUT` / `CUTOVER` | the cached reads | T0 | script (`dot_reads`) |
 | `ROY REQUEST <id> DO <task> "<the owner's own words>"` | starts an owner worker for the owner's own request (#3353); only while the owner's private switch is on, see "DO" below | owner switch | script (`dot_do.py`, called by `dot_exec`) |
 

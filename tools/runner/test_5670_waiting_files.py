@@ -4,7 +4,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 sys.path.insert(0, os.path.dirname(__file__))
 import runner as R
 
-body = "edit tools/runner/runner.py"
+body = "edit tools/runner/eta.py"
 waiting = {"number": 10, "labels": ["in-progress"], "body": body}
 pick = {"number": 11, "labels": ["ready-for-agent"], "body": body}
 

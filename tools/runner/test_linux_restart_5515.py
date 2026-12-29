@@ -20,7 +20,8 @@ print("ok boot time")
 # ---- 2. watchdog self-restart from a process that owns a pseudo terminal: the new one survives the old one's exit
 import pty, signal
 d = Path(tempfile.mkdtemp(prefix="pty-5515-")); seen = d / "new-alive"
-(d / "watchdog.py").write_text(f"import time\ntime.sleep(1.5)\nprint('new watchdog', flush=True)\nopen({str(seen)!r}, 'w').write('alive')\n")
+(d / "watchdog.py").write_text(f"import sys, time\nif __name__ == '__main__':      # #5689: the old one imports this first\n    time.sleep(1.5)\n    print('new watchdog', file=sys.stderr, flush=True)\n    open({str(seen)!r}, 'w').write('alive')\n")
+(d / "mainsync.py").write_text("")
 OLD = f"""import os, signal, sys
 from pathlib import Path
 signal.signal(signal.SIGHUP, signal.SIG_DFL)
@@ -29,6 +30,8 @@ import testguard, watchdog as W, runner as R
 testguard.popen = lambda what: None      # the watchdog.py started here is the fake in {str(d)!r}
 W.log = lambda m: None
 R.HERE = Path({str(d)!r}); R.RUNS = Path({str(d / 'runs')!r}); R.MAIN_CHECKOUT = {str(d)!r}; R.RUNS.mkdir()
+err = R.RUNS / "watchdog_restart.err"
+err.write_bytes(b"old error\\n" * 200_000 + b"recent error\\n")
 import journal_events; journal_events.on_restart = lambda *a: None
 assert W.restart_self() is True
 """
@@ -46,6 +49,9 @@ assert status == 0, said.decode("utf-8", "replace")
 end = time.time() + 15
 while not seen.exists() and time.time() < end: time.sleep(0.05)
 assert seen.exists(), "the new watchdog ended with the old one's terminal"
+err = (d / "runs" / "watchdog_restart.err").read_bytes()
+assert len(err) == 1024 ** 2 + len(b"new watchdog\n"), len(err)
+assert err.endswith(b"recent error\nnew watchdog\n"), err[-60:]
 print("ok watchdog restart")
 
 # ---- 3. units written from a short PATH (ssh) still find claude, gh and hc
@@ -70,8 +76,8 @@ top = Path(tempfile.mkdtemp(prefix="upd-5515-")); system = top / "system"; home 
 def script(f, body): program(f).write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\na = sys.argv[1:]\n{body}\n")
 script(system / "claude", "print('1.0.0 (Claude Code)')")      # what `sudo npm install -g` of setup left
 script(system / "npm", f"""if a[0] == 'view': print('1.1.0'); sys.exit(0)
-if a[:4] != ['install', '-g', '--prefix', {str(home / '.local')!r}]: print('npm error code EACCES', file=sys.stderr); sys.exit(243)
-f = Path({str(home / '.local/bin/claude')!r}); f.parent.mkdir(parents=True, exist_ok=True)
+if a[:3] != ['install', '-g', '--prefix'] or not a[3].startswith({str(home / '.local')!r}): print('npm error code EACCES', file=sys.stderr); sys.exit(243)
+f = Path(a[3]) / 'bin' / 'claude'; f.parent.mkdir(parents=True, exist_ok=True)
 f.write_text('#!/bin/sh\\necho ' + a[4].rsplit('@', 1)[1] + '\\n'); f.chmod(0o755)""")
 class Idle(TU.Sys):
     def busy(self, i): return False
@@ -83,3 +89,47 @@ try:
 finally: os.environ["HOME"], os.environ["PATH"] = old
 assert st["owner-claude"]["result"] == "updated 1.0.0 -> 1.1.0" and not alarms, (st, alarms)
 print("ok claude update")
+
+# ---- 5. the switch invokes recovery from a fresh process with a short SSH environment
+SSH = r"""
+import json, sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import remote  # may already be loaded when runner initializes PATH
+import gitid, recover, runner as R, watchdog as W
+
+local = str(Path.home() / ".local/bin/claude")
+calls = []
+def terminal(*args, **kwargs):
+    calls.append(args)
+    return 0, ""
+
+with patch.object(gitid, "set_email"), patch.object(recover, "not_here", return_value=""), \
+     patch.object(recover, "write_start_pack", return_value=None), patch.object(R, "hc", terminal):
+    assert recover.start_control(R, "orchestrator", "") == 0
+assert local in calls.pop(), "recovery missed the updated Claude"
+
+issues = [{"number": 7, "labels": [{"name": "needs-triage"}]}]
+with patch.object(W, "_gh_read", return_value=(0, json.dumps(issues))), \
+     patch.object(W, "INTAKE_TRIED", R.RUNS / "test-intake.json"), \
+     patch.object(R.TERMS, "run", terminal):
+    W.check_intake([])
+assert local in calls.pop(), "intake missed the updated Claude"
+
+with patch.object(remote.starts, "take"):
+    assert remote.launch(7, "test", ".", run=lambda args: terminal(*args))["ok"]
+assert local in calls.pop(), "cloud launch missed the updated Claude"
+
+def send(args, env):
+    calls.append(args)
+    return 0, '{"ok": true}'
+
+with patch.object(remote, "mark_sent"):
+    assert remote.send("test-session", "test", run=send)["ok"]
+assert calls.pop()[0] == local, "cloud message missed the updated Claude"
+"""
+for path in ("/usr/bin:/bin", f"{system}:{home / '.local/bin'}:/usr/bin:/bin"):
+    env = {**os.environ, "HOME": str(home), "PATH": path, "RUNNER_RUNS": tempfile.mkdtemp(prefix="ssh-6062-")}
+    subprocess.run([sys.executable, "-c", SSH, str(HERE)], env=env, check=True)
+print("ok SSH Claude launches")

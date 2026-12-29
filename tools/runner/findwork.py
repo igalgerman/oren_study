@@ -87,6 +87,12 @@ def no_change_reason(res):
     why = t[len("RESULT: DONE") + m.end():].strip() if m else ""
     return why if len(why) >= 20 and " " in why else ""
 
+def is_normal_end_without_pr(title, res):
+    """#6430: True when a run that opened no PR still finished the task: grooming, a health regression with a finding, a `Health:` EXPECTED, or no change needed with a
+    reason. The runner closes or hands over each of these, so hold_rules does not count it as a run without progress."""
+    if not str(res or "").startswith("RESULT: DONE"): return False
+    return bool(is_groom_title(title) or is_health_regression_with_finding(title, res) or is_health_expected_no_pr(title, res) or no_change_reason(res))
+
 BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\n"
         "Do: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each "
         "give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "

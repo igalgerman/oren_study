@@ -50,6 +50,15 @@ def test_failed_sends_stop_after_three_tries_a_day():
         assert len(sent) == 3
         assert run(h, sent, now=NOW / 1000 + 86400) == 0 and len(sent) == 4   # tomorrow tries again and lands
 
+def test_a_test_never_reaches_the_live_site():
+    """#5809: a tick test calls run() with no opener: nothing is sent, no try is counted, and it is no failure (a slow or dead site never turns CI red)."""
+    real, C.SITE = C.SITE, "http://127.0.0.1:9"
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            assert C.run(home=h, now=NOW / 1000, out=lambda m: None) == 0
+            assert not os.listdir(h), "a skipped send leaves no mark"
+    finally: C.SITE = real
+
 def test_no_owner_card_asks_for_the_family_code_or_cookie():
     seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
     assert not [x for x in seed if x.get("slug") in ("fam-switch-on", "canary-cookie") or x.get("check") in ("fam-switch-on", "canary-cookie")]

@@ -82,18 +82,22 @@ def pr_rows(W, gh, now, mem=None, terms=None):
                      "approved": ap, "card": card(p), "gate": " ".join(str(gate_text(why, n, since) or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
-        seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
+        try: seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): seen = {}
+        pend, gone = hand_review.live(R.RUNS, now), hand_review.dead(R.RUNS, now)      # #5927: by PR AND head; a start past the timeout is no longer pending
+        judged = {(r.get("pr"), r.get("head")) for r in review_log.rows(R.RUNS) if r.get("kind") in ("gate", "carry") or r.get("verdict") in review_log.COVERED + ("fix",)}
         live = {t.get("name") for t in terms or [] if t.get("state") == "live"}
         for p in gh.get("prs") or []:
             n, h = p["number"], p.get("headRefOid") or ""
-            if p.get("state") != "OPEN" or p.get("isDraft") or seen.get(str(n)) != h or n in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
-            if review_log.logged(n, h, R.RUNS) or f"review-{conflicts.issue_of(p)}" in live: continue
+            timed_out = (n, h) in gone
+            if p.get("state") != "OPEN" or p.get("isDraft") or not (timed_out or seen.get(str(n)) == h) or (n, h) in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
+            if ((n, h) in judged if timed_out else review_log.logged(n, h, R.RUNS)) or f"review-{conflicts.issue_of(p)}" in live: continue
             rows.append({"n": n, "kind": "refused", "since": None, "labels": labels(p), "issue": conflicts.issue_of(p), "head": h, "owner_no": n in held})
     except Exception: pass
     for p in gh.get("prs") or []:
         r = red_stale.red_of(p)
         if r: rows.append({"n": p["number"], "kind": "red", "since": last(p) if r[3] else None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
-                           "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other()})
+                           "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other() or __import__("fixlock").running(r[0], r[2])})      # #6546: a fix round started by hand holds only its fix lock
     return rows
 
 def cards_now(now):
@@ -223,15 +227,13 @@ def acts(W, now):
         if R.FileLock("pass").held_by_other(): return None, "a pass is already running"
         rc, out = R.spawn_out([]); return rc == 0, f"runner pass started (rc {rc}); {f['why'][:120]}"
     def unpark(f):
-        if f.get("bare") and f.get("issue"):
-            ready = [] if f.get("triage") else ["--add-label", "ready-for-agent"]      # without it no lane may pick it: free, but still not startable
-            rc = R.gh("issue", "edit", str(f["issue"]), "--remove-label", "blocked", *ready)[0]
-            return rc == 0, "removed the bare `blocked` label (no written reason: it holds nothing by the daily rule)" + ("; it still needs triage" if f.get("triage") else " and made it ready-for-agent")
-        return None, "nothing to take off: the hold has a written reason"
+        return None, "the inbox owns wait releases (#6445)"
     def line(f):
         import msg
-        t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. (watchdog ladder #5068; it will not ask again)"
-        r = msg.send("watchdog", "orchestrator", "ALARM", t); return r.get("rc") == 0, f"line sent to the orchestrator (msg {r.get('id')})"
+        t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. Run: `{f.get('cmd')}`. (watchdog ladder #5068; it will not ask again)"
+        desk = "inbox" if f["rule"] in ("held", "chain") else "orchestrator"
+        r = msg.send("watchdog", desk, "ALARM", t)
+        return r.get("rc") == 0, f"line sent to {desk} (msg {r.get('id')})"
     def remind(f):
         if f.get("reminded"): return True, "already reminded by the 4 h reminder of stuck.py: no second push"
         import owner_push

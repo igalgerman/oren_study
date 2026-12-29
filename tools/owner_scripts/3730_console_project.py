@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Owner script (#3730): give the console its OWN Cloudflare Pages site (project sw-factory, address sw-factory.pages.dev) and its own D1 database, off the game site. Agents never run it (it sets secrets).
-It: makes the Pages project and the D1 database (an existing one is reused), makes every machine key itself (push, read for scripts, answer, factory read, journal read and add, sign, VAPID; never printed),
+It: makes the Pages project and the D1 database (an existing one is reused), makes every machine key itself (push, read for scripts, factory read, journal read and add, sign, VAPID; never printed),
 binds the database, sets the keys as Pages secrets, starts the console deploy (.github/workflows/console-deploy.yml), waits until the new address answers, and ONLY THEN writes the new url and keys into your
-local console.json (the old url and keys stay there as old_url / old_read_key / old_push_key; the watchdog then pushes to the new site and still relays answers given on the old one). It then prints the Hebrew steps that are left for you: open the new address on the phone, add it to the home screen, turn notifications on there (the old subscription cannot move: new keys, new database), and point the Claude chat connector at the new address. Last, it copies the old questions, to-dos and updates over once
-(tools/runner/console_copy.py; a second run copies nothing twice). The old site keeps working (it is removed in a later task). Login and the GitHub hook secret are NOT set here (next tasks).
+local console.json (the old url and keys stay there as old_url / old_read_key / old_push_key; the watchdog then pushes to the new site and still relays answers given on the old one). It then prints the Hebrew steps that are left for you: open the new address on the phone, add it to the home screen, turn notifications on there (the old subscription cannot move: new keys, new database), and point the Claude chat connector at the new address. The old questions were copied once in Dec 2026; that copy step is gone (#5709). The old site keeps working (it is removed in a later task). Login and the GitHub hook secret are NOT set here (next tasks).
 A project name that is taken: the Pages address then gets a short suffix; the real address is printed and written, nothing else changes.
   --check = dry run: only READS (the Pages project, the database, console.json); changes NOTHING (no project, no secret, no file) and prints what it would do.
   --undo  = put the backed-up console.json back (the watchdog pushes to the old site again). The new project and database are left in place (deleting them is irreversible: do it in the Cloudflare dashboard if you want).
@@ -22,7 +21,7 @@ ACC = K.ACC
 CF = f"https://api.cloudflare.com/client/v4/accounts/{ACC}"
 CONF = Path(os.environ.get("OREN_CONSOLE_JSON") or "~/.oren/console.json").expanduser()
 # secret name -> console.json field (None = only a secret on the site, not kept locally)
-KEYS = {"CONSOLE_PUSH_KEY": "push_key", "CONSOLE_READ_KEY": "read_key", "CONSOLE_ANSWER_KEY": "answer_key", "FACTORY_READ_KEY": "factory_key",
+KEYS = {"CONSOLE_PUSH_KEY": "push_key", "CONSOLE_READ_KEY": "read_key", "FACTORY_READ_KEY": "factory_key",
         "JOURNAL_READ_KEY": "journal_read_key", "JOURNAL_ADD_KEY": "journal_add_key", "CONSOLE_SIGN_KEY": None}
 VAPID = ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY")
 
@@ -58,9 +57,9 @@ def latest_backup(home):
     runs = sorted(x for x in d.glob("*") if (x / "console.json").is_file()) if d.is_dir() else []
     return runs[-1] / "console.json" if runs else None
 
-def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None, vapid=None, copy=None, home=None, tok=None, conf=None, wait=10, tries=60, out=print):
+def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None, vapid=None, home=None, tok=None, conf=None, wait=10, tries=60, out=print):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed).
-    call(method, path, body) -> (status, json) is the Cloudflare API (path after /accounts/<id>), probe(url, key) -> status the new address, copy(conf) -> (rc, text) the one-time copy."""
+    call(method, path, body) -> (status, json) is the Cloudflare API (path after /accounts/<id>), probe(url, key) -> status the new address."""
     conf = Path(conf or CONF)
     c = load_conf(conf)
     if undo:
@@ -82,7 +81,7 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     if check:
         out("CHECK: the Pages project %s is %s, the database %s is %s, console.json is the old console (%s)." % (NAME, "there" if have_proj else "missing", NAME, "there" if dbs else "missing", "not yet switched"))
         out("CHECK: would back up console.json, %s, make the keys (not shown), bind the database, set the secrets, start the console deploy, wait for the new address, "
-            "write the new url and keys into console.json (old url and read key kept), and copy the old questions, to-dos and updates once. Nothing changed." % ("create the project and the database" if not (have_proj or dbs) else "reuse what exists and create what is missing")); return 0
+            "write the new url and keys into console.json (old url and read key kept). Nothing changed." % ("create the project and the database" if not (have_proj or dbs) else "reuse what exists and create what is missing")); return 0
     try: pair = (vapid or keypair)()
     except ImportError: out("The python package 'cryptography' is missing (pip install cryptography): needed for the notification keys. Nothing changed."); return 1
     bk = backup(home, conf, c, "console.json before the switch to the console's own site"); out("Backup (console.json): %s" % bk)
@@ -112,22 +111,12 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
         if f: c2[f] = new[n]
     save_conf(conf, c2); new = None
     out("The new console site is live at %s and console.json now points to it (the watchdog pushes there from its next tick)." % url)
-    rc, text = (copy or default_copy)(c2)
-    out(text)
-    if rc: out("The one-time copy did not finish: run %s again (a second run copies nothing twice)." % _py.cmd("tools/runner/console_copy.py"))
     out("מה נשאר לעשות אצלך (כרטיס ברשימת המשימות נסגר לבד כשההתראות פועלות באתר החדש):")
     out("  1. בטלפון: לפתוח את %s, להוסיף למסך הבית וללחוץ על כפתור ההתראות (ההתראות הישנות לא עוברות לאתר החדש)." % url)
     out("  2. בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת %s/mcp." % url)
     out("  הכתובת הישנה מפנה לחדשה (עמוד) או עונה 410 (כל השאר); שאלות חדשות והתראות מופיעות רק באתר החדש.")
-    out("Check later: %s  (the new address answers /api/console/now with fresh data, the old one answers 410)." % _py.cmd("tools/runner/console_copy.py --live"))
     out("Done. Undo: " + _py.cmd(ME + " --undo") + " (puts the old console.json back).")
-    return 0 if not rc else 2
-
-def default_copy(c):
-    sys.path.insert(0, str(HERE.parent / "runner")); sys.path.insert(0, str(HERE.parent))
-    import console_copy as CC
-    rc, r = CC.copy(c)
-    return rc, ("Copied once: %d questions, %d updates, %d to-dos." % (r["questions"], r["notices"], r["todos"])) if rc == 0 else ("Not copied: " + r)
+    return 0
 
 def dispatch_console_deploy():
     """Start .github/workflows/console-deploy.yml on main (the one GitHub write; body is only the ref, #2230). -> (status, json)."""

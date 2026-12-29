@@ -22,6 +22,19 @@ for what, fn in (("credit_jobs.spawn", lambda: CJ.spawn({}, "x")), ("health_act.
     except Exception as e: raise AssertionError(f"{what}: not refused: {e!r}")
     else: raise AssertionError(f"{what}: a real detached start was not refused")
 
+# 1b. #5974: a test tick started the two REAL headless claude runs that read the play log (they outlive the test): refused, nothing started
+import subprocess, claude_call as CC, claude_fake as CF, game_retro as GR, game_health_weekly as GW
+for M in (GR, GW):
+    started = []; real = subprocess.Popen.__init__
+    def spy(self, *a, **k): started.append(a or k); raise OSError("a real start")
+    subprocess.Popen.__init__ = spy
+    try: got = M.ask_claude("x")
+    finally: subprocess.Popen.__init__ = real
+    assert got[0] is False and "#5974" in got[1] and not started, (M.__name__, got, started)
+    CC.RUN = CF.Fake("report")
+    try: assert M.ask_claude("x") == (True, "report"), M.__name__       # a fake claude still works
+    finally: CC.RUN = None
+
 # 2. a fake still works: the guard only stops the real thing
 calls = []
 CM.http = lambda *a, **k: calls.append(a) or (200, {})
@@ -39,4 +52,22 @@ subprocess.run = fake_run
 W.tick()
 assert any(c[0].endswith("hc") or "hc" in c[0] for c in reached), "the tick hit the recording fake"
 assert not [l for l in logs if "#2802" in l], [l for l in logs if "#2802" in l]
+
+# 4. #5547: the retry waits against GitHub (gate read, read retry, a refused PR read, a token mint) take no real time under a test: a fake gh never gets better by
+# waiting, and about 1200 summed seconds of them made the tool tests (health metric F7) slow. A test that patched time.sleep still sees the real seconds.
+import time, ghauth, owner_q, remote, testguard
+real = time.sleep
+t0 = time.monotonic()
+testguard.retry_sleep(30); remote._sleep(30); owner_q.READ_SLEEP(30)
+assert owner_q.gate_read.__defaults__[-1] is testguard.retry_sleep
+assert time.monotonic() - t0 < 5, "a retry wait really slept under a test"
+got = []; time.sleep = got.append
+try: testguard.retry_sleep(7); remote._sleep(8); owner_q.READ_SLEEP(9)
+finally: time.sleep = real
+assert got == [7, 8, 9], f"a patched time.sleep must see the real seconds: {got}"
+slept, was = [], testguard.under_test
+testguard.under_test = lambda: False; time.sleep = slept.append
+try: testguard.retry_sleep(3)
+finally: testguard.under_test, time.sleep = was, real
+assert slept == [3], f"outside a test the wait is real: {slept}"
 print("OK test_testguard")

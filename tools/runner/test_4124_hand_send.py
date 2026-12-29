@@ -36,7 +36,10 @@ iso = lambda t: __import__("datetime").datetime.fromtimestamp(t, __import__("dat
 cm[41][0]["createdAt"] = iso(T - 3600)
 assert L.sweep_hand_sends(runs, T + 120, lambda n: cm.get(n)) == [] and 41 in L.fix_rounds(runs, T + 120), "an older RESULT is not this round's"
 assert L.sweep_hand_sends(runs, T + 130, lambda n: None) == [] and 41 in L.fix_rounds(runs, T + 130), "unreadable comments: keeps counting"
-cm[41].append({"body": "working...\nRESULT: DONE https://github.com/x/y/pull/9", "createdAt": iso(T + 600)})
+ME = {"login": "oren-study-bot[bot]"}
+cm[41].append({"author": {"login": "someone-else"}, "body": "RESULT: DONE", "createdAt": iso(T + 500)})   # #5924: not a trusted author
+assert L.sweep_hand_sends(runs, T + 550, lambda n: cm.get(n)) == [] and 41 in L.fix_rounds(runs, T + 550)
+cm[41].append({"author": ME, "body": "working...\nRESULT: DONE https://github.com/x/y/pull/9", "createdAt": iso(T + 600)})
 assert L.sweep_hand_sends(runs, T + 700, lambda n: cm.get(n)) == [41]
 assert L.counted(issues, runs, T + 700, None, off_lane=lambda n: False, canary_slot=False) == [42], "RESULT: no longer counted"
 # 4. bounded time: no RESULT ever -> stops after HAND_SEND_S
@@ -60,6 +63,6 @@ logged = []; W.log = lambda t, *a, **k: logged.append(t); W.R.RUNS = runs
 L.note_send(runs, 41, T + 9000)
 assert W._hand_sweep(L, now=T + 9100, comments_of=lambda n: [{"body": "still going", "createdAt": iso(T + 9050)}]) == [] and 41 in L.fix_rounds(runs, T + 9100)
 assert W._hand_sweep(L, now=T + 9200, comments_of=lambda n: 1 / 0) == [], "throttled"
-assert W._hand_sweep(L, now=T + 9500, comments_of=lambda n: [{"body": "RESULT: STUCK nothing", "createdAt": iso(T + 9400)}]) == [41] and 41 not in L.fix_rounds(runs, T + 9500)
+assert W._hand_sweep(L, now=T + 9500, comments_of=lambda n: [{"author": {"login": "oren-study-bot[bot]"}, "body": "RESULT: STUCK nothing", "createdAt": iso(T + 9400)}]) == [41] and 41 not in L.fix_rounds(runs, T + 9500)
 assert any("#4124" in t for t in logged), logged
 print("ok test_4124_watchdog_sweep")

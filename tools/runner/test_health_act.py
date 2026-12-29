@@ -38,6 +38,32 @@ A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0, alarm)
 assert sorted(s[1] for s in sent) == ["F4", "F5"], "no notice while an action is working or an issue is filed; only failed-twice / unfiled"
 A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0 + 3 * HR, alarm); assert len(sent) == 2, "failed / unfiled: one notice, not every 3 h"
 
+# #6240: the existing live-site probe must alarm even when the ladder is quiet.
+site = "https://game.example/"
+probes = {}
+sent.clear()
+st = {"ladder": {"G1": {"stage": "waiting", "issue": 4766}}}
+
+def site_reading(now, status):
+    H.probe_site(probes, now, site, lambda url: status if url == site else 200)
+    value, colour = H.g1(probes)
+    A.alarm_reds(st, ms_(G1=(colour, value)), now, alarm)
+
+for i in range(3):
+    H.probe_site(probes, T0 + i * 5 * M, site, lambda url: 200)
+site_reading(T0 + 15 * M, 404)
+assert sent == [], "one failed probe stays yellow"
+site_reading(T0 + 20 * M, 404)
+assert len(sent) == 1 and sent[0][:2] == ("HEALTH", "G1"), "live outage alarms despite the waiting issue"
+site_reading(T0 + 25 * M, 404)
+assert len(sent) == 1, "continued outage stays quiet"
+site_reading(T0 + 30 * M, 200)
+site_reading(T0 + 35 * M, 200)
+site_reading(T0 + 40 * M, 404)
+assert len(sent) == 1, "recovery clears the alarm without sending another"
+site_reading(T0 + 45 * M, 404)
+assert len(sent) == 2, "a new outage alarms again after recovery"
+
 # ================= H5: dead-man (beatcheck reads health.beat) =================
 assert B.decide_health(None, T0, T0, {}) == ([], {}), "no health beat yet = nothing"
 assert B.decide_health(T0 - 14 * M, T0 - 10, T0, {})[0] == [], "fresh enough (< 15 min)"
@@ -231,8 +257,9 @@ for bad in ("push --force", "--force", "push -f", "pr merge", "/merge", "auto_me
 
 # ================= H7: the missing A actions =================
 class FakeGH:
-    def __init__(s, data=None, refuse=None): s.data, s.log, s.refuse = data or {}, [], refuse
+    def __init__(s, data=None, refuse=None, heads=None): s.data, s.log, s.refuse, s.heads = data or {}, [], refuse, heads
     def __call__(s, path, method="GET", fields=None, owner=False):
+        if "/pulls/" in path: return {"head": {"sha": (s.heads or {}).get(int(path.rsplit("/", 1)[1]), "s1")}}     # #6547: the PR's current head
         s.log.append((method, path, fields) if not owner else (method, path, fields, "owner"))
         if s.refuse and (not owner or s.refuse == "all"): raise RuntimeError("gh api POST rc=1: HTTP 403 Resource not accessible by integration")
         for k, v in s.data.items():
@@ -270,6 +297,16 @@ runs = [run_(21, "tests", "lane/5", "pull_request", "failure"), run_(22, "tests"
 cache = {"prs": [{"number": 5, "headRefName": "lane/5", "labels": [{"name": "owner-merge"}]}, {"number": 6, "headRefName": "lane/6", "labels": []}]}
 g = FakeGH(); ok, _ = ACT["Q2"](env_(runs, g, cache=cache)); assert ok and [x[1] for x in g.log] == ["repos/o/r/actions/runs/22/rerun-failed-jobs"], g.log
 g = FakeGH(); assert ACT["Q2"](env_(runs[:1], g, cache=cache))[0] is False and g.log == [], "never on a Tier R path"
+# #6547: a failed run of an old commit is never run again (it would cancel the new commit's run); the current head's still is, once
+old, cur = run_(22, "tests", "lane/6", "pull_request", "failure", sha="s0"), run_(23, "tests", "lane/6", "pull_request", "failure")
+g = FakeGH(); s_ = {}; ok, _ = ACT["Q2"](env_([old], g, st=s_, cache=cache)); assert not ok and g.log == [] and not s_.get("reran"), (g.log, s_)
+g = FakeGH(); s_ = {}; e = env_([old, cur], g, st=s_, cache=cache)
+assert ACT["Q2"](e)[0] and [x[1] for x in g.log] == ["repos/o/r/actions/runs/23/rerun-failed-jobs"], g.log
+assert ACT["Q2"](e)[0] is False and len(g.log) == 1, "once"
+def no_head(path, method="GET", fields=None, owner=False):
+    assert method == "GET", "no rerun when the head cannot be read"
+    raise RuntimeError("HTTP 503")
+assert ACT["Q2"](env_([cur], no_head, cache=cache))[0] is False, "an unreadable head is not guessed"
 # Q8 / G1 deploy rerun once; G2 / G3 dispatch the deploy workflow (pregen is a job of it)
 g = FakeGH(); ok, _ = ACT["Q8"](env_([run_(31, "deploy", "main", "workflow_run", "failure")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/31/rerun", g.log
 g = FakeGH(); ok, _ = ACT["G1"](env_([run_(32, "deploy", "main", "workflow_run", "failure"), run_(33, "deploy", "main", "schedule", "success", sha="s0")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/33/rerun", g.log

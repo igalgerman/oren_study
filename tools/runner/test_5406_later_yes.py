@@ -1,6 +1,6 @@
 """#5406 the owner answered 'not now' on a merge card and later said yes in the chat for the same head: the yes is recorded on that card.
 Fake gh / fake questions issue. Run: python3 tools/runner/test_5406_later_yes.py"""
-import os, tempfile
+import json, os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 import sys
@@ -10,6 +10,9 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, qwin as QW
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
+M.CARD_ONLY = lambda pr: ""      # #6493: which PRs a standing approval never opens: test_6493_owner_gate.py
+M.CARD_ALLOWED = lambda *a: True     # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H, H2 = "a" * 40, "b" * 40
 OQ.CHAT_STATE = Path(TMP) / "qwin_chat.json"
@@ -91,4 +94,46 @@ refused("no open question", ref="8")
 k = declined_card(); ics.clear(); s = OQ._state(); s.pop("merge_answers"); OQ._save(s)
 rc, msg = QW.chat_answer(k, M.OK, "yes")
 assert rc and "no open question" in msg and not queued(), msg
+
+# ---- #5701: the other direction: a yes on the console, then 'not now' for the same head: the latest answer counts ----
+def fresh():
+    cards.clear(); ics.clear(); live["head"] = H; OQ.CHAT_STATE.unlink(missing_ok=True); (R.RUNS / "qwin.json").unlink(missing_ok=True); (R.RUNS / "qwin_standing.json").unlink(missing_ok=True)
+    s = OQ._state(); [s.pop(k, None) for k in ("merge_ok", "merge_carry", "merge_answers", "pending", "pending_answers")]; OQ._save(s)
+    assert ask().startswith("card-"); return OQ.KEY_RE.search(cards[-1]["body"])[1]
+def said(key, text, at): ics.append({"body": OQ.answer_body(key, text, "console"), "author": {"login": "oren-study-bot"}, "createdAt": at})
+def guard():
+    """The real merge guard (runner.merge_block) of a Tier R PR whose only pass is the owner's merge-OK."""
+    pr = {"isDraft": False, "labels": [{"name": "owner-merge"}], "body": "Fixes #5", "files": [], "headRefName": "lane/5", "headRefOid": H, "isCrossRepository": False}
+    R.gh = lambda *a, **k: (0, json.dumps(pr)); R.ISSUE_LABELS = lambda n, log=None: []; R.APPROVER_OK = lambda *a, **k: False; R.AUTO_OK = lambda *a, **k: False
+    R.stack_refusal = lambda issues, **kw: ""; R.approver_head_rejected_why = lambda *a, **k: ""
+    R._split_guards = lambda: type("G", (), {"tree_refusal": staticmethod(lambda *a: "")})
+    return R.merge_block(7)
+T1, T2 = "2026-12-24T08:00:00Z", "2026-12-24T09:00:00Z"
+k = fresh(); said(k, M.OK, T1); assert gate() == "open" and guard() == "", guard()
+said(k, M.LATER, T2); assert gate() == "closed" and guard() != "", "yes, then 'not now' on the same card"
+assert M.gate_open(7, H, [5], {5: ics}, cards, OQ.gate) is False
+k = fresh(); said(k, M.LATER, T1); said(k, M.OK, T2); assert gate() == "open" and guard() == "", "#5406 stays: 'not now', then yes"
+k = fresh(); said(k, M.OK, T1); said(k, "do not merge", T2); assert gate() == "closed" and guard() != "", "a refusal in free words after the yes"
+# his 'not now' reached the runner (the note) but its GitHub record is still queued: the old yes on GitHub does not merge
+for word in (M.LATER, "do not merge"):
+    k = fresh(); said(k, M.OK, T1); M.note_answer(7, H, M.OK, k, via="console"); assert gate() == "open"
+    M.note_answer(7, H, word, k, via="console"); assert gate() == "closed" and guard() != "", word
+    M.note_answer(7, H, M.OK, k, via="console"); assert gate() == "open", "his later yes is noted too"
+# review of PR 6064: after unclear words on the card his clear yes in the chat goes on that same card (as after 'not now'), no new card
+for by_note in (True, False):
+    k = fresh(); said(k, "do not merge", "2020-01-01T00:00:00Z"); cards.append({"body": f"ANSWERED owner-q:{k} do not merge\n{OQ.MARK}", "author": {"login": "oren-study-bot"}})
+    if by_note: M.note_answer(7, H, "do not merge", k, via="console")
+    n = len(cards); ask(); assert gate() == "closed" and len(cards) == n
+    if by_note:
+        rc, msg = QW.chat_answer(k, M.LATER, "no, later"); assert rc == 0 and gate() == "closed" and M.declined(7, H, [5]) is True, ("his clear 'not now' is recorded too", msg)
+    rc, msg = QW.chat_answer("7", M.OK, "yes, merge it"); assert rc == 0 and gate() == "open" and guard() == "" and len(cards) == n, (by_note, msg)
+    rc, msg = QW.chat_answer(k, M.OK, "yes"); assert rc and "no open question" in msg, "an approved card takes no further answer"
+# his standing approval of the task never opens a PR whose card is up (#6493): unanswered, 'not now' or a free-text refusal
+standing = lambda: OQ.STANDING_STATE.write_text(json.dumps([{"issues": [5], "quote": "merge 5", "question": "merge 5?", "until": "2099-01-01T00:00:00Z"}]), encoding="utf-8")
+OQ.STANDING_STATE = R.RUNS / "qwin_standing.json"; M.TASK_STATE = lambda n: "open"
+k = fresh(); standing(); assert gate() == "closed" == M.standing_state(7, H, [5]) and guard() != ""
+for word in (M.LATER, "do not merge", "what is this"):
+    k = fresh(); standing(); said(k, word, T1); assert gate() == "closed" and M.standing_state(7, H, [5]) == "closed" and guard() != "", word
+    k = fresh(); standing(); M.note_answer(7, H, word, k, via="console"); assert gate() == "closed" and M.standing_state(7, H, [5]) == "closed", ("noted only", word)
+fresh(); standing(); cards.clear(); s = OQ._state(); s.pop("merge_ok", None); s.pop("pending", None); OQ._save(s); assert gate() == "open" == M.standing_state(7, H, [5]), "no card up: it counts"
 print("OK")

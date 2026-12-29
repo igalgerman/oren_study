@@ -108,13 +108,13 @@ _f = H.snapshot(T0 + 610 * M, _rn, _fs, cache=_fc, conf={}, R=_R(2))
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "brake time between two free stretches not counted in F4"
 _f = H.snapshot(T0 + 620 * M, _rn, _fs, cache={"open": []}, conf={}, R=_R(2))   # issue started: no longer ready
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "entry kept after the start"
-# C1 busy = the ONE lane count (#3422, lane_count.counted): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
+# C1 busy = the ONE lane count (#3422, #3574: lane_count.held, the pass's own; a hand-started run fills the cap too): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
 class _RO(_R):
     def off_lane(s, n): return n == 8
     CANARY_SLOT = 0
 _oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
 _o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
-assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
+assert (_o["lanes_busy"], _o["lanes_allowed"]) == (2, 1), ("C1 busy must equal lane_count.held, not the raw in-progress count", _o["lanes_busy"])
 # #1832 (24 Dec): only the tasks the free lanes can take wait on the runner (queue order); the rest wait their turn, so their age is not a ready wait
 class _RQ(_R):
     def ready_issues(s, o): return [i for i in o if "in-progress" not in i["labels"]]
@@ -155,6 +155,67 @@ assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i
 # #3161: brake / full-lane time before the start is not wait: F4 uses the free-lane clock when there is one
 assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 600 * M for i in range(5)}, "ready_free_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")
 assert val("F4", {**base, "events": runs(5, 200, 200)})[1] == "r"      # 400 min >= 6 h
+# #1864: resumes keep the first start and first completion of the cycle.
+resumed = []
+ready_before, ready_after = {}, {}
+for n in range(100, 105):
+    start = T0 - 4 * HR
+    resumed.extend([
+        ev(start, n, "start"),
+        ev(start + 50 * M, n, "worker_done"),
+        ev(start + 60 * M, n, "start"),
+        ev(start + 90 * M, n, "worker_done"),
+        ev(start + 100 * M, n, "start"),
+        ev(start + 100 * M, n, "worker_done"),
+        ev(start + 130 * M, n, "merged"),
+    ])
+    ready_before[n] = start - 20 * M
+    ready_after[n] = start + 10 * M
+resumed_ctx = {**base, "events": resumed}
+assert val("F2", resumed_ctx) == (50.0, "y")
+assert val("F3", resumed_ctx) == (80.0, "y")
+assert val("F4", resumed_ctx) == (130.0, "g")
+assert val("F8", resumed_ctx) == (0.0, "g")  # F8 still measures the latest worker attempt.
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_before}) == (150.0, "g")
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_after}) == (130.0, "g")
+
+# A merge ends the previous cycle. The reopened issue can resume again.
+previous_cycle = runs(5, 10, 10, start0=T0 - 8 * HR)
+reopened_ctx = {**base, "events": previous_cycle + resumed}
+assert val("F2", reopened_ctx) == (50.0, "y")
+assert val("F3", reopened_ctx) == (80.0, "y")
+assert val("F4", reopened_ctx) == (130.0, "g")
+
+# The merge is in the window even when the cycle started before it.
+long_cycle = runs(5, 1500, 60, start0=T0 - 27 * HR)
+long_cycle.extend(ev(T0 - 90 * M, n, "start") for n in range(100, 105))
+long_ctx = {**base, "events": long_cycle}
+assert val("F2", long_ctx) == (1500.0, "r")
+assert val("F3", long_ctx) == (60.0, "y")
+assert val("F4", long_ctx) == (1560.0, "r")
+
+# #6372: hours a PR waits for the owner are not merge time (F3); a wait for the Opus approver still counts.
+def held(n_from=100, **wait):
+    out = []
+    for n in range(n_from, n_from + 5):
+        s = T0 - 20 * HR
+        out += [ev(s, n, "start"), ev(s + 10 * M, n, "worker_done"), ev(s + 20 * M, n, "waiting", **wait),
+                ev(s + 620 * M, n, "start"), ev(s + 630 * M, n, "merged")]
+    return out
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F3", {**base, "events": held(**owner_wait)}) == (20.0, "g"), owner_wait      # 620 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "main red"}, {"why": "limit hit"}):
+    assert val("F3", {**base, "events": held(**factory_wait)}) == (620.0, "r"), factory_wait
+# #3161: F4 leaves out the same owner wait (run_table's `held`); factory waits (Opus approver, parent PR, ...) still count.
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F4", {**base, "events": held(**owner_wait)}) == (30.0, "g"), owner_wait      # 630 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "parent PR"}):
+    assert val("F4", {**base, "events": held(**factory_wait)}) == (630.0, "r"), factory_wait
+# merged by hand while held (no new start): the wait ends at the merge; a repeated wait keeps its first start
+hand = [e for e in held(why="owner gate") if not (e["event"] == "start" and e["ts"] > T0 - 19 * HR)]
+hand += [ev(T0 - 20 * HR + 300 * M, n, "waiting", why="owner gate") for n in range(100, 105)]
+assert val("F3", {**base, "events": hand}) == (10.0, "g")
+
 # F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
 lab = lambda *n: [{"name": x} for x in n]
 c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": lab("blocked", "ready-for-human")}, {"number": 3, "labels": lab("in-progress")}, {"number": 4, "labels": lab("ready-for-agent")}]}
@@ -188,7 +249,10 @@ def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] +
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
 assert val("F6", {**base, "events": revs(6, 4)})[1] == "y" and val("F6", {**base, "events": revs(5, 5)})[1] == "r"
 assert val("F6", {**base, "events": revs(3, 1)})[1] == "n"
-assert val("Q1", {**base, "events": revs(8, 2)}) == (0.8, "g"), "Q1 = 1 - F6, shown only"
+def fx(i, n, **k): return ev(T0 - 600 - i, n, "review_fix", **k)
+_noise = [fx(1, 90, bounce=True), fx(2, 91, bounce=True), fx(3, 92, cause="test"), fx(4, 50, head="a"), fx(5, 50, head="a")]
+assert round(val("F6", {**base, "events": revs(8, 0) + _noise})[0], 4) == 0.1111, "#2026: bounces, tester FAILs and a repeated verdict of one head are no review FIX"
+assert round(val("F6", {**base, "events": revs(8, 0) + [fx(1, 50, head="a"), fx(2, 50, head="b"), fx(3, 51, head="a")]})[0], 4) == 0.2727, "#2026: another head or issue is another review"
 # F7 CI duration of the `tests` workflow on PRs: from the Actions runs in their real slim shape (health.SLIM), never the cached PR rollup
 def prrun(dur_min, end=T0 - HR, name="tests"):
     r = {k: None for k in H.SLIM}
@@ -205,6 +269,20 @@ assert val("F7", {**base, "cache": {"prs": [{"statusCheckRollup": [{"state": "SU
 # F8 worker time per model
 assert val("F8", {**base, "events": runs(5, 100, 5, model="opus") + runs(5, 20, 5, start0=T0 - 10 * HR, i0=200)})[1] == "r"
 assert val("F8", {**base, "events": runs(5, 20, 5)})[1] == "g" and val("F8", {**base, "events": runs(3, 100, 5)})[1] == "n"
+# Codex completions have no runner start. A previous Claude attempt is unrelated.
+codex_done = [ev(T0 - i * M, i, "worker_done", lane="codex", harness="codex", model="codex-model")
+              for i in range(5)]
+old_starts = [ev(done["ts"] - 249951, done["issue"], "start", model="opus") for done in codex_done]
+replay = {**base, "events": runs(5, 20, 5) + old_starts + codex_done}
+next_rows, _ = H.collect(replay)
+next_f8 = next(row for row in next_rows if row["id"] == "F8")
+assert (next_f8["v"], next_f8["c"]) == (20.0, "g"), next_f8
+assert val("F8", {**base, "events": old_starts + codex_done}) == (None, "n")
+measured_codex = [{**done, "worker_elapsed_s": 30 * M} for done in codex_done]
+assert val("F8", {**base, "events": runs(5, 20, 5) + old_starts + measured_codex}) == (30.0, "g")
+assert val("F8", {**base, "events": measured_codex}) == (30.0, "g")
+assert val("F8", {**base, "events": [{**done, "worker_elapsed_s": 100 * M} for done in measured_codex]}) == (100.0, "r")
+assert val("F8", {**base, "events": measured_codex, "now": T0 + DAY_S}) == (None, "n")
 # T1 merges per hour, judged only with >= 3 ready
 mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
 assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
@@ -219,11 +297,11 @@ c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(cr
 assert val("T2", {**base, "cache": c2}) == (-4.0, "y")
 assert val("T2", {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(30)], "closed": []}})[1] == "y"
 # T3 slope of open P0-P2 over 7 days
-grow = {"open": [iss(createdAt=iso(T0 - 7 * 86400 + i * 3600 * 4)) for i in range(40)], "closed": []}   # 6 per day
+grow = {"open": [iss(createdAt=iso(T0 - 7 * 86400 + i * 3600 * 4)) for i in range(40)], "closed_covered_from": 0, "closed_history": []}   # 6 per day
 assert val("T3", {**base, "cache": grow})[1] == "r"
-flat = {"open": [iss(createdAt=iso(T0 - 20 * 86400)) for _ in range(10)], "closed": []}
+flat = {"open": [iss(createdAt=iso(T0 - 20 * 86400)) for _ in range(10)], "closed_covered_from": 0, "closed_history": []}
 assert val("T3", {**base, "cache": flat}) == (0.0, "g")
-assert val("T3", {**base, "cache": {"open": [{"number": 1, "labels": lab("P3"), "createdAt": iso(T0 - 5 * 86400)}], "closed": []}}) == (0.0, "g"), "P3 is not counted"
+assert val("T3", {**base, "cache": {"open": [{"number": 1, "labels": lab("P3"), "createdAt": iso(T0 - 5 * 86400)}], "closed_covered_from": 0, "closed_history": []}}) == (0.0, "g"), "P3 is not counted"
 
 # ---------- H3: QUALITY + OWNER + GAME ----------
 def run(name="tests", branch="main", event="push", conc="success", end=T0 - HR, att=1, sha="a", status="completed", dur=600):
@@ -299,8 +377,12 @@ gl = []
 def fgit(a):
     gl.append(a)
     if a[0] == "rev-parse": return "" if "zz" in a[-1] else "abc\n"
-    return f"{T0 - 40 * 60}\tgame b\n{T0 - 70 * 60}\tgame a\n"
-assert H.undeployed(fgit, "s2", ["g1/", "g2/"]) == [T0 - 40 * 60, T0 - 70 * 60] and gl[-1][-4:] == ["s2..main", "--", "g1/", "g2/"], gl
+    return f"\0commit:{T0 - 40 * 60}\0\noren2/core.html\0\0commit:{T0 - 70 * 60}\0\noren2/arcade.js\0"
+has_deploy_helper = (H.HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py").is_file()  # game-tree-optional: CI also runs without the game tree
+assert H.undeployed(fgit, "s2", ["oren2/"]) == ([T0 - 40 * 60, T0 - 70 * 60] if has_deploy_helper else None), gl
+assert H.undeployed(lambda args: "abc" if args[0] == "rev-parse" else
+                    f"\0commit:{T0 - 61 * 60}\0\noren2/tests/a.test.js\0oren2/docs/manual.md\0",
+                    "s2", ["oren2/"]) == ([] if has_deploy_helper else None)
 assert H.undeployed(fgit, "zz", ["g1/"]) is None, "a sha not in the local history = unknown (grey), not 0"
 assert H._game_paths() and all(x.endswith("/") for x in H._game_paths()), "the game paths come from projects.toml"
 # G3 audio coverage from the voice-missing status line the deploy workflow already posts
@@ -345,14 +427,56 @@ def fake_jobs(path): jcalls.append(path); return json.dumps(jobs1)
 ok_ = lambda r: (True, "")
 rx = dict(run(att=2, sha="x"), id=77)
 st6 = {}; H.flaky_update(st6, [rx], T0, gh=fake_jobs, repo="o/r", allow=ok_)
-assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs"], (st6, jcalls)
+assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100"], (st6, jcalls)
 H.flaky_update(st6, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert len(jcalls) == 1, "one lookup per commit"
 st7 = {"flaky": {"x": T0}}; H.flaky_update(st7, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert st7["flaky_why"]["x"]["job"] == "shard (2)", "a commit already counted gets its cause too"
 st8 = {}; H.flaky_update(st8, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][2]]}), repo="o/r", allow=ok_)
 assert st8["flaky_why"]["x"] == {"job": "tests", "step": "gate"}, "only the gate job failed: the gate is named"
-st9 = {}; H.flaky_update(st9, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][1]]}), repo="o/r", allow=ok_)
-assert st9["flaky_why"]["x"] == {"job": "?", "step": "?"}, "no failed job recorded"
+# #2160: a commit whose first attempt had no failed job and no job over its time limit is not flaky (green re-run, or cancelled by a newer request)
+def gh_of(jobs, notes=()):
+    seen = []
+    def gh(path):
+        seen.append(path)
+        return json.dumps([{"message": m} for m in notes]) if "/annotations" in path else json.dumps({"jobs": jobs})
+    return gh, seen
+green = [{"id": 1, "name": "tools", "conclusion": "success"}, {"id": 2, "name": "tests", "conclusion": "success"}]
+newer = [{"id": 3, "name": "changes", "conclusion": "cancelled", "steps": []}, {"id": 4, "name": "tests", "conclusion": "failure", "steps": [{"name": "gate", "conclusion": "failure"}]}]
+slow = [{"id": 5, "name": "changes", "conclusion": "cancelled", "steps": [{"name": "Checkout", "conclusion": "cancelled"}]}, newer[1]]
+for jobs, notes, why in ((green, (), "a green re-run"), (newer, ("Canceling since a higher priority waiting request for tests exists",), "cancelled by a newer request")):
+    g, seen = gh_of(jobs, notes); s9 = {}
+    assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {} and not s9["flaky_why"], (why, s9)
+    n9 = len(seen); assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and len(seen) == n9, (why, "not counted again, not read again")
+    assert val("Q6", {**base, "flaky": s9["flaky"]}) == (0.0, "g"), why
+g, seen = gh_of(slow, ("The job has exceeded the maximum execution time of 3m0s",)); s9 = {}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"] == {"job": "changes", "step": "Checkout"}, ("a job over its time limit counts", s9)
+assert "repos/o/r/check-runs/5/annotations" in seen, seen
+s9 = {}; g, _ = gh_of(slow)
+def no_notes(p):
+    if "/annotations" in p: raise OSError("net")
+    return g(p)
+assert H.flaky_update(s9, [rx], T0, gh=no_notes, repo="o/r", allow=ok_) == {"x": T0} and not s9["flaky_why"], "a failed annotations read keeps the count"
+g, _ = gh_of(newer)
+assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {}, "... and the next tick reads it again"
+# another run of the same commit that did fail keeps the commit counted
+ry = dict(rx, id=78); s9 = {}
+def two(p): return json.dumps({"jobs": green}) if "/runs/77/" in p else json.dumps(jobs1)
+assert H.flaky_update(s9, [rx, ry], T0, gh=two, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"]["job"] == "shard (2)", s9
+g, _ = gh_of(green); s9 = {"flaky": {"x": T0}}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {}, "a commit counted before the rule drops when its run is read"
 st10 = {}; assert H.flaky_update(st10, [rx], T0, gh=lambda p: (_ for _ in ()).throw(OSError("net")), repo="o/r", allow=ok_) == {"x": T0} and not st10.get("flaky_why"), "a failing read keeps the count, retries next tick"
+# a failed or skipped lookup is retried after the run left the recent list
+def down(p): raise OSError("net")
+for skip in ({"gh": down, "allow": ok_}, {"gh": fake_jobs, "allow": lambda r: (False, "low")}):
+    g, seen = gh_of(green); s13 = {}; H.flaky_update(s13, [rx], T0, repo="o/r", **skip)
+    s13 = json.loads(json.dumps(s13))      # through the state file
+    assert H.flaky_update(s13, [], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and seen and not s13["flaky_todo"], s13
+s13 = {}; H.flaky_update(s13, [rx], T0, gh=down, repo="o/r", allow=ok_)
+assert H.flaky_update(s13, [], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_why"]["x"]["job"] == "shard (2)" and not s13["flaky_todo"], s13
+# another run of the commit that is still unread keeps it counted
+def half(p):
+    if "/runs/78/" in p: raise OSError("net")
+    return json.dumps({"jobs": green})
+s13 = {}; assert H.flaky_update(s13, [rx, ry], T0, gh=half, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_todo"] == {"78": "x"}, s13
 n_ = len(jcalls); st11 = {}; H.flaky_update(st11, [rx], T0, gh=fake_jobs, repo="o/r", allow=lambda r: (False, "low")); assert not st11.get("flaky_why") and len(jcalls) == n_, "no lookup on a low budget"
 st12 = {"flaky": {"x": T0 - 8 * 86400}, "flaky_why": {"x": {"job": "a", "step": "b"}, "gone": {"job": "c", "step": "d"}}}
 H.flaky_update(st12, [], T0); assert st12["flaky_why"] == {}, "old causes dropped with their commit"
@@ -485,6 +609,15 @@ assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CL
 assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
 for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):
     assert val("S1", {**base, "cache": {**two, "prs": [{**top, **more}]}})[1] == "r", f"#5191: still counted: {more}"
+# #5425: a PR rebuilt from main is released by the merge guard for exactly this PR head: it no longer waits for the owner. A chain is released by the PR that names the record
+def rec5425(n, free): (Path(os.environ["RUNNER_RUNS"]) / str(n) / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc", **({"free": free} if free else {})}}), encoding="utf-8")
+one5425 = {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [{**sk, "headRefOid": "c" * 40}]}
+for free, want in ({"9": "c" * 40}, "r"), ({"9": "d" * 40}, "g"), ({"7": "c" * 40}, "g"), (None, "g"):
+    rec5425(31, free); assert val("S2", {**base, "cache": one5425})[1] == want, f"#5425: release {free}"
+chain5425 = {**two, "prs": [{**top, "headRefOid": "c" * 40}]}
+rec5425(32, {"10": "c" * 40}); assert val("S2", {**base, "cache": chain5425})[1] == "r", "#5425: the PR that names task 32 is released from its record"
+rec5425(32, {"12": "c" * 40}); assert val("S2", {**base, "cache": chain5425}) == (0.0, "g"), "#5425: another PR's release does not count"
+rec5425(31, None); rec5425(32, None)
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
@@ -517,12 +650,15 @@ table("F2", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("F3", lambda x: {**base, "events": runs(5, 10, x)}, [(39, "g"), (40, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 10, 50)}])
 table("F4", lambda x: {**base, "events": runs(5, 100, x - 100)}, [(179, "g"), (180, "y"), (359, "y"), (360, "r")], [base, {**base, "events": runs(4, 100, 100)}])
 blk = {"open": [{"number": 1, "labels": lab("blocked")}]}
-# #4407 T3: a closed list that does not reach back 7 days is unknown, one that does (or is complete) counts
-short = {**grow, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400))], "closed_total": 400}
-assert val("T3", {**base, "cache": short}) is None or val("T3", {**base, "cache": short})[1] not in "gyr", "short closed list: unknown"
-longc = {**short, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400))]}
-assert val("T3", {**base, "cache": longc})[1] == "r", "closed list covers the window: counted"
-assert val("T3", {**base, "cache": {**short, "closed_total": 1}})[1] == "r", "complete closed list: counted"
+# #1730: a stale closed issue among recent results cannot prove coverage.
+short = {"open": grow["open"], "closed": [
+    iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400)),
+    iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400)),
+], "closed_total": 400}
+assert val("T3", {**base, "cache": short})[0] is None, "old outlier with holes: unknown"
+assert val("T3", {**base, "cache": {**grow, "closed_covered_from": T0 - 6 * 86400}})[0] is None
+assert val("T3", {**base, "cache": {**grow, "closed_covered_from": T0 - 7 * 86400}})[1] == "r"
+
 
 for id in ("F5", "S4"):
     table(id, lambda x: {**base, "cache": blk, "blocked_seen": {1: T0 - x * M}}, [(359, "g"), (360, "y"), (1439, "y"), (1440, "r")], [base, {**base, "cache": None}])
@@ -531,13 +667,13 @@ table("F8", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("T2", lambda x: {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR))] * x, "closed": []}}, [(3, "g"), (4, "y"), (9, "y"), (10, "y")], [base])
 def slope(x):
     """open P0-P2 that change by exactly x per day over the 7 days (x < 0: one closed per day)"""
-    if x >= 0: return {"open": [iss(createdAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(x)] + [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": []}
-    return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
+    if x >= 0: return {"open": [iss(createdAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(x)] + [iss(createdAt=iso(T0 - 20 * DAY_))], "closed_covered_from": 0, "closed_history": []}
+    return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed_covered_from": 0, "closed_history": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
 DAY_ = 86400
 table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
-burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed": []}   # #1730: ONE day of 120 filings, nothing else
+burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed_covered_from": 0, "closed_history": []}   # #1730: ONE day of 120 filings, nothing else
 assert val("T3", {**base, "cache": burst}) == (0.0, "g"), "a one-day burst of filings is not a trend (the largest daily jump is left out)"
-two = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - d * DAY_ + 100)) for d in (5, 2) for _ in range(120)], "closed": []}   # #1730: TWO burst days (10 and 12 Dec), nothing else
+two = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - d * DAY_ + 100)) for d in (5, 2) for _ in range(120)], "closed_covered_from": 0, "closed_history": []}   # #1730: TWO burst days (10 and 12 Dec), nothing else
 assert val("T3", {**base, "cache": two}) == (0.0, "g"), "two burst days are not a trend either (the middle daily change decides)"
 assert val("T3", {**base, "cache": slope(20)})[1] == "r", "a steady rise is still red"
 assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
@@ -604,10 +740,12 @@ def gh_(path):
     gh_calls.append(path)
     return json.dumps({"workflow_runs": [run()]})
 trk = {}
-cx = H.snapshot(T0, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "dep1\n" if a[0] == "rev-parse" else f"{T0 - 100}\tfix\n{T0 - 200}\tRevert x\n", conf={"health_site_url": "http://site/"})
+cx = H.snapshot(T0, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "dep1\n" if a[0] == "rev-parse" else
+    (f"\0commit:{T0 - 100}\0\noren2/core.html\0\0commit:{T0 - 200}\0\noren2/arcade.js\0"
+     if "--name-only" in a else f"{T0 - 100}\tfix\n{T0 - 200}\tRevert x\n"), conf={"health_site_url": "http://site/"})
 assert cx["ready"] == [9] and cx["beat_age"]["watchdog"] == 20 and cx["pass_age_min"] == 10 and cx["usage_alarms"]["active"] == ["UNDERUSE"], {k: cx.get(k) for k in ("ready", "beat_age", "_errors")}
 assert cx["audio_pct"] == 99.0 and cx["main_commits"] and len(cx["runs"]) == 1 and len(gh_calls) == 1 and "status" not in gh_calls[0], gh_calls
-assert cx["deploy_states"] == ["SUCCESS"] and cx["game_pending"] == [T0 - 100, T0 - 200], cx.get("_errors")
+assert cx["deploy_states"] == ["SUCCESS"] and cx["game_pending"] == ([T0 - 100, T0 - 200] if has_deploy_helper else None), cx.get("_errors")
 assert len(cx["probes"]) == 1 and cx["ready_seen"] == {9: T0}
 rows_, errs_ = H.collect(cx)
 assert {r["id"]: r["c"] for r in rows_}["I1"] == "g" and {r["id"]: r["c"] for r in rows_}["Q4"] == "y" and {r["id"]: r["c"] for r in rows_}["C5"] == "y"
