@@ -19,6 +19,7 @@ import israel_time as IL
 import projects as P
 import runner as R
 import stats
+import task_state as TS
 
 WINDOW_DAYS = 14              # events kept for the range picker
 PUSH_EVERY_S = 300            # the view is pushed when it changed, and at least this often (the card shows "data from HH:MM")
@@ -28,7 +29,7 @@ STATE = R.RUNS / "topics.json"
 NEED = {"ready-for-human", "owner-merge"}                  # an open issue with one of these waits for the owner
 NO_PREFIX = {"batch", "fix", "bug", "task", "idea", "epic"}   # title words that name a kind of work, not a topic
 STATES = ("need", "run", "wait", "done")
-STATE_HE = {"need": "מחכה לך", "run": "בעבודה", "wait": "ממתין לתור", "done": "הסתיים"}
+DONE_HE = "הסתיים"      # a topic with no open task; an open one says the name of a task state (task_state.py, #6596)
 DAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
 
 def log(m): CM.log("topics: " + m)
@@ -129,12 +130,13 @@ def topic_eta(members, issues, events, now, pre):
     basis = f"{r['ahead']} לפניו, {r['per_hour']:.1f} מיזוגים בשעה, מחזור {r['cycle'] / 3600:.1f} שעות"
     return {"label": eta_text(r["ts"], now), "basis": basis}
 
-def build_topics(c, events, now, reg):
+def build_topics(c, events, now, reg, known=None):
     """-> (topics, key_of): every open P0-P2 issue + the issues closed in the window, grouped. c = the gh cache."""
     issues = {i["number"]: i for i in (c.get("open") or []) + (c.get("closed") or [])}
     since = now - WINDOW_DAYS * 86400
     top = assign(issues)
     prs = c.get("prs") or []
+    facts = TS.facts(c.get("open") or [], prs, now=now)
     pre = ETA.speed(issues, events, now)
     by = {}
     for n, i in sorted(issues.items()):
@@ -147,20 +149,21 @@ def build_topics(c, events, now, reg):
     rows = []
     for k, t in by.items():
         ms, cl = t["members"], t["closed"]
-        ls = [set(_labels(i)) for i in ms]
-        if any(NEED & l for l in ls): state = "need"
-        elif any("in-progress" in l for l in ls): state = "run"
-        elif ms: state = "wait"
-        else: state = "done"
+        each = [((known or {}).get(i["number"]) or TS.of(i, facts)[0], i) for i in ms]      # #6596: the same states as the board and the console
+        ks = [k for k, _ in each]
+        if "waits_for_you" in ks: state, best = "need", "waits_for_you"
+        elif "working" in ks: state, best = "run", "working"
+        elif ms: state, best = "wait", min(ks, key=TS.STATES.index)
+        else: state, best = "done", None
         link = None
         if state == "need":
-            need = next(i for i in ms if NEED & set(_labels(i)))
+            need = next(i for k, i in each if k == "waits_for_you")
             pr = _pr_for(need["number"], prs)
             link = (pr or {}).get("url") or need.get("url")
         e = topic_eta(ms, issues, events, now, pre) if state in ("run", "wait") else None
         items = [{"n": i["number"], "t": (i.get("title") or "")[:80], "s": "open"} for i in sorted(ms, key=ETA._rank)] + \
                 [{"n": i["number"], "t": (i.get("title") or "")[:80], "s": "done"} for i in sorted(cl, key=lambda i: -(_ts(i.get("closedAt")) or 0))]
-        rows.append({"key": k, "project": project_of((ms or cl)[0], reg), "title": t["title"], "state": state, "status": STATE_HE[state],
+        rows.append({"key": k, "project": project_of((ms or cl)[0], reg), "title": t["title"], "state": state, "status": TS.NAMES[best] if best else DONE_HE,
                      "open": len(ms), "done": len(cl), "eta": e, "link": link, "items": items[:MAX_ITEMS],
                      "last": int(max([_ts(i.get("closedAt")) or 0 for i in cl] + [_ts(i.get("updatedAt")) or 0 for i in ms] + [0]))})
     rows.sort(key=lambda r: (STATES.index(r["state"]), min([ETA._rank(i) for i in by[r["key"]]["members"]] or [9]), -r["last"]))
@@ -213,7 +216,7 @@ def range_counts(ev, a, b, since=None):
 
 # ---------- the view + the watchdog tick ----------
 def view(c, merged_rows, events, now, reg):
-    topics, key_of = build_topics(c, events, now, reg)
+    topics, key_of = build_topics(c, events, now, reg, TS.board_states(R.RUNS, now))
     return {"projects": sorted({t["project"] for t in topics}), "topics": topics, "events": events_of(c, merged_rows, key_of, now, reg),
             "since": window_start(now), "days": WINDOW_DAYS}       # the card cuts a range that starts earlier to it
 

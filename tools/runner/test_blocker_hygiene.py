@@ -134,9 +134,11 @@ CORPUS = ["Blocked by: #1, #2", "- blocked by #3", "> Blocked by #4", "**Blocked
 bad = [c for c in CORPUS if not (BH.in_line(c) == runner_blockers(c) == board_blockers(c))]
 assert not bad, "in_line, runner.blockers and board._blockers read different lines:\n  " + "\n  ".join(map(repr, bad))
 # the picker, the board and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
-for path, name in (("runner_picks.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
+for path, name in (("runner_picks.py", "pending_nums"), ("runner.py", "blocker_open"), ("task_state.py", "blockers"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too; #6596: the board's blockers are task_state's
     n, src = func(path, name)
     assert "never_blocks" in ast.get_source_segment(src, n), f"{path}: {name} does not use blocker_hygiene.never_blocks: a rolling list or a later issue could block again"
+n, src = func("../herdr/factory-board/board.py", "_work")
+assert "TS.of(" in ast.get_source_segment(src, n), "board._work does not read the state (and its blockers) from task_state.of"
 # the rolling titles are the ones the creators write
 assert 'POLISH = "Polish backlog ("' in open(os.path.join(HERE, "groom.py"), encoding="utf-8").read() and 'FOLLOWUP_ROLL = "Follow-up ("' in open(os.path.join(HERE, "severity.py"), encoding="utf-8").read()
 assert BH.ROLLING == ("Polish backlog (", "Follow-up (")
