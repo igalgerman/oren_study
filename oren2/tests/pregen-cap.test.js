@@ -10,6 +10,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
 (async () => {
   let mode = 'ok', n = 0, queued = [];
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
+    if (mode === 'queue-error' && q.url === '/api/tts/queue') { r.statusCode = 503; return r.end(JSON.stringify({ error: 'unavailable' })); }
     if (mode === '500') { r.statusCode = 500; return r.end('{}'); }
     let j = {}; if (q.url === '/api/tts/queue') { queued = JSON.parse(b); j = { ok: true, added: queued.length }; } if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: mode === '5xx' ? t.map((x, i) => n <= 2 && i === 1 ? 'google 503' : 'staged').slice(0, n <= 2 ? 2 : 99) : mode === 'down' ? ['google 503'] : mode === 'budget' ? t.map(() => 'budget') : (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'staged' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
@@ -41,6 +42,9 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   // 5. daily-limit stop: as before (queue, green, no cap alarm)
   const e = await run(tmp(), 'ok', { day, newToday: 400, done: {} });
   ok(e.code === 0 && /daily limit reached/.test(e.log) && !/::error/.test(e.log) && !e.state.capMonth, '#3903 daily-limit stop unchanged', e.code + ' ' + e.log.slice(0, 200));
+  { const r = await run(tmp(), 'queue-error', { day, newToday: 400, done: {} });
+    ok(r.code === 0 && /queue hand-off failed/.test(r.log) && !/handed to the site's queue/.test(r.log),
+      '#6523 a JSON HTTP error from the queue is reported as a failed hand-off', r.log); }
   // 6. the reader: voicemissing.js (the existing report step -> 'voice-missing' status -> dashboard + night report) says CAP while the month is flagged
   { const sumF = path.join(h, 'sum2.md'), outF = path.join(h, 'out2.txt'); fs.writeFileSync(sumF, ''); fs.writeFileSync(outF, ''); fs.writeFileSync(path.join(a.dir, 'said.json'), JSON.stringify(LIST));
     const r = cp.spawnSync(process.execPath, [VM], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: a.dir, GITHUB_STEP_SUMMARY: sumF, GITHUB_OUTPUT: outF } });
@@ -103,6 +107,20 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     ok(!/RAN desktop/.test(a2) && /RAN phone/.test(a2) && /PARTS desktop,phone/.test(a2), '#5307 the next run of the same build collects only the missing part', a2);
     ok(!/RAN/.test(a3) && /PARTS desktop,phone/.test(a3), '#5307 a finished collect of the same build is not redone', a3);
     ok(/RAN desktop/.test(a4) && /RAN phone/.test(a4), '#5307 a changed build is collected anew', a4); }
+  { const h = tmp();
+    const part = failed => new Promise(resolve => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});
+        P.collectParts('b1',['desktop','phone'],async name=>{
+          console.log('RAN '+name);
+          return {failed:name==='phone'?${JSON.stringify(failed)}:[]};
+        }).then(parts=>console.log('FAILURES '+JSON.stringify(parts.flatMap(p=>p.failed))))`],
+      { env: { ...process.env, HOME: h } }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    const first = await part(['activity x']);
+    const cache = JSON.parse(fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'collect.json'), 'utf8'));
+    const retry = await part([]), done = await part([]);
+    ok(!first.error && /FAILURES \["activity x"\]/.test(first.stdout) && !cache.parts.phone &&
+      !retry.error && /RAN phone/.test(retry.stdout) && !/RAN desktop/.test(retry.stdout) && /FAILURES \[\]/.test(retry.stdout) &&
+      !done.error && !/RAN/.test(done.stdout), '#6523 a failed part is returned, retried and cached only after success',
+      [first, retry, done].map(r => r.stdout + r.stderr).join('')); }
   // 12. #5760 a failing nikud pairing step never ends the collect: the collected list is still returned and saved, with a warning that holds no sentence text
   { const part = (h, pairs) => new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});let n=0;
         const page={evaluate:async()=>{if(!n++)return ['MATHS'];${pairs}}};
