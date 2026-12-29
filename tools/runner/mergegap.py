@@ -20,7 +20,7 @@ import auto_wait
 import pc_down as PD
 
 MERGE_AFTER_MIN = 15   # #3874: not longer than the canary merge deadline (canary.STEPS, 20 min)
-OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
+OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner", R._MO.TASK_GATE}      # #6529: the last one = the task's text gates the merge on his answer
 FIELDS = "number,title,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
@@ -30,6 +30,12 @@ def _task_labels(issue_labels, n):
     """#5314: the labels of the PR's task without the wait mark (auto_wait.view, #5830): it says why no run starts, often only 'its open PR', and never holds that PR's merge.
     A `blocked` label on the PR itself, a bare one on the task, or another hold next to the mark still holds it."""
     return set(auto_wait.view([{"number": n, "labels": (issue_labels or {}).get(n, ())}])[0]["labels"])
+
+def _task_gate(p, issue_labels, info):
+    """#6529: {TASK_GATE} when a task of the PR gates the merge on the owner's answer, else set(). Then the reviewer's PURPLE 'merge it?' in `info` counts as reviewed (merge_ok.gate_verdict)."""
+    gated = any(R._MO.has_task_gate((issue_labels or {}).get(n, ())) for n in R.pr_issues(p.get("body")))
+    info["verdict"] = R._MO.gate_verdict(info["verdict"], gated=gated)
+    return {R._MO.TASK_GATE} if gated else set()
 
 def _path_owner(p):
     """#2855: the merge guard holds a PR by its PATHS too (runner.tier_r_files: merge gate, owner questions, workflows, secrets, owner areas).
@@ -85,9 +91,10 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
     for p in prs:
         if p.get("isDraft") or not green(p) or conflicts.is_dirty(p): continue
         info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
+        gate = _task_gate(p, issue_labels, info)
         if R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | _task_labels(issue_labels, n)
+        L = _labels(p) | _task_labels(issue_labels, n) | gate
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         passed, since = _ready_since(p, info)
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
@@ -106,10 +113,11 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None, ca
     out = []
     for p in prs:
         info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
+        gate = _task_gate(p, issue_labels, info)
         red = [] if p.get("isDraft") else info.get("ci_red") or []      # #3492: a failed check on the head: listed with or without a PASS, held for an OK or not
         if not red and R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | _task_labels(issue_labels, n)
+        L = _labels(p) | _task_labels(issue_labels, n) | gate
         if _path_owner(p): L = L | {"owner-merge"}
         passed, since = _ready_since(p, info)
         needs_test = _needs_test(p, info, state)
@@ -337,8 +345,8 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, g
     if prs is None:
         if log: log("#3855 merge gap: the open-PR list was unreadable (read failed or the step was cancelled); nothing written this tick")
         return []
-    rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
-    try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
+    rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
+    try: issue_labels = {i["number"]: set(R._MO.label_names(i)) for i in json.loads(out2)} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError): issue_labels = {}
     state = _load(path)
     open_ = {str(p["number"]) for p in prs}
