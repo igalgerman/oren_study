@@ -413,7 +413,7 @@ def _governor_pass(remote_busy, now, ready, models, stages, running, waiting):
     gv = _R().floor_clamp(gv, ready, waiting=waiting)
     gv = away_step(gv, now)
     gv = _R().budget_zero_step(gv, now, prev_zero, bz_mem)
-    gv = _R().decide_lanes(gv, previous, _R().lane_order(now, gv.get("week_reset"), prev_wr), now)
+    gv = _R().wait_step(_R().decide_lanes(gv, previous, _R().lane_order(now, gv.get("week_reset"), prev_wr), now), previous, ready, lane_running(running, remote_busy, now), now)      # #6592: why ready work waits, after 30 min
     sig = _read_json("ci_signals.json")
     try:
         if sig and now - float(sig.get("at") or 0) <= 1800:

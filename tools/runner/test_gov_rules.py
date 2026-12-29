@@ -12,30 +12,34 @@ T = 1_800_000_000.0
 fresh = lambda: G.load(RUNS / "none")
 
 # a rule has a start, an end, a reason and an author; bounds are refused
-st, rule, text = G.add_rule(fresh(), "cap", 1, 3, "slow down tonight", G.GOVERNOR, T)
-assert rule and rule["start"] == T and rule["end"] == T + 3 * H and rule["reason"] and rule["by"] == "governor", text
+st, rule, text = G.add_rule(fresh(), "cap", 1, 3, "slow down tonight", G.OWNER, T, quote="slow down")
+assert rule and rule["start"] == T and rule["end"] == T + 3 * H and rule["reason"] and rule["by"] == "owner", text
+# #6592 a cap or boost that cannot take effect is refused with the reason, never "applied": only the owner's rules are read
+for kind in ("cap", "boost"):
+    s0, r0, t0 = G.add_rule(fresh(), kind, 2, 3, "r", G.GOVERNOR, T)
+    assert r0 is None and t0.startswith("refused") and "owner" in t0 and "never" in t0 and not s0["rules"], t0
+# a governor rule already in the file (written before #6592) still ends, is listed and can be removed by the owner
+old_rules = {**fresh(), "rules": [{"id": 1, "kind": "cap", "lanes": 1, "start": T, "end": T + 3 * H, "reason": "r", "by": "governor"}], "next": 2}
 for args, why in ((("stop", 1, 3, "r"), "kind"), (("cap", 0, 3, "r"), "floor"), (("cap", 99, 3, "r"), "ceiling"), (("cap", 2, 25, "r"), "hours"),
                   (("cap", 2, 3, " "), "reason"), (("cap", "x", 3, "r"), "numbers")):
     s2, r2, t2 = G.add_rule(fresh(), *args, G.GOVERNOR, T)
     assert r2 is None and t2.startswith("refused") and why in t2, (args, t2)
 assert G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T)[1] is None            # an owner rule needs the owner's words
-# a governor rule ends at the weekly reset at the latest; an owner rule is theirs
-assert G.add_rule(fresh(), "boost", 8, 20, "r", G.GOVERNOR, T, week_reset=T + 5 * H)[1]["end"] == T + 5 * H
+# an owner rule is theirs: not cut at the weekly reset (a governor parameter is: set_param below)
+assert G.set_param(fresh(), "day_max", 22, 20, "r", G.GOVERNOR, T, week_reset=T + 5 * H)[0]["params"]["day_max"]["end"] == T + 5 * H
 assert G.add_rule(fresh(), "boost", 8, 20, "r", G.OWNER, T, week_reset=T + 5 * H, quote="go")[1]["end"] == T + 20 * H
 
 # Only an active owner's rule supplies an order.
-assert G.owner_orders(st, T + H) == []
-both = G.add_rule(st, "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
+assert G.owner_orders(old_rules, T + H) == []
+both = G.add_rule(old_rules, "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
 assert [o["n"] for o in G.owner_orders(both, T)] == [9]
 assert G.owner_orders(both, T + 3 * H) == []
 
 # removing: the owner removes anything (and the agent cannot set it again until its old end); the agent only its own
 mine = G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T, quote="slow")[0]
 assert G.remove_rule(mine, 1, G.GOVERNOR, T)[1] is False
-st2, ok, _ = G.remove_rule(st, 1, G.OWNER, T, "remove it")
-assert ok and not st2["rules"] and st2["vetoes"] == {"cap": T + 3 * H}
-assert G.add_rule(st2, "cap", 1, 1, "r", G.GOVERNOR, T + H)[1] is None
-assert G.add_rule(st2, "cap", 1, 1, "r", G.GOVERNOR, T + 4 * H)[1] is not None
+st2, ok, _ = G.remove_rule(old_rules, 1, G.OWNER, T, "remove it")
+assert ok and not st2["rules"]
 
 # parameters: inside their range, time limited, back to the default by themselves; the owner's value is not overwritten
 p, ok, _ = G.set_param(fresh(), "day_max", 22, 10, "catch up", G.GOVERNOR, T)
