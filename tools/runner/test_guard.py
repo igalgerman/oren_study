@@ -397,24 +397,26 @@ def owner_proposal_cases(guard, guard_path, folder):
     body = folder / "draft.md"
     body.write_text("Refs #6613\nSee .github/workflows/merge.yml and tools/runner/merge.py.", encoding="utf-8")
     fields = f"-f title=Fix -f head=lane/6613 -f base=main -F draft=true -F body=@{body.as_posix()}"
-    draft = f"gh api -X POST repos/a/b/pulls {fields}"
-    assert not guard.check(draft, branch=mainb), guard.check(draft, branch=mainb)
     assert not guard.check(
         f"gh pr create --draft --head lane/6613 --base main --body-file {body.as_posix()}",
         branch=mainb,
     )
-    assert not guard.check("git push -u origin lane/6613 && " + draft, branch=mainb)
-    for command in (
-        draft.replace("/pulls ", "/pulls/5/merge "),
-        draft.replace("-X POST", "-X PUT"),
-        draft.replace("-F body=", "-F query="),
-        draft + f" --input {body.as_posix()}",
-        draft + " && gh pr merge 5",
-        "git push -u origin HEAD:main && " + draft,
-        "git push -u origin lane/6613 --force && " + draft,
-        _EDIT + _RUN,
-    ):
-        assert guard.check(command, branch=mainb), command
+    # The method pair stands before or after the path; each order keeps every other check.
+    for request in ("-X POST repos/a/b/pulls", "repos/a/b/pulls -X POST", "repos/a/b/pulls --method POST"):
+        draft = f"gh api {request} {fields}"
+        assert not guard.check(draft, branch=mainb), (draft, guard.check(draft, branch=mainb))
+        assert not guard.check("git push -u origin lane/6613 && " + draft, branch=mainb)
+        for command in (
+            draft.replace("/pulls ", "/pulls/5/merge "),
+            draft.replace(" POST", " PUT"),
+            draft.replace("-F body=", "-F query="),
+            draft + f" --input {body.as_posix()}",
+            draft + " && gh pr merge 5",
+            "git push -u origin HEAD:main && " + draft,
+            "git push -u origin lane/6613 --force && " + draft,
+        ):
+            assert guard.check(command, branch=mainb), command
+    assert guard.check(_EDIT + _RUN, branch=mainb)
     # A failed display suffix search used to retry at every space. Run in a
     # child so a regression has a hard time limit.
     subprocess.run(
@@ -479,6 +481,11 @@ def test_owner_proposal():
         for command in rows:
             reason = guard.check(command, branch=lane)
             assert bool(reason) == should_block, (command, reason)
+    # The rows of test_guard_dangerous.py must stay refused on the copy too.
+    dangerous = runpy.run_path(str(Path(__file__).with_name("test_guard_dangerous.py")))
+    for rows, on in ((dangerous["ALWAYS"] + dangerous["SINCE"], "lane/1"), (dangerous["ON_MAIN"], "main")):
+        got = dangerous["through"](guard, rows, on)
+        assert rows and not got, f"the patched guard lets through: {got[:20]}"
     assert P.read_bytes() == original
     print("ok guard owner proposal #6613")
 

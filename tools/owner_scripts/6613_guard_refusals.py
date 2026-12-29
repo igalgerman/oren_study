@@ -44,11 +44,16 @@ API_OLD = b'and any(MERGE_API.search(c) for c in api_files(tok)):'
 API_ANCHOR = b"def api_files(tok):\n"
 API_RULE = rb'''def draft_body_file(tok):
     """The one typed file in this exact draft-create request is PR text."""
-    if len(tok) != 15 or tok[:2] != ["gh", "api"] or tok[2:4] not in (
-        ["-X", "POST"], ["--method", "POST"],
-    ):
+    if len(tok) != 15 or tok[:2] != ["gh", "api"]:
         return False
-    if not re.fullmatch(r"repos/[\w-][\w.-]*/[\w-][\w.-]*/pulls", tok[4]):
+    # The method pair may stand before or after the path.
+    if tok[2] in ("-X", "--method"):
+        method, path = tok[2:4], tok[4]
+    else:
+        path, method = tok[2], tok[3:5]
+    if method not in (["-X", "POST"], ["--method", "POST"]):
+        return False
+    if not re.fullmatch(r"repos/[\w-][\w.-]*/[\w-][\w.-]*/pulls", path):
         return False
     expected = {
         ("-f", "title"): r"[^\r\n]+",
