@@ -22,7 +22,7 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
             from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
 #3736 THE DIARY: the small snapshot above stays for the home strip and the timeline buckets; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
-new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, at most EVENTS_DAY a day (#5818, the free write limit), none when nothing is new, `purge: true` once a day (the console keeps 14 days).
+new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, at most EVENTS_DAY a day (#5818, the free write limit; this is the first filter, the console holds the same cap for all pushers together and the rows it refuses are not retried, #5998), none when nothing is new, `purge: true` once a day (the console keeps 14 days).
 A detail with a private name, a secret or an email stays home; a question event goes without its detail. D1 budget: d1_budget.json `events`; tests: test_journal_events_push.py, tools/console/tests/diary.test.js.
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
@@ -399,6 +399,8 @@ def events_tick(now=None, c=None, http=None, runs=None, items=None, projects=Non
             CM.log(f"journal events: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         if purge: nxt["purge_at"] = now
         if isinstance(data, dict) and data.get("skipped"): CM.log(f"journal events: the console skipped {data['skipped']} of {len(rows)}")
+        if isinstance(data, dict) and data.get("capped") and es.get("refused") != cap["day"]:   # #5998 the console's cap (all pushers together): the cursor moves past them, one line a day
+            CM.log(f"journal events: the console refused {data['capped']} of {len(rows)} for the day's cap; they stay only in this machine's journal"); nxt["refused"] = cap["day"]
         _save(runs, {**st, "events": nxt}); return False
     except Exception as e:
         CM.log(f"journal events: tick failed: {type(e).__name__}: {e}"); return True

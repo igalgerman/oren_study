@@ -456,7 +456,8 @@ def value_gate_step(o, pl, items, timing):
     try:
         import hygiene_flags, value_gate as VG, intake_cap
         if not hygiene_flags.on("value-gate"): return None
-        v = VG.judge(o.title, o.body, pl["labels"], o.creator, used=VG.used_today(items))
+        given, asked = [l for l in o.label if l != "ready-for-agent"], o.body
+        v = VG.judge(o.title, o.body, pl["labels"], o.creator, used=VG.used_today(items), short=VG.short())
         if v is None: return None
         record = (lambda *a: None) if o.dry_run else VG.record
         def relabel(labels):                                  # o.label and o.body too: a later re-plan keeps them
@@ -476,6 +477,9 @@ def value_gate_step(o, pl, items, timing):
         relabel(VG.rung_labels(o.label, v["tier"], o.title))
         if o.dry_run: return None                            # the dry run report still follows
         line = intake_cap.list_line(o.creator, o.title, o.body, time.time())
+        if v.get("cap"):                                      # #6534: week_fill.promote() files it again when the queue runs low
+            clean = scrub.scrub_all                           # scrubbed here: the JSON escapes would hide a name from the gh scrub
+            line += " " + VG.cap_marker({"title": clean(o.title), "body": clean(asked), "labels": given, "creator": o.creator, "project": pl["project"], "paths": o.path})
         if queue_list(o, pl, line, timing): return 0
         ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, line)
         if ref:

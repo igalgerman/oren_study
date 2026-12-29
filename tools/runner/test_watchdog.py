@@ -52,10 +52,24 @@ run_pass()
 due.tick = real
 assert any("due_tick" in l and "due" in l and "s" in l for l in logs), logs
 
-# an unreadable list: neither part reads GitHub again by itself
+# #6537: the list with comments is cut -> the list without them; both passes run
+def cut_gh(*a):
+    if a[:2] == ("issue", "list") and "comments" in a[-1].split(","):
+        calls.append(a); return 1, "unexpected end of JSON input"
+    if a[:2] == ("issue", "list"):
+        calls.append(a); return 0, json.dumps([{k: v for k, v in i.items() if k != "comments"} for i in issues])
+    return gh(*a)
+calls.clear(); sent.clear(); logs.clear(); due._st.clear(); W._task_trigger_at[0] = 0
+task_trigger._save_state({})      # each event is sent once: forget the earlier passes
+W.due_tick(gh=cut_gh, now=local("2026-12-01 12:00"))
+assert "11" in [c[2] for c in calls if c[:2] == ("issue", "comment")], calls
+assert any("FINAL report" in t for t in sent) and any("#12" in t for t in sent) and any("HAND task #13" in t for t in sent), sent
+assert not any("unreadable" in l and "skipped" not in l for l in logs), logs
+
+# both reads fail: neither part reads GitHub again by itself
 calls.clear(); due._st.clear(); W._task_trigger_at[0] = 0
 W.due_tick(gh=lambda *a: (calls.append(a), (1, "gh: timeout"))[1], now=local("2026-12-01 12:00"))
-assert len(calls) == 1, calls
+assert [c[:2] for c in calls] == [("issue", "list")] * 2, calls
 
 # due_tick reads stop at its step budget (soft), not at the 120 s abandon limit
 assert "due_tick" in W.SOFT_BUDGET_STEPS

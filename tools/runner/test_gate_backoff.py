@@ -6,6 +6,7 @@ import sys
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
 import runner as R, owner_q as OQ, gate_backoff as GB
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 from pathlib import Path
 
 RUNS = Path(os.environ["RUNNER_RUNS"])
