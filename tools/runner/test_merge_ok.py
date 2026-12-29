@@ -49,8 +49,11 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R
       "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
 CHECKS = [[{"name": "tests", "bucket": "pass"}]]
 ISSUE_L = {}
+import fakegh
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a):
+        return reply
     if a[:2] == ("pr", "view"):
         want = a[a.index("--json") + 1].split(",")
         return 0, json.dumps({k_: PR.get(k_) for k_ in want})

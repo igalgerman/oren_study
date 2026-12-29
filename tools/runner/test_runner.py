@@ -1093,7 +1093,8 @@ def _ci_int(pr_json, sha="abc123", head=None, main_ci="success"):
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
     r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda n, run=None, state="open", repo=None: (251, "claude/x", r.REPO)), (lambda s: None)
     try: res = r.ci_integrate(185, "wt", None, None, sha)
-    except r.GateUnreadable as e: res = e
+    except r.GateUnreadable as e:
+        res = e
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
 r.MERGE_OK = lambda pr, head, issues: "closed"                                   # #904: Tier R PRs: no owner merge-OK here (test_merge_ok.py covers the open gate)
