@@ -3386,8 +3386,8 @@ def ask_owner(n, pr, question, flag):
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
     if flag == "hold":
         set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
-    try:                                                  # #220: into the questions issue -> a question window asks the owner
-        import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
+    try:                                                  # #220: into the questions issue -> a question window asks the owner; #6529: not when the merge card of this head asks exactly that
+        import owner_q; merge_card_asks(n, pr, question, flag) or owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
     except Exception: pass
     tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
 

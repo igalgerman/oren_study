@@ -13,6 +13,9 @@ His words: "The biggest delay is waiting for your merge OK ... i dont want the o
    The scan for secret-looking text stays: such an added line in a money or secret-named file is his without the approver.
 6. A file list GitHub cannot give in full.
 7. A head the approver approved after the owner's own 'no' to an older version (#5685): only he can lift his 'no'.
+8. A PR whose task text says it `merges only with the owner's own recorded answer` (#6529; also without `own` / `recorded`, or with `yes`), whatever files it changes. Write exactly these words: `merge_ok.TASK_GATE_RE` reads them.
+   The merge card is tied to the head and only his yes on it opens the merge: no review question, approver approval or standing chat approval stands in, and no approver is started. The reviewer's PURPLE 'merge it?' on such a PR
+   is not asked separately: the merge card asks it, once the checks are green. New work = a new head = a new card; a head where only main was merged in keeps his yes (#3596). Test: `test_6529_task_gate_card.py`.
 
 A rename counts by its old and its new path. Code: `approver.needs_owner` (`APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `trust_config`) and `merge_ok.card_allowed`, the one rule of every merge card.
 Actual spending, logins and deletes that cannot be undone are not merges and still ask him.

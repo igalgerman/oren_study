@@ -60,6 +60,7 @@ assert A.needs_owner(None) and A.needs_owner([])
 HEAD = "a" * 40
 FILES = {"v": ([f("CLAUDE.md")], {}, "ok")}
 R._approver_files_read = lambda pr, log=None: FILES["v"]
+R.ISSUE_LABELS = lambda n, log=None: []      # #6529: no task gate here (test_6529_task_gate_card.py has the gated ones)
 posted = []
 def post(*a, **k): posted.append(a); return "https://x/1"
 def ask(why=None):

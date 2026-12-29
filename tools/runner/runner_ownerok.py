@@ -5,7 +5,13 @@ import json, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate']
+__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate', 'merge_card_asks']
+
+def merge_card_asks(n, pr, question, flag):
+    """#6529: True when the reviewer's PURPLE on hold only asks whether to merge a PR whose task gates it on the owner's answer: the merge card of the head
+    (merge_ok_sweep, once the checks are green) asks that, so no second question is posted."""
+    M = _R()._MO
+    return flag == "hold" and M.verdict_passes(M.gate_verdict(f"VERDICT: PURPLE {question} hold", [n]))
 
 def gate_message(n, st, pr=None, head=None):
     """The refusal text for gate_status: a CLOSED gate, or an unreadable one (#636: #557 was merged while the owner's #64 question was unanswered).
@@ -23,6 +29,7 @@ def owner_allow(pr, head, d, body):
     st = R.MERGE_OK(pr, head, R.pr_issues(body))
     if st == "error": return False, False, "cannot read the owner gate of PR #%s (merge-OK)" % pr
     allow = st == "open"; by_approver = False
+    if R._MO.has_task_gate(d.get("labels")): return allow, False, ""      # #6529: the task gates the merge on his answer: only his yes on this head's card, never a review or an approver
     if not allow and R.AUTO_OK(pr, head, d) and R.model_gate_cleared(pr, head, R.pr_issues(body)) and not R.owner_question_open_or_answered(R.pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
     aok = R.APPROVER_OK(pr, head, d) if not allow else False
     if aok:                                              # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
