@@ -146,7 +146,7 @@ def _load(path):
 TIER_R_ALARM_MIN = 120
 
 def _default_card(r):
-    """The owner merge-OK card of this head through the existing path (merge_ok.ensure_item de-dups per PR+head)."""
+    """The owner merge-OK card of this head through the existing path (merge_ok.ensure_item de-dups per PR+head; #5299: it makes one only for what is still the owner's, merge_ok.card_allowed)."""
     import merge_ok
     issues = R.pr_issues(r["body"])
     if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
@@ -295,7 +295,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             else:
                 if kind and stuck(r) == "refused" and state.get(k, {}).get("lhead") != r["sha"]:     # #4004: ONE alarm per head: the run cap refused the approver; the owner card says why
                     state[k] = {**state.get(k, {}), "lhead": r["sha"]}
-                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; an owner card says why. A refused head is not retried: the way out is a new head (a push after the cap is raised for the issue) or approving by hand. Who must act: the orchestrator.")
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; no owner card is made (#5299), it is asked again after {R.APPROVER_AGAIN_H} h. Faster: raise the cap for the issue and push. Who must act: the orchestrator.")
                 card({**r, "why": R.APPROVER_WHY_HE["refused"]} if kind and stuck(r) == "refused" else r)      # #4242: the card says the run cap refused the approver (no `why` = the area of the files)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
