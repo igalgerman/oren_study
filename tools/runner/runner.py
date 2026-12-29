@@ -5903,6 +5903,9 @@ def disable_auto(pr, log=None):
     rc, out = gh("pr", "merge", str(pr), "--disable-auto", log=log)
     if rc == 0: return True
     out = merge_rules.disarm_error(pr, lambda *a: gh(*a, log=log), (out or "").strip())   # #3806: a cancelled call or a closed / merged PR is no alarm: check again first
+    if out is None:
+        log_to(log, f"[runner] PR #{pr}: auto-merge disarm will retry on the next pass")
+        return False
     if not out: return True
     msg = __import__("alerts").disarm_failed_text(pr, out)
     log_to(log, f"[runner] #2972: {msg}")

@@ -188,6 +188,7 @@ for bad in (SKIP, TIMEOUT):
     raised.clear(); g, _ = scripted([bad], [bad]); R.gh = g; assert R.disable_auto(7) is False and not raised, (bad, raised)
     g, _ = scripted([vw()], [bad]); assert MG.disarm(7, g) is None, ("armed, but the disarm was not run to its end", bad)
     g, _ = scripted([vw(), bad], [(1, "boom")]); assert MG.disarm(7, g) is None, ("the check after the retry is skipped: the state is unknown", bad)
+    g, _ = scripted([vw(), vw(armed=False)], [bad]); assert MG.disarm(7, g) == "", "the final check confirms auto-merge is off"
     g, _ = scripted([vw()], [bad, (0, "")]); assert MG.disarm(7, g) == "", "the retry in the same pass works"
 # 9b. a real failure on an armed PR still alarms, also after a timed-out first try
 g, _ = scripted([vw()], [TIMEOUT, (1, "boom")]); assert MG.disarm(7, g) == "boom"

@@ -72,14 +72,14 @@ def stale_ci_refusal(p, gh):
 def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
 
 def disarm(pr, gh):
-    """#2972: take GitHub's auto-merge off. -> '' (done) | the error text."""
+    """#2972: take GitHub's auto-merge off. -> '' (done) | None (retry next pass) | the error text."""
     rc, out = gh("pr", "merge", str(pr), "--disable-auto")
     if rc == 0: return ""
     return MR.disarm_error(pr, gh, (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})")   # #3806: a cancelled call or a finished PR is no alarm
 
 def refuse(pr, line, gh, armed=None):
     """#2972: a guard refused PR `pr`: if its auto-merge is armed (armed=None: read it) take it off, so GitHub cannot merge a head the guard refused on an old arming.
-    -> (rc, line): 1 + the line (with ', auto-merge disarmed' when it was armed); 3 + an ALARM when the disarm failed."""
+    -> (rc, line): 1 for a refusal, with the disarm outcome if attempted, or 3 + an ALARM when the disarm failed."""
     if "the tests are not green" in line: return 1, line               # pending / red checks are GitHub's own wait for an armed PR, not a guard refusal
     if armed is None:
         rc, out = gh("pr", "view", str(pr), "--json", "autoMergeRequest")
@@ -87,6 +87,7 @@ def refuse(pr, line, gh, armed=None):
         except (ValueError, TypeError): armed = True
     if not armed: return 1, line
     err = disarm(pr, gh)
+    if err is None: return 1, f"{line} (auto-merge disarm will retry on the next pass)"
     if not err: return 1, f"{line} (auto-merge was armed: disarmed)"
     import alerts; alarm(alerts.disarm_failed_text(pr, err), pr, gh)
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
