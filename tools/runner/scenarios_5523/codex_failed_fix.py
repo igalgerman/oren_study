@@ -26,6 +26,7 @@ def scenario():
           "comments": [{"body": "VERDICT: FIX point 1: the test is red", "createdAt": iso(CLOCK[0] - 1800), "author": {"login": "igalgerman"}}],
           "commits": [{"committedDate": iso(CLOCK[0] - 3600)}], "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}
     R.find_pr = lambda n, *a, **k: 9 if n == 701 else None
+    R.remote.pr_for = lambda n, run=None, state="open", **k: (9, "lane/701") if n == 701 and state == "open" else (None, None)      # #6583: a Codex task's PRs are read before a start
     R.resume_lookup = lambda n: R.resume_info(n, pr, issue_comments=[]) if n == 701 else None
     R.open_pr_resumes = REAL_RESUMES
     minutes(5); assert 701 in WORLD.workers(), f"no Claude worker took the PR: {WORLD.workers()}"
