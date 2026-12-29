@@ -187,7 +187,7 @@ for step in sorted(ROWS):
     kid(DONE); a = codex(step); check(a == (True, "from codex", 9, "codex", "") and not CC.RUN.calls and moved() == [], f"{step} on Codex: {a} {moved()}")
 argv, text, secs = kids[0]
 check([opt(argv, k) for k in ("--step", "--model", "--effort", "--needs", "--seconds")] == [step, "gpt-6.3-astra", "medium", "text", "600"] and text == "the prompt" and "the prompt" not in argv and secs == 660, f"what its child gets: {argv} {secs}")
-for what, out, rc, why in (("its plan line", "RESULT: LIMIT the plan week reached 60%\n", 1, "limit"), ("no login", "RESULT: FAILED the Codex user check fails: codex login\n", 1, "login"), ("no whole answer", "RESULT: FAILED no whole answer\n", 1, "task"),
+for what, out, rc, why in (("its plan line", "RESULT: LIMIT the plan week reached 80%\n", 1, "limit"), ("no login", "RESULT: FAILED the Codex user check fails: codex login\n", 1, "login"), ("no whole answer", "RESULT: FAILED no whole answer\n", 1, "task"),
                            ("it crashed", "", 1, "error"), ("an answer it cannot read", "x\nRESULT: DONE\n", 0, "task"), ("an answer with exit 1", DONE, 1, "task")):
     kid(out, rc); a = codex(); check(a[:2] == (True, "from claude") and moved() == [("codex", "claude", why, "approver")] and list(blocks()) == ([] if why == "task" else ["codex/local"]), f"Codex: {what}: Claude answers: {a} {moved()} {blocks()}")
 for what, k, why in (("private data", {"private": True}, "private"), ("the factory's commands", {"needs": "commands"}, "task"), ("a short time limit", {"timeout": 60}, "task")):

@@ -210,7 +210,7 @@ def plan_reading(cfg, system, owner_root=None, now=None):
 
 # ---------------------------------------------------------------- plan limits (#4152): config.toml [providers.codex] stop_pct / limit_pct (#5061) + [codex_limits]
 PING_S = 120      # the refresh ping is one tiny call
-LIMIT_DEFAULTS = {"start_pct": 50, "max_pct": 60, "max_age_min": 180, "poll_s": 60}
+LIMIT_DEFAULTS = {"start_pct": 75, "max_pct": 80, "max_age_min": 180, "poll_s": 60}
 
 def limits(env):
     """start_pct: no new task from here; max_pct: a task in the middle (fix runs too) stops here; max_age_min: the oldest usable reading."""
