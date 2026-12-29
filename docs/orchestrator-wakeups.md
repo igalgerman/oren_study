@@ -25,6 +25,17 @@ By count: LANES-COUNT 17, WAITING-REVIEW 7, STARVE 6, the rest fewer. Refresh wi
 ## Lane-count wake-ups (#4290)
 LANES-COUNT is the biggest source. Only the over-cap WARN needs action and stays instant. The `CHANGED ... limiting factor` and `CLEARED` lines only report that a state moved: they now go to the 3 h digest (`alerts.instant`). Test: `tools/runner/test_lane_wake_4290.py` (also: a real action message passes the spam gate, a no-action note is dropped).
 
+## One command per alarm (#5674)
+An alarm with a standard action ends with `Do: python3 tools/runner/alarm_do.py <RULE> <subject>`. That one call reads the state and does the action (merge, review or fix round per PR; a runner pass; one line to a stopped window) and prints one short line per item, so the wake-up is the call and the answer. ALL-PICKS-REFUSED has no safe action by itself: it prints each refused pick with its rule. A refused start exits 1 and does not count as acted. An alarm held for the 3 h digest keeps its `Do:` line there. The rules and actions are the table `RULES` in `alarm_do.py`; every action keeps its own guards.
+Short output: `lookup.py <n>`, `journal_events.py task <n>` and `notes.py delta` print one line per item (`--full` for everything).
+
+## Measure the four control sessions (#5674)
+`python3 tools/runner/control_usage.py`: per role %/h of the week, model steps, wake-ups and steps per source, context per step, starts, the commands called most and the size of their output. The daily usage report saves one row (`.runs/control_usage.jsonl`); `--at "<YYYY-MM-DD HH:MM>" --save` adds an earlier 24 h window from the transcripts, `compare` prints the first row against the newest.
+`own-background` in `woken by` = the session was woken by its own finished background command.
+
+## Restart at the hard size (#5674)
+`handoff_hard_min_gap_min` is 10 (was 20). Merges per hour are saved with the daily row, and `control_usage.py compare` prints them before and after: look 48 h after the merge (a `Due:` line on #5674); a drop = set it back to 20 in config.toml.
+
 ## Not built here
 The smaller restart size (about 120k), the delta board and the "anything to do?" script are in #4353. The message gate of #4162 is built and closed (`spam_gate.py`).
 

@@ -17,7 +17,12 @@ c = A.settings({})
 assert A.settings({"governor_agent": {"model": "sonnet", "effort": "low"}})["model"] == "opus"
 assert A.settings({"governor_agent": {"effort": "low"}})["effort"] == "medium"
 assert A.settings({"governor_agent": {"model": "claude-opus-5-5", "effort": "high"}})["effort"] == "high"
-cmd = A.command(c)
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake(); os.environ.pop("OREN_TEST"); os.environ["ANTHROPIC_API_KEY"] = "x"
+try: assert A.ask("x", c) == (True, "ok")
+finally: os.environ["OREN_TEST"] = "1"; os.environ.pop("ANTHROPIC_API_KEY")
+cmd, kw = CC.RUN.calls[0]; CC.RUN = None
+assert "ANTHROPIC_API_KEY" not in kw["env"] and "PATH" in kw["env"] and kw["timeout"] == 600, kw      # plan usage only
 assert cmd[cmd.index("--model") + 1] == "opus" and cmd[cmd.index("--effort") + 1] == "medium" and cmd[cmd.index("--tools") + 1] == "", cmd
 assert "--strict-mcp-config" in cmd, cmd                      # #2966: no MCP server of the machine reaches the headless agent
 assert A.ask("x", c) == (False, "no model call in a test")
@@ -43,6 +48,37 @@ assert names(snap(stalled=True), mem) == ["credit_stalled"]
 hits = A.fired(snap(alarms=["OVERUSE"], stalled=True), mem, c)
 after = A.remember(mem, snap(alarms=["OVERUSE"], stalled=True), hits, T)
 assert names(snap(alarms=["OVERUSE"], stalled=True), after) == [], "the same occurrence does not wake it again"
+# #5700: an alarm that only flickers is not new: new = not active in the last 24 h, also across the runs between
+ALARM = ["PACE"]
+assert names(snap(alarms=ALARM), mem) == ["usage_alarm"]
+m1 = A.remember(mem, snap(alarms=ALARM), A.fired(snap(alarms=ALARM), mem, c), T)
+m2 = A.remember(m1, snap(now=T + H), [], T + H)                                 # it went off; a run for something else
+assert "usage_alarm" not in names(snap(now=T + 2 * H, alarms=ALARM), m2), "back within 24 h: not new"
+assert "usage_alarm" in names(snap(now=T + 26 * H, alarms=ALARM), {**m2, "last_run": T + 25 * H, "reset": T + 80 * H}), "quiet for over 24 h: new again"
+# an owner rule that overrides the pace: the agent cannot act on PACE / PROJECTION, the hook skips them (and only them)
+own, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.OWNER, T, quote="go")
+gov, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.GOVERNOR, T)
+pp = ["PACE", "PROJECTION"]
+assert names({**snap(alarms=pp), "rules": own}, mem) == []
+assert names({**snap(alarms=pp), "gv": {**snap()["gv"], "override": {"mode": "lanes", "n": 6}}}, mem) == []
+assert names({**snap(alarms=pp), "rules": gov}, mem) == ["usage_alarm"], "the governor's own rule overrides nothing"
+assert [r for n, _, r in A.fired({**snap(alarms=pp + ["STOPPED"]), "rules": own}, mem, c)] == ["new usage alarm: STOPPED"]
+# a skipped alarm was never looked at: it is new when the owner rule ends
+m3 = A.remember(mem, {**snap(alarms=pp), "rules": own}, [], T)
+assert names(snap(now=T + H, alarms=pp), m3) == ["usage_alarm"]
+# the watchdog tick keeps the 24 h clock of a known alarm running between runs, and a flicker starts nothing
+runs5 = Path(tempfile.mkdtemp()); (runs5 / A.STATE).write_text(json.dumps({**m1, "last_run": T + 29 * H, "first_seen": T}), encoding="utf-8")
+started = []
+def tk(t, alarms):
+    return A.tick(t, runs5, {"governor_agent": {"every_h": 1000, "silent_h": 1000}}, spawn=started.append, snap=snap(now=t, reset=T + 80 * H, alarms=alarms))
+for h in (20, 40):                                                               # on at 20 h and 40 h: never a gap of 24 h
+    tk(T + h * H, ALARM); tk(T + (h + 1) * H, [])
+assert "usage_alarm" not in tk(T + 60 * H, ALARM) and not any("PACE" in w for w in started), started
+# an alarm that woke the agent and went off before the run read the page was still handled
+runs6 = Path(tempfile.mkdtemp()); (runs6 / A.STATE).write_text(json.dumps({"last_run": T - 2 * H, "reset": T + 80 * H, "first_seen": T}), encoding="utf-8")
+assert "usage_alarm" in A.tick(T, runs6, {}, spawn=lambda w: None, snap=snap(alarms=ALARM))
+A.run("t", runs6, {}, T, asker=lambda t, c: (True, json.dumps({"actions": [], "expect": {}})), tell=lambda t: None, snap=snap())
+assert "usage_alarm" not in names(snap(now=T + 2 * H, alarms=ALARM), A._json(runs6 / A.STATE))
 # the owner's busy day wakes it once, and again when they use more than expected
 day = {"today": "2026-12-11", "busy_today": True, "more": False, "history": "fri 04: 9.0"}
 assert names({**snap(), "owner": day}, mem) == ["owner_day"]
@@ -112,31 +148,30 @@ assert opts[0] < opts[2] < opts[8] and abs(opts[2] - F.project(40, 80, 0.25, 0.1
 assert A.options(snap(r=None)) == []
 
 # #4949: the page tells the agent the longest time of an action (its 20 Dec change was refused: "hours must be above 0 and at most 48")
-pg = A.brief({**snap(), "rule_max_h": 12.0}, "t", [])
-assert "hours above 0 and at most 48" in pg and "hours above 0 and at most 12" in pg, pg
-assert A.snapshot(RUNS, {"governor_cap_max_h": 12}, T)["rule_max_h"] == 12.0
+pg = A.brief(snap(), "t", [])
+assert "hours above 0 and at most 48" in pg, pg
 
-# actions: only these five; bounds hold; there is no action for a model, an effort, settings, parking or stopping
+# Budget parameters are bounded. Direct lane orders and model changes are refused.
 cfg = {"governor_floor": 1, "governor_ceiling": 24}
 acts = [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}, {"type": "set_model", "model": "haiku"}, {"type": "note", "text": "control sessions burn most"},
         {"type": "param", "name": "day_max", "value": 99, "hours": 5, "reason": "r"}]
 st, results, notes = A.apply_actions(acts, G.load(RUNS / "none"), T, T + 80 * H, cfg, c)
-assert results[0].startswith("applied") and results[1].startswith("refused") and results[2].startswith("refused"), results
-assert notes == ["control sessions burn most"] and len(st["rules"]) == 1 and not st["params"]
+assert all(x.startswith("refused") for x in results), results
+assert notes == ["control sessions burn most"] and not st["rules"] and not st["params"]
 st, results, _ = A.apply_actions([{"type": "note", "text": "n"}] * 4 + [{"type": "rule", "kind": "cap", "lanes": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, cfg, c)
 assert not st["rules"] and "more than 4" in results[-1], results
 assert A.parse("here: " + json.dumps({"actions": []})) == {"actions": []} and A.parse("no json") is None and A.parse('{"x": 1}') is None
 
 # a whole run: page written, action applied, decision recorded with its expectation, orchestrator told
 told = []
-answer = {"assessment": "burn is over the budget", "actions": [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}],
+answer = {"assessment": "burn is over the budget", "actions": [{"type": "param", "name": "day_max", "value": 12, "hours": 6, "reason": "over pace"}],
           "expect": {"metric": "week_pct", "op": "<=", "value": 43, "in_hours": 6}}
 seen = []
 def asker(text, c): seen.append(text); return True, json.dumps(answer)
 rec = A.run("usage_alarm", RUNS, cfg, T, asker=asker, tell=told.append, snap=snap(alarms=["OVERUSE"]))
 assert rec and rec["results"][0].startswith("applied") and rec["check_at"] == T + 6 * H and (RUNS / A.BRIEF).is_file(), rec
 assert "Never park or stop work" in seen[0] and "GOVERNOR PAGE" in seen[0]
-assert G.load(RUNS)["rules"][0]["lanes"] == 2 and told and "applied: rule 1 cap 2" in told[0], told
+assert G.load(RUNS)["params"]["day_max"]["value"] == 12 and told and "day_max" in told[0], told
 assert A.load_decisions(RUNS)[-1]["outcome"] is None
 # next time the script checks it
 later = snap(now=T + 7 * H, week=47.0)
@@ -261,7 +296,7 @@ for f in (A.STATE,):
     try: (RUNS / f).unlink()
     except OSError: pass
 al = []; alarm3 = lambda *a: al.append(a)
-mid = lambda now: off(now)
+mid = lambda now: {**off(now), "reset": T + 200 * H}      # #5529: earlier than the last 3 days of the week (there a few hours are enough)
 A.tick(T, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T))
 A.tick(T + 20 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 20 * H))
 assert not [x for x in al if x[0] == "GOV-WORKERS-OFF"], al                                      # 20 h: no alarm yet

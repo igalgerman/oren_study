@@ -12,7 +12,8 @@ const NOW = Date.parse('2026-11-26T13:00:00Z')   // 15:00 Israel
 const minAgo = (m: number) => new Date(NOW - m * 60e3).toISOString()
 const base = (over: Partial<PanelIn> = {}): PanelIn => ({
   now: NOW, open: [], closed: [], prs: [], wins: [], cloud: [], events: [], where: {}, gov: null, limits: [], questions: 0,
-  cfg: { local: 0, remote: 6, express: 2, maxCore: 3, goal: 99 }, ...over,
+  cfg: { local: 0, remote: 6, express: 2, maxCore: 3, goal: 99 },
+  ladder: (over.open ?? []).map(i => [i.number, 'high']), ...over,
 })
 const pr = (number: number, n: number, over: Partial<Pr> = {}): Pr => ({ number, headRefName: `lane/${n}`, createdAt: minAgo(10), mergeable: 'MERGEABLE', ...over })
 
@@ -190,6 +191,13 @@ test('#296 header: P counts, 5h projected vs goal, week vs even pace; starts lin
   expect(statusLine(p)).toBe('lanes 0/6 · PRs need review 0 · 5h 15% → ~90% · week 41% (even 50%)')
 })
 
+test('#5596 the panel shows the cloud pause until the runner\'s own end time, 1 h for an older record', () => {
+  const at = NOW / 1000 - 600
+  expect(panel(base({ refusedAt: at })).starts.text).toMatch('cloud starts paused')
+  expect(panel(base({ refusedAt: at, refusedUntil: at + 180 })).starts.text).not.toMatch('paused')
+  expect(panel(base({ refusedAt: at, refusedUntil: at + 1200 })).starts.text).toMatch('cloud starts paused')
+})
+
 test('#296 forecast from the net close rate', () => {
   const h = 3600e3
   expect(eta(3, [NOW - h, NOW - 2 * h, NOW - 3 * h], [], NOW)).toBe(NOW + 6 * h)   // 3 closed in 6 h = 0.5/h
@@ -237,12 +245,19 @@ test('#5315 a missing watchdog is started with the paths of the settings', () =>
   expect(argv.slice(argv.indexOf('--name'))).toEqual(['--name', 'watchdog', '--cwd', '/srv/factory/a', '/usr/bin/python3', 'tools/runner/watchdog.py'])
 })
 
+test('#5693 a detached watchdog is healthy while its heartbeat is fresh', () => {
+  const none = '{"terminals":[{"name":"inbox"}]}'
+  expect(watchdogMissing(none, '', String((NOW - 180_000) / 1000), NOW)).toBe(false)
+  expect(watchdogMissing(none, '', String((NOW - 181_000) / 1000), NOW)).toBe(true)
+  expect(watchdogMissing(none, '', '', NOW)).toBe(true)
+})
+
 test('#5326 the panel starts no watchdog while the factory is on another machine', () => {
   const none = '{"terminals":[{"name":"inbox"}]}', live = '{"terminals":[{"name": "watchdog"}]}'
-  expect(watchdogMissing(none, '')).toBe(true)
-  expect(watchdogMissing(live, '')).toBe(false)
-  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}')).toBe(false)
-  expect(watchdogMissing(none, '{torn')).toBe(false)
+  expect(watchdogMissing(none, '', '', NOW)).toBe(true)
+  expect(watchdogMissing(live, '', '', NOW)).toBe(false)
+  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}', '', NOW)).toBe(false)
+  expect(watchdogMissing(none, '{torn', '', NOW)).toBe(false)
 })
 
 test('#5327 while the factory is away the pane shows the other machine, and with the link down only the time of its last data', () => {
@@ -255,7 +270,7 @@ test('#5327 while the factory is away the pane shows the other machine, and with
   for (const none of ['', '{torn', meta({ to: 'laptop' }), meta({ at: 0 })]) expect(awayOf(mark, none, NOW)!.down).toBe('No data from server yet.')
   expect(awayOf('{torn', '', NOW)!.to).toBe('another machine')
   const src = readFileSync(new URL('./register.tsx', import.meta.url), 'utf8')   // and every number of the pane is read from the fetched folder while away
-  for (const f of ['gh_cache', 'stats', 'governor', 'owner_q', 'pc', 'desks', 'progress_alarm', 'canary', 'control_health', 'remote_refused']) expect(src).not.toMatch('${RUNS}/' + f + '.json')
+  for (const f of ['gh_cache', 'stats', 'governor', 'owner_q', 'pc', 'desks', 'progress_alarm', 'canary', 'control_health', 'remote_refused', 'queue']) expect(src).not.toMatch('${RUNS}/' + f + '.json')
   expect(src).toMatch('const DIR = away ? `${RUNS}/away_view` : RUNS')
 })
 
@@ -315,17 +330,21 @@ test('#329 the panel reads GitHub only from the shared cache (.runs/gh_cache.jso
   expect(err).toMatch('GitHub cache 400 s old')
 })
 
-test('#437 UP NEXT shows the tier and sorts express, P0, tier, bug, P1..P3', () => {
-  const p = panel(base({ open: [
-    { number: 1, title: 'tier two P1', labels: L('ready-for-agent', 'P1', 'tier-2') },
-    { number: 2, title: 'plain P2', labels: L('ready-for-agent') },
-    { number: 3, title: 'urgent late tier', labels: L('ready-for-agent', 'P0', 'tier-2') },
-    { number: 4, title: 'bug P3', labels: L('ready-for-agent', 'bug', 'P3') },
-    { number: 5, title: 'express', labels: L('ready-for-agent', 'express', 'P3', 'tier-3') },
-  ] }))
-  expect(p.issues.next).toEqual([5, 3, 4, 2, 1])
-  expect(p.next.find(r => r.text.includes('#1 '))!.text).toMatch(/^P1 T2 #1 /)
-  expect(p.next.find(r => r.text.includes('#2 '))!.text).toMatch(/^P2 #2 /)
+test('#5720 UP NEXT follows the runner ladder, leaves out rung 5 and shows the rung words', () => {
+  const open = [
+    { number: 1, title: 'factory P1', labels: L('ready-for-agent', 'P1') },
+    { number: 2, title: 'factory P3', labels: L('ready-for-agent', 'P3') },
+    { number: 3, title: 'stopper', labels: L('ready-for-agent', 'P0', 'tier-2') },
+    { number: 4, title: 'game task', labels: L('ready-for-agent', 'area:game', 'P3') },
+    { number: 5, title: 'express', labels: L('ready-for-agent', 'express', 'P3') },
+  ]
+  const p = panel(base({ open, ladder: [[3, 'show stopper'], [5, 'owner order'], [4, 'project'], [1, 'high']] }))
+  expect(p.issues.next).toEqual([3, 5, 4, 1])
+  expect(p.next.map(r => r.text)).toEqual(['show stopper · #3 stopper', '⚡ owner order · #5 express', 'project · #4 game task', 'high · #1 factory P1'])
+  expect(p.starts.text).toBe('next start: #3')
+  const none = panel(base({ open, ladder: null }))
+  expect(none.issues.next).toEqual([])
+  expect(none.starts.text).toMatch('next start unknown')
 })
 
 test('#712 the panel shows the owner mode and the Mode button cycles normal -> fast -> save -> normal', () => {

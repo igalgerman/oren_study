@@ -1,8 +1,7 @@
-"""#862 the ONE rule module for 'is this PR ready to merge' that the runner side (watchdog mergegap, runner wait) and the merge workflow
-(.github/workflows/merge.yml -> tools/runner/merge.py --pr n) share, so the rules live once. Pure functions on `gh pr view --json` data.
+"""#862 the ONE rule module for 'is this PR ready to merge' that the runner side (watchdog mergegap, runner wait) and the disarm sweep
+(.github/workflows/merge.yml -> tools/runner/merge.py --sweep) share, so the rules live once. Pure functions on `gh pr view --json` data.
   review_refusal(pj): why a PR is NOT ready ('' = ready): not draft, no conflict, VERDICT PASS / PASS-NOTES for the head from a trusted author
     (#800), `TEST: PASS` for T2+ (#618), every check green (the merge workflow's own run is ignored).
-  where(cfg): `merge_where` of config.toml: "pc" (default) = the runner on the PC merges as before; "actions" = the merge workflow merges.
 The label / owner-gate rules stay in runner.merge_block (the one guard, #636); merge.py runs both."""
 import json, sys
 from pathlib import Path
@@ -10,11 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import tester
 
-OWN_WORKFLOW = "merge"        # the check run of .github/workflows/merge.yml: it is running while it decides, so it never counts
-
-def where(cfg):
-    """'pc' | 'actions'; anything else (or unset) = 'pc'."""
-    return "actions" if (cfg or {}).get("merge_where") == "actions" else "pc"
+OWN_WORKFLOW = "merge"        # the check run of .github/workflows/merge.yml: the disarm sweep, no test of the PR, so it never counts
 
 def _read_armed_state(pr, gh):
     """Return (exit code, armed state). Closed or merged PRs have nothing to disarm. An unreadable state is None."""
@@ -84,11 +79,12 @@ def green(p, ignore=OWN_WORKFLOW):
 
 def level_of(p, review, diff=None):
     """The tester level of the head's review. With the PR diff: the runner's own rule (tester.effective_level, #746 raise to T3 + #1478 lower to T0).
-    Without: #1478 on the file list only (the watchdog merge-gap pass, which never merges itself)."""
+    Without: only the lowering, on the file list (tester.GAME_PATHS, the runner's own list, #5691); nothing is raised. The watchdog merge-gap pass lists PRs this way,
+    and it DOES merge, so it reads the diff and asks this rule again right before each merge (mergegap.tester_hold)."""
     if diff: return tester.effective_level(review, diff)
     level = tester.parse_level(review)
     files = [f.get("path", "") for f in p.get("files") or []]
-    return "T0" if files and not any(f.startswith("oren2/") for f in files) else level  # game-tree-ok: path prefix only, no read
+    return "T0" if files and not any(f.startswith(tester.GAME_PATHS) for f in files) else level
 
 def review_refusal(p, diff):
     """Pure: why the PR must not be merged yet ('' = review, tester and tests are fine for its head). Needs the fields
@@ -101,7 +97,9 @@ def review_refusal(p, diff):
     if parse_verdict(info["verdict"])[0] not in ("pass", "notes"): return "no review PASS (VERDICT) for this head from a trusted author"
     if "diff --git" not in (diff or ""): return "cannot read the PR diff (the tester level needs it)"
     level = level_of(p, info["review"], diff)
-    if tester.needs_test(level) and tester.parse_result(info["test"])[0] != "pass": return f"waiting for the tester: no TEST: PASS for this head (level {level})"
+    kind = tester.parse_result(info["test"])[0]
+    if kind == "fail": return f"the tester found a bug: TEST: FAIL stands for this head (level {level}, no TEST: PASS applies)"
+    if tester.needs_test(level) and kind != "pass": return f"waiting for the tester: no TEST: PASS for this head (level {level})"
     if not green(p): return "the tests are not green yet (a check is red, pending or missing)"
     return ""
 

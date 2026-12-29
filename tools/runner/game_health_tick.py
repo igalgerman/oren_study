@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
-import game_health as GH, game_health_sessions as GS, game_health_trials as TR, game_health_presence as GP, playlog, israel_time
+import game_health as GH, game_health_sessions as GS, game_health_trials as TR, game_health_presence as GP, job_reason, playlog, israel_time
 
 STEP_S, PUT_S, WINDOW_MS = 3600, 3600, 24 * 3600 * 1000   # #2623: hourly (was 5 min) and 24 h window (was 36 h): the production D1 rows_read quota was at 91 pct
 FUTURE_MS = 3600 * 1000   # #4870: a device clock running fast stamps events ahead of now; the read that moves `top` past their row must include them (it is never read again)
@@ -90,7 +90,7 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
         kf = Path(home) / "diag.key"
         if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
         if not key: return {"ok": False, "skipped": "no key"}   # no read key on this machine: nothing to fetch, nothing to log
-        get = playlog.http_get(key)
+        get = playlog.http_get(key, "health-tick")
     meta["last"] = now; GH.jsave(d / "tick.json", meta)   # the hourly gate (#2623) holds also when the fetch fails: a failing fetch is retried at most once an hour
     try:
         ms = int(now * 1000)
@@ -114,5 +114,9 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
     except Exception as e:   # the reason is the exception TYPE only: a message could hold a URL or a value
         return {"ok": False, "error": type(e).__name__}
 
-if __name__ == "__main__":
-    r = tick(force="--force" in sys.argv[1:]); print(r); sys.exit(0 if r.get("ok") or r.get("skipped") else 1)
+def main(argv):
+    r = tick(force="--force" in argv); print(r)
+    if r.get("ok") or r.get("skipped"): return 0
+    job_reason.say(f"error type {r.get('error')}"); return 1   # #6441: data_jobs.py names it in the journal
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

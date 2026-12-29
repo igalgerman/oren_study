@@ -73,4 +73,20 @@ try:
     assert launched == [], "a logged PASS head gets no gap review"
 finally: W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read, W.log, W.R.skip_model_run, W.R.RUNS = sv
 print("ok 6b review_gap_tick reads the review log")
+# 7. #5927: a later FIX on the same head cancels an earlier PASS; FIX then PASS counts
+import review_cut
+H7 = "7" * 40
+RL.record(70, H7, "opus", "medium", "review", "pass", RUNS)
+assert RL.opus_pass(70, H7, RUNS)
+RL.record(70, H7, "opus", "medium", "review", "none", RUNS)
+assert RL.opus_pass(70, H7, RUNS), "a `none` row (the wait ended without a verdict) changes nothing"
+RL.record(70, H7, "sonnet", "medium", "rereview", "fix", RUNS)
+assert not RL.opus_pass(70, H7, RUNS) and review_cut.skip_head(70, H7, RUNS, {"review_cut": True}, lambda: None, "origin/main") == "", "PASS then FIX: not passed"
+assert RL.last_opus_pass_head(70, RUNS) == ""
+RL.record(70, H7, "opus", "medium", "review", "pass", RUNS)
+assert RL.opus_pass(70, H7, RUNS), "FIX then PASS: passed"
+H8 = "8" * 40
+RL.record(70, H8, "opus", "medium", "rereview", "fix", RUNS)
+assert not RL.carry(70, H7, H8, RUNS) and not RL.opus_pass(70, H8, RUNS), "a carried PASS never cancels the new head's own FIX"
+print("ok 7 the latest verdict on a head wins")
 print("OK test_3902_review_log_followups")

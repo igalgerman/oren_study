@@ -52,7 +52,7 @@ def _unit(id): return (H.SPECS.get(id) or {}).get("unit", "")
 # ---------- H5: the red alarm (one console notice per episode) ----------
 def alarm_reds(st, ms, now, alarm):
     """Red metrics only (yellow is on the card, grey never). No notice while a ladder action is working or an issue is filed; only when the
-    ladder ended (failed twice, or could not file). ONE notice per red episode, then silent for 24 h (design 6.3); green (or yellow) and red
+    ladder ended (failed twice, or could not file), except G1, which alarms as soon as it turns red. ONE notice per red episode, then silent for 24 h (design 6.3); green (or yellow) and red
     again is a new episode. Never for metrics with their own alarm (LADDER_SKIP) or own mechanism (OBSERVERS, design section 10).
     `alarm(rule, subject, text)` = watchdog.alarm (rule HEALTH goes the console-notice path, #872)."""
     al = st.setdefault("alarmed", {})
@@ -61,7 +61,9 @@ def alarm_reds(st, ms, now, alarm):
             if m.get("c") in ("g", "y"): al.pop(id, None)
             continue
         if id in LADDER_SKIP or id in OBSERVERS: continue
-        l = (st.get("ladder") or {}).get(id) or {}
+        # #6240: the outage cleared at the 00:00 UTC reset, consistent with the daily Workers request limit.
+        # Cloudflare analytics did not confirm the cause. Alert even if a deploy rerun or a closed issue delays the ladder.
+        l = {} if id == "G1" else (st.get("ladder") or {}).get(id) or {}
         if l.get("stage") in QUIET: continue
         e = al.setdefault(id, {"at": 0})
         if e["at"] and now - e["at"] < NOTICE_SILENT_S: continue
@@ -112,7 +114,8 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
     #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number).
     #4343 row 6: rule = {"since", "reopened": {issue: count}, "line": fn(id, n, text)} (production only; flag `health`): an answered reading does not reopen (-> 'wait'), one
     automatic reopen per issue, after that one line in the rolling health list (-> 'line').
-    #5276: one card per red metric: with an open `Health:` card, a `Health regression:` finding is a comment there."""
+    #5276: one card per red metric: with an open `Health:` card, a `Health regression:` finding is a comment there.
+    #5388: and the other way round: with an open `Health regression:` card, a red reading is a comment there (made express P1)."""
     now = time.time() if now is None else now
     if key != "Health: ":
         card = next((i for i in _titled(gh, repo, "Health: ", id) if str(i.get("state", "")).lower() == "open"), None)
@@ -120,6 +123,12 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
             gh(f"repos/{repo}/issues/{card['number']}/comments", "POST", {"body": body})
             return "commented", card["number"]
     found = _titled(gh, repo, key, id)
+    if key == "Health: " and not any(str(i.get("state", "")).lower() == "open" for i in found):      # #5388: an open regression card takes the red reading
+        card = next((i for i in _titled(gh, repo, "Health regression: ", id) if str(i.get("state", "")).lower() == "open"), None)
+        if card:
+            gh(f"repos/{repo}/issues/{card['number']}/labels", "POST", {"labels[]": ["express", "P1"]})     # red is as urgent as its own card would be
+            gh(f"repos/{repo}/issues/{card['number']}/comments", "POST", {"body": body})
+            return "commented", card["number"]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"
@@ -272,6 +281,7 @@ SCREENS_WORKFLOW = "screens-nightly.yml"      # #1069 G8: the every-screen walk 
 def a_rerun_screens(env):
     """#1069 game health S5: a screen that failed the every-screen walk -> dispatch the walk workflow once (the ladder allows one per hour)."""
     if env["now"] - env["st"].get("screens_at", 0) < HOUR: return False, "the screen walk was already dispatched this hour"
+    if __import__("d1_meter_tick").cf_tests_resume_at(now=env["now"]): return False, "no screen walk: Cloudflare tests are stopped until the daily reset (#6247)"
     env["st"]["screens_at"] = env["now"]
     env["gh"](f"repos/{env['repo']}/actions/workflows/{SCREENS_WORKFLOW}/dispatches", "POST", {"ref": "main"}); return True, "dispatched the every-screen walk"
 
@@ -370,6 +380,8 @@ def daily_line(ms, st, now, d):
     try:      # #2654: the owner workers' daily and weekly usage (owner_task.py keeps the line), numbers only
         import owner_task; ul = owner_task._load(owner_task.RUNS).get("usage_line")
         if ul: parts.append(ul)
+    except Exception: pass
+    try: parts.append(__import__("d1_meter_tick").health_line(now))      # #6442 rows read and written, percent of the daily limit
     except Exception: pass
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))

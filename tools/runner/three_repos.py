@@ -31,6 +31,7 @@ def read_issue(n, cache=None, gh=None):
         if any(i.get("number") == n for i in cache.get("closed", [])): return {"number": n, "state": "CLOSED", "labels": []}
         for i in cache.get("open", []):
             if i.get("number") == n: return {"number": n, "state": "OPEN", "labels": [l["name"] for l in i.get("labels") or []]}
+        if cache.get("open_complete"): return {"number": n, "state": "CLOSED", "labels": []}      # #5284: not among ALL open issues = closed (the cache keeps only 300 closed; each older one cost a GitHub read)
     if gh is None:
         import startup; gh = startup._gh
     rc, out = gh("issue", "view", str(n), "--json", "number,state,labels")

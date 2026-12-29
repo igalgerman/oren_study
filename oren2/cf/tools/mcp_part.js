@@ -23,34 +23,43 @@ async function mcpAuth(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get
  if(!m||typeof t!=='string'||t.length<20)return null;const a=await sha(m[1]);return a===(await sha(t))?a:null;}
 async function mcpTz(env){try{const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();return r?+r.tz||0:0;}catch(e){return 0;}}
 const mcpDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+/* #6121 a day the log cannot know (not come yet, or past the EVKEEP kept days) is an error, never an empty day */
+const mcpDayErr=(day,now,tz)=>!mcpDay(day)?'day must be YYYY-MM-DD':day>evDay(now,tz)?'day is in the future':day<evDay(now-EVKEEP*864e5,tz)?'day is too old: the play log is kept for '+EVKEEP+' days':'';
 /* #2619 the TEST profile: header x-test-profile: test sends every call to ONE separate save (MCP_TEST_FAM); it never reads or writes the family save and never reads the play log */
-async function mcpSave(env,fid=MCP_FAM){let o=null;try{o=JSON.parse(await famRead(env,await famEnforced(env),fid));}catch(e){}return o&&typeof o==='object'&&o.v===4?o:null;}
+/* s = the save (null: none yet), cur = its stored text and enf = the switch, both for famSwap (#6120) */
+async function mcpLoad(env,fid=MCP_FAM){const enf=await famEnforced(env),cur=await famRead(env,enf,fid);let o=null;try{o=JSON.parse(cur);}catch(e){}return {s:o&&typeof o==='object'&&o.v===4?o:null,cur,enf};}
 async function mcpLogRows(env,n){await evInit(env);return ((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog ORDER BY id DESC LIMIT ?').bind(n).all()).results)||[];}
 async function mcpRead(name,a,env,fid=MCP_FAM){const now=Date.now();
  if(fid!==MCP_FAM&&(name==='get_day_summary'||name==='get_play_log'))return mcpT('not available on the test profile',1);
  if(!env.DB&&name!=='get_progress')return mcpT('no database',1);
- if(name==='get_day_summary'){await evInit(env);const tz=await mcpTz(env),day=a.day==null?evDay(now,tz):a.day;if(!mcpDay(day))return mcpT('day must be YYYY-MM-DD',1);
-  const days=Math.max(1,Math.min(30,Math.ceil((now-Date.parse(day+'T00:00:00Z'))/864e5)+1));
-  const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
+ if(name==='get_day_summary'){await evInit(env);const tz=await mcpTz(env),day=a.day==null?evDay(now,tz):a.day;const bad=mcpDayErr(day,now,tz);if(bad)return mcpT(bad,1);
+  const days=Math.ceil((now-Date.parse(day+'T00:00:00Z'))/864e5)+2,rows=await evDayRows(env,'sid,at,tz,ev',day);
   const D=(evSummary(rows,days,now)||[]).find(x=>x.day===day)||{day,min:0,sessions:0,questions:0,right:0,wrong:0,missions:{}};return mcpT(D);}
- if(name==='get_play_log'){const lim=Math.max(1,Math.min(200,Math.round(+a.limit||50)));if(a.day!=null&&!mcpDay(a.day))return mcpT('day must be YYYY-MM-DD',1);
+ if(name==='get_play_log'){const lim=Math.max(1,Math.min(200,Math.round(+a.limit||50)));
+  if(a.day!=null){await evInit(env);const bad=mcpDayErr(a.day,now,await mcpTz(env));if(bad)return mcpT(bad,1);const E=[];
+   for(const r of await evDayRows(env,'sid,at,tz,ev',a.day)){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L){const t=+e.t||r.at;if(evDay(t,+r.tz||0)===a.day)E.push(Object.assign({},e,{t,sid:e.osid||r.sid}));}}
+   return mcpT({events:E.reverse().sort((x,y)=>y.t-x.t).slice(0,lim)});}
   const rows=await mcpLogRows(env,60),out=[];
   for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
-   for(let j=L.length-1;j>=0&&out.length<lim;j--){const t=+L[j].t||r.at;if(a.day&&evDay(t,+r.tz||0)!==a.day)continue;out.push(Object.assign({},L[j],{t,sid:L[j].osid||r.sid}));}
+   for(let j=L.length-1;j>=0&&out.length<lim;j--){const t=+L[j].t||r.at;out.push(Object.assign({},L[j],{t,sid:L[j].osid||r.sid}));}
    if(out.length>=lim)break;}return mcpT({events:out});}
- if(name==='get_progress'){const s=await mcpSave(env,fid);if(!s)return mcpT('no save yet',1);const days=Object.keys(s.time||{}).sort().slice(-14),min={};days.forEach(d=>{min[d]=Math.round((+s.time[d]||0)/60);});
+ if(name==='get_progress'){const {s}=await mcpLoad(env,fid);if(!s)return mcpT('no save yet',1);const days=Object.keys(s.time||{}).sort().slice(-14),min={};days.forEach(d=>{min[d]=Math.round((+s.time[d]||0)/60);});
   const k=(s.lrn&&s.lrn.k)||{},lv={};Object.keys(k).slice(0,200).forEach(x=>{if(k[x]&&typeof k[x]==='object')lv[x]=k[x].l||1;});
   const st={};Object.keys(s.s||{}).slice(0,400).forEach(x=>{if(typeof s.s[x]==='number')st[x]=s.s[x];});
   return mcpT({gems:+s.gems||0,stars:st,minutes:min,levels:lv});}
  return null;}
-/* writes: read the family save, change ONE field of set, bump setT (the devices take newer settings), log it, write it back */
+/* writes: read the family save, change ONE field of set, bump setT (the devices take newer settings), log it, write it back.
+   #6120 written only if the save is still the one that was read (famSwap); else the change is made again on the newer save, at most MCP_TRIES times */
 /* #2619/#2806 receipt 'sent' (the device later adds seen, applied; core.html paRcpt) + the exact prior value an undo puts back (set.mcpUndo, never in the receipt) */
 function mcpRcpt(set,name,now,extra,prior){const rid=now.toString(36)+Math.random().toString(36).slice(2,6),rc=set.rcpt=(set.rcpt&&typeof set.rcpt==='object')?set.rcpt:{};
  rc[rid]=Object.assign({id:rid,a:name,s:'sent',t:now},extra||{});Object.keys(rc).sort((x,y)=>rc[x].t-rc[y].t).slice(0,-20).forEach(k=>delete rc[k]);
  if(prior!==undefined){const u=set.mcpUndo=(set.mcpUndo&&typeof set.mcpUndo==='object')?set.mcpUndo:{};u[rid]={v:prior};Object.keys(u).sort((x,y)=>(rc[x]?rc[x].t:0)-(rc[y]?rc[y].t:0)).slice(0,-20).forEach(k=>delete u[k]);}return rid;}
 const mcpPc=(set,c)=>{const day=c.d;set.pc=[...(Array.isArray(set.pc)?set.pc:[]).filter(x=>x&&x.d===day),c].slice(-40);};
+const MCP_TRIES=5;
 async function mcpWrite(name,a,env,tokH,fid=MCP_FAM){if(!mcpHit('w'+tokH,+env.MCP_WRITES||60))return mcpT('write limit reached (per hour); try later',1);
- const s=await mcpSave(env,fid);if(!s)return mcpT('no save yet',1);const now=Date.now(),set=s.set=(s.set&&typeof s.set==='object')?s.set:{};let note='',rcptId=null;
+ for(let i=0;i<MCP_TRIES;i++){const r=await mcpEdit(name,a,env,fid);if(r!==false)return r;}return mcpT('not sent: the save kept changing; try again',1);}
+/* one try: the tool's answer, or false = the save changed meanwhile and nothing was written */
+async function mcpEdit(name,a,env,fid){const {s,cur,enf}=await mcpLoad(env,fid);if(!s)return mcpT('no save yet',1);const now=Date.now(),set=s.set=(s.set&&typeof s.set==='object')?s.set:{};let note='',rcptId=null;
  if(name==='send_message'){const x=typeof a.text==='string'?a.text.trim():'';if(!x||x.length>MCP_MAXMSG)return mcpT('text must be 1-'+MCP_MAXMSG+' characters',1);
   if(fid===MCP_TEST_FAM&&a.confirm!=='yes')return mcpT({state:'needs_yes',shown:x});/* #2806 nothing is written until the owner said yes to this exact text */
   set.rem={k:'msg',x,at:now,t:now,to:'kid',by:'ai'};note=x;if(fid===MCP_TEST_FAM)rcptId=mcpRcpt(set,name,now,{r:now});}
@@ -92,7 +101,7 @@ async function mcpWrite(name,a,env,tokH,fid=MCP_FAM){if(!mcpHit('w'+tokH,+env.MC
   const rid=now.toString(36)+Math.random().toString(36).slice(2,6),rc=set.rcpt=(set.rcpt&&typeof set.rcpt==='object')?set.rcpt:{};rc[rid]={id:rid,a:name,s:'sent',t:now};Object.keys(rc).sort((x,y)=>rc[x].t-rc[y].t).slice(0,-20).forEach(k=>delete rc[k]);rcptId=rid;}
  else return null;
  set.mcpLog=[...(Array.isArray(set.mcpLog)?set.mcpLog:[]),{t:now,tool:name,x:note.slice(0,120)}].slice(-30);
- s.setT=Math.max(now,(+s.setT||0)+1);await famWrite(env,JSON.stringify(s),await famEnforced(env),fid);return mcpT(rcptId?{ok:true,id:rcptId,state:'sent'}:{ok:true});}
+ s.setT=Math.max(now,(+s.setT||0)+1);if(!(await famSwap(env,cur,JSON.stringify(s),enf,fid)))return false;return mcpT(rcptId?{ok:true,id:rcptId,state:'sent'}:{ok:true});}
 async function mcp(req,env){const tokH=await mcpAuth(req,env);
  if(!tokH)return new Response('{"error":"unauthorized"}',{status:401,headers:Object.assign({'www-authenticate':'Bearer'},JH)});
  if(req.method!=='POST')return J({error:'method'},405);

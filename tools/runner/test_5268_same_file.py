@@ -1,6 +1,6 @@
 """#5268: a shared file or title word adds no `Blocked by` line at filing; two issues that name the same file still never run at the same time.
 Run: python3 tools/runner/test_5268_same_file.py"""
-import os, sys, json, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, sys, json, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_VALUE_GATE"] = "off"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.dirname(HERE))
 import runner as R, file as F, lanes
 R.log_line = lambda m: None; R.FACTORY_MAX = 100
@@ -33,6 +33,27 @@ lanes.queued = lambda runs: [{"number": 1}]                                     
 assert picks([a, b, c]) == [1, 3] or picks([a, b, c]) == [3], picks([a, b, c])
 assert 2 not in picks([a, b, c])
 lanes.queued = lambda runs: []
+
+# --- #5343: every file type the filing rule saw, an extra-provider run counts as running, a due fix is not held
+for f in ("tools/x.ps1", "oren2/a.svg", "docs/a.txt"):
+    assert picks([mk(1, f), mk(2, f)]) == [1], (f, picks([mk(1, f), mk(2, f)]))
+import provider_run
+provider_run.begin_extra(1)
+extra = mk(1, "tools/x.py", "hand")
+assert picks([extra, b, c]) == [3], ("an extra-provider run holds its files", picks([extra, b, c]))
+real_gh = R.gh
+def hand_gh(*args):
+    if args[:2] == ("issue", "list"): return 0, json.dumps([{"number": 1, "body": a["body"]}] if "hand" in args else [])
+    if args[:2] == ("issue", "view"): return 0, json.dumps({"body": b["body"]})
+    return 0, "[]"
+R.gh = hand_gh
+assert "#1" in R.overlap_probe(2), "the start guard sees it too"
+provider_run.end_extra(1)
+assert R.overlap_probe(2) == "", "a `hand` issue with no extra run is no run"
+assert picks([extra, b, c]) == [2, 3], picks([extra, b, c])
+R.gh = real_gh
+def due_picks(due): return [x["number"] for x, _ in R.pass_choice([mk(1, "tools/x.py", "in-progress"), b], 0, 3, {"lanes": 3, "stop": False, "pace_far": False}, 0, lambda n: False, off=lambda n: False, due=due)]
+assert due_picks(None) == [] and due_picks(lambda n: n == 2) == [2], (due_picks(None), due_picks(lambda n: n == 2))
 
 # --- the one guard every start passes (process): a fresh start waits, a resume does not
 RUNNING = [{"number": 1, "body": a["body"]}]

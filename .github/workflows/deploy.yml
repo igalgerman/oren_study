@@ -1,5 +1,5 @@
 # Deploy + voice pregen in GitHub Actions (#192): 0 work on the PC.
-# Runs after the "tests" workflow succeeded on a push to main (only the newest commit deploys), and every 15 min for the newest green main.
+# Runs after the "tests" workflow succeeded on a push to main, and every 15 min; both deploy the newest green commit on main.
 # Needs the repo secret CLOUDFLARE_API_TOKEN (the owner adds it once: Settings > Secrets and variables > Actions).
 name: deploy
 on:
@@ -9,21 +9,22 @@ on:
     branches: [main]
   schedule:
     - cron: '*/15 * * * *'    # deploys the newest green main if it never went live (a cancelled or skipped run, #192)
+    - cron: '41 2 * * *'      # #5789: the daily voice-move run (its `if` names this cron), just after the free row writes reset at 00:00 UTC
   workflow_dispatch:          # manual run (e.g. right after the secret was added): deploys the newest main
 permissions:
   contents: read
   actions: read               # plan: Actions caches (deploy-attempt-<sha>) and the newest green tests run
 jobs:
   plan:
-    # which sha deploys ("" = nothing to do): the green commit if it is still the newest main; every 15 min the newest green main
-    # if its deploy was never tried (cancelled/skipped runs never leave merged work off the site); manual: the newest main
+    # which sha deploys ("" = nothing to do): the newest green commit, also while a newer one still tests (#6376), if its deploy
+    # was never tried and it is not older than the last tried one; manual: the newest main
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
         with:
           sparse-checkout: oren2/ci
       - id: switch        # #815: one switch per repo (Actions variable DEPLOY_ENABLED); not 1 = green no-op, sha stays empty
@@ -36,7 +37,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           export MAIN_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
           export GREEN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
@@ -60,11 +60,12 @@ jobs:
       statuses: write             # #815: the result as commit statuses (deploy, deploy-tour); the watchdog writes the issues
     outputs:
       deployed: ${{ steps.report.outputs.ok }}
+      smoke: ${{ steps.smoke.outputs.smoke }}      # #6052 true only when the live smoke check passed
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
-      - name: Guard (is the planned sha still the newest? an older one never overwrites a newer one)
+      - name: Guard (still the newest green commit and not tried? an older one never overwrites a newer one)
         id: guard
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,16 +78,20 @@ jobs:
       - name: Mark this sha as tried (the 15-min check never deploys it again)
         if: steps.guard.outputs.current == 'true'
         run: mkdir -p ~/.deploy-attempt && echo "${{ needs.plan.outputs.sha }}" > ~/.deploy-attempt/sha
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.guard.outputs.current == 'true'
         continue-on-error: true   # a second run for the same sha: the key exists already
         with:
           path: ~/.deploy-attempt
           key: deploy-attempt-${{ needs.plan.outputs.sha }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: steps.guard.outputs.current == 'true'
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx); the tour below uses it too
+        if: steps.guard.outputs.current == 'true'
+        with:
+          node-version: 22
       - name: Kid-name gate (#791; real build from the KID_NAME secret, its sentence list = the recorded one; no secret = stop before upload)
         if: steps.guard.outputs.current == 'true'
         env:
@@ -108,6 +113,7 @@ jobs:
         id: report
         run: python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log"
       - name: Live smoke check, deployment URL + production (page, save round trip then deleted, D1 bound, /api/tts/status; #150)
+        id: smoke
         # a failure fails this job: the GitHub deployment is failed (dashboard deploy event ok=false) and the `deploy` status = failure (the watchdog opens `Deploy failed`, #815)
         if: steps.guard.outputs.current == 'true'
         env:                                       # #4122: a failed smoke redeploys ONCE (same build step as above), then smokes again
@@ -119,20 +125,22 @@ jobs:
         run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
+      - name: Cloudflare quota stop (#6247, no tour and no screen walk until the reset)
+        id: quota
+        if: steps.guard.outputs.current == 'true'
+        env:
+          STOP_UNTIL: ${{ vars.CF_TESTS_STOP_UNTIL }}
+        run: if [ "$(date +%s)" -lt "${STOP_UNTIL:-0}" ]; then echo paused=true >> "$GITHUB_OUTPUT"; fi
       - name: Previous tour result
         if: steps.guard.outputs.current == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.tour
           key: tour-last-${{ github.run_id }}
           restore-keys: tour-last-
-      - uses: actions/setup-node@v4
-        if: steps.guard.outputs.current == 'true'
-        with:
-          node-version: 22
       - name: Regression tour on production
         id: tour
-        if: steps.guard.outputs.current == 'true'
+        if: steps.guard.outputs.current == 'true' && steps.quota.outputs.paused != 'true'
         timeout-minutes: 20
         run: |
           echo "prev=$(cat ~/.tour/last 2>/dev/null)" >> "$GITHUB_OUTPUT"
@@ -141,7 +149,7 @@ jobs:
           cat "$RUNNER_TEMP/tour.log"
           python3 oren2/ci/deploy_ci.py tour "$RUNNER_TEMP/tour.log"
           mkdir -p ~/.tour; if grep -q '^TOUR: PASS' "$RUNNER_TEMP/tour.log"; then echo pass > ~/.tour/last; else echo fail > ~/.tour/last; fi
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.guard.outputs.current == 'true'
         continue-on-error: true
         with:
@@ -151,7 +159,7 @@ jobs:
       # status `game-screens` (`PASS` or `FAIL id,id`) on the deployed sha, which the game-health engine reads (tools/game_health.py S5 / C3).
       - name: Every screen on production
         id: screens
-        if: steps.guard.outputs.current == 'true'
+        if: steps.guard.outputs.current == 'true' && steps.quota.outputs.paused != 'true'
         timeout-minutes: 10
         continue-on-error: true   # a slow or stuck walk never turns `deploy` red (no false 'Deploy failed' P0)
         run: |
@@ -183,6 +191,32 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 oren2/ci/deploy_ci.py status
 
+  voice-move:
+    # #5789: after a deploy and once a day, the old voice clips move from the game database to their own two (POST /api/tts/move: copy, read back, then remove), a few a call,
+    # until done or the worker's daily limit or 38 minutes (the rest on the next run). No secret to set (#5772: the job makes a short-lived key); once all are moved it is one empty call.
+    needs: [plan, deploy]
+    if: ${{ !cancelled() && ((needs.deploy.outputs.deployed == 'true' && needs.deploy.outputs.smoke == 'true') || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' && needs.deploy.outputs.deployed != 'true')) }}   # !cancelled(): the daily run mostly has no deploy, a skipped `deploy` must not skip this; #6052 a deploy that failed its smoke check moves nothing
+    runs-on: ubuntu-latest
+    timeout-minutes: 45      # more than MOVE_S in deploy_ci.py: the move stops itself first and prints its result
+    concurrency:
+      group: voice-move
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
+        with:
+          ref: ${{ needs.plan.outputs.sha }}   # empty on the daily run = main
+          sparse-checkout: |
+            oren2/ci
+            oren2/cf/tools
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: hashFiles('oren2/cf/tools/voicekey.js') != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
+      - name: Move the voice clips
+        if: hashFiles('oren2/ci/deploy_ci.py') != ''
+        run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
+
   preview-main:
     # #815 (#796 part B): every green main also goes to a separate PREVIEW Pages project (repo variable PREVIEW_PROJECT: own name and
     # address, own database `<project>-db`, never the production project or the saves) and is compared with the live site.
@@ -197,12 +231,15 @@ jobs:
       group: preview-main
       cancel-in-progress: true    # only the newest main matters
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx)
+        with:
+          node-version: 22
       - name: Deploy the preview of main
         id: pv
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''   # #1378: no game tree = no preview, the steps below follow pv.outputs.ran
@@ -257,13 +294,13 @@ jobs:
       group: pregen-main
       cancel-in-progress: true    # #2430: a newer deploy's pregen cancels the running one (resumable: state is saved on cancel and restored); never waits, never blocks a deploy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Install playwright
@@ -275,41 +312,29 @@ jobs:
           KID_NAME_REQUIRED: '1'
         run: python3 build_talents.py
       - name: Restore pregen state (done texts + today's count)
-        uses: actions/cache/restore@v4
+        id: pgstate
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}
           restore-keys: pregen-state-
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Voice pregen
         env:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: pregen's own sentences with the name; it refuses a dummy build
         run: node oren2/cf/tools/pregen.js
-      - name: Restore voice check state (#405)
-        uses: actions/cache/restore@v4
+      # #5350: saved right here, so a cancel in a later step keeps what this run recorded; never over a state that was not restored
+      - name: Save pregen state
+        if: always() && steps.pgstate.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ~/.cache/oren-voicecheck
-          key: voicecheck-state-${{ github.run_id }}
-          restore-keys: voicecheck-state-
-      - name: Voice check (#405)
-        # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
-        # (Gemini via the site, no Gemini key here) and ends with the findings list in the job summary; never fails the job
-        # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 50
-        env:
-          MAX_MIN: 40
-          WRITES: 150   # KV writes/day: the free tier is shared with pregen, queue and family saves (default 250 was too many)
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # #3967: changed audio = it adds 1 to the audio version in the site's database; header only, never printed
-        run: node oren2/cf/tools/voicecheck.js
-      - name: Save voice check state
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/oren-voicecheck
-          key: voicecheck-state-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ~/.cache/oren-pregen
+          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Voice missing report
-        # #400: read-only; count + first 20 kid sentences with no recording yet (log + job summary). A count is not a failure.
+        # #400: read-only; count + short ids of the first 20 kid sentences with no recording yet (log + job summary; #5770 never text). A count is not a failure.
         if: always()
         id: voicemiss
         run: node oren2/cf/tools/voicemissing.js
@@ -319,9 +344,70 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TEXT: ${{ steps.voicemiss.outputs.text }}
         run: gh api "repos/${{ github.repository }}/statuses/${{ needs.plan.outputs.sha }}" -f state=success -f context=voice-missing -f description="$TEXT" >/dev/null || echo "could not post the voice-missing status"
-      - name: Save pregen state
-        if: always()
-        uses: actions/cache/save@v4
+      - name: Save the daily voice line   # voicemissing adds daily.json to the pregen folder after the state was saved above
+        if: always() && steps.pgstate.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/oren-pregen
-          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}-end
+
+  voicecheck:
+    # #5415: the pronunciation sweep has its own job and queue: a newer deploy cancels a running pregen, never this one (a cancelled job gets
+    # only a short time for its remaining steps, so inside pregen the sweep was never run). It also runs when this run's pregen was cancelled.
+    # game-tree-ok (#1378): runs only after a real deploy, and a deploy only happens where the game tree is
+    needs: [plan, deploy, pregen]
+    if: ${{ always() && needs.deploy.outputs.deployed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: voicecheck-main
+      cancel-in-progress: false   # the running sweep finishes; GitHub keeps only the newest pending one
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Restore pregen state (the sentence list the check reads; never saved here)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/oren-pregen
+          key: pregen-state-${{ github.run_id }}
+          restore-keys: pregen-state-
+      - name: Restore voice check state (#405)
+        id: vcstate
+        # #5415: never skipped: a check with an empty cache skips the sweep and would save that state
+        if: always()
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/oren-voicecheck
+          key: voicecheck-state-${{ github.run_id }}
+          restore-keys: voicecheck-state-
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
+        continue-on-error: true        # the check never fails the job; without a key it stops by itself with one line
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
+      - name: Voice check (#405)
+        # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
+        # (Gemini via the site, no Gemini key here); job summary = counts + short ids (#5770), full findings on the review page; never fails the job
+        # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 50
+        env:
+          MAX_MIN: 40
+          WRITES: 150   # KV writes/day: the free tier is shared with pregen, queue and family saves (default 250 was too many)
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # #3967: changed audio = it adds 1 to the audio version in the site's database; header only, never printed
+        run: node oren2/cf/tools/voicecheck.js
+      - name: Save voice check state
+        if: always() && steps.vcstate.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/oren-voicecheck
+          key: voicecheck-state-${{ github.run_id }}-${{ github.run_attempt }}

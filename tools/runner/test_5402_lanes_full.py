@@ -23,15 +23,14 @@ R.refuse_logged = lambda n: False
 R.governor_pass = lambda *a, **k: dict(GV)
 R.resume_lookup = lambda n: None
 R.gh = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in TASKS])) if a[:2] == ("issue", "list") else (0, "{}")
-REAL = R.drop_over, R.open_pr_resumes, R.hold_fresh
 
 def one_pass(closed=(), pr_no_step=(), fresh=()):
     started, asked = [], []
     R.start_chosen = lambda chosen, wmap, **k: (started.extend(c["number"] for c in chosen) or [(c["number"], "started") for c in chosen])
     def drop(chosen, state=None): asked.extend(c["number"] for c in chosen); return [c for c in chosen if c["number"] not in closed]
     R.drop_over = drop
-    R.open_pr_resumes = lambda chosen, lookup, gate=None: [c for c in chosen if c["number"] not in pr_no_step]
-    R.hold_fresh = lambda chosen, *a, **k: [c for c in chosen if c["number"] not in fresh]
+    R.pr_waits = lambda n, *a, **k: n in pr_no_step
+    R.refuse_logged = lambda n: n in fresh
     assert R.run_pass() == 0
     assert len(asked) == len(set(asked)), f"an issue was checked twice: {asked}"
     return sorted(started)
@@ -43,19 +42,19 @@ assert one_pass(fresh={703}) == [701, 702, 704], "a pick with fresh work: the ne
 assert one_pass(closed={701, 704}, fresh={702}) == [703, 705], "a refused replacement is replaced too, until none is left"
 assert one_pass(closed={701, 702, 703, 704, 705}) == [], "all refused: nothing starts and the pass ends"
 
-# (a) issues auto-resumed AFTER the first picks sorts before them: the refill sees the kept picks as running, so it never starts more runs than lanes
+# (a) #5527: auto-resume (housekeeping) runs after the lanes are filled: it never adds runs to this pass
 FIRST = list(TASKS)
 TASKS = [{**it(n), "labels": ["blocked", "pack", "P1"]} for n in (699, 700)] + FIRST
 R.resume_lookup = lambda n: {"pr": 1, "lane": n} if n in (699, 700) else None
 R.resume_of = lambda info: ("review", "")
 got = one_pass(closed={701})
-assert got == [699, 702, 703], f"3 lanes, two auto-resumed: {got}"
+assert got == [702, 703, 704], f"3 lanes; auto-resume runs after the lanes are filled: {got}"
 R.resume_lookup = lambda n: None
 # (b) 702 waits behind 701 (same file), 703 shares another file with 702: with 701 closed, 702 must not start beside the kept 703
 def naming(n, *files): return {**it(n), "body": it(n)["body"] + "".join(f"Edit `{f}`.\n" for f in files)}
 TASKS = [naming(701, "tools/a.py"), naming(702, "tools/a.py", "tools/b.py"), naming(703, "tools/b.py"), it(704), it(705)]
 got = one_pass(closed={701})
-assert got == [703, 704, 705], f"two runs on one file: {got}"
+assert got == [702, 704, 705], f"two runs on one file (702 is checked first now, so 703 waits): {got}"
 TASKS = FIRST
 # (c) 702 is a kept pick that resumes at review and whose earlier worker reported RESULT: DONE (lane_count.finished): it starts now, so it holds its lane in the refill
 (R.RUNS / "702").mkdir(parents=True, exist_ok=True); (R.RUNS / "702" / "worker1.out").write_text("RESULT: DONE https://github.com/x/y/pull/1\n", encoding="utf-8")

@@ -373,7 +373,7 @@ CM.tick(now=1000, answers=False)
 posts = [c for c in net.calls if c[0] == "POST"]
 q = next(c for c in posts if c[1] == "/api/console/question")
 assert q[2] == "pk" and q[3]["key"] == Q1["key"] and q[3]["repo"] == R.REPO and q[3]["issue"] == 5 and q[3]["gates"] == [5]
-assert q[3]["options"] == ["כן (מומלץ)", "לא"] and q[3]["recommended"] == "כן" and q[3]["text_he"] and q[3]["asked_at"] > 0, q
+assert q[3]["options"] == ["כן (מומלץ)", "לא"] and q[3]["recommended"] == "כן (מומלץ)" and q[3]["text_he"] and q[3]["asked_at"] > 0, q
 assert [c for c in posts if c[1] == "/api/console/notice"][0][3]["text_he"].startswith("PR #7"), posts
 # shadow: no pull; unchanged within 10 min: no push; notice never twice
 net.calls.clear(); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "כן", "via": "console"}]
@@ -423,6 +423,20 @@ QW.is_inspector = QW.is_inspector_real; chain[0] = [10]; QW._chain = lambda: cha
 OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 QW._gh = g3; OQ.GH = g3; QW._hc, QW._run = h7.hc, h7.run
 
+# #5701: a free-text answer to a gate card goes to the orchestrator as an unclear answer and opens nothing; a yes, a no and a card option are clear
+_told = lambda: [x[1] for x in h7.sent if "OWNER ANSWERED" in x[1]]
+_rec = lambda i: [{"body": b, "author": {"login": "oren-study-bot"}} for b in BODY(i)]
+_state57 = lambda key: OQ.merge_state(62, _rec(62), [{"body": OQ.body(key, "#61", "q", gates=[62]), "author": {"login": "igalgerman"}}])
+for _say, _unclear, _want, _text in (("עזוב את זה", True, "closed", None), ("what about later", True, "closed", None), ("do not merge", True, "closed", None), ("כן", False, "open", None), ("לא", False, "closed", None),
+                                     ("כחול", False, "open", "איזה צבע? 1) אדום 2) כחול"), ("ירוק", True, "closed", "איזה צבע? 1) אדום 2) כחול")):
+    for _how in ("console", "chat"):
+        key, t0 = scenario(_text) if _text else scenario()
+        QW.answer(key, _say, via="console") if _how == "console" else ca(key, _say, "his words")
+        assert len(_told()) == 1 and ("UNCLEAR ANSWER" in _told()[0]) == _unclear and _say in _told()[0], (_how, _say, _told())
+        assert not _unclear or "#62" in _told()[0] and "Unpark" not in _told()[0], _told()
+        assert _state57(key) == _want, (_how, _say, BODY(62))
+key, t0 = scenario(__import__("merge_ok").question(7, "a" * 40, "t", "PASS", "o/r")); QW.answer(key, "do not merge", via="console")
+assert "UNCLEAR ANSWER" in _told()[0] and f"chat-answer {key}" in _told()[0] and "--gates" not in _told()[0], ("a merge card: his clear yes goes on the same card", _told())
 # a) an answer tapped on the chat card: one App record per issue (via chat-card), the gate opens; no message of any kind (#896)
 key, t0 = scenario(); pushes.clear()
 done = QW.answer(key, "כן", via="chat-card")

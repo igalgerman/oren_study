@@ -58,7 +58,7 @@ for mod, unit, script, when in ((RC, "factory-recover", "recover.py", ("OnStartu
     assert "\r" not in svc + tim
     assert key(svc, "ExecStart") == [f'"{sys.executable}" "{HERE / script}"'], svc
     assert key(svc, "Type") == ["oneshot"] and key(svc, "KillMode") == ["process"], "what the job started must outlive it"
-    assert key(svc, "Environment") == ['"PATH=/home/u/50%%/bin:/usr/bin"'], "the user's own PATH (claude, gh), % escaped"
+    assert key(svc, "Environment") == ['"PATH=/home/u/50%%/bin:/usr/bin"', '"TZ=Asia/Jerusalem"'], "the user's own PATH (claude, gh), % escaped; Israel time (#5688)"
     assert key(tim, when[0]) == [when[1]] and key(tim, "WantedBy") == ["timers.target"], tim
     f = Fake(); assert mod.install(f, os_name="posix", unit_dir=d, env=ENV) == 0      # again, now switched on
     assert f.calls[0] == ["systemctl", "--user", "daemon-reload"] and any(c[:3] == ["systemctl", "--user", "enable"] and c[-1] == f"{unit}.timer" for c in f.calls), f.calls
@@ -125,8 +125,8 @@ def started(calls):
         if c[i] == "--label": space = c[i + 1]; i += 2
         out.append((c[c.index("--name") + 1], space, c[i:]))
     return out
-# the plan on Windows (test_recover.py: the same literal list): the 4 control roles in the main space, then the watchdog with no tab
-PLAN = [("orchestrator", "herdr.space=c1"), ("inbox", "herdr.space=c1"), ("inspector", "herdr.space=c1"), ("executor", "herdr.space=c1"), ("watchdog", "")]
+# the plan on every system: the 4 control roles, then the watchdog; only the inspector gets a tab (#5510 show_sessions), the rest run in the background
+PLAN = [("orchestrator", ""), ("inbox", ""), ("inspector", "herdr.space=c1"), ("executor", ""), ("watchdog", "")]
 if os.name != "nt":
     for args in ((), ("--open",)):
         calls, t = dry_run(True, *args); st = started(calls)

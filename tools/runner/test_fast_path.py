@@ -1,7 +1,12 @@
 """#2596 fast path: a fast-path / owner-now task starts while the day limit is used (all lanes busy, pace far ahead), an owner-now task goes
 ahead of the queue, a Dot-only text without the owner's verified words does not make an owner-now task, and a failed check reverts the live change.
 Run: python3 tools/runner/test_fast_path.py"""
+import io
+import json
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
 os.environ["OREN_TEST"] = "1"
 import fast_path as F
 import runner as R
@@ -20,9 +25,9 @@ q2 = busy + [iss(3, "in-progress", "fast-path"), iss(4, "fast-path")]
 assert R.select(q2, 3, 8, 0, 0, None, (), None, None, 0, 1) == []
 # a game / core task is out of scope: no fast slot
 assert R.select(busy + [iss(5, "fast-path", "core")], 3, 8, 0, 0, None, (), None, None, 0, 1) == []
-# owner-now goes ahead of the whole queue (also ahead of P0 / express)
+# owner-now is first of the owner orders (#5720: only a show stopper, P0, goes ahead of it)
 order = [i["number"] for i in sorted([iss(1, "P0"), iss(2, "express"), iss(3, "owner-now"), iss(4)], key=R.queue_key)]
-assert order[0] == 3, order
+assert order[:2] == [1, 3], order
 # the pace hold / governor stop do not hold a fast task back (fast_path.urgent), the week stop (99) still does
 assert F.urgent(["fast-path"]) and F.urgent(["owner-now"]) and not F.urgent(["pack"])
 
@@ -49,9 +54,33 @@ assert F.label_refused("owner-now", "", dot_ok, OWN) == ""
 assert F.label_refused("fast-path", "no reason here", None, OWN) != ""
 assert F.label_refused("fast-path", "intro\nReason: factory stalled", None, OWN) == ""
 
+# #6031: the label command only counts the issue body if its author is trusted.
+def label_from_body(login):
+    issue = {"author": {"login": login}, "body": "Reason: factory stalled", "comments": []}
+
+    def fake_gh(*args):
+        if args[:2] == ("issue", "view"):
+            fields = args[args.index("--json") + 1].split(",")
+            return 0, json.dumps({field: issue[field] for field in fields})
+        return 0, ""
+
+    output = io.StringIO()
+    with patch.object(R, "gh", side_effect=fake_gh) as gh, patch.object(F, "_owner_id", return_value=""), redirect_stdout(output):
+        code = F.main(["label", "1", "fast-path", "--kind", "sos"])
+    edits = [call.args for call in gh.call_args_list if call.args[:2] == ("issue", "edit")]
+    return code, output.getvalue(), edits
+
+code, output, edits = label_from_body("someone-else")
+assert code == 2 and "refused: no reason line" in output and not edits, (code, output, edits)
+code, output, edits = label_from_body(F.trust.OWNER)
+assert code == 0 and edits == [("issue", "edit", "1", "--add-label", "fast-path", "--add-label", "fast-sos")], (code, output, edits)
+
 # --- scope: runner and tooling files only, never the game
 assert F.scope_ok(["tools/runner/runner.py", "docs/agents/flow-runner.md"]) == ""
 assert "game" in F.scope_ok(["tools/runner/x.py", "oren2/core.html"])
+assert "out of scope" in F.scope_ok(["tools/../.claude/settings.json"]) and "out of scope" in F.scope_ok(["docs/agents/../../oren2/core.html"])   # #5924
+d = {"author": {"login": F.trust.OWNER}, "body": "no reason", "comments": [{"author": {"login": "someone-else"}, "body": "Reason: x"}, {"author": {"login": F.trust.OWNER}, "body": "hello"}]}
+assert F.trusted_texts(d) == ["no reason", "hello"]
 assert F.scope_ok([]) != ""
 assert "out of scope" in F.scope_ok([".claude/settings.json"]) and "out of scope" in F.scope_ok([".claude/hooks/guard.py"])   # settings and permissions are a hard stop
 

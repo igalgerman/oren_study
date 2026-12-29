@@ -1,5 +1,5 @@
 """#3311 usage and capacity warnings go to the GOVERNOR, never to the owner or the inspector chat.
-Kinds: OVERUSE, UNDERUSE, STOPPED (zero lanes / nothing runs), IDLE, BEHIND, PACE, PROJECTION (too many or too few runs for the week budget).
+Kinds: LANES-SHORT (#5529), OVERUSE, UNDERUSE, STOPPED (zero lanes / nothing runs), IDLE, BEHIND, PACE, PROJECTION (too many or too few runs for the week budget).
 route(found, st, now, wake, alarm): a kind is first seen -> wake(kind, text) (usage_alarms.json `active` + the gov_agent hook `usage_alarm` start the governor's
 short Opus run, which acts by written rules: lanes, order, holding expensive planning until after the weekly reset; never a weaker model or lower effort, never below the floor of 1 lane);
 still true after RECHECK_H -> ONE alarm per hour to the orchestrator path (alerts.py rule GOV-UNFIXED-<kind>), never the owner. The owner sees one line (owner_line())
@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-KINDS = ("OVERUSE", "UNDERUSE", "STOPPED", "IDLE", "BEHIND", "PACE", "PROJECTION")
+KINDS = ("LANES-SHORT", "OVERUSE", "UNDERUSE", "STOPPED", "IDLE", "BEHIND", "PACE", "PROJECTION")
 RECHECK_H = 1.0
 FILE = "gov_route.json"
 

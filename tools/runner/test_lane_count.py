@@ -115,6 +115,7 @@ assert seen9 and seen9[-1] == ([91, 92, 93], [91, 93]), seen9
 import inspect, runner as _R; _R.FACTORY_MAX = 100   # #3766
 assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
 assert 'staged_call("fix"' in inspect.getsource(_R.process_locked), "the local fix agent must be staged"
+assert 'staged_call("fix", n, agent, f"issue-{n}-resolve' in inspect.getsource(_R.process_locked), "a local CI-fix or conflict round must be staged: its board row said 'no worker' (#5260)"
 sd = Path(tempfile.mkdtemp()); (sd / "70").mkdir(); (sd / "70" / "worker1.out").write_text("RESULT: STUCK x\n", encoding="utf-8")
 assert L.finished(sd, 70)                       # stale output alone: finished (so the run start must clear it, tested above)
 (sd / "70" / "worker1.out").unlink(); assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # new live run, output gone: counts
@@ -355,3 +356,14 @@ for name, gv, nr, w, pz, want_word in (("0 of 3", g3, 4, 0, "", "lanes free, not
 assert L.factor(g3, 4, True, "", "NO-START: #7 (saved 1 min ago)", 1) == "lanes free: 1 of 3 working: NO-START: #7 (saved 1 min ago)", "1 of 3 working keeps the pass blocker and never says 'nothing started'"
 assert JE.why_kind(L.factor(g3, 4, True, "", "", 1)) == "partly idle", "1 of 3 working is not 'no start'"
 print("ok #3373 lane line reason")
+
+# #4136: the sample's `owner` = the owner's own running work as the workers tile counts it: an open owner-worker issue needs no in-progress; blocked / waiting ones are not running
+rd4 = Path(tempfile.mkdtemp())
+(rd4 / "owner_task.json").write_text(json.dumps({"at": T, "workers": [{"issue": 96, "state": "waiting-owner"}, {"issue": 97, "state": "waiting"}, {"issue": 98, "state": "gone"}]}), encoding="utf-8")
+own = [iss(90, "owner-worker"), iss(91, "owner-worker", "blocked"), iss(92, "owner-worker", "ready-for-human"), iss(93, "owner-worker", "in-progress"),
+       iss(94, "owner-now"), iss(95, "manual", "in-progress"), iss(96, "owner-worker"), iss(97, "owner-worker"), iss(98, "owner-worker", "in-progress")]
+assert L.owner_running(own, rd4, T, []) == [90, 93, 95], L.owner_running(own, rd4, T, [])
+assert L.owner_running(own, rd4, T, [93]) == [90, 95], "one already counted in `workers` is not counted twice"
+L.tick(T, [iss(90, "owner-worker")], rd4, lambda *a: None, lambda *a: None)
+assert [e["detail"]["owner"] for e in map(json.loads, (rd4 / "journal" / "events.jsonl").read_text(encoding="utf-8").splitlines()) if e["event"] == "sample"] == [1]
+print("ok #4136 owner count of the 24 h sample")

@@ -16,7 +16,7 @@ issues += [I(30, ["ready-for-agent", "P1", "pack"], title="Simplicity: p1"),    
            I(31, R + ["in-progress"], title="Simplicity: busy"),
            I(32, R, title="Simplicity: blocked", body="Blocked by: #31"),
            I(33, R, title="Simplicity: no accept", body="nothing"),
-           I(34, R, title="Batch: Simplicity (#1, #2, #3)"),
+           I(34, R, title="Batch: Simplicity (#91, #92, #93)"),
            I(35, R + ["spec"], title="Simplicity: spec")]
 plan = B.plan(issues)
 areas = {p["area"]: p for p in plan}
@@ -36,6 +36,14 @@ assert B.plan(base, open_pr={1, 2})[0]["members"] == [3, 4, 5]
 assert B.plan(base, open_pr={1, 2, 3}) == []
 assert B.plan(base + [I(9, R, title="Y: blocker", body="## Acceptance\nBlocked by: #1, #2")])[0]["members"] == [3, 4, 5]
 assert B.blocked_targets([I(1, R, body="Blocked by: #7 and #8\nx")]) == {7, 8}
+
+# ---- #5435: a task listed by ANY open Batch issue (title or list line) is never batched again, whatever the labels
+zz = [I(n, R, title=f"W: {n}") for n in range(1, 6)]
+for labels in (["blocked"], ["ready-for-agent", "P2"], ["in-progress"], ["needs-orchestrator"], []):
+    held = I(100, labels, title="Batch: W (#1)", body="- [ ] #2  b")
+    assert B.plan(zz + [dict(held, state="OPEN")])[0]["members"] == [3, 4, 5], labels
+    assert B.plan(zz + [held])[0]["members"] == [3, 4, 5], labels                     # no state field = open (main())
+assert B.plan(zz + [dict(I(100, [], title="Batch: W (#1)", body="- [ ] #2  b"), state="CLOSED")])[0]["members"] == [1, 2, 3, 4, 5]   # closed batch: free again
 
 # ---- #4917: group by area + sub labels, the stricter "small", the closed blocker, and auto() (the hourly watchdog step)
 F = ["ready-for-agent", "P2", "pack", "area:factory", "creator:agent"]

@@ -50,7 +50,9 @@ check("tree: every non-task is its own class", [n for n in (i["number"] for i in
 check("tree: a non-task is never a fault", not set(R["outside"]) & {i["number"] for i in NOT}, R["outside"])
 check("tree: the unmarked non-tasks are listed to be marked", TC.unmarked(gh["open"]) == [1, 2, 3, 4, 5, 6, 8, 9], TC.unmarked(gh["open"]))
 calls = []
-def fake(*a): calls.append(a); return 0, ""
+def fake(*a):
+    if a[1] != "-X": return 0, json.dumps(next(i for i in gh["open"] if i["number"] == int(a[1].rsplit("/", 1)[1])))      # #5446: the live read before a mark
+    calls.append(a); return 0, ""
 TC.mark(gh["open"], fake, "o/r", limit=3)
 check("tree: marking adds the one label, a few per pass", len(calls) == 3 and calls[0] == ("api", "-X", "POST", "repos/o/r/issues/1/labels", "-f", "labels[]=not-a-task"), calls)
 

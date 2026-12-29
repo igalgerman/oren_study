@@ -27,9 +27,13 @@ infos = {1: info(10),                                         # reviewed PASS, T
          6: info(60, step="fix"),                             # review FIX / tester FAIL: the fix path
          8: info(80)}                                         # no model recorded: still tested
 levels = {1: "T2", 2: "T1", 3: "T2", 4: "T2", 5: "T2", 6: "T2", 8: "T3"}
-started, fixes = [], []
+started, fixes, running = [], [], set()
 def run_fix(n, model, effort): fixes.append(n); T.note_round(env, n); return 0
-def run_test(n, pr, level): started.append((n, pr, level)); return 0
+def run_test(n, pr, level, head):
+    if (pr, head) in running: return A.HELD
+    started.append((n, pr, level))
+    running.add((pr, head))
+    return 0
 def tick(rt=run_test):
     return A.tick(env, run_fix, 2, infos.get, lambda i: i["step"], lambda n, t: None, run_test=rt, level_of=lambda i: levels[next(k for k, v in infos.items() if v is i)])
 out = tick()
@@ -42,7 +46,7 @@ tick()
 check(started[-1] == (1, 10, "T2") and len(started) == 3, f"a new head gets its own tester: {started}")
 # a start that failed is retried on the next pass (the head is not marked)
 infos[8] = info(80, sha="c" * 40); n0 = len(started)
-tick(lambda n, pr, level: 2); check(len(started) == n0, "a failed start is not recorded as a start")
+tick(lambda n, pr, level, head: 2); check(len(started) == n0, "a failed start is not recorded as a start")
 tick(); check(started[-1] == (8, 80, "T3"), "...and is tried again")
 # the old pass (no run_test) is unchanged
 started.clear(); A.tick(env, run_fix, 2, infos.get, lambda i: i["step"], lambda n, t: None); check(started == [], "no run_test: no tester start")

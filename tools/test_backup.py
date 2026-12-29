@@ -94,6 +94,7 @@ never += [put(P["runs"] / "codex/77-1201-101500/events.jsonl", CODEX), put(P["no
 put(P["runs"] / "journal/events.jsonl", '{"id": "1", "kind": "merge", "type": "pr.merged"}\n'); put(P["runs"] / "codex/sessions/77.json", '{"thread": "t"}')      # factory state with a like name
 never += [put(P["claude"] / f, TALK) for f in ("projects/c-work/0a1b.jsonl", "projects/c-work/0a1b/subagents/x.jsonl", "history.jsonl", "todos/a.json")]
 never += [put(P["claude"] / ".credentials.json", '{"t": 1}')]
+never += [put(P["runs"] / "gh_etag/0a1b.json", '{"etag": "x", "out": "[]"}')]      # #5758: a cache of GitHub answers, thousands of files
 # Claude names a memory folder after the checkout path, so it can carry the project's name; the files in it are still checked
 SLUGS = [f"C--work-{KID}-study-a", f"-home-user-{KID.lower()}-study", f"C--Users-{KID}-work-x"]
 memory = [f"claude/projects/{s}/memory/{f}" for s in SLUGS for f in ("MEMORY.md", "sub/lanes.md")]
@@ -113,6 +114,7 @@ assert set(memory) <= set(got) and "claude/projects/*/memory/said.md" in out and
 left = {n: next(f"{k}/{f.relative_to(v).as_posix()}" for k, v in P.items() if v in f.parents) for n, f in enumerate(never)}
 assert not set(left.values()) & set(got), f"packed but must never be: {sorted(set(left.values()) & set(got))}"
 assert sorted(got) == sorted(set(got) - {"private/private_names.txt"}) and not [k for k in got if "innocent" in k], sorted(got)
+assert "left out, a cache of GitHub answers" in out, out
 assert "roles/a.md" in out and "photo.png" in out and KID not in out and KID_HEB not in out and (os.name == "nt" or "notes/innocent\n" in out), "what is left out is said, never with the name: " + out
 direct = {"one": P["private"] / "playlog", "two": P["private"] / "playlog/2026-12-01.json", "three": P["claude"] / "projects/c-work/0a1b.jsonl", "fine": P["config"]}
 bad.settings(places=direct); bad.ok("make", bad.dir / "direct.backup"); assert list(packed(bad, bad.dir / "direct.backup")) == ["fine"]
@@ -127,7 +129,8 @@ bad.refused("make", bad.dir / "blind.backup", says="names list"); assert not (ba
 # 2b. only the listed entry and what is under it is checked for such names, not the machine's folders above it; an archive with no files is refused
 up = Machine("family/kid/pc"); up.ok("new-key", up.key); up.ok("make", up.dir / "a.backup"); got = packed(up, up.dir / "a.backup")
 assert {"runs/owner_q.json", "private/app.pem", "notes/10-owner-load.md", "config"} <= set(got), sorted(got)
-up.settings(places={"kid": put(up.dir / "kid/a.md", "x").parent}); up.refused("make", up.dir / "none.backup", says="nothing to pack"); assert not (up.dir / "none.backup").exists()
+up.settings(places={"kid": put(up.dir / "kid/a.md", "x").parent, "config": put(up.dir / "kid/playlog.toml", "x")})      # its own `config`: no real checkout is read
+up.refused("make", up.dir / "none.backup", says="nothing to pack"); assert not (up.dir / "none.backup").exists()
 
 # 2c. a text that speaks of the kid without the name is packed (only a person can tell) and is listed for a look, by `size` too
 up.settings(); about = {"runs/note.md": "The kid liked it", "notes/b.md": "we saw that my child is tired", "private/roles/c.json": json.dumps({"q": "\u05dc\u05d9\u05dc\u05d3 \u05d4\u05d9\u05d4"})}
@@ -135,9 +138,90 @@ for f, t in about.items(): n0, _, rel = f.partition("/"); put(up.places[n0] / re
 put(up.places["notes"] / "plain.md", "a childish kidney"); out = up.ok("size"); look = out.partition("PACKED")[2].partition("not in the archive")[0]
 assert ": 3 files" in look and all(f"  {f}\n" in look for f in about) and "plain.md" not in out and "PACKED" not in pc.ok("size"), out
 
+# 2d. #5604: the files of the one named list (shared with switch.py) skip the name check and no other one
+ok = Machine("ok"); ok.ok("new-key", ok.key); work = ok.dir / "work"; queue = work / "executor_queue.md"
+put(ok.dir / "checkout/config.toml", f"main_checkout = {json.dumps((work / 'a').as_posix())}\nexecutor_queue = {json.dumps(queue.as_posix())}\n")
+project = "claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work))
+def at(arc): return ok.dir / "user" / arc.replace("claude", ".claude", 1) if arc.startswith("claude/") else ok.places["runs"] / arc.partition("/")[2] if arc.startswith("runs/") else queue
+listed = ["executor_queue", "runs/owner_todo.json", f"{project}-a/memory/no-remotetrigger.md", f"{project}/memory/MEMORY.md", f"{project}/memory/talk-in-english.md"]
+unlisted = ["runs/owner_round.json", f"{project}-a/memory/MEMORY.md", f"{project}/memory/no-remotetrigger.md", f"{project}-b/memory/no-remotetrigger.md"]
+def look(text):
+    for arc in listed + unlisted: put(at(arc), text)
+    a = ok.dir / f"{len(OUTPUTS)}.backup"; ok.ok("make", a); return set(packed(ok, a))
+assert "executor_queue" not in (ok.home / "backup.toml").read_text(), "the queue needs no line in the settings file"
+got = look(f"{KID} was here")
+assert set(listed) <= got and not set(unlisted) & got, got                # a listed file with the name is packed; an unlisted one stays out
+assert not set(listed) & look(f"{KID}: ghp_{'x' * 30}"), "a listed file with a secret shape stays out"
+assert not set(listed) & look('{"k": "ans", "sid": "s1", "t": 1}'), "play data in a listed file stays out"
+# the archive holds the queue; a machine whose settings do not name it: a clear line, nothing written, and --to works (#5260)
+put(queue, "next: lane 3\n"); qa = ok.dir / "queue.backup"; ok.ok("make", qa); noq = Machine("noq", fill=False); noq.places["claude"].mkdir(parents=True); put(noq.dir / "checkout/config.toml", "x = 1\n"); was = tree(noq.dir)
+noq.refused("restore", qa, "--key", ok.key, says="no place for `executor_queue`"); assert tree(noq.dir) == was
+noq.ok("restore", qa, "--key", ok.key, "--to", noq.dir / "there"); assert (noq.dir / "there/executor_queue").is_file()
+queue.unlink(); ok.ok("size")                                             # no queue yet: the backup still works
+put(noq.dir / "checkout/config.toml", f"executor_queue = {json.dumps((noq.dir / 'new_queue.md').as_posix())}\n")
+noq.ok("restore", qa, "--key", ok.key); assert (noq.dir / "new_queue.md").is_file(), "the queue of the runner's settings has its place also before the file is there"
+ok.settings(places={**ok.places, "executor_queue": queue})
+without_queue = ok.dir / "without-queue.backup"
+rc, out, err = ok.run("make", without_queue)
+assert rc == 0 and "executor_queue: missing file, skipped" in err, (rc, out, err)
+assert "executor_queue" not in packed(ok, without_queue)
+
+ok.settings(places={**ok.places, "public_key": ok.dir / "old-key.pub"})
+rc, out, err = ok.run("size")
+assert rc == 0 and "ignoring public_key under [pack]" in err, (rc, out, err)
+ok.settings()
+
+
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
+
+# 3a. #6460: `size --counts` gives counts and bytes per entry and per reason left out, without one file name
+put(pc.places["runs"] / "78/worker1.log", "x" * 700); before = tree(pc.dir); out = pc.ok("size", "--counts")
+pc.ok("make", TMP / "counts.bin"); kept = packed(pc, TMP / "counts.bin")
+assert f"runs: packed {sum(a.startswith('runs/') for a in kept)} files, {sum(len(v) for a, v in kept.items() if a.startswith('runs/'))} bytes" in out.splitlines(), out
+assert f"runs: left out, session transcripts and session data: 1 files, 700 bytes" in out.splitlines(), out
+assert not [a for a in [*kept, "runs/78/worker1.log"] if "/" in a and a.split("/")[-1] in out] and tree(pc.dir) == before, out
+(pc.places["runs"] / "78/worker1.log").unlink()
+
+# 3b. #5604: `size` says where it is while it works (stderr; the result stays on stdout), and why it is slow; never with the name
+put(pc.places["notes"] / f"{KID}_big.md", "x" * 50); rc, out, err = pc.run("size"); assert rc == 0 and re.match(r"\d+ files, ", out), (rc, out, err)
+for name in pc.places: assert f"size: {name}: listing" in err and re.search(rf"size: {name}: \d+ files, \d+\.\d MB read, \d+ s\n", err), (name, err)
+assert KID not in err
+sys.path.insert(0, str(TOOL.parent)); import backup, scrub
+said, real = [], (backup.EVERY_S, backup.BIG_B, scrub.names)
+backup.EVERY_S, backup.BIG_B, scrub.names = 0, 5, lambda: [KID]
+try:
+    files, left = backup.collect({"notes": pc.places["notes"]}, say=said.append, keep=backup.summary)
+    text = "\n".join(said)
+    assert "size: notes: listing, 2 files so far" in text and re.search(r"size: notes: 0 of 2 files checked, \d+\.\d MB read, \d+ s; at notes/", text) and "size: notes: 1 of 2 files checked" in text, text      # a file is named before it is checked (#5260)
+    assert "is 0.0 MB: it is read whole and searched" in text and KID not in text, text
+    assert all(type(x) is int and type(ask) is bool for _, _, (x, ask) in files), "`size` does not keep the bytes of every file in memory"
+    # only the names that get printed are looked at: the check of one name is slow, and thousands of files can be left out
+    seen, real_shown = [], backup.shown
+    backup.shown = lambda a, n: (seen.append(a), real_shown(a, n))[1]
+    try: backup.report([], [("why", f"runs/{n}") for n in range(500)])
+    finally: backup.shown = real_shown
+    assert len(seen) == backup.SHOW, len(seen)
+finally: backup.EVERY_S, backup.BIG_B, scrub.names = real
+(pc.places["notes"] / f"{KID}_big.md").unlink()
+
+# 3c. #5260: a folder that cannot be listed is said as left out, the rest is still packed; the size line of `connect` speaks while a big folder is listed
+shut = pc.places["notes"] / "shut"; put(shut / "a.md", "x"); real_scan = os.scandir
+def no_scan(p="."):
+    if Path(p) in blocked: raise PermissionError(13, "Permission denied", str(p))
+    return real_scan(p)
+scrub.names = lambda: [KID]; os.scandir = no_scan
+try:
+    blocked = [shut]; files, left = backup.collect({"notes": pc.places["notes"]})
+    assert [a for a, _, _ in files] == ["notes/10-owner-load.md"] and left == [(backup.NOT_LISTED, "notes/shut")], (files, left)
+    blocked = [pc.places["notes"]]; assert backup.collect({"notes": pc.places["notes"]}) == ([], [(backup.NOT_LISTED, "notes")])
+finally: os.scandir, scrub.names = real_scan, real[2]
+shutil.rmtree(shut)
+for n in range(3): put(TMP / f"many/{n}/a.txt", "x")
+said, scrub.names, backup.STEP = [], lambda: [KID], 2
+try: assert backup.listed_bytes({"many": TMP / "many"}, said.append) == 3 and said[0] == "  many: listing, 2 files so far", said
+finally: scrub.names, backup.STEP = real[2], 1000
 
 # 4. restore on another machine: every entry goes to its own place there; the settings file in use stays as it is; no key of its own is needed
 srv = Machine("srv", fill=False); srv.settings(extra="# this machine")
@@ -158,6 +242,8 @@ flip = lambda i: raw[:i] + bytes([raw[i] ^ 1]) + raw[i + 1:]
 n0 = len(b"factory-backup-1\n"); n1 = n0 + 2 + int.from_bytes(raw[n0:n0 + 2], "big")       # the locked key ends at n1, the HMAC at n1 + 32
 for n, blob in enumerate((raw[:-1], raw + b"x", flip(3), flip(n0), flip(n0 + 1), flip(n0 + 50), flip(n1), flip(n1 + 40), raw[:-9] + b"123456789", raw[:n0], raw[:n1], b"", b"not an archive")):
     pc.refused("restore", put(TMP / f"hurt{n}", blob), "--key", pc.key, "--to", there, says=BAD)
+pc.refused("restore", put(TMP / "not-tar", backup.seal(pc.home / "backup.pub", b"sealed, but no tar.gz")), "--key", pc.key, "--to", there, says="not a backup")      # #5260
+pc.refused("restore", put(TMP / "cut-tar", backup.seal(pc.home / "backup.pub", __import__("gzip").compress(os.urandom(9000))[:-3000])), "--key", pc.key, "--to", there, says="not a backup")
 pc.refused("restore", TMP / "no-such-file", "--key", pc.key, "--to", there, says="cannot read")
 pc.refused("restore", arc, "--key", TMP / "no-such-key", "--to", there, says="cannot read the private key"); assert not there.exists()
 
@@ -192,6 +278,38 @@ for n, (name, kind) in enumerate({"runs/../../x": tarfile.REGTYPE, f"runs/{TMP.a
     with tarfile.open(fileobj=buf, mode="w:gz") as t: i = tarfile.TarInfo(name); i.type = kind; i.linkname = "x"; t.addfile(i, io.BytesIO())
     pc.refused("restore", put(TMP / f"evil{n}", backup.seal(pc.home / "backup.pub", buf.getvalue())), "--key", pc.key, "--to", there, says="unsafe path")
 assert not there.exists() and not (TMP / "evil").exists()
+
+# 6c. #5493: the scan is fast enough for a daily run and leaves out the same files: it says what the full scrub over the whole text says
+import random, scrub
+NAMES = [KID, KID_HEB, "Dummy Two", "Al", "\u05d2\u05bc\u05d3 \u05d8", "\u05d6\u05d7\u05be\u05db\u05dc"]      # two with nikud / a maqaf and no plain form in the list (#5260)
+assert all(backup.names_child(f"line\nsaid {n} today", [n]) for n in NAMES)
+def slow(text):
+    t = backup._less_project(re.sub(r'\\+[nrtbf/]', " ", backup.plain(text)).replace('\\"', '"'), NAMES, backup.PROJECT)
+    return any(scrub.scrub(x, NAMES) != x for x in (t, backup.NIKUD.sub("", t)))
+heb = KID_HEB
+PIECES = [KID, KID.upper(), KID.lower() + "'s", "Dummy", "Two", "al", "also", "x", "_", "-", ".", "/", " ", "\n", "\\n", '\\"', "'", '"', "`", "://", "lanes", "game", "the ", "space ",
+          heb, NAMES[4], NAMES[5], heb[0] + "\u05b8" + heb[1:], "\u05dc", "\u05d5\u05dc", "\u05e9\u05dc", "\u05e9\u05dc ", "\u05b8", json.dumps(heb)[1:-1], "\u0130", "\u017f", "\u05e9\u05dc\u05d5\u05dd"]
+rnd = random.Random(5493); hits = 0
+for n in range(6000):
+    text = "".join(rnd.choice(PIECES) for _ in range(rnd.randint(1, 8))); want = slow(text); hits += want
+    assert backup.names_child(text, NAMES) is want, (ascii(text), want)
+assert 500 < hits < 5500, hits
+big = ("2026-12-23 lane 3: started a worker, checks green \u05d1\u05d3\u05d9\u05e7\u05d4 \"state\": \"ok\"\\n next\n" * 40000)
+def scrubbed(text):
+    """names_child(text) -> (its answer, every text it gave to a slow name pattern). Counts text, not seconds: a busy runner cannot break it (#5550)."""
+    seen = []; real = scrub.scrub, backup._less_project
+    scrub.scrub = lambda t, *a: (seen.append(t), real[0](t, *a))[1]
+    backup._less_project = lambda t, *a: (seen.append(t), real[1](t, *a))[1]
+    try: return backup.names_child(text, NAMES), seen
+    finally: scrub.scrub, backup._less_project = real
+line = f"one line about {KID}"
+for text, want in ((big, False), (big + line + "\n", True)):        # a name far into a long file must not bring the slow pass back
+    got, seen = scrubbed(text)
+    assert got is want and seen and max(map(len, seen)) <= len(line), f"the slow name patterns got {max(map(len, seen), default=0)} of {len(text)} characters"
+
+# 6d. #5260: `new-key` is the owner's first command, so it needs no settings file; it says where to keep the key
+first = Machine("first", fill=False); (first.home / "backup.toml").unlink(); out = first.ok("new-key", first.key)
+assert first.key.is_file() and (first.home / "backup.pub").is_file() and "Google Drive" in out and "never left on this machine or in the repo" in out, out
 
 # 7. settings that cannot work: one line, no archive
 bare = Machine("bare"); bare.refused("make", bare.dir / "x", says="run `new-key`"); bare.ok("new-key", bare.key)

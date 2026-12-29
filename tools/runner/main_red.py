@@ -18,16 +18,17 @@ TITLE = "Main red for 30+ minutes"
 LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
 IO = namedtuple("IO", "read find_open file close log comment reopen rerun", defaults=(None, None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak; rerun(runs) -> bool: #4343 row 7, one re-run of the failed checks before filing (None = file at once, as before)
 RED_CONCLUSIONS = ("failure", "timed_out")
-NON_GATE = ("pregen",)     # #4723: post-deploy jobs (voice pre-generation runs for hours): not CI gates, so they never keep main 'pending' or mark it red
+WORKFLOWS = ("tests", "kidname")     # #5694: only the checks of these workflows say whether main is red. A failed deploy files its own 'Deploy failed' task, and a post-deploy job may run for hours (#4723)
 
-def is_gate(r):
-    return not any(w in str(r.get("name") or "").lower() for w in NON_GATE)
+def gate_runs(d):
+    """Pure. The check runs of `d` that belong to a workflow of WORKFLOWS (`workflow` = its name, added by default_io.read)."""
+    return [r for r in (d or {}).get("runs") or [] if r.get("workflow") in WORKFLOWS]
 
 def classify(d):
-    """Pure. d = {"sha", "runs": [check runs]} or None -> (kind, failing names, link): 'red' (a failure; link = the first failing run), 'green' (all done; link = the last run),
+    """Pure. d = {"sha", "runs": [check runs, each with its `workflow`]} or None -> (kind, failing names, link): 'red' (a failure; link = the first failing run), 'green' (all done; link = the last run),
     'pending' (nothing failed but something still runs, or no runs yet) or 'unreadable' (None)."""
     if not d: return "unreadable", [], ""
-    runs = [r for r in d.get("runs") or [] if is_gate(r)]
+    runs = gate_runs(d)
     bad = [r for r in runs if r.get("conclusion") in RED_CONCLUSIONS]
     if bad:
         names = list(dict.fromkeys(r.get("name") or "?" for r in bad))
@@ -85,11 +86,11 @@ def tick(now, io, state_file, min_s=MIN_S):
     if found is None: return "unreadable"
     sha = (d.get("sha") or "")[:7]
     if not found and not st.get("issue") and io.rerun and not st.get("rerun_at") and HF.on("main-red"):   # #4343 row 7: most reds clear by themselves: ONE re-run of the failed checks before the first issue of a streak
-        try: ok = bool(io.rerun([r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]))
+        try: ok = bool(io.rerun([r for r in gate_runs(d) if r.get("conclusion") in RED_CONCLUSIONS]))
         except Exception: ok = False
         if ok:
-            st["rerun_at"] = now; _save(state_file, st); io.log("main_red: re-ran the failed checks once before filing (#4343)"); return "rerun"   # still red at the next read: filed at once, top priority, as before
-    if not found and not ST.ready_after("main-red", {"kind": kind, "failed": sum(1 for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS)}, key="main-red"): return "waiting"   # #4343: the shared still-true check
+            st["rerun_at"] = now; _save(state_file, st); HF.acted("main-red"); io.log("main_red: re-ran the failed checks once before filing (#4343)"); return "rerun"   # still red at the next read: filed at once, top priority, as before
+    if not found and not ST.ready_after("main-red", {"kind": kind, "failed": sum(1 for r in gate_runs(d) if r.get("conclusion") in RED_CONCLUSIONS)}, key="main-red"): return "waiting"   # #4343: the shared still-true check
     if not found and st.get("issue") and io.reopen and io.comment:       # #3227: the streak's issue was closed (its fix merged) but main is still red: the same issue again, never a second one
         n = st["issue"]
         if io.reopen(n) and io.comment(n, f"Main is still red (same streak), now at commit {sha}: {link}"):
@@ -102,7 +103,7 @@ def tick(now, io, state_file, min_s=MIN_S):
             if io.comment(st["issue"], f"Main is still red (same streak), now at commit {sha}: {link}"): st["sha"] = sha; _save(state_file, st)
         return "exists"
     title = f"{TITLE}: {', '.join(names)} ({sha}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))})"   # the start time: a second red episode on the same sha is a new title (file.py refuses exact duplicates)
-    runs = [r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]
+    runs = [r for r in gate_runs(d) if r.get("conclusion") in RED_CONCLUSIONS]
     body = (f"Main has been red for more than {min_s // 60} minutes (commit {sha}). Failing checks:\n"
             + "\n".join(f"- {r.get('name')}: {r.get('html_url')}" for r in runs)
             + "\n\nFix or revert the red commit so main is green again. This issue closes by itself when main is green (watchdog, #1177).")
@@ -115,19 +116,34 @@ def tick(now, io, state_file, min_s=MIN_S):
     io.log(f"main_red: main red {min_s // 60}+ min -> filed #{n}")
     return "filed"
 
+def read_head(gh, repo, branch):
+    """The check runs of the head of `branch`, each with its `workflow` -> the dict classify() takes; None = a read failed. gh(*args) -> (rc, out)."""
+    def pages(path, key):
+        """Every row of a paged list (a main head collects one skipped check per comment, so one page can miss the tests); None = a read failed."""
+        rows = []
+        for page in range(1, 11):
+            rc, out = gh("api", f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+            if rc: return None
+            try: got = json.loads(out)[key]
+            except (ValueError, KeyError, TypeError): return None
+            rows += got
+            if len(got) < 100: break
+        return rows
+    runs = pages(f"repos/{repo}/commits/{branch}/check-runs", "check_runs")
+    if not runs: return None if runs is None else {"sha": "", "runs": []}
+    sha = runs[0].get("head_sha") or ""
+    wf = pages(f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")      # #5694: a check run names only its suite; the workflow run of that suite has the workflow name
+    if wf is None: return None
+    names = {w.get("check_suite_id"): w.get("name") or "" for w in wf}
+    return {"sha": sha, "runs": [{**r, "workflow": names.get((r.get("check_suite") or {}).get("id"), "")} for r in runs]}
+
 def default_io(R, log):
     """The real gh calls (REST only). read/find_open give None when gh fails."""
     def gh(*a):
         rc, out = R.run(["gh", *a])
         return rc, out
     def read():
-        rc, out = gh("api", f"repos/{R.REPO}/commits/{R.CFG.get('branch', 'main')}/check-runs?per_page=100")
-        if rc: return None
-        try: data = json.loads(out)
-        except ValueError: return None
-        if not isinstance(data, dict): return None
-        runs = data.get("check_runs") or []
-        return {"sha": (runs[0].get("head_sha") if runs else "") or "", "runs": runs}
+        return read_head(gh, R.REPO, R.CFG.get('branch', 'main'))
     def find_open():
         rows = []
         for page in range(1, 21):                                            # every page: issues and PRs share it, ~100 open

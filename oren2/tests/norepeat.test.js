@@ -65,6 +65,13 @@ const { chromium } = require('playwright');
     return { newer: run(true), older: run(false) }; });
   for (const k of ['newer', 'older']) { const r = qs[k]; ok(r.q.includes(r.p1) && !r.t.includes(r.p1) && r.done.every(x => !x), '#2708 quit-fast mission of the other device (' + k + ' copy wins): swapped for another mission, no star for it', JSON.stringify(r)); }
 
+  /* #5446: the swap never picks another mission the other copy finished or left today (it would be ticked, or swapped again) */
+  const al = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d, pool = T.pathPool().filter(x => x !== 'math'), [p0, p1, keep] = pool, rest = pool.slice(3);
+    const run = mineNewer => { O.save.daily = { d: d0, t: ['math', p0, p1], done: [0, 0, 0], q: [p1] }; O.save.t = 100;
+      O.mergeIn({ t: mineNewer ? 50 : 200, daily: { d: d0, t: rest.slice(), done: rest.map(() => 1), q: [] } }); return O.save.daily; };
+    return { mine: run(true), keep, n: rest.length }; });
+  ok(al.n > 0 && al.mine.t[2] === al.keep && al.mine.done.every(x => !x), '#5446 the swap picks a mission neither copy finished or left, and ticks nothing', JSON.stringify(al));
+
   /* #2708 missions that draw their whole question list once before the quiz (blk-count, blk-view) offer "again" as a fresh run and are not a fixed set */
   const pl = {}; for (const id of ['blk-count', 'blk-view']) {
     await page.evaluate(id => { const T = window.TAL; window.__q = null; if (!window.__q0) window.__q0 = T.quiz; T.quiz = o => { window.__q = { redo: typeof o.redo }; }; T.ACT[id].run(() => { }); }, id);

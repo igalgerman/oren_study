@@ -9,12 +9,12 @@ sys.path.insert(0, str(HERE))
 import slack_bridge as B, slack_io as IO, slack_fakes as E
 
 # ---- 1 every place that sends to Slack is listed here with its count. A new one fails: Slack is only for talking with the Dot (#5270). ----
-SEND = re.compile(r"\bqueue_as\(|\bqueue_wait\(|chat\.postMessage|\bmsgs\.post\(|\bslack_post\b|\b(?:br|self|self\.br|slack)\.(?:post|reply)\(|\b_realtime\(|slack_io\.py[\"')]*,\s*[\"'](?:post|dm|reply|answer|dot|report)\b")
+SEND = re.compile(r"\bqueue_as\(|\bqueue_wait\(|chat\.postMessage|\bmsgs\.post\(|\bslack_post\b|\b(?:br|self|self\.br|slack)\.(?:post|reply)\(|\b_realtime\(|\b(?:br|self|self\.br)\.owner_route\(|slack_io\.py[\"')]*,\s*[\"'](?:post|dm|reply|answer|dot|report)\b")
 ALLOWED = {      # file under tools/ -> send sites. Raise a number only for a send that answers or asks the Dot, or asks for an approval.
-    "runner/slack_bridge.py": 10,      # replies to the Dot and the owner, the queue of posts, t2 approval
+    "runner/slack_bridge.py": 11,      # replies to the Dot and the owner, the queue of posts, t2 approval, the owner route (#3767: dm, owner-ask, "what is open")
     "runner/slack_io.py": 21,          # the CLI and outbox: reply, answer, the dot request, owner question
     "runner/slack_threads.py": 1,      # the inspector's request to the Dot
-    "runner/dot_approve.py": 6,        # approval requests and their outcome
+    "runner/dot_approve.py": 5,        # approval requests and their outcome (the outcome goes the owner route, #3767)
     "runner/dot_factory.py": 1,        # Dot task threads (ack repost)
     "runner/dot_inbox.py": 1,          # the reply in the channel an idea came in
     "runner/dot_do.py": 1,             # the reply to a Dot DO

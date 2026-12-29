@@ -33,6 +33,8 @@ check(n == 1 and left == 0, "the last line struck: no lines left")
 calls, rows = [], [{"number": 9, "title": S.followup_title("runner"), "body": BODY}]
 state = {"rc": 0}
 def fake_gh(*a, **k):
+    if "--body-file" in a:       # #5340: read the body file, recorded as --body
+        i = a.index("--body-file"); a = (*a[:i], "--body", open(a[i + 1], encoding="utf-8").read(), *a[i + 2:])
     calls.append(a)
     if a[:2] == ("issue", "list"): return state["rc"], json.dumps(rows) if state["rc"] == 0 else ""
     return 0, ""

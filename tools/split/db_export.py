@@ -69,6 +69,15 @@ def counts(cf, db):
              if not r["name"].startswith(("_cf_", "sqlite_"))]
     return {n: int(select(cf, db, 'SELECT COUNT(*) AS n FROM "%s"' % n.replace('"', '""'))[0]["n"]) for n in names}
 
+def all_counts(cf, db):
+    """#5789: counts(db), with the clips of the voice databases (the project's VOICE1 / VOICE2 bindings) added to tts_audio: a moved clip is not a lost row."""
+    out = counts(cf, db)
+    cfg = ((cf("GET", "/pages/projects/" + PROJECT).get("result") or {}).get("deployment_configs") or {}).get("production") or {}
+    for b in ("VOICE1", "VOICE2"):
+        v = ((cfg.get("d1_databases") or {}).get(b) or {}).get("id", "")
+        if v: out["tts_audio"] = out.get("tts_audio", 0) + counts(cf, v).get("tts_audio", 0)
+    return out
+
 def worse(old, new):
     """Pure: the tables of the old record that have fewer rows now (or are gone), sorted."""
     return sorted(t for t, n in (old or {}).items() if t not in new or new[t] < n)
@@ -94,7 +103,7 @@ def main(argv, cf=None, fetch=None, home=None, env=None, now=None):
             db = database(cf)
             _, old = last_record(d)
             if old and old.get("db") != db: raise Failed("database")
-            now_counts = counts(cf, db)
+            now_counts = all_counts(cf, db)
             bad = worse((old or {}).get("tables"), now_counts)
             if bad: print("\n".join("FAILED " + t for t in bad)); return 1
             dump = export(cf, db, fetch or default_fetch)

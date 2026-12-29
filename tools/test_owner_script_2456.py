@@ -26,7 +26,9 @@ home, uh, repo = w; d = home / "skill-build"
 assert json.loads((d / "settings.json").read_text()) == {"enabledPlugins": {m.PLUGIN: True}}
 cmdtxt = (d / "start-build-session.cmd").read_text(); assert "--settings" in cmdtxt and "settings.json" in cmdtxt and "claude.exe" in cmdtxt and "cd /d" in cmdtxt
 assert snap(repo) == before, "the repo files must not change"
-assert "Undo:" in o and "C:/Users/97254/miniforge3/python.exe" in o
+assert "Undo:" in o and m._py.python() + " " in o, o
+# #5661: the python and the script of a printed line come from this machine's settings (_py), no fixed Windows path in the script
+assert "C:/Users" not in S.read_text(encoding="utf-8")
 rc, o = run(w); assert rc == 0 and "Already set up" in o
 # an older copy is backed up, then restored by --undo
 (d / "settings.json").write_text('{"older": true}', encoding="utf-8")

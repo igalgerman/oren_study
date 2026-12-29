@@ -30,10 +30,10 @@ assert idle_kind.check(st, 0, 1, 2, T + 700, last_start=T + 100)                
 # 4) stale gh cache: live_idle_full returns None (no STARVED from a 06:57 cache)
 sys.argv.append("--dry-run")
 import watchdog as W, ghcache
-_load = ghcache.load
+_load, _view = ghcache.load, ghcache.view
 try:
     fake = {"ts": time.time() - 900, "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": []}
-    ghcache.load = lambda *a, **k: fake
+    ghcache.load = ghcache.view = lambda *a, **k: fake
     assert W.live_idle_full() is None
-finally: ghcache.load = _load
+finally: ghcache.load, ghcache.view = _load, _view
 print("ok #3273")

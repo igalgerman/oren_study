@@ -211,13 +211,12 @@ import watchdog as W
 def boom(): raise MemoryError()
 assert W.step("x", boom) is None and "MemoryError" in json.loads((R.RUNS / "pc_fail.json").read_text(encoding="utf-8"))["what"]
 
-# dashboard: the PC line (red marker when alarmed)
+# dashboard: the PC line
 import dashboard as D
 assert D.pc_line({"text": "PC: CPU 91% · RAM 12% free", "alarm": True, "at": 1000}, 1010) == "PC: CPU 91% · RAM 12% free · ALARM"
 assert D.pc_line({"text": "PC: CPU 9% · RAM 52% free", "alarm": False, "at": 1000}, 1010) == "PC: CPU 9% · RAM 52% free"
 assert D.pc_line({"text": "PC: CPU 9% · RAM 52% free", "alarm": True, "at": 1000}, 1000 + P.FRESH_S + 5) == "PC: CPU 9% · RAM 52% free (stale)"
 assert D.pc_line({}, 0) == ""
-assert 'var(--bad)' in D.pc_div("PC: CPU 91% · RAM 12% free · ALARM") and 'var(--bad)' not in D.pc_div("PC: CPU 9% · RAM 52% free")
 
 # #1095: collect() uses psutil when present and works without it (falls back to powershell; None where neither exists)
 import sys, types

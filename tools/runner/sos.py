@@ -18,7 +18,7 @@ STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KILL_GRACE_MIN, KEEP = 30, 10, 3, 3
 DRAIN_ALARM_S = 300        # #2878: a queued pick that waited this long behind a poller drain is an alarm (the poller itself retires after lanes.DRAIN_MAX_S; an older poller cannot)
 
 # result texts of a lanes run (runner.py `done`) that mean the worker session never started
-START_FAILED = ("WAITING: cloud start refused", "BLOCKED: lanes error", "BLOCKED: runner error")
+START_FAILED = ("WAITING: cloud start refused", "WAITING: cloud start network error", "BLOCKED: lanes error", "BLOCKED: runner error")
 
 def start_failed(res):
     """-> True when a lanes run result says its start failed (a refused cloud start, a crashed lane, or any 'start failed')."""
@@ -131,31 +131,37 @@ def _journal(io, fn, *a, **kw):
 def _cause(io, st, now, acts, why):
     """#3082: WHAT ended the stall: restart (a poller restart/kill since it opened), merge (a PR merged since), lane_freed (a lane runs and an issue started), else no_ready_work."""
     since = st.get("since") or now
-    if acts or (st.get("killed_at") or 0) >= since: return "restart"
+    if acts or max(st.get("killed_at") or 0, st.get("asked_at") or 0) >= since: return "restart"      # asked_at: poller_tick asked a busy one earlier in this same tick (#5857)
     try:
         import factory_journal as J
         if any(J.read(since=since, until=now + 1, event=e, runs=getattr(io, "runs", None), limit=1) for e in ("pr_merged", "work_merged")): return "merge"
     except Exception: pass
     return "lane_freed" if "lane runs" in why else "no_ready_work"
 
-def tick(now, io, state_file):
-    """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started, running) or None), code (code mtime),
-    kill(pid), restart(pid) (ask a busy poller to exit when its lanes finish), send(text) -> rc, log(text).
-    -> 'ok' | 'raised' | 'repeated' | 'held' | 'cleared'."""
-    try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
-    except (OSError, ValueError): st = {}
-    raw, refusal = getattr(io, "raw", None), getattr(io, "refusal", "")
-    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal, getattr(io, "drain", None), getattr(io, "disk", None))
+RETIRED_MAX = 2      # #5758, #5847: with this many retired pollers still running their old runs, the working one is not asked to go: each poller holds 250-1100 MB, and with
+                     # many of them its replacement finds no free window name (runner.POLLER_NAMES has 5) and nothing starts (24 Dec: 10 min, 8 picks waiting)
+RESTART_GAP_S = 3600 # #5847, #5692: at most one restart request an hour, whichever poller it is for and whatever asks (every code change would retire one more poller)
+
+def poller_step(now, io, st):
+    """A poller older than the code on disk: a busy one is asked to exit when its lanes finish, an idle one is killed; once per process. st is changed. -> what was done."""
     acts = []                                          # #2759: what the watchdog did itself, recorded once the incident (if any) is known
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
         errs = err_streak(io.starts, now)             # #2753: old code + the same start error twice: no waiting for a gap, ask again now
-        if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
-            if st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")):
+        due = busy and (st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")))
+        many = getattr(io, "retired", 0) >= RETIRED_MAX
+        soon = now - st.get("asked_at", -1e18) < RESTART_GAP_S      # #5847, #5692: also for the poller asked before (the start error path)
+        if due and (many or soon):      # asked on a later check: when an old one has ended / the gap is over
+            if st.get("restart_held") != pid:
+                st["restart_held"] = pid
+                why = f"{io.retired} retired pollers still run" if many else f"the last restart request is under {RESTART_GAP_S // 60} min old (#5847)"
+                io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk, but {why}; it keeps taking picks and is asked to exit when fewer than {RETIRED_MAX} are left and {RESTART_GAP_S // 60} min have passed (#5758)")
+        elif busy:                                    # live lane threads: never kill them; the poller exits by itself once they finish
+            if due:
                 if errs:
                     st["err_restart_at"] = io.starts[-1].get("at")
                     io.log(f"sos: lanes poller (pid {pid}) runs old code and the same start error came twice within 15 min; asking it to restart again (#2753)")
-                st["restart_pid"] = pid
+                st["restart_pid"], st["asked_at"] = pid, now
                 acts.append("poller_restart_requested"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "asked to exit when its lanes finish")      # #2895
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)
@@ -165,6 +171,28 @@ def tick(now, io, state_file):
             io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
             try: io.kill(pid)
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
+    return acts
+
+def poller_tick(now, io, state_file):
+    """#5758: poller_step alone, run before any GitHub read. 24 Dec: the read was refused, so a poller on old code started new work on Sonnet after the merge that asked for Opus."""
+    try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    was = dict(st); acts = poller_step(now, io, st)
+    if st == was: return acts
+    try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+    for a in acts: _journal(io, "incident_action", "sos", a, now)
+    return acts
+
+def tick(now, io, state_file):
+    """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started, running) or None), code (code mtime),
+    kill(pid), restart(pid) (ask a busy poller to exit when its lanes finish), send(text) -> rc, log(text).
+    -> 'ok' | 'raised' | 'repeated' | 'held' | 'cleared'."""
+    try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    raw, refusal = getattr(io, "raw", None), getattr(io, "refusal", "")
+    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal, getattr(io, "drain", None), getattr(io, "disk", None))
+    acts = poller_step(now, io, st)
     out = "ok"
     is_open = bool(st.get("since"))
     clear = is_open and not b and (max(io.ready, raw or 0) <= 0 or (io.lanes >= 1 and started_since(io.starts, st["since"])))
@@ -299,7 +327,7 @@ class World:
         self.lanes, self.ready, self.starts, self.poller, self.code = lanes, ready, starts(runs), poller_info(runs, alive), code_mtime()
         self.send, self.log, self.kill = send, log, kill
         self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)
-        self.runs = runs
+        self.runs, self.retired = runs, __import__("lanes").retired_count(runs, alive)
         self.drain = drain_holder(runs, alive, time.time())      # #2878
         try: import diskwatch; self.disk = diskwatch.stop_evidence(runs)      # #3038
         except Exception: self.disk = None

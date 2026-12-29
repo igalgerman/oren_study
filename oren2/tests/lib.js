@@ -5,6 +5,9 @@ const path = require('path'), fs = require('fs');
 if (process.env.CI !== 'true' && process.env.ALLOW_LOCAL_TESTS !== '1' && process.env.CLAUDE_CODE_REMOTE !== 'true') {
   console.error("game suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"); process.exit(3); }
 require('./mute.js');                               // every test browser is silent
+/* #2293 a test server never closes an idle connection: after 5 idle seconds (node's default) it did, and when the test process was busy just then the suite's
+   next fetch() went out on the dead connection: 'fetch failed' (ECONNRESET), only on a loaded machine. Every suite loads this file, so every server is covered */
+{ const http = require('http'), make = http.createServer; http.createServer = function (...a) { const s = make.apply(this, a); s.keepAliveTimeout = 0; return s; }; }
 /* #791 ROOT CAUSE FIX: part sources (oren2/*.js, *.css, core.html) hold {{KID_NAME*}} tokens; the build fills them. Every suite loads this file, so
    here every text read of a file under oren2/ (readFileSync, fs.promises.readFile, readFile; Playwright's addScriptTag({path}) too) gets the dummy name
    filled in. A suite added later needs no change. A real name never comes in: only KN.dummy(). tests/kidtokens.test.js fails if a raw token gets through. */
@@ -67,6 +70,8 @@ module.exports.noCoach = async page => { await page.waitForFunction(() => window
 module.exports.doLesson = async page => { for (let k = 0; k < 40; k++) { if (await page.locator('#sLearn').isHidden()) return;
   const n = page.locator('#sLearn .mbh .nxt, #sLearn .tfh .nxt'); if (await n.count()) { await n.first().click(); await sleep(60); continue; }
   const b = page.locator('#sLearn .btnrow .bigbtn'); if (await b.count()) await b.click(); else await page.locator('#sLearn .lch .chb:not([disabled])').first().click(); await sleep(200); } };
+/* #6242 the website as Cloudflare Pages serves it: static files from cf/dist/site, the other paths from the worker module w (same shape as the module) */
+module.exports.site = w => ({ default: require('../ci/pages_site.js').site(path.join(ROOT, 'cf', 'dist', 'site'), w.default) });
 /* #791: a part source holds kid-name tokens; load it (node, global window) with the dummy name filled in, like the build does. Returns its module.exports. */
 module.exports.loadSrc = f => { const KN = require('../cf/tools/kidname.js'), m = { exports: {} };
   new Function('window', 'module', 'exports', KN.fill(fs.readFileSync(path.join(ROOT, f), 'utf8'), KN.dummy()))(global.window, m, m.exports); return m.exports; };

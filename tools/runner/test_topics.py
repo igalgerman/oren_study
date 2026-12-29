@@ -157,7 +157,7 @@ gh = GH(PRS); T.STATE.unlink(missing_ok=True); CM.http = http
 tick(NOW)
 assert gh.calls and all(c[:2] == ["gh", "api"] and "search/issues" in c for c in gh.calls), "the only external call is the REST search"
 wd = (Path(T.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
-assert 'step("topics_tick", topics_tick)' in wd, "the watchdog runs the topics refresh"
+assert 'bg_step("topics_tick", topics_tick)' in wd, "the watchdog runs the topics refresh"
 import nightly as N
 assert "TOPICS:" in N.topics_line() and "{topics}" in N.PROMPT, "the night report shows refresh count and 0 tokens"
 
@@ -173,7 +173,7 @@ def gh_search(a, b):
     """what `gh search prs --merged-at A..B` counts for date-only A and B: from A 00:00Z to the end of day B."""
     lo, hi = T._ts(a + "T00:00:00Z"), T._ts(b + "T00:00:00Z") + 86400
     return len([p for p in cli_prs if lo <= T._ts(p["mergedAt"]) < hi])
-T.ghcache.load = lambda: dict(CACHE, ts=real, prs=cli_prs); T.P.load = lambda: REG; T.stats.read_events = lambda: []
+T.ghcache.load = T.ghcache.view = lambda: dict(CACHE, ts=real, prs=cli_prs); T.P.load = lambda: REG; T.stats.read_events = lambda: []
 T.R.run = GH(cli_prs); T.STATE.unlink(missing_ok=True)
 def cli(*args):
     out, err = io.StringIO(), io.StringIO()

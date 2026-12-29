@@ -22,6 +22,12 @@ Scope: the factory's own steps (workers, fixers, resolvers, testers, reviewers, 
 
 Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effort:low`.
 
+**Model version (#5110):** `sonnet`, `opus` and `haiku` mean the newest version the CLI knows, unless `tools/runner/config.toml` `[model_pins]` names a full model id (one line pins, `""` unpins; `config.local.toml` wins; read at every start, a running session keeps its model). Local starts get the full id in `--model` plus `ANTHROPIC_DEFAULT_*_MODEL` for their sub-agents; a new local start path goes through `model_pins.pin()` (test: `test_5110_model_pins.py`). Cloud starts get the full id in `--model`; the variables do not reach the cloud machine, so a cloud session's own sub-agents are **not** pinned. The full id of a run is `model_id` in `stats.jsonl` and `review_log.jsonl`.
+
+**48 h check of the move to 5.6 (#5111):** `tools/runner/move_check.py` sends the orchestrator and the inspector one KEEP or PIN BACK message 48 h after 21 Dec 20:00 UTC; it changes nothing. PIN BACK = a quality measure (first-review pass, fix rounds, tester fails) clearly worse, or both merges per hour and week % per merge.
+
+**Model weights (decided 22 Dec, #5111):** sonnet 1, opus 2 (`runner.MODEL_W`, `usage_entities.WEIGHTS`) stay unless measured numbers show a clear change (measured opus/sonnet burn above 3 or under 1.33). None are measured yet; the 48 h message carries the measured ratio.
+
 ## Table: task type -> model, effort
 
 | Task type | Model | Effort |
@@ -54,7 +60,7 @@ Only the owner chooses Fable, and only for a task he names. A session never pick
 
 Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker. Control roles (orchestrator, inspector, inbox, executor): a read-only look-up or summary sub-agent (find a file, read a log, summarise a thread) is Haiku 5.5 (#4909).
 
-Reviewers: always Opus, medium by default (#4339); high only for a Tier R file (or the `no-automerge` / `owner-merge` label) and the `core`, `money` and `security` labels; never below medium. The rule lives in ONE place, `config.toml` `[review_effort]` (`review_effort.py`); the runner log and the review log row name the effort and why. `tiered = false`, or the quality guard (fix verdicts down more than 5 points over 50 reviews, or escapes up), brings back the previous rule (the issue's effort: `effort:high` -> high, via `runner.floors()`, #714). A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus.
+Reviewers: always Opus, medium by default (#4339); high only for a Tier R file, `runner.py` or `config.toml` (or the `no-automerge` / `owner-merge` label) and the `core`, `money` and `security` labels; never below medium. The rule lives in ONE place, `config.toml` `[review_effort]` (`review_effort.py`); the runner log and the review log row name the effort and why. `tiered = false`, or the quality guard (fix verdicts down more than 5 points over 50 reviews, or escapes up), brings back the previous rule (the issue's effort: `effort:high` -> high, via `runner.floors()`, #714). A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus.
 
 Check: the nightly `MODELS:` line (#3068) counts, per model and effort, issues that needed more (UNDER) or less (OVER) than they got; 3+ hits in a week names the row to change, and the inbox changes it.
 

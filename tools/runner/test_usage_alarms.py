@@ -242,3 +242,23 @@ assert "reader stopped" in _R4171.stale_why(None, T0, _g), "no file: the reader 
 _frozen = {"at": iso(T0 - 30), "checked_at": iso(T0 - 30), "read_at": iso(T0 - 7200), "five_h_pct": 40.0}      # the 14 Dec case: checked_at moves, read_at stands still
 w = _R4171.stale_why(_frozen, T0, _g); assert "reader works" in w and "source is stuck" in w and "restart" in w, w
 print("ok #4171 stale_why")
+
+# #5683: the week meter reaches 95% -> ONE message to the inspector per week window; a drop (reset) arms it again
+import msg as _M5683
+assert _M5683.OWNER_WAIT[0] == "NEEDS OWNER"
+_r5683 = __import__("pathlib").Path(tempfile.mkdtemp(prefix="runs-5683-")); _old_runs, U.RUNS = U.RUNS, _r5683
+_sent, _other, _rc = [], [], [0]
+def _tk(w, now, reset_=reset):
+    (_r5683 / "governor.json").write_text(json.dumps(gv(week_pct=w, week_reset=reset_)), encoding="utf-8")
+    U.tick(_other.append, _other.append, now=now, send=_other.append, busy=4, hist=[], frozen=False, frozen_s=lambda a, b: 0,
+           inspector=lambda t: (_sent.append(t), _rc[0])[1])
+_tk(94.9, T0); assert _sent == [], _sent
+_rc[0] = 1; _tk(95.0, T0 + 300); assert len(_sent) == 1, _sent                 # not delivered: asked again
+_rc[0] = 0; _tk(95.0, T0 + 600); assert len(_sent) == 2, _sent
+assert _sent[-1].startswith("NEEDS OWNER:") and "95%" in _sent[-1] and "97%" in _sent[-1] and "reset" in _sent[-1], _sent[-1]
+_tk(96.0, T0 + 900); _tk(99.0, T0 + 10 * H); assert len(_sent) == 2, _sent        # once per window, also after the 3 h repeat time
+_tk(3.0, T0 + 11 * H); assert len(_sent) == 2                                     # the reset: armed again
+_tk(95.4, T0 + 12 * H); assert len(_sent) == 3 and "95%" in _sent[-1], _sent
+_tk(96.0, reset + H); assert len(_sent) == 3, _sent                               # an old reading of a window that ended says nothing
+U.RUNS = _old_runs
+print("ok #5683 the 95% reset ask")

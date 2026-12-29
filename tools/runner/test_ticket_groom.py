@@ -50,6 +50,11 @@ res = G.analyze([issue(20, labels=("blocked", "pack", "model:sonnet", "effort:me
 assert kinds(res, 20) == ["blocked-no-line"] and "blocked" in res["fixes"][0]["remove"], res
 assert kinds(res, 21) == []
 
+# --- #5703: blocked + needs-orchestrator / parked-final with no line is the runner's stuck / held state, not a forgotten label: never removed; a plain one beside them still is
+st = ("pack", "model:sonnet", "effort:medium")
+res = G.analyze([issue(22, "Stuck", labels=("blocked", "needs-orchestrator") + st), issue(23, "Held for good", labels=("blocked", "parked-final") + st), issue(24, "Plain", labels=("blocked",) + st)], [], NOW)
+assert kinds(res, 22) == [] and kinds(res, 23) == [] and kinds(res, 24) == ["blocked-no-line"], res
+
 # --- a closed blocker: blocked label + every blocker closed -> unblocked, ready-for-agent; a Blocked-by line naming a closed issue on an unlabelled issue -> a comment only
 b = [issue(30, state="CLOSED"), issue(31, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #30\n"),
      issue(32, body=GOOD + "\nBlocked by: #30\n")]

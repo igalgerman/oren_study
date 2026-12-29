@@ -2,6 +2,7 @@
 write() only puts the two files there; enable() switches the timer on; remove() switches it off and deletes our files (what the job started keeps running)."""
 import os
 from pathlib import Path
+import localcfg, israel_time
 
 def unit_dir(env=None):
     env = os.environ if env is None else env
@@ -14,16 +15,27 @@ def _q(s, command=False):
 
 def service_text(what, python, script, path):
     """KillMode=process: the job starts the terminals and the watchdog and ends; systemd must not stop them with it.
-    PATH: a user service gets a bare one, without the folders of claude and gh."""
-    return (f"[Unit]\nDescription={what}\n\n[Service]\nType=oneshot\nKillMode=process\nEnvironment={_q('PATH=' + path)}\n"
+    PATH: a user service gets a bare one, without the folders of claude and gh. TZ: the job reads Israel time (#5688)."""
+    return (f"[Unit]\nDescription={what}\n\n[Service]\nType=oneshot\nKillMode=process\nEnvironment={_q('PATH=' + path)}\nEnvironment={_q('TZ=' + israel_time.ZONE)}\n"
             f"ExecStart={_q(python, True)} {_q(script, True)}\n")
 
 def timer_text(what, when):
     return f"[Unit]\nDescription={what}\n\n[Timer]\n{when}\n\n[Install]\nWantedBy=timers.target\n"
 
-def write(d, unit, what, python, script, when, env=None):
+def user_path(env, hc=None):
+    """#5515: the PATH of a unit. The shell that installs may have a short one (switch.py installs over ssh), so the user's own program
+    folders go in front: ~/.local/bin always (the Claude update installs there, tool_update.py), ~/bin when it is there; the folder of
+    the terminal tool named in the settings (hc) goes last."""
+    path = (env.get("PATH") or os.defpath).split(os.pathsep)
+    home = env.get("HOME")
+    mine = [f"{home}/.local/bin", *([f"{home}/bin"] if os.path.isdir(f"{home}/bin") else [])] if home else []
+    hc = localcfg.load().get("hc", "") if hc is None else hc
+    tail = [os.path.dirname(hc)] if os.path.isabs(hc) and os.path.isfile(hc) else []
+    return os.pathsep.join(dict.fromkeys([*mine, *path, *tail]))
+
+def write(d, unit, what, python, script, when, env=None, hc=None):
     d = Path(d); d.mkdir(parents=True, exist_ok=True)
-    path = (os.environ if env is None else env).get("PATH") or os.defpath
+    path = user_path(os.environ if env is None else env, hc)
     for name, text in ((f"{unit}.service", service_text(what, python, script, path)), (f"{unit}.timer", timer_text(what, when))):
         (d / name).write_text(text, encoding="utf-8", newline="\n")
 

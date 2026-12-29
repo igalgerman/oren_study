@@ -4,6 +4,7 @@ Run: python3 tools/runner/test_4220_runner_faults.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import runner as R; R.FACTORY_MAX = 100
+R.remote._sleep = lambda s: None   # #5547: no real retry waits in the test (they made the CI job slow)
 
 ok = lambda n: {"number": n, "labels": ["ready-for-agent", "pack"], "title": "t", "body": "do x\n\n## Acceptance\n- done\n",
                 "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}

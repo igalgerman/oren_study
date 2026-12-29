@@ -82,12 +82,16 @@ def pr_rows(W, gh, now, mem=None, terms=None):
                      "approved": ap, "card": card(p), "gate": " ".join(str(gate_text(why, n, since) or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
-        seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
+        try: seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): seen = {}
+        pend, gone = hand_review.live(R.RUNS, now), hand_review.dead(R.RUNS, now)      # #5927: by PR AND head; a start past the timeout is no longer pending
+        judged = {(r.get("pr"), r.get("head")) for r in review_log.rows(R.RUNS) if r.get("kind") in ("gate", "carry") or r.get("verdict") in review_log.COVERED + ("fix",)}
         live = {t.get("name") for t in terms or [] if t.get("state") == "live"}
         for p in gh.get("prs") or []:
             n, h = p["number"], p.get("headRefOid") or ""
-            if p.get("state") != "OPEN" or p.get("isDraft") or seen.get(str(n)) != h or n in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
-            if review_log.logged(n, h, R.RUNS) or f"review-{conflicts.issue_of(p)}" in live: continue
+            timed_out = (n, h) in gone
+            if p.get("state") != "OPEN" or p.get("isDraft") or not (timed_out or seen.get(str(n)) == h) or (n, h) in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
+            if ((n, h) in judged if timed_out else review_log.logged(n, h, R.RUNS)) or f"review-{conflicts.issue_of(p)}" in live: continue
             rows.append({"n": n, "kind": "refused", "since": None, "labels": labels(p), "issue": conflicts.issue_of(p), "head": h, "owner_no": n in held})
     except Exception: pass
     for p in gh.get("prs") or []:
@@ -169,7 +173,7 @@ _TRIED = {}      # used only when the caller keeps no memory (W.mem): a test, or
 
 def acts(W, now):
     """rung name -> fn(finding) -> (ok, one line). ok None = could not act safely."""
-    R = W.R; hc = R.HC
+    R = W.R
     def say(f, text):
         import owner_task as OT
         if (why := safe_tab(R, f["tab"])): return None, f"nothing sent: {why}"
@@ -180,12 +184,12 @@ def acts(W, now):
     def status(f):
         return say(f, "Status check from the watchdog: no commit, PR or progress-file change for a while. Update your progress file now (done, in progress, next) and go on; if you wait for the owner, ask through owner_q.")
     def restart(f):
-        import owner_task as OT, recover
+        import owner_task as OT, recover, term_adapter
         if (why := safe_tab(R, f["tab"])): return None, f"not restarted: {why}"
         row = R.hc_json("get", f["tab"], "--json") or {}; row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
         busy = recover.busy_reason(f["item"], str(row.get("status") or ""), "", _tail(R, f["tab"], 40) or "", R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
         if busy: return None, f"not restarted: {busy}"      # never a tab with background work or one that is working
-        ok, why = OT.restart_tab(hc, f["issue"], row, lambda c: R.run(c, timeout=60)[0])
+        ok, why = OT.restart_tab(term_adapter.CMD, f["issue"], row, lambda c: R.hc(*c[1:], timeout=60)[0])      # #5363: the terminal seam, like the watchdog (#4998)
         return ok, "restarted from its progress file" if ok else f"restart failed: {why}"
     def settle(f):      # the review log first: a PASS that is not logged yet is no review for the merge guard (PR 5071, 21 Dec); hand_review.settle_pending runs only inside review_gap_tick
         import hand_review

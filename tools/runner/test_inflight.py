@@ -65,6 +65,16 @@ assert new is not me and hasattr(new, "fresh_self") and hasattr(new, "issue_over
 assert not any("not reloaded" in m for m in logs) and sum("reloaded runner.py" in m for m in logs) == 1, logs
 print("ok runner.py as __main__ reloads (#378)")
 
+# ---- #6469: a reload mid-run must not give the run's exceptions new classes: the old `except Ended` still catches what the fresh copy raises ----
+for name in ("Ended", "EndedMerged", "Blocked", "MainRedWaiting", "TestsPending", "Parked", "Refused", "Dead"):
+    assert getattr(new, name) is getattr(r, name), f"#6469: {name} of the reloaded runner is another class"
+try: raise new.Ended("CI wait")            # raised through _R(): the reloaded runner
+except r.Ended: pass                       # process_locked of the run started before the reload
+import importlib, run_exc
+importlib.reload(run_exc)               # the watchdog's reload_all reloads every module, this one too
+assert run_exc.Ended is r.Ended and run_exc.TestsPending is r.TestsPending, "#6469: a reload of the classes' own module must keep them"
+print("ok #6469 exception classes survive a reload")
+
 # ---- #378: a file that stays broken logs once per change on disk, never once per poll ----
 write("zz_broken", "X = 1\n")
 import zz_broken
@@ -138,8 +148,8 @@ import recover as _rc
 for st_ in ("finished", "exited", "dead", "failed"):
     assert _rc.finished([{"state": st_, "address": "a"}]) == ["a"], st_
 assert _rc.finished([{"state": "live", "address": "a"}, {"state": "done", "address": "b"}]) == []
-_src = Path(r.__file__).read_text(encoding="utf-8")
-assert "return fresh_self().pr_state(" in _src, "#2244: ci_merge state() must use fresh_self().pr_state"
+_src = Path(r.__file__).with_name("merge.py").read_text(encoding="utf-8")      # #5713
+assert "return _R().fresh_self().pr_state(" in _src, "#2244: ci_merge state() must use fresh_self().pr_state"
 print("ok finished + fresh pr_state")
 
 # #289: a virtual run-<n> (a lane of the ONE poller, no address) is not killed: the poller is asked to stop that lane

@@ -35,7 +35,7 @@ class DotLink:
         return ids_ok(self.dot_id, self.bot_id)
     def request(self, text):
         """Queue a request (-> its id); flush() posts it. Text is filtered; refused when the ids or the channel permission are not in order."""
-        if not self.ids_ok() or not can_post(self.cfg["to_channel"]) or B.scan(B.clean(text)): return None
+        if not self.ids_ok() or not can_post(self.cfg["to_channel"]) or B.scan(B.clean(text, cap=None)): return None      # #5925 the whole text that is posted
         self.n += 1; self.st["dot_n"] = self.n
         rid = "dq-" + hashlib.sha1(f"{self.n}:{text}".encode("utf-8")).hexdigest()[:6]
         self.queue.append({"id": rid, "text": B.clean(text, cap=None)}); return rid      # #2626 never cut: flush() splits a long text into numbered parts

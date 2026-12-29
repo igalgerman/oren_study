@@ -15,7 +15,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # no runner impor
 STATE = "disk.json"
 STOPS = "disk_stops.jsonl"
 DAY = 86400
-ROTATE = ("runner.log", "watchdog.log", "gh_stale.log", "gh_miss.log")
+ROTATE = ("runner.log", "watchdog.log", "gh_stale.log", "gh_miss.log", "file-timing.jsonl")
 ROTATE_KEEP = 3 * DAY       # the live tail: the longest readers look back 48 h
 _STAMP = re.compile(rb"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|\d{9,}(?=[ .])")   # runner/watchdog lines | gh_*.log epoch lines
 CLEAN_CMD = "python3 tools/runner/diskwatch.py --sweep   (removes wt-* of merged/closed PRs now; then empty the pip/npm caches by hand)"
@@ -38,26 +38,30 @@ def free_gb_now(path=None):
     p = path or os.environ.get("DISKWATCH_PATH") or str(HERE)
     return shutil.disk_usage(p).free / 1024 ** 3
 
-def _size(p):
-    if p.is_file(): return p.stat().st_size
+WALK_BUDGET_S = 15      # #4587: walking every worktree took over 120 s on a busy PC (disk_tick was abandoned)
+
+def _size(p, deadline, clock):
+    """-> (bytes, whole): the walk stops at `deadline`, then the bytes are a lower bound."""
+    if p.is_file(): return p.stat().st_size, True
     n = 0
     for root, _, files in os.walk(p):
+        if clock() > deadline: return n, False
         for f in files:
             try: n += os.lstat(os.path.join(root, f)).st_size
             except OSError: pass
-    return n
+    return n, True
 
-def top_consumers(dirs, n=3):
-    """Biggest entries under dirs, as 'name 3.0 GB'. The pagefile is never listed (not ours to clean)."""
-    rows = []
+def top_consumers(dirs, n=3, budget_s=WALK_BUDGET_S, clock=time.monotonic):
+    """Biggest entries under dirs, as 'name 3.0 GB' ('name over 3.0 GB' when the time budget cut its walk). The pagefile is never listed (not ours to clean)."""
+    rows, deadline = [], clock() + budget_s
     for d in dirs:
         try: entries = list(Path(d).iterdir())
         except OSError: continue
         for e in entries:
             if "pagefile" in e.name.lower() or e.name.lower() in ("swapfile.sys", "hiberfil.sys"): continue
-            rows.append((_size(e), e.name))
+            sz, whole = _size(e, deadline, clock); rows.append((sz, e.name, whole))
     rows.sort(reverse=True)
-    return [f"{name} {sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{name} {sz / 1024 ** 2:.0f} MB" for sz, name in rows[:n]]
+    return [f"{name} {'' if whole else 'over '}" + (f"{sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{sz / 1024 ** 2:.0f} MB") for sz, name, whole in rows[:n]]
 
 def _load(path):
     try: d = json.loads(Path(path).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -67,6 +71,8 @@ def _cut(lines, since):
     """Pure: the bytes before the first line stamped at/after `since` (a line without a stamp stays with the one above it)."""
     text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since)).encode(); n = 0
     for line in lines:
+        timing = re.match(rb'^\{"at": (\d+(?:\.\d+)?),', line)
+        if timing and float(timing[1]) >= since: break
         m = _STAMP.match(line)
         if m and (m[0] >= text if b"-" in m[0] else int(m[0]) >= since): break
         n += len(line)

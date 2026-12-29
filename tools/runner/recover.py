@@ -3,7 +3,7 @@ on Linux the user timer factory-recover runs it 1 minute after the machine start
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
+  3. layout (#5510): a session that show_sessions lists (default: the inspector) is a tab, in control_space (workers: herdr_space); the rest run in the background
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
@@ -12,24 +12,26 @@ Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and 
 Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
   Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
-import json, os, re, shutil, sys, time, uuid
+import fnmatch, json, os, re, shutil, sys, time, uuid
 import repos, localcfg, linux_units as LU   # #1837, #5317
+import model_pins
+import lean_start   # #5717
 from pathlib import Path
 
 TASK = "Oren recover"
 UNIT = "factory-recover"       # #5317: its Linux name
 LAUNCHER = "tools\\recover.cmd" if os.name == "nt" else "tools/recover.sh"
-CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
+CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions of the factory, started in this order
 FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
              "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
                 "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~200 lines or more than 10 files (tools/runner/split_plan.py, #4340) or a batch of 8+ items first. "
                 "Every issue gets exactly one project tag, a label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game), and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one sub-project label sub:<slug> from that table; file.py picks both from the paths and title, pass --area and --sub to set them and fix a wrong one. On EVERY new task also check whether a new project or sub-project is needed (owner standing rule, 13 Dec): if so, propose it to the owner as an owner question (python3 tools/file.py question ... --keep judgment) and give the issue the closest existing one meanwhile. Never create a project, a sub-project or an area: or sub: label on your own: only after his OK. Every issue body you write or triage also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to the owner; write it exactly with that start; never the kid's name). "
-                "Run the mattpocock-skills:triage steps on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
+                "Follow the mp-triage skill (the project skill, .claude/skills/mp-triage) on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
                 "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
-TRIAGE_STEPS = ("Run the mattpocock-skills:triage steps on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
-                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines. A reversible choice you take by rule: record it for the weekly owner round with `python tools/runner/owner_todo.py notice --issue <n> --text '<one Hebrew line>'` (#4074).")
+TRIAGE_STEPS = ("Follow the mp-triage skill (.claude/skills/mp-triage) on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
+                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines. If you cannot start /to-tickets, follow docs/agents/skills/to-tickets.md. A reversible choice you take by rule: record it for the weekly owner round with `python tools/runner/owner_todo.py notice --issue <n> --text '<one Hebrew line>'` (#4074).")
 ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes). "
               "Review PRs with the mp-code-review skill (the project skill, .claude/skills/mp-code-review); group small ready issues with the batch skill (.claude/skills/batch).")
 ORCH_PROMPT += FREE_RULE
@@ -40,7 +42,7 @@ INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
 # #5286: only the inspector talks to the owner. Agent lines never enter its chat: it reads them from a queue (inspector_queue.py).
 INSPECTOR_PROMPT += (" Messages from other roles and the watchdog are NOT typed into this chat (#5286): start `python tools/runner/inspector_queue.py wait` in the background (run_in_background) "
-                     "at once, and again each time it returns. Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
+                     "at once, and again each time it returns (with `--ack N` as its output says, or the same lines come again; not after it says it stopped). Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
 ONLY_INSPECTOR_ASKS = (" Only the inspector asks the owner (#5286): never ask him in your own chat or by popup; send it: python tools/runner/msg.py send inspector ASK with a text that starts NEEDS OWNER. "
                        "When he writes to you, answer him.")
 ORCH_PROMPT += ONLY_INSPECTOR_ASKS
@@ -135,9 +137,10 @@ UNUSED_MCP = {"orchestrator": ("claude-artifacts", "claude_ai_Sw-factory_MCP", "
               "inspector": ("claude_ai_Cloudflare_Developer_Platform", "claude_ai_Sw-factory_MCP", "plugin_playwright_playwright"),
               "executor": ("claude-artifacts", "claude_ai_Sw-factory_MCP")}
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, role_env=False, pack=None):
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, role_env=False, pack=None, lean=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
-    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md). pack = the start pack path (#4810), None = the old prompt."""
+    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md). pack = the start pack path (#4810), None = the old prompt.
+    lean = lean_start.lean(role) (#5717: the connectors and skill lists not loaded), None = the measured list of #4841."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
     hl = lambda r, p: start_prompt(r, hpy, p, mc, pack)
@@ -146,16 +149,17 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     def cl(role, *rest):
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
-        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = model_pins.model_id(subagent_model)
         if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         # #1482: the executor's sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md).
         # #4841: the other control roles get only its Fable check (--fable-only): Fable only on the owner's Fable order (#4803).
         guard = f'"{python}" "{Path(mc) / "tools" / "runner" / "executor_guard.py"}"' + ("" if role == "executor" else " --fable-only")
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
-        sa = ["--settings", json.dumps(st)] if st else []
-        dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest]
+        x = lean or {"unused": UNUSED_MCP.get(role, ()), "settings": lean_start.static_settings(role)}
+        sa = ["--settings", json.dumps({**st, **x["settings"]})]
+        dis = ["--disallowedTools", ",".join("mcp__" + m for m in x["unused"])] if x["unused"] else []   # #4841: before a -- flag (variadic)
+        return model_pins.pin([claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest])
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -166,9 +170,13 @@ def act_prompt(name, main_checkout):
     """#1382: the real start prompt of a control role (what a normal start sends)."""
     return control_argv(name, main_checkout, "")[1][-1]
 
+def space_label(space_id):
+    """The `hc run` arguments that open a terminal as a tab in that herdr space ('' = none, in the background)."""
+    return ["--label", f"herdr.space={space_id}"] if space_id else []
+
 def hc_run_args(name, cwd, argv, space_id=""):
     return ["run", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd,
-            *(["--label", f"herdr.space={space_id}"] if space_id else []), *argv]
+            *space_label(space_id), *argv]
 
 _CF = localcfg.load(Path(__file__).resolve().parent)
 # #1211: the configured names first, the old ones (config control_space_old / herdr_space_old) as fallback; #331 the old names' own fallbacks
@@ -343,12 +351,29 @@ def dead_runs(issues, live_names, lock_held):
     return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])
                   and f"run-{i['number']}" not in live_names and not lock_held(i["number"]))
 
+def shown(name, cfg):
+    """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
+    return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
+
+SERVER_SPACE = "factory"   # #5660: any space id works, also one the machine does not know: the PC herdr then lists the session under that machine
+
+def tab_space(name, cfg, space):
+    """#5660: the herdr.space id `name` starts with ('' = no label, in the background). space: the real space found by name, or ''.
+    A shown session on a machine where the herdr app is not installed (a server) gets SERVER_SPACE; with the app, never, also when its list is empty."""
+    if not shown(name, cfg): return ""
+    app = cfg.get("herdr_app")
+    return space or ("" if not app or Path(app).exists() else SERVER_SPACE)
+
+def herdr_ready(ls_rc, spaces, desktop):
+    """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
+    return ls_rc() == 0 and (not desktop or bool(spaces()))
+
 def start_tabs(d, lines):
     """The 3 tabs of the main space (control_space, 'oren'), in order, when missing. -> names of live terminals."""
     sp = d["spaces"]()
     ctl = pick_space(sp, d["control_space"])
     for s in (d["control_space"], d["worker_space"]):
-        if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
+        if not pick_space(sp, s) and not d.get("no_spaces"): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
     for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
         gone = d["clear"](addr)
@@ -371,7 +396,7 @@ def start_watchdog(d, live, lines):
     lines.append("started watchdog" + (f" (FAILED, rc {rc})" if rc else ""))
 
 def open_oren(d):
-    """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
+    """#25, tools/orchestrator.cmd (double-click): Herdr up, the control roles started (tabs: show_sessions, #5510); the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
     worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
@@ -455,7 +480,10 @@ def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=F
 
 # ---------- real wiring ----------
 def boot_time():
+    """The epoch this machine started, 0 when unknown: Linux reads `btime` of /proc/stat (#5515), Windows its tick counter."""
     try:
+        if os.name != "nt":
+            return float(next(l.split()[1] for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime ")))
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
@@ -470,7 +498,7 @@ def _R():
 def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
-    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
+    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}      # herdr-only UI mod: space ls
     except Exception: return {}
 
 def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
@@ -501,11 +529,40 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
     except OSError: return None
     return p.resolve().as_posix()
 
+def not_here(R):
+    """#5323: '' = this machine holds the control block, else why not."""
+    import placement; return placement.why_not("control", R.RUNS)
+
+def codex_start(R, role):
+    """#6177: {program, id, model, effort} when the owner's row puts this role on Codex and it can run there now, else None = Claude. Claude standing in = one journal line."""
+    import codex_role, providers, role_switch
+    try:
+        c = {**R.CFG, **{k: v for k, v in providers.cfg().items() if k in ("role_routing", "providers", "grades")}}      # as the files say now: the watchdog loaded R.CFG at its start
+        tool, why = codex_role.choose(role, c, R.RUNS)
+        if tool == "codex":
+            mid, effort, model = codex_role.model_of(role, c)
+            return {"program": codex_role.program(), "id": mid, "model": model, "effort": effort}
+    except Exception as e: why = f"the check failed ({type(e).__name__}: {e})"
+    if why:
+        print(f"{role}: starts on Claude: {why}"); providers.journal(R.RUNS, "role_on_claude", "warn", None, {"role": role, "why": why})
+    return None
+
+def own_model(R, role, models):
+    """#6177: [control_models] with the model of the owner's row "claude:<model>[:<effort>]" for this role."""
+    try:
+        import providers, role_switch
+        tool, model, effort = role_switch.row(providers.cfg(), role)
+        if tool == "claude" and model: return {**(models or {}), role: {"model": model, "effort": effort or role_model(role, models)[1]}}
+    except Exception as e: print(f"{role}: the owner's row was not read: {e!r}")
+    return models
+
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
     import freeze
     if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
+    if name in CONTROL and (why := not_here(R)): start_control.last_out = why; print(name, why); return 1      # #5323 (the watchdog runs on every machine: without the control block it only carries messages)
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
+    if name in CONTROL: space_id = tab_space(name, R.CFG, space_id)      # #5510: in the background unless shown; #5660: a server has no spaces
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
@@ -515,11 +572,17 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     pack = write_start_pack(R, name, mc) if name in CONTROL else None      # #4810: one file with the handoff, packet and live state; None = the old prompt
+    cx = codex_start(R, name) if name in CONTROL else None      # #6177: the owner's row for this role
+    if name in CONTROL and not cx: models = own_model(R, name, models)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True, pack=pack)
-    if sid:
-        changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True, pack=pack,
+                             lean=lean_start.lean(name) if name in CONTROL else None)      # #5717
+    if cx:
+        import codex_role
+        argv, sid = codex_role.argv(name, cwd, argv[-1], cx["program"], cx["id"], cx["effort"], R.RUNS, R.pythonw()), ""      # its own hook records the session file (codex_guard.py)
+    if sid is not None:
+        changed = record_session(R.RUNS, name, sid, cwd, model=(cx["model"], cx["effort"]) if cx else role_model(name, models), title=next(iter(_rc_names(argv)), ""), **({"harness": "codex"} if cx else {}))
         if changed:                                   # #1128: a role's model never changes silently
             import handoff
             handoff._log(R.RUNS, changed); print(changed)
@@ -553,17 +616,19 @@ def clear_tab(hc, addr):
     if not isinstance(d, dict): return True      # cannot look: do not block the start, its rc tells
     return not any(t.get("address") == addr and t.get("state") == "live" for t in d.get("terminals", []))
 
-def record_session(runs, role, session, cwd, now=None, model=None, title=None):
+def record_session(runs, role, session, cwd, now=None, model=None, title=None, harness="", transcript=""):
     """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
     #1128: model = (model, effort) is stored too; -> the line to log when it differs from the last start, else "".
-    #3572: title = the session's Remote Control title (unique since #3554), so a later handover can name the session it archives."""
+    #3572: title = the session's Remote Control title (unique since #3554), so a later handover can name the session it archives.
+    #6177: harness "codex" = a Codex session; its file (transcript) and id are known only once it runs: its own hook records them."""
     p = Path(runs) / "control_sessions.json"
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     prev = d.get(role) or {}
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
-               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
+               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + ([session] if session else []))[-50:]}   # #955: the usage table knows old sessions too
     if title: d[role]["title"] = title
+    if harness: d[role].update(harness=harness, transcript=str(transcript))
     changed = ""
     if not model and prev.get("model"):      # #1812: an adopted (hand-started/resumed) session has no model of its own: keep the last start's, so the next start logs no false change
         d[role]["model"], d[role]["effort"] = prev["model"], prev.get("effort", "")
@@ -830,6 +895,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'.
     #4810 skip_save: the watchdog's restart of a role in handoff_skip_save_roles whose handoff is fresh: no HANDOFF NOW (the manual refresh never passes it)."""
     import handoff
+    if why := not_here(R): return 4, f"refresh {role}: {why}; nothing killed"      # #5323: its session and log are on the machine that holds it
     mid_turn = bool(mid_turn) and sent_at is not None and (bool(hard) or role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",))))      # #2098 hard: over the hard cap any role
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
@@ -864,6 +930,7 @@ def _outgoing(R, role, t):
     import archive_old
     try: rec = json.loads((Path(R.RUNS) / "control_sessions.json").read_text(encoding="utf-8")).get(role) or {}
     except (OSError, ValueError, AttributeError): rec = {}
+    if rec.get("harness") == "codex": return {}      # #6177: a Codex session has nothing to archive at claude.ai
     return {"session": rec.get("session") or "", "title": archive_old.rc_title(t) or rec.get("title") or "", "addr": (t or {}).get("address", "")}
 
 def _archive_old(R, role, old):
@@ -913,20 +980,31 @@ def main():
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
-    def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
+    desktop = __import__("quiet").has_desktop()
+    def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
         if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
-        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())      # herdr-only UI mod: app start
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
             if herdr_up(): return
+    away = not_here(R)
+    for _ in range(0 if "--open" in sys.argv else 9):      # at logon the network may come up late (as in issues() below)
+        if not away or __import__("placement").status("control")[0] != "unknown": break
+        time.sleep(30); away = not_here(R)
+    if away:      # #5323: no role, no task, no merge here; the watchdog carries the messages and takes over by itself when this machine holds the control block
+        import beatcheck
+        if not herdr_up(): start_herdr()
+        stale_locks(R.RUNS, R.pid_alive, boot_time()); beatcheck.install(R); lines = []
+        start_watchdog(dict(start=lambda name, sid: start_control(R, name, sid)), {t.get("name") for t in terminals() if t.get("state") == "live"}, lines)
+        print("\n".join([away, *lines])); return 0
     clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -956,7 +1034,7 @@ def main():
     cleared = stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
     try:
         with R.FileLock("recover"):
-            recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
+            recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
@@ -968,4 +1046,5 @@ def main():
     return 0
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     sys.exit(main())

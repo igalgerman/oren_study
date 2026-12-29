@@ -6,7 +6,8 @@ Two alarms to the owner (owner_push), each ONCE:
   err5      #1952: the last five credit runs (live reviews AND jobs, not `compare`) all ended status error: ONE alarm per streak, with the last error text.
   nospend6  #1952: lane ON, work is due (a PR was reviewed in the last 6 h, or the credit pace is behind so jobs are due) and no credit run with a cost
             was recorded for 6 h: ONE note per stretch (the cause may be a failure that leaves no row).
-Lane off (config) = nothing. State: .runs/credit_watch.json {streak, silent_since, silent_told}. Every alarm text also carries the day's cost vs the per-run cap."""
+  missing   #5699: credit is left this cycle and the lane is OFF on this machine (switch or key file), or ON but idle (no spend for 48 h): ONE alarm per cycle.
+Lane off (config) = only `missing`. No [credit_review] table = nothing. State: .runs/credit_watch.json {streak, silent_since, silent_told, missing_told, idle_since}. Every alarm text also carries the day's cost vs the per-run cap."""
 import atomic_io as AW
 import json, os, time
 from pathlib import Path
@@ -84,18 +85,22 @@ def stale_credit_stop(now, cfg, runs, today=None):
     return True
 
 def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone=None, today=None):
-    """-> the list of alarms sent this tick ('unread2', 'silent24', 'err5', 'nospend6'). reviewed(since_epoch) -> number of PRs reviewed since then;
+    """-> the list of alarms sent this tick ('missing', 'unread2', 'silent24', 'err5', 'nospend6'). reviewed(since_epoch) -> number of PRs reviewed since then;
     behind() -> True while the credit pace says 'behind' (extra jobs are due)."""
     runs = runs or RUNS
     c = (cfg or {}).get("credit_review") or {}
-    if not (c.get("enabled") and c.get("autoreload_off_confirmed")): return []
+    if not c: return []
     st = _state(runs); out = []; rows = live_rows(runs)
+    if not (c.get("enabled") and c.get("autoreload_off_confirmed")):
+        if missing_credit(now, send, cfg, runs, st, today): out.append("missing"); log("[credit_watch] lane off and credit left: alarm sent")
+        _save(runs, st); return out
     import credit_review as CR
     try: CR.stop_tick(now, runs, phone or send)                                         # #3447: retry an undelivered stop alert
     except Exception: pass
     try: stale_credit_stop(now, cfg, runs, today)
     except Exception: pass
     stopped = CR.stop_open(runs)                                              # an open stop: the two silence notes below say the same, so they stay quiet
+    if missing_credit(now, send, cfg, runs, st, today, stopped): out.append("missing"); log("[credit_watch] credit left and the lane is off or idle: alarm sent")
     # 1. two unread (not ok) live lines in a row; the streak is named by the ts of its first line, so one alarm per streak
     streak = []
     for r in reversed(rows):
@@ -146,6 +151,27 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone
             st["nospend_told"] = now; out.append("nospend6"); log("[credit_watch] lane on, no credit spend for 6 h: note sent")
     _save(runs, st)
     return out
+
+IDLE = 2 * DAY
+
+def missing_credit(now, send, cfg, runs, st, today=None, stopped=False):
+    """#5699 -> True when the alarm was sent: credit is left this cycle and the lane does not use it on this machine. ONE per cycle. No amounts."""
+    import credit_review as CR, credit_pace as CP
+    from datetime import date
+    try: info = CP.compute(cfg, runs, now, today or date.fromtimestamp(now))
+    except Exception: return False
+    if info["status"] in ("unknown", "expired") or info["balance"] <= 0: return False
+    why = CR.off_reason(cfg)
+    if why: what = f"is OFF on this machine ({why})"
+    else:
+        spent = [r["ts"] for r in credit_rows(runs) if float(r.get("cost_usd") or 0) > 0 or r.get("status") == "ok"]
+        last = spent[-1] if spent else st.setdefault("idle_since", now)
+        if stopped or now - max(last, CP._ts(info["start"])) < IDLE: return False
+        what = "is ON but idle on this machine (no spend for 48 hours)"
+    if st.get("missing_told") == str(info["start"]): return False
+    if not _tell(send, f"API credit lane {what} and credit is left this cycle (it ends {info['expires']}): the reviews use the plan week meanwhile. "
+                       "The key step: python3 tools/owner_run.py --cmd 5699 (on the PC). (יש קרדיט שלא מנוצל: מסלול הקרדיט כבוי או לא פועל.)"): return False
+    st["missing_told"] = str(info["start"]); return True
 
 def _snapshot_epoch(v):
     """snapshot_time of the owner's budget file -> epoch. An ISO time with an offset/Z is that instant; no offset = Israel local time (as the board reads it)."""

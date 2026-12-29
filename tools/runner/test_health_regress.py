@@ -46,6 +46,14 @@ assert HR.drift(busy, "F2", "low", NOW) is None, "worse than the rolling median 
 wild = series(lambda i: 100 + (60 if i % 2 else -60))
 assert HR.drift(wild, "F2", "low", NOW) is None
 
+# #2162: C4 (minutes in critical, 24 h) has a zero baseline, so any tick was a "drift"; a rise up to its red line (10 min) is no regression
+def c4(mins, hours=30): return series(lambda i: mins if i <= hours else 0, id="C4")
+for mins in (5, 10):
+    assert HR.drift(c4(mins), "C4", "low", NOW) is None, f"{mins} min in critical is under the red line"
+    assert HR.step_change(c4(mins, 4), "C4", "low", NOW) is None, f"{mins} min: no step either"
+assert HR.drift(c4(15), "C4", "low", NOW), "above the red line is still a drift"
+assert HR.step_change(c4(15, 4), "C4", "low", NOW), "and still a step"
+
 # ---------- H9: the cause (first match wins) ----------
 prs = [{"number": 77, "ts": H - 3 * HR_, "paths": ["tools/runner/runner.py", "tools/runner/test_runner.py"], "labels": []}]
 assert HR.drift_cause("F2", {"now": NOW, "prs": prs}) == "PR #77"
@@ -192,16 +200,20 @@ for kind, rows_at, kw in (("drift", lambda k: ramp, {"dirs": dirs_c}), ("step", 
 # #4037: a drift on a GREEN metric files nothing and reopens nothing (4 of the week's reopens had a green reading); yellow still files
 for colour, want in (("g", 0), ("y", 1)):
     dg = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear()
-    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
-    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW + HR_, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
-    assert len([f for f in filed if f[1].endswith("(drift)")]) == want, (colour, filed)
+    drift_out = HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
+    assert other in drift_out["drift"], drift_out
+    assert drift_out["filed"] == [other] * want, drift_out
+    assert len(filed) == want and all(f[1].endswith("(drift)") for f in filed), (colour, filed)
 # #1879: a STEP on a GREEN metric files nothing and calls no filer; yellow still files once
 for colour, want in (("g", 0), ("y", 1)):
     ds = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); sts = {}
     for k in (0, 1):
-        HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
-    assert len([f for f in filed if f[1].endswith("(step)")]) == want, (colour, filed)
-    if not want: assert not sts["regress"].get("filed"), sts
+        step_out = HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
+    assert other in step_out["steps"], step_out
+    assert step_out["filed"] == [other] * want, step_out
+    assert len(filed) == want and all(f[1].endswith("(step)") for f in filed), (colour, filed)
+    if not want:
+        assert sts["regress"]["filed"] == {} and sts["regress"]["issues"] == [], sts
 # #4037: a filer that says `wait` (a closed issue still inside its metric window) is not recorded as filed: the next hour tries again
 dw = Path(tempfile.mkdtemp(prefix="hd-")); stw = {}; waits = []
 def filer_wait(key, title, body, express): waits.append(key); return ("wait", 5)

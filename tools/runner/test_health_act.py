@@ -38,6 +38,32 @@ A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0, alarm)
 assert sorted(s[1] for s in sent) == ["F4", "F5"], "no notice while an action is working or an issue is filed; only failed-twice / unfiled"
 A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0 + 3 * HR, alarm); assert len(sent) == 2, "failed / unfiled: one notice, not every 3 h"
 
+# #6240: the existing live-site probe must alarm even when the ladder is quiet.
+site = "https://game.example/"
+probes = {}
+sent.clear()
+st = {"ladder": {"G1": {"stage": "waiting", "issue": 4766}}}
+
+def site_reading(now, status):
+    H.probe_site(probes, now, site, lambda url: status if url == site else 200)
+    value, colour = H.g1(probes)
+    A.alarm_reds(st, ms_(G1=(colour, value)), now, alarm)
+
+for i in range(3):
+    H.probe_site(probes, T0 + i * 5 * M, site, lambda url: 200)
+site_reading(T0 + 15 * M, 404)
+assert sent == [], "one failed probe stays yellow"
+site_reading(T0 + 20 * M, 404)
+assert len(sent) == 1 and sent[0][:2] == ("HEALTH", "G1"), "live outage alarms despite the waiting issue"
+site_reading(T0 + 25 * M, 404)
+assert len(sent) == 1, "continued outage stays quiet"
+site_reading(T0 + 30 * M, 200)
+site_reading(T0 + 35 * M, 200)
+site_reading(T0 + 40 * M, 404)
+assert len(sent) == 1, "recovery clears the alarm without sending another"
+site_reading(T0 + 45 * M, 404)
+assert len(sent) == 2, "a new outage alarms again after recovery"
+
 # ================= H5: dead-man (beatcheck reads health.beat) =================
 assert B.decide_health(None, T0, T0, {}) == ([], {}), "no health beat yet = nothing"
 assert B.decide_health(T0 - 14 * M, T0 - 10, T0, {})[0] == [], "fresh enough (< 15 min)"
@@ -159,6 +185,14 @@ assert A.file_express("C2", "Health regression: C2 x (drift)", "drift body", two
 assert [(m, p, f) for m, p, f in rest if m != "GET"] == [("POST", "repos/o/r/issues/2294/comments", {"body": "drift body"})], rest
 two.items = both[:1]; rest.clear()
 assert A.file_express("C2", "Health regression: C2 x", "b", two, "o/r", key="Health regression: ") == ("reopened", 2161), "no open Health: card: as before"
+# #5388: the other direction: an open `Health regression:` card takes a red reading (with express + P1); no second `Health:` card is created or reopened
+for old in ([], [{"number": 2161, "title": "Health: C2 x", "state": "closed"}]):
+    two.items = [{"number": 2294, "title": "Health regression: C2 x (drift)", "state": "open"}, *old]; rest.clear()
+    assert A.file_express("C2", "Health: C2 x", "red body", two, "o/r") == ("commented", 2294), rest
+    assert [(m_, p_, f) for m_, p_, f in rest if m_ != "GET"] == [("POST", "repos/o/r/issues/2294/labels", {"labels[]": ["express", "P1"]}),
+                                                              ("POST", "repos/o/r/issues/2294/comments", {"body": "red body"})], rest
+two.items = [{"number": 2161, "title": "Health regression: C2 x", "state": "closed"}]; rest.clear()
+assert A.file_express("C2", "Health: C2 x", "b", two, "o/r") == ("created", 99), "a closed regression card: as before"
 # #5276: a reopened card loses its past Due line; a future one stays
 old_body = "text\n\nDue: 2020-01-06 10:00\n**Due:** 2099-01-01 10:00\nmore"
 def due_gh(path, method="GET", fields=None):

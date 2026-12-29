@@ -63,6 +63,19 @@ if ok is not True or acts != [("gh", "issue", "edit", "5068", "--remove-label", 
 ok, line, acts = do("line")
 if acts != [("msg", "orchestrator")]: BAD.append(f"line: {acts}")
 
+# 3b. #5363: the restart goes through the terminal seam: the argv starts with term_adapter.CMD and each command reaches R.hc with 60 s; R.run is not used
+import term_adapter
+seen, ran, back = [], [], []
+def restart_fake(hc, issue, row, run): back.append((hc, run([hc, "run", "owner-task-5068"]))); return True, ""
+real = sys.modules["owner_task"].restart_tab, R.__dict__["hc"], R.__dict__["run"]
+def hc_fake(*a, **k):
+    if a[0] == "read": return 0, "All done here."
+    seen.append((a, k)); return 7, ""
+sys.modules["owner_task"].restart_tab, R.hc, R.run = restart_fake, staticmethod(hc_fake), staticmethod(lambda *a, **k: ran.append(a) or (0, ""))
+do("restart")
+sys.modules["owner_task"].restart_tab, R.hc, R.run = real
+if back != [(term_adapter.CMD, 7)] or seen != [(("run", "owner-task-5068"), {"timeout": 60})] or ran: BAD.append(f"restart must go through runner.hc (seam): {back, seen, ran}")
+
 # 4. review of 5089: the REAL tree repair (fake gh). An issue with no state gets `needs-triage` and one comment that says why; at most 5 edits per try; a fault with no safe edit edits nothing
 ok, line, acts = do("tree_fix", fault="no-state", fix=[{"n": 5100 + k} for k in range(7)])
 edits = [a for a in acts if a[:3] == ("gh", "issue", "edit")]

@@ -10,7 +10,7 @@ Usage: python usage_entities.py [--write]"""
 import json, os, re, sys, time
 from pathlib import Path
 
-NO_MODEL_VIA = ("credit", "script", "none")      # #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
+NO_MODEL_VIA = ("credit", "script", "none", "codex")      # #6174 codex = a review or test on Codex's plan; #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -29,6 +29,11 @@ FIX = {"orchestrator": "shorten its turns / cut polling loops, hand work to the 
        "control": "check what that session loops on; " + HANDOFF_FIX,
        "governor": "run the governor step less often",
        "issue": "split the issue or check for a fix loop (review rounds); park it if it keeps failing"}
+
+def other_account(model):
+    """#6455 pure: True for a model of another account (Codex, ...): its runs use none of the Claude quota. No model named = Claude."""
+    m = (model or "").lower()
+    return bool(m) and not any(k in m for k in (*WEIGHTS, "claude"))
 
 def weight(model):
     m = (model or "").lower()
@@ -288,7 +293,7 @@ def cloud_rows(events, since, approvers=None):
             m = model or mdl
             real = run_units(e, m)      # #4337: a resolve run reports tokens too
             timed = st["at"] is not None and ts > st["at"]
-            if ts >= since and e.get("via") not in NO_MODEL_VIA and (timed or real):
+            if ts >= since and e.get("via") not in NO_MODEL_VIA and not other_account(m) and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0
                 zero = not real and mins <= SHORT_RUN_MIN and any(k in e for k in ("input", "output", "cache_read"))
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
@@ -337,6 +342,7 @@ def build(rows, wk, day="", now=None):
     """Pure: raw rows -> the table. Rows are grouped by (entity, model, effort); shares are of the day's total units
     (units = tokens x model weight; proxy rows already carry their weight); week share = day share x wk (None when wk unknown)."""
     now = now or time.time()
+    rows = [r for r in rows if not other_account(r.get("model"))]      # #6455
     units = lambda r: r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"]))
     tot = sum(units(r) for r in rows) or 1.0
     g = {}
@@ -443,15 +449,19 @@ def load():
 def projects_root():
     return Path(os.environ.get("CLAUDE_PROJECTS") or Path.home() / ".claude" / "projects")
 
-def compute(now=None, root=None, known=None, terminals=None):
-    """Read everything for the last 24 h -> the table dict (not written). terminals = live herdr terminals (#955)."""
-    now = now or time.time(); since = now - 86400
+def raw_rows(since, root=None, known=None, terminals=None):
+    """Every usage row since then: transcripts, headless calls and the cloud run-minute estimate."""
     raw = []
     try: raw += transcript_rows(root or projects_root(), since, known, terminal_hints(terminals))
     except Exception: pass
     local = {r["issue"] for r in raw if r.get("issue") is not None}
     # #955: an issue run in a local wt-<n> window has real tokens: its run-minute proxy rows would count it twice
-    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since, _jsonl("review_log.jsonl", since)) if r["issue"] not in local]
+    return raw + headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since, _jsonl("review_log.jsonl", since)) if r["issue"] not in local]
+
+def compute(now=None, root=None, known=None, terminals=None):
+    """Read everything for the last 24 h -> the table dict (not written). terminals = live herdr terminals (#955)."""
+    now = now or time.time()
+    raw = raw_rows(now - 86400, root, known, terminals)
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
     day = time.strftime("%Y-%m-%d", time.localtime(now))

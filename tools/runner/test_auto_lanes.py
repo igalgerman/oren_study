@@ -73,7 +73,7 @@ assert min(days) >= 10.0 and max(days) <= 18.6 and 93 <= w <= 99.5, (w, days)  #
 wb, db = week(burst_day=2, burst=15.0)
 assert db[2] < 15.0 + 18.0 + 4 and max(db[3:6]) <= 18.6, db                    # the burst day is slowed (lanes at the floor), later days stay inside the band
 assert db[2] - 15.0 <= 18.6, db
-# runner: the override of 8 is ignored, the governor line shows today's soft limit and use
+# The budget pace is lower than the owner order of 8.
 for f in ("usage.json", "usage_hist.jsonl", "governor.json"): (r.RUNS / f).unlink(missing_ok=True)
 import time
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -81,8 +81,8 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist), encoding="utf-8")
 (r.RUNS / "override.json").write_text(json.dumps(r.override_make("8", now)))
 gv = r.governor_pass(2, now=now, ready=20, models={"sonnet": 2})
-assert gv["rule"] == "auto lanes" and gv["lanes"] < 8 and "override" not in gv, gv
-assert "soft limit" in r.governor_text(gv) and "auto lanes" in r.decision_line(gv, 2), (r.governor_text(gv), r.decision_line(gv, 2))
+assert gv["lanes"] == gv["formula_lanes"] < 8 and gv["override"]["n"] == 8, gv
+assert "soft limit" in r.governor_text(gv) and "budget pace" in r.decision_line(gv, 2), (r.governor_text(gv), r.decision_line(gv, 2))
 
 # ---- #2437 v2 ----
 # (1) ONE burn definition: the governor's cost and usage_report's per-busy-agent-hour number come from the same function on the same week
@@ -127,4 +127,4 @@ assert _q.get("plan_need") is not None and abs(_q["plan_need"] - (0.5 + 6 / 48))
 _e = _G.entry(_q, t, {"types": {}}); assert abs(_e["need_pct_h"] - _q["plan_need"]) < 1e-9, _e
 _f = _G.need_formula({**_e, "week_pct": 70, "hours_left": 48})
 assert "(100 - 70) / 48 h = 0.62%/h in all, minus 0.00 for base burn" in _f, _f      # need 0.625 = all 0.625: no hidden gap
-print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
+print("ok #2412 auto lanes: band, burst day slowed, catch-up and budget limit")

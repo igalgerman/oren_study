@@ -52,6 +52,14 @@ import startup
 t = startup.live_state(cache={"prs": [], "open": [], "closed": []}, gh=lambda *a: (1, ""), runs=Path(os.environ["RUNNER_RUNS"]))
 assert "three repos:" in t, t   # `startup.py state` prints it for every role
 
+# ---- #5284: the cache keeps only the 300 newest closed issues; an older one is not open, so it is closed: no read per issue ----
+calls = []
+def counting(*a): calls.append(a); return 1, ""
+full = {"prs": [], "open": [{"number": 1637, "labels": [{"name": "blocked"}]}], "closed": [], "open_complete": True}
+x = {r["key"]: r for r in T.live_rows(full, counting)}
+assert calls == [] and x["T4"]["status"] == "done" and x["T5"]["status"] == "blocked", (calls, x)
+T.live_rows({**full, "open_complete": False}, counting); assert calls, "an incomplete open list proves nothing: the issue is read"
+
 # ---- the alarm: an open ready move issue that nobody started for 60 min ----
 ISS = lambda n, labels, body="": {"number": n, "labels": labels, "body": body}
 ready = [ISS(1636, ["ready-for-agent", "P1"])]
