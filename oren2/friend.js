@@ -81,12 +81,14 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
-/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+/* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
+   #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
+   a window under 690 px has no room there: over the question card. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  bub.style.top=card&&!matchMedia('(min-height:690px)').matches?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
@@ -250,7 +252,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?$('.ground'):document.body).appendChild(el);/* #6206 #6571 on home it stands on the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -321,7 +323,7 @@ const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',
 const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
 /* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
-const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🅰️',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
 FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
