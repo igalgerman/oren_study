@@ -700,7 +700,7 @@ check(go(env, 34) == 1 and len(c.pings) == 1 and not c.prompt, "an unknown readi
 # the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
 env = Env(Codex({"a.txt": "first\n"}))
 check(go(env, 25) == 0 and T.approved(env, 25), "first run with the owner's words records the approval")
-check("run it with codex" not in T.approval_file(env, 25).read_text(), "the approval holds a hash, not the words")
+check("run it with codex" not in T.approval_file(env.runs, 25).read_text(), "the approval holds a hash, not the words")
 env.codex = Codex({"b.txt": "fix\n"}); env.system = Sys(env.codex); env.pr = 77
 check(go(env, 25, "fix", quote="") == 0 and "fix this" in env.codex.prompt, f"a fix of an approved task needs no new words: {env.said[-1]}")
 env2 = Env(Codex({"b.txt": "fix\n"}), pr=78)
