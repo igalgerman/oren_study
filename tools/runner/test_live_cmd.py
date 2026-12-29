@@ -175,9 +175,13 @@ try:
         assert said and "LIVE-CHECK not run" in said[0] and merge_sha[:12] in said[0] and old_head[:12] in said[0] and "failed" not in said[0], said
         assert not any(a[:2] == ("issue", "close") for a in posted), posted
         posted.clear()
-        with patch.object(r.time, "sleep", side_effect=lambda seconds: git(repo, "reset", "-q", "--hard", merge_sha)) as sleep:
+        real_sleep, waits = r.time.sleep, []
+        def nap(seconds):
+            if seconds != 0: return real_sleep(seconds)   # subprocess polls with its own tiny sleeps when a timeout is set
+            waits.append(seconds); git(repo, "reset", "-q", "--hard", merge_sha)
+        with patch.object(r.time, "sleep", side_effect=nap):
             assert r.finish_issue(7, "Merged.") is True and len(checks) == 1
-            sleep.assert_called_once_with(0)
+            assert waits == [0], waits
         assert any(a[:2] == ("issue", "close") and "\nLIVE: LIVE-CHECK ok" in a[-1] for a in posted), posted
     finally:
         for k, v in keep.items(): setattr(r, k, v)

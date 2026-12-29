@@ -63,6 +63,7 @@ from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
 from runner_projects import *   # #5832: mech_root, project_worker_prompt, fix_start, live_tree ...
+from runner_live import *   # #4915, #5376: pr_live_check, live_merge_wait, LIVE_MERGE_NOT_RUN
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 from runner_holder import *   # #5323: not_here
@@ -765,61 +766,6 @@ def merged_is_game(n):
         if not paths: return True
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
     except Exception: return True
-
-LIVE_MERGE_NOT_RUN = "LIVE-CHECK not run: merge verification: "
-
-
-def live_merge_wait(sha, sleep, cwd):
-    """Return an explanation if the checkout `cwd` cannot prove it contains the merge."""
-    tries = max(1, int(CFG.get("live_merge_tries", 10)))
-    wait_s = max(0, int(CFG.get("live_merge_wait_s", 60)))
-    for attempt in range(tries):
-        try:
-            rc, head = run(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=cwd, timeout=10)
-            if rc:
-                return f"git error reading checkout HEAD: {head.strip()[:120]}"
-            head = head.strip()
-            rc, obj = run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
-                          cwd=cwd, input=sha + "\n", timeout=10)
-            if rc:
-                return f"git error reading merge commit {sha}: {obj.strip()[:120]}"
-            if obj.strip() != f"{sha} missing":
-                if obj.strip() != f"{sha} commit":
-                    return f"unreadable merge commit {sha}: expected a commit object"
-                rc, out = run(["git", "merge-base", "--is-ancestor", sha, head], cwd=cwd, timeout=10)
-                if rc == 0:
-                    return ""
-                if rc != 1:
-                    return f"git error checking merge commit {sha} against checkout HEAD {head}: {out.strip()[:120]}"
-        except (OSError, subprocess.SubprocessError) as e:
-            return f"git error checking merge commit {sha}: {str(e)[:120]}"
-        if attempt + 1 < tries:
-            sleep(wait_s)
-    return f"checkout HEAD {head} does not contain merge commit {sha} after {tries} tries"
-
-
-def pr_live_check(n, sleep=None):
-    """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
-    True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, or unreadable."""
-    try:
-        import live_cmd
-        p = remote.find_pr(n, run=run, state="merged", fields="number,body,author,mergeCommit")
-        if not p or not trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
-        cmd = live_cmd.line(p.get("body") or "")
-        args, why = live_cmd.argv(cmd)
-        if args is None:
-            return None, f"LIVE-CHECK not run: {why}"
-        merge = p.get("mergeCommit")
-        sha = merge.get("oid") if isinstance(merge, dict) else None
-        if not isinstance(sha, str) or not re.fullmatch(r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", sha):
-            return None, LIVE_MERGE_NOT_RUN + "no merge commit with a valid object ID in the PR data"
-        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        with live_tree(n) as cwd:   # #5832: a project PR: its own repo's main
-            why = live_merge_wait(sha.lower(), time.sleep if sleep is None else sleep, cwd)
-            if why:
-                return None, LIVE_MERGE_NOT_RUN + why
-            return live_cmd.run_check(cmd, run, cwd, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
-    except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
 
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
