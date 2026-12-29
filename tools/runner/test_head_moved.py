@@ -8,6 +8,7 @@ sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r, prfake
 import starts; starts.day_limit = lambda: 0      # #4957: this suite re-enters one issue many times in a second; the day rule has its own test (test_4957_day_rule.py)
+r.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: tested in test_5299_no_merge_card.py
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 repo = Path(tempfile.mkdtemp(prefix="head-moved-"))
@@ -70,10 +71,13 @@ assert not r.head_modified("auto-merge is not allowed")
 assert r.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: "moved", lambda s: None) == ("moved",)
 
 # ci_integrate with fakes: reviewed A, head B = merge of main -> merges B; head C = code -> rc 8 (re-review), no merge
+import fakegh
 def ci(head, moved_once=False):
     calls, st = [], {"head": A if moved_once else head, "merged": False}
     def fake_gh(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % st["head"]      # #911: JSON, no -q

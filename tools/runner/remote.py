@@ -140,6 +140,10 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
+# #6467: in every cloud prompt whose run changes files: a script written and run by the shell is judged whole by guard #800 and refused.
+EDIT_TOOLS = ("Change and create files with the Edit and Write tools, never with a script or heredoc you write and send through the shell; "
+              "if the guard refuses a command, stop and report, and try no other way. ")
+
 def _launch_args(n, task, cwd, name, model, desk, effort):
     if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
         task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first

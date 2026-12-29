@@ -9,7 +9,7 @@ import remote, review_cut, runner as R, severity
 ROOT = Path(__file__).resolve().parents[2]
 N, PR = 9, 3
 R.gh = lambda *a, **k: (0, json.dumps({"number": N, "title": "T", "body": "## Acceptance\n- " + "a" * 5000, "author": {"login": "igalgerman"}})) if a[:2] == ("issue", "view") else (0, "")
-post = f"gh pr comment {PR} --repo {R.cur_repo()} --body-file <file>"      # what runner.py hands the second reviewer and the tie-breaker of a cloud run
+post = f"gh api repos/{R.cur_repo()}/issues/{PR}/comments -F body=@<file>"   # round 2: REST (GraphQL is off in a cloud session); what runner.py hands the second reviewer and the tie-breaker
 SENTENCE = severity.post_how(post)
 finding = {"fp": "a1", "level": 1, "kind": "security", "where": "a.py:1", "text": "x"}
 R.CFG["review_one_context"] = False
@@ -25,10 +25,17 @@ assert not missing, f"prompts without the post sentence: {missing}"
 
 # 3. a refused or failed post: the STUCK line goes on the issue the same file way, the refused shape in words, no other shape tried
 stuck = main[main.index("If that comment cannot be posted"):main.index("Also run `python3 tools/runner/run_tokens.py`")]
-assert f"gh issue comment {N} --repo {R.REPO} --body-file /FULL/PATH/stuck.md" in stuck, stuck
+assert f"`gh api repos/{R.REPO}/issues/{N}/comments -F body=@/FULL/PATH/stuck.md`" in stuck, stuck
 assert not re.search(r"--body(?!-file)", stuck), ("an inline --body is asked for", stuck)
 for need in (f"RESULT: STUCK review of PR #{PR}:", "Write tool", ".md", "alone", "in words which shape was refused", "never quote the command", "no other shape", "stop"):
     assert need in stuck, (need, stuck)
+
+# round 2: no cloud prompt names a post command that needs GraphQL; the local reviewer keeps its own
+graphql = [name for name, p in prompts.items() if re.search(r"gh (?:pr|issue) comment", p)]
+assert not graphql, f"cloud prompts that name a GraphQL post command: {graphql}"
+assert f"gh pr comment {PR} --repo {R.cur_repo()}" in R.review_prompt(N, PR), "the local prompt stays"
+assert severity.rest_post(R.cur_repo(), PR) == post
+assert 'post=(severity.rest_post(cur_repo(), pr) if where == "remote"' in (ROOT / "tools" / "runner" / "runner.py").read_text(encoding="utf-8"), "the second reviewer of a cloud run"
 
 # 2. through the real launch, on Windows' short command line: the sentence (one-context too) and the STUCK way arrive whole
 remote.starts.take = lambda *a, **k: None
@@ -53,7 +60,7 @@ def guard(command):
     return subprocess.run([sys.executable, str(ROOT / ".claude" / "hooks" / "guard.py")], input=json.dumps(hook), capture_output=True, encoding="utf-8",
                           errors="replace", cwd=ROOT, creationflags=R.no_window())
 for text in (SENTENCE, stuck):
-    named = re.findall(r"`(gh (?:pr|issue) comment [^`]*)`", text)
+    named = re.findall(r"`(gh api [^`]*)`", text)
     assert len(named) == 1, named
     cmd = re.sub(r"/FULL/PATH/\w+\.md", body.as_posix(), named[0])
     got = guard(cmd)

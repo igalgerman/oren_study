@@ -22,7 +22,7 @@ def scenario():
     review_log.head_covered = lambda *a, **k: True
     R.remote.pr_where = lambda *a, **k: (9, "lane/701", R.REPO)
     R.carry_main_moves = lambda pr, br, wt, sha, log: sha
-    R.merge_ok_wait = R.disable_auto = lambda *a, **k: None
+    R.merge_ok_wait, R.disable_auto = lambda *a, **k: None, lambda *a, **k: True
     R.merge_block, R.mech_update = lambda *a, **k: "", lambda *a, **k: (0, "", "")
     log = R.RUNS / "old_gh.log"
     def ends(status, conclusion):

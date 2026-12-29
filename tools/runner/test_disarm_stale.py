@@ -42,11 +42,11 @@ def verdict(p, line, at=11): return {**p, "comments": p["comments"] + [{"body": 
 moved = {**pj(head=H2), "commits": [{"committedDate": iso(1)}, {"committedDate": iso(3)}]}      # armed at 02:00, main merged in at 03:00, PASS for that head at 10:00
 by_hand = {**pj(), "autoMergeRequest": {"enabledAt": iso(2), "enabledBy": {"login": "igalgerman"}}}
 old_pass = {**pj(head=H2), "commits": [{"committedDate": iso(1)}, {"committedDate": iso(20)}]}      # the PASS is older than the head
-for what, p, keep in (("PASS for the head", pj(), True), ("PASS for a head that moved after the arming", moved, True), ("PASS, armed by hand", by_hand, True), ("PASS after a FIX", verdict(verdict(pj(verdict=False), "VERDICT: FIX 1. x"), "VERDICT: PASS", 12), True),
-                      ("no verdict", pj(verdict=False), False), ("a PASS of an older head", old_pass, False), ("FIX", verdict(pj(verdict=False), "VERDICT: FIX 1. x"), False), ("PASS, then FIX", verdict(pj(), "VERDICT: FIX 1. x"), False),
-                      ("draft", pj(draft=True), False)):
+for p in (pj(), moved, by_hand, verdict(verdict(pj(verdict=False), "VERDICT: FIX 1. x"), "VERDICT: PASS", 12),
+          pj(verdict=False), old_pass, verdict(pj(verdict=False), "VERDICT: FIX 1. x"),
+          verdict(pj(), "VERDICT: FIX 1. x"), pj(draft=True)):
     PR.clear(); PR.update(p); calls.clear(); rc, lines = MG.sweep_armed()
-    assert rc == 0 and bool(disarms()) != keep and bool(lines) != keep, (what, lines)
+    assert rc == 0 and len(disarms()) == 1 and len(lines) == 1, (p, lines)
 assert "Opus" in R.merge_block(7, sha=H), "the merge itself still asks the model gate"
 _OQ0.question_comments, _OQ0.comments = _reads
 print("OK test_disarm_stale #5694 real gate")
@@ -80,9 +80,9 @@ FAIL[0] = False
 # 4. the head moved after arming and no runner pass is alive: the 15-minute sweep finds the armed PR whose current head has no review PASS; it merges nothing
 PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
 rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed" in text and len([a for a in calls if a[:2] == ("pr", "merge")]) == len(disarms()), (text, calls)
-# sweep leaves an armed PR alone whose head is fine (review PASS, checks pending: GitHub waits for green)
+# The sweep also disarms a reviewed PR with pending checks, so it cannot merge on green by itself.
 pend = [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}]
-PR.clear(); PR.update(pj(checks=pend)); calls.clear(); out(["--sweep"]); assert not disarms()
+PR.clear(); PR.update(pj(checks=pend)); calls.clear(); out(["--sweep"]); assert disarms()
 # sweep: Tier R label on the armed PR -> disarmed
 PR.clear(); PR.update(pj(labels=("owner-merge",))); calls.clear(); out(["--sweep"]); assert disarms()
 
@@ -174,13 +174,13 @@ R.gh = merged_gh; rc, text = out(["7"]); FAIL[0] = False; R.gh = fake_gh
 assert rc == 1 and not alarms, (rc, text, alarms)
 print("OK test_disarm_stale #3806")
 
-# 9. #5314 (canary #653, PR 5305): the sweep runs in GitHub Actions, where the runner's review log does not exist. "Not an Opus run" cannot be judged there:
-#    it must not take off the auto-merge the runner armed (the merge then waits for the runner's own pass and misses the canary's 20 min).
+# 9. The Actions sweep uses the live-main requirement for otherwise eligible PRs.
+# It still reports specific review and owner gate refusals when it can read them.
 import review_log
 R.gh = fake_gh; R.REVIEW_OK = R._review_ok
 log_file = _P(os.environ["RUNNER_RUNS"]) / "review_log.jsonl"
 assert not log_file.exists()
-PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and not disarms(), ("no review log here: the armed head stays armed", text)
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "#5651" in text, text
 # the other rules still hold there: no PASS for the head, a Tier R label, a closed owner gate
 for p, gate in ((pj(head=H2, verdict=False), "none"), (pj(labels=("owner-merge",)), "none"), (pj(), "closed")):
     R.GATE = lambda n, g=gate: g
@@ -188,7 +188,7 @@ for p, gate in ((pj(head=H2, verdict=False), "none"), (pj(labels=("owner-merge",
 R.GATE = lambda n: "none"
 # the next rule there: the owner gate cannot be read from Actions; that says nothing about a plain PR armed for this head, but a Tier R PR stays strict
 R.GATE = lambda n: "error"
-PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert not disarms(), ("an unreadable gate is no refusal", text)
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "#5651" in text, text
 _mok, R.MERGE_OK = R.MERGE_OK, lambda *a: "error"
 PR.clear(); PR.update(pj(labels=("owner-merge",))); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "cannot read the owner gate of PR" in text, text
 R.MERGE_OK = _mok
@@ -205,17 +205,39 @@ R.GATE = lambda n: "none"
 # an unreadable gate and an arming by hand (the owner login, nobody named): the runner's guard judged nothing, so the sweep stays strict; every spelling of the bot counts
 R.GATE = lambda n: "error"
 for who, keep in (({"login": "igalgerman"}, False), ({"login": "app/other-bot"}, False), (None, False), ({"login": "oren-study-bot"}, True), ({"login": "oren-study-bot[bot]"}, True)):
-    PR.clear(); PR.update({**pj(), "autoMergeRequest": {"enabledAt": iso(2), "enabledBy": who}}); calls.clear(); rc, text = out(["--sweep"]); assert bool(disarms()) != keep, (who, text)
-# a commit newer than the arming (the head moved) or a commit list that may be cut: an unreadable gate disarms; a gate that reads as open does not (#5694: the PASS for the head is what counts)
+    PR.clear(); PR.update({**pj(), "autoMergeRequest": {"enabledAt": iso(2), "enabledBy": who}}); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and ("#5651" in text) == keep, (who, text)
+# A newer commit or a truncated list means an unreadable gate is the more specific refusal.
 for g, commits in [(g, c) for g in ("none", "error") for c in ([{"committedDate": iso(1)}, {"committedDate": iso(3)}], [{"committedDate": iso(1)}] * 100)]:
     R.GATE = lambda n, g=g: g
-    PR.clear(); PR.update({**pj(), "commits": commits}); calls.clear(); rc, text = out(["--sweep"]); assert bool(disarms()) == (g == "error"), (g, len(commits), text)
+    PR.clear(); PR.update({**pj(), "commits": commits}); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and ("cannot read the owner gate" in text) == (g == "error"), (g, len(commits), text)
 R.GATE = lambda n: "none"
 # only the sweep is lenient: a merge (the guard itself, and merge.py <n>) still refuses a head with no logged Opus review
 assert "Opus" in R.merge_block(7, sha=H)
 PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["7"]); assert rc == 1 and "Opus" in text and not [a for a in calls if "--squash" in a], (text, calls)
 # #5694: the answer is the same where a log exists: the sweep never asks which model reviewed
 review_log.record(7, H, "claude-sonnet", "medium", "review", "pass")
-PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert not disarms(), text
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "#5651" in text, text
 log_file.unlink()
 print("OK test_disarm_stale #5314")
+
+# 10. #5355: a skipped call (abandoned watchdog step) or a timeout is gh exit 124: the armed state is only unknown. No alarm; None = not done, the next pass retries.
+SKIP, TIMEOUT = R.CANCELLED, (124, "timed out after 30 s")
+for bad in (SKIP, TIMEOUT):
+    g, _ = scripted([bad], [bad]); assert MG.disarm(7, g) is None, bad
+    raised.clear(); g, _ = scripted([bad], [bad]); R.gh = g; assert R.disable_auto(7) is False and not raised, (bad, raised)
+    g, _ = scripted([vw()], [bad]); assert MG.disarm(7, g) is None, ("armed, but the disarm was not run to its end", bad)
+    g, _ = scripted([vw(), bad], [(1, "boom")]); assert MG.disarm(7, g) is None, ("the check after the retry is skipped: the state is unknown", bad)
+    g, _ = scripted([vw(), vw(armed=False)], [bad]); assert MG.disarm(7, g) == "", "the final check confirms auto-merge is off"
+    g, _ = scripted([vw()], [bad, (0, "")]); assert MG.disarm(7, g) == "", "the retry in the same pass works"
+# 10b. a real failure on an armed PR still alarms, also after a timed-out first try
+g, _ = scripted([vw()], [TIMEOUT, (1, "boom")]); assert MG.disarm(7, g) == "boom"
+raised.clear(); g, _ = scripted([vw()], [TIMEOUT, (1, "boom")]); R.gh = g; assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], raised
+# 10c. the sweep: a skipped disarm is no alarm and does not claim "disarmed"; the next pass finds the PR still armed and disarms it
+def skipping_gh(*a, **k):
+    if "--disable-auto" in a: calls.append(a); return SKIP
+    return fake_gh(*a, **k)
+R.gh = skipping_gh; alarms.clear(); PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
+MG.alarm = lambda text, *a, **k: alarms.append(text)
+rc, text = out(["--sweep"]); assert rc == 0 and not alarms and "next pass" in text and "disarmed)" not in text and "ALARM" not in text, (rc, text, alarms)
+R.gh = fake_gh; calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed)" in text, (rc, text)
+print("OK test_disarm_stale #5355")

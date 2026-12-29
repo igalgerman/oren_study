@@ -2773,7 +2773,7 @@ def owner_rejected_prs(prs, nums):
                 if R._approver_reject_carried(n, sha, issues, cs=cs): out.add(n)
                 continue
             if cs is None: cs = R._pr_comments(n)
-            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
+            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_card((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
                 out.add(n)
         except Exception as e: log(f"owner reject read of PR #{n}: {e!r}")
     return out

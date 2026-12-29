@@ -6,5 +6,5 @@ def scenario():
     import review_cut
     prompt = R.remote_review_prompt(701, 7010)
     block = review_cut.one_context_text("- a", 701, 7010, "o/r")
-    assert "--body-file /FULL/PATH/stuck.md" in prompt and "--body <" not in prompt, "the STUCK line is asked for as inline text"
-    assert "--body-file /FULL/PATH/review.md" in block, "the one-context block names no post shape"
+    assert "/issues/701/comments -F body=@/FULL/PATH/stuck.md" in prompt and "--body <" not in prompt, "the STUCK line is asked for as inline text"
+    assert "/issues/7010/comments -F body=@/FULL/PATH/review.md" in block, "the one-context block names no post shape"

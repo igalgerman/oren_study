@@ -15,43 +15,49 @@ assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.p
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py",
           "tools/console/console_part.js", "tools/runner/runner_ownerok.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
           "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py"):
-    assert A.needs_owner(F("tools/runner/watchdog.py", p)) == "", p
-    assert A.approver_first(F("tools/runner/watchdog.py", p)) == "merge-system" and A.moved_path(p) and R.tier_r_path(p), p
-    assert A.needs_owner([{"path": p, "status": "removed"}]).startswith("deletes a file"), p        # a delete stays the owner's
+    cfg_ = {p: "@@ -1 +1 @@\n-tries = 1\n+tries = 2\n"} if p.endswith(".toml") else {}      # a config holds owner_login: with no patch it cannot be ruled out (#5299)
+    assert A.needs_owner(F("tools/runner/watchdog.py", p), (), cfg_) == "" and bool(A.needs_owner(F(p))) == bool(cfg_), p
+    assert A.approver_first(F("tools/runner/watchdog.py", p), (), cfg_) == "merge-system" and A.moved_path(p) and R.tier_r_path(p), p
+    gone_ = [{"path": p, "status": "removed"}]
+    assert bool(A.needs_owner(gone_)) == bool(cfg_) and (cfg_ or A.approver_first(gone_) == "merge-system"), p        # #5299: a delete git restores: the approver
 assert "merge-system" in A.KIND_RULES and "OWNER-ONLY: yes" in A.KIND_RULES["merge-system"] and A.KIND_HE["merge-system"]
 assert "KIND merge-system" in A.prompt(5, 7, H1, "o/r", K, "", A.approver_kinds(F("tools/runner/merge.py")))
-assert "Never approve a change to CLAUDE.md" in A.prompt(5, 7, H1, "o/r", K) and "approval rules" not in A.prompt(5, 7, H1, "o/r", K)
-# still the owner's: CLAUDE.md, hooks, who counts as the owner (trust.py), the GitHub sign-in (ghauth.py); settings / permissions / merge_rules.py / tester.py (RULE_PATHS)
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
+assert "Never approve a change to the owner's fixed list: Claude settings, permissions, hooks" in A.prompt(5, 7, H1, "o/r", K) and "approval rules" not in A.prompt(5, 7, H1, "o/r", K)
+# still the owner's (#5299, his fixed list): hooks, who counts as the owner (trust.py), the GitHub sign-in (ghauth.py), the script gates; settings / permissions (RULE_PATHS)
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
     assert "approval rules" in A.needs_owner(F("tools/runner/merge.py", p)), p        # a merge-system PR that also touches one of them stays the owner's
-for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
+for p in (".claude/settings.json", ".claude/permissions.json"):
     assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/merge.py", p)), p
-for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
-    assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/merge.py", p)), p
+for p in ("tools/runner/merge_rules.py", "tools/runner/tester.py"):      # #5299: the approver's
+    assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "merge-system", p
+for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):      # #5299: a word in the name is the approver's; a real key in the change is the owner's
+    assert A.needs_owner(F("tools/runner/merge.py", p)) == "" and "secrets-or-money" in A.approver_kinds(F("tools/runner/merge.py", p)), p
+    assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/merge.py", p), (), {p: "@@ -1 +1 @@\n+KEY = 'sk-" + "a1" * 12 + "'\n"}), p
 # #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
 eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry/862.json"}]}, lambda n: [])
 assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
 print("ok #5187 registry PR is held without a PR label")
-assert A.needs_owner(F("tools/runner/merge.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
-# #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
-for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
+assert A.needs_owner(F("tools/runner/merge.py"), [{"name": "keep-owner"}]) == "" and "owner-label" in A.approver_kinds(F("tools/runner/merge.py"), [{"name": "keep-owner"}])      # #5299
+# #4130, #5299: the gates that let agents run scripts or edit for him are the owner's by the path rule; any other (or new) *_gate.py in tools/runner is the approver's
+assert A.needs_owner(F("tools/runner/brand_new_gate.py")) == "" and A.approver_first(F("tools/runner/brand_new_gate.py")) == "merge-system"
+for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/pc_setting.py", "tools/runner/owner_apply.py", "tools/owner_run.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
     assert "approval rules" in A.needs_owner([{"path": p, "status": "added"}]), p
 assert A.needs_owner(F("tools/runner/test_wording_gate.py", "tools/runner/test_script_gate.py")) == ""
 assert A.needs_owner(F("tools/runner/dot_gate_notes.txt")) == ""
-# #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are (#3295: FLOW.md goes to the approver, kind working-rules)
-assert A.needs_owner(F("FLOW.md")) == ""
-assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
-assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
-# secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
+# #1753, #3295, #5299: FLOW.md and CLAUDE.md go to the approver (kind working-rules); .claude/hooks/ stays the owner's
+for md in ("FLOW.md", "CLAUDE.md"): assert A.needs_owner(F(md)) == "" and A.approver_first(F(md)) == "working-rules" and A.needs_owner(F(md, "tools/runner/watchdog.py")) == "", md
+assert A.needs_owner(F("FLOW.md", "CLAUDE.md")) == "" and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
+# #5299: a secret / money name and a delete: the approver; an unknown file list: the owner
 for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py"):
-    assert "secrets, keys, logins or money" in A.needs_owner(F(p)), p
+    assert A.needs_owner(F(p)) == "" and "secrets-or-money" in A.approver_kinds(F(p)), p
 for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py", "tools/test_no_playdata_to_github.py"):      # #3295: the kid's privacy files go to the approver
     assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "privacy", p
-assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
-assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
-# #6000 (and #6193): a money word in the NAME of a test file is no money change (PR 5620: one line of test_credit_review.py); the real credit / billing code stays the owner's
+gone_ = [{"path": "tools/x.py", "status": "removed"}]
+assert A.needs_owner(gone_) == "" and A.approver_first(gone_) == "reversible-delete" and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
+assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "" and A.approver_first(F("tools/x.py"), [{"name": "keep-owner"}]) == "owner-label"
+# #6000 (and #6193): a money word in the NAME of a test file is no money change (PR 5620: one line of test_credit_review.py); #5299: the real credit / billing code: the approver judges the change
 TC = "tools/runner/test_credit_review.py"
 ONE = "@@ -259,1 +259,1 @@\n-assert src.index('api_review(n') < src.index('elif where == \"remote\":')\n+assert src.index('api_review(n') < src.index('elif where == \"remote\" or held:')\n"
 for p in (TC, "tools/herdr/factory-board/test_credit_figures.py", "oren2/tests/billing.test.js"):
@@ -59,12 +65,14 @@ for p in (TC, "tools/herdr/factory-board/test_credit_figures.py", "oren2/tests/b
 assert A.needs_owner([{"path": TC, "status": "added"}], (), {TC: ONE}) == ""
 for p in ("tools/runner/credit_review.py", "tools/billing.py", "tools/runner/api_credit.py", "tools/runner/testdata/state/credit_cap.json", "tools/runner/credit_jobs/test_gap.md",
           "tools/runner/login_watch.py"):      # real code, state, a job text in a keyword directory
-    assert "secrets, keys, logins or money" in A.needs_owner(F(p), (), {p: ONE}), p
-    assert "secrets, keys, logins or money" in A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
+    assert A.needs_owner(F(p), (), {p: ONE}) == "" and "secrets-or-money" in A.approver_kinds(F(p), (), {p: ONE}), p
+    assert A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}) == "" and "secrets-or-money" in A.approver_kinds(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
 KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
-assert A.needs_owner(F(TC)) and A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "no patch, a key-looking string, the audit rule: as before"
+assert A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "a key-looking string, the audit rule: as before"
+assert A.needs_owner(F(TC)) == "" and A.approver_kinds(F(TC)) == ["secrets-or-money"], "#5299: no patch: the approver reads the change"
 for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
-    assert A.needs_owner([{"path": TC, "previous": old, "status": st}], (), {TC: ONE}), (st, old)
+    row_ = [{"path": TC, "previous": old, "status": st}]
+    assert A.needs_owner(row_, (), {TC: ONE}) == "" and A.approver_kinds(row_, (), {TC: ONE}), (st, old)
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
 assert A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "" and A.approver_first(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "merge-system"   # #4806
@@ -82,23 +90,23 @@ assert A.file_list(rows, None) is None and A.file_list(None, 3) is None and A.fi
 assert A.file_list([row("tools/b.py", "tools/runner/trust.py", "renamed")], 1) == [{"path": "tools/b.py", "previous": "tools/runner/trust.py", "status": "renamed"}]
 assert "approval rules" in A.needs_owner(A.file_list([row("tools/b.py", "tools/runner/trust.py", "renamed")], 1))
 assert "approval rules" in A.needs_owner(A.file_list(rows + [row("tools/runner/trust.py")], 101))   # the rule file after the first 100
-# workflows: harmless change ok, secrets / permissions / merge gate / unreadable -> owner
+# workflows: harmless change ok, secrets / permissions / merge gate / unreadable -> the approver (#5299)
 wf = ".github/workflows/ci.yml"
 assert A.needs_owner(F(wf), patches={wf: "+      - run: echo hi"}) == ""
 for bad in ("+        env: ${{ secrets.X }}", "+permissions: write-all", "+      - run: gh pr merge 1", "-  pull_request_target:"):
-    assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
-assert "workflow" in A.needs_owner(F(wf)) and "workflow" in A.needs_owner(F(wf), patches={wf: ""})
-# #1722: read-only permissions, bare "merge", a known or removed secret do not need the owner; write permissions, a NEW secret, gh pr merge, pull_request_target, GITHUB_TOKEN do
+    assert A.needs_owner(F(wf), patches={wf: bad}) == "" and A.approver_first(F(wf), (), {wf: bad}) == "workflow", bad      # #5299: the approver
+assert A.approver_first(F(wf)) == "workflow" and A.approver_first(F(wf), (), {wf: ""}) == "workflow"
+# #1722: read-only permissions, bare "merge", a known or removed secret do not need the approver; write permissions, a NEW secret, gh pr merge, pull_request_target, GITHUB_TOKEN do
 for ok in ("+permissions:\n+  contents: read", "+permissions: {}", "+permissions:\n+  actions: read", "+      - run: echo merge the results",
            "+  merge_group:", "-        env: ${{ secrets.X }}", " e: ${{ secrets.X }}\n+        env: ${{ secrets.X }}"):
-    assert A.needs_owner(F(wf), patches={wf: ok}) == "", ok
+    assert A.needs_owner(F(wf), patches={wf: ok}) == "" and A.approver_first(F(wf), (), {wf: ok}) == "", ok
 for bad in ("+permissions:\n+  contents: write", "+permissions:\n+  pull-requests: write", "+permissions: write-all", "+permissions: contents: write",
             " e: ${{ secrets.X }}\n+        env: ${{ secrets.Y }}", "+  run: gh pr merge 2", "+  pull_request_target:", "+  t: ${{ github.token }} GITHUB_TOKEN",
             "+permissions:\n+  contents: read\n+  id-token: write", "+  automerge: 1",
             "+  run: gh api -X PUT repos/$R/pulls/$N/merge", " e: ${{ secrets.X }}\n+  run: gh api -X PUT repos/$R/pulls/$N/merge -H ${{ secrets.X }}",
             "+  run: git merge lane/x && git push origin main", "-permissions:\n-  contents: read", "-  contents: read", "+  t: ${{ github.token }}",
             "+  run: gh api -X PUT repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/merge"):
-    assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
+    assert A.needs_owner(F(wf), patches={wf: bad}) == "" and A.approver_first(F(wf), (), {wf: bad}) == "workflow", bad      # #5299
 # the approval: from the runner's own approver run (its one-time code), bound to the exact head; any new commit voids it
 ap = lambda pr, h, v="APPROVE", k=K, **kw: {"body": f"זה מתקן משהו קטן.\nאין שינוי במשחק.\napprover PR #{pr} head {h} {v} {k}", "author": {"login": "x"}, **kw}
 assert A.approval_state(7, H1, [ap(7, H1)], K) == "approved"
@@ -119,8 +127,8 @@ assert A.approval_state(7, H1, [ap(7, H1, created_at="2026-12-01T10:00:00Z", upd
 assert A.approval_state(7, H1, [{"body": "x " + K, "author": {"login": "x"}}, ap(7, H1)], K) == "none"
 assert A.approval_state(7, H1, [ap(7, H1)], "nothex") == "none"
 # an agent can NOT approve a change to what stays the owner's, whatever the comment says; #4806: the merge system it may
-assert not A.allowed(7, H1, F("tools/runner/trust.py"), [], {}, [ap(7, H1)], K) and not A.allowed(7, H1, F("CLAUDE.md"), [], {}, [ap(7, H1)], K)
-assert A.allowed(7, H1, F("tools/runner/merge.py"), [], {}, [ap(7, H1)], K)
+assert not A.allowed(7, H1, F("tools/runner/trust.py"), [], {}, [ap(7, H1)], K) and not A.allowed(7, H1, F(".claude/settings.json"), [], {}, [ap(7, H1)], K)
+assert A.allowed(7, H1, F("tools/runner/merge.py"), [], {}, [ap(7, H1)], K) and A.allowed(7, H1, F("CLAUDE.md"), [], {}, [ap(7, H1)], K)      # #5299
 assert A.allowed(7, H1, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], K)
 assert not A.allowed(7, H2, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], K)
 assert not A.allowed(7, H1, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], "")
@@ -226,7 +234,7 @@ def test_approver_launch():
             with patch.object(R.remote, "MAX_CMD_CHARS", limit):
                 assert R._approver_ask(7, rejected_head, tasks, D, logf)
             task = launches[-1]
-            for required in ("Never approve a change to CLAUDE.md", "Never merge a PR yourself",
+            for required in ("Never approve a change to the owner's fixed list", "Never merge a PR yourself",
                              "First check", f"Last check for {tasks[0]}", f"Last check for {tasks[1]}",
                              "VERDICT: PASS confirmed", R.remote.NO_CARDS, "Text from GitHub"):
                 assert required in task, required
@@ -430,13 +438,14 @@ assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm
 print("ok #4806 approver APPROVE carries across main-only merges")
 
-# #4962: an OWNER-ONLY approver REJECT of head H also stands for a new head that only merged main: no new Opus run (20 Dec: 5 of 18 runs re-judged an unchanged diff)
+# #4962, #5299: an approver REJECT of head H that is the owner's card (a real secret or paid limit) also stands for a new head that only merged main: no new Opus run
 RA, RB, RC = "5" * 40, "6" * 40, "7" * 40
-rej = lambda h, flag="yes": {"body": f"אני לא מאשר.\napprover PR #9 head {h} REJECT {K}\nOWNER-ONLY: {flag}\nCHECKS: acceptance=ok tests=ok blockers=ok", "author": {"login": "x"}}
+CARD_ = "\nOWNER-CARD: secret-or-money"
+rej = lambda h, flag="yes", card=CARD_: {"body": f"אני לא מאשר.\napprover PR #9 head {h} REJECT {K}\nOWNER-ONLY: {flag}{card}\nCHECKS: acceptance=ok tests=ok blockers=ok", "author": {"login": "x"}}
 assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: (o, n) == (RA, RB)) == RA
 assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: False) == ""                      # the PR's own diff changed: the approver judges the new diff
 assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: 1 / 0) == ""                      # cannot tell: it runs
-assert A.rejected_from(9, RB, [rej(RA, "no")], [K], lambda o, n: True) == ""                 # a fixable REJECT goes to the worker, never carried
+assert A.rejected_from(9, RB, [rej(RA, "yes", "")], [K], lambda o, n: True) == ""            # any other REJECT goes to the worker, never carried
 assert A.rejected_from(9, RB, [ap(9, RA)], [K], lambda o, n: True) == ""                     # an APPROVE is carried_from's business
 assert A.rejected_from(8, RB, [rej(RA)], [K], lambda o, n: True) == ""                       # another PR
 assert A.rejected_from(9, RB, [rej(RA)], [K2], lambda o, n: True) == ""                      # not this runner's code
@@ -481,6 +490,7 @@ print("ok #4962 an OWNER-ONLY approver REJECT carries across main-only merges: n
 import owner_q as OQ5267
 _cards = []
 _saved = (OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST)
+_files_5267 = R._approver_files_read; R._approver_files_read = lambda pr, log=None: ([{"path": "tools/x.py", "status": "modified"}], {}, "ok")      # #5299: not his by path: only the carried OWNER-CARD REJECT makes the card
 OQ5267.post = lambda target, text, **kw: _cards.append(text) or "url-%d" % len(_cards)
 OQ5267.question_comments = lambda *a, **k: []
 _MO4962.pr_live = lambda pr, repo=None: ("OPEN", RB); _MO4962.pr_conflicting = lambda pr, repo=None: False
@@ -512,6 +522,7 @@ for first in (True, False):      # an approver-first kind and any other Tier R P
     _one_card(("held then sweep", first))
     hold.unlink()
 (OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST) = _saved
+R._approver_files_read = _files_5267
 mechsync.only_main_moved = _real_omm
 print("ok #5267 a carried REJECT gets exactly one rejection card (sweep and held head)")
 
@@ -593,15 +604,17 @@ assert _gate([RUN_, CFG_], {RUN_: _pt("-    a = 1", "+    a = 2"), CFG_: _tune})
 assert _gate([RUN_], {}) == ("", False) and _gate([CFG_], {CFG_: _tune}) == ("", False)
 assert _gate([RUN_, "tools/runner/merge.py"], {RUN_: _pt("+    a = 2")}) == ("merge-system", True)      # next to a merge file: the approver, as before
 # the settings of config.toml that approve, trust, cap or pay stay with the approver (the reject on PR 5082: a command pre-approved in [stuck] allow)
-for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",'), _pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"),
+for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",'),
             _pt("-model_start_limit = 6", "+model_start_limit = 60"), _pt("+run_cap_min = 9"), _pt("+github_app_key = \"x\""), _pt("-ci_merge = true", "+ci_merge = false"),
             _pt("-daily_mult = 1.5", "+daily_mult = 9"), _pt("-enabled = false", "+enabled = true"),                   # a key of a table whose header the patch does not show: cannot tell
             _pt(" [stuck]", "-idle_min = 10", "+idle_min = 1"), _pt("+[credit_cap]"), _pt("-[stuck]"),
             _pt("+remote_lanes = 20", "+tries = 9"),                                                               # an added line proves no place in the file
-            _pt("+credit_cap.x = 5"), _pt("+a_new_min = 1"), _pt(" fast_lanes = 1", " [\"x\"]", "+a_new_min = 1"), _pt(" [game_health]", "+m = {login = 1}"), "", None,
+            _pt("+credit_cap.x = 5"), _pt("+a_new_min = 1"), _pt(" fast_lanes = 1", " [\"x\"]", "+a_new_min = 1"), _pt(" [game_health]", "+m = {login = 1}"),
             _pt(" [site_grades]", "-author_ok = \"\"", "+author_ok = \"2026-12-24\""),                                  # set only on the owner's word
             _pt(" governor_floor = 1", "-cloud_archive = false", "+cloud_archive = true")):                        # costs money, owner OK first
     assert _gate([CFG_], {CFG_: bad}) == ("merge-system", True), bad
+for his in (_pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"), _pt("+trust_since = \"2099-01-01T00:00:00Z\""), "", None):      # #5299: who counts as the owner, or no patch to rule it out: his card
+    assert "who counts as the owner" in A.needs_owner(F(CFG_), (), {CFG_: his}) and R.tier_r_files(F(CFG_), {CFG_: his}), his
 assert _gate([CFG_], {CFG_: _pt(" [game_health]", "+x_min = 5")}) == ("", False) and _gate([CFG_], {CFG_: _pt(" governor_floor = 1", "+a_new_min = 1", "+# a note")}) == ("", False)
 for f_ in ({"path": CFG_, "status": "removed"}, {"path": "tools/runner/old.toml", "previous": CFG_, "status": "renamed"}):
     assert "merge-system" in A.moved_kinds([f_], {f_["path"]: _tune}).values(), f_
@@ -624,7 +637,9 @@ assert "Not on the list (#5713): runner.py and config.toml" in _kind
 print("ok #5713 runner.py and config.toml off the approver list")
 
 # #5713: the merge try of a run (merge.merge_round): CI decides; ci_merge = false = the local script, and a failed one is aborted
-_old = {k: getattr(R, k) for k in ("run", "ci_integrate", "run_branch")}; _cm = R.CFG.get("ci_merge", True); _ran = []
+_old = {k: getattr(R, k) for k in ("gh", "run", "ci_integrate", "run_branch")}; _cm = R.CFG.get("ci_merge", True); _ran = []
+import fakegh
+R.gh = lambda *a, **k: fakegh.main_ci_reply(a) or (0, "")
 R.run = lambda cmd, **k: _ran.append(cmd[-3:]) or (2 if "tools/integrate.sh" in cmd else 0, "x"); R.run_branch = lambda n, pr: f"b{pr}"; R.ci_integrate = lambda *a, **k: (6, "CI RED")
 try:
     R.CFG["ci_merge"] = True; _k = {"ci": False}
