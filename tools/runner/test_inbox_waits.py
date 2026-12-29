@@ -27,10 +27,11 @@ class InboxWaits(unittest.TestCase):
     def test_guard_refusal_in_live_comments_is_recorded_before_release(self):
         from trust import BOTS
 
-        # The review supplied the #6061 excerpt. The original #6041 comment is unavailable.
+        # Exact guard excerpts from the #6061 and #6041 comments cited in review.
         for n, note in (
             (6061, "the command guard blocks writing its test (#5311)"),
-            (6041, "RESULT: STUCK the comment could not be posted: the guard refused it"),
+            (6041, "the command guard (#800) refused writing the required test file tools/test_merge.py"),
+            (6041, "The command guard (rule #800) refused tools/test_merge.py"),
         ):
             with self.subTest(issue=n):
                 cached = issue(n, "Blocked by: #9")
@@ -68,6 +69,7 @@ class InboxWaits(unittest.TestCase):
         for notes in (
             ["The guard refused nothing in this session"],
             ["the GitHub budget guard refused reads"],
+            ["#5787 has no PR waiting for the owner, so it holds this task until the false stop itself is fixed"],
             ["The command guard refused the step.", "Runner: started"],
             ["The command guard refused the step.", "RESULT: DONE"],
         ):

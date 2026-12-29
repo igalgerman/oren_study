@@ -100,7 +100,7 @@ COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION
 
 BODY_HOLD = re.compile(r"^[ \t>*-]*Hold:[ \t*]*\S", re.I | re.M)
 GUARD_REFUSAL = re.compile(
-    r"\bguard\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks?|blocked|rejects?|rejected|"
+    r"\bguard(?:[ \t]+\((?:rule[ \t]+)?#\d+\))?\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks?|blocked|rejects?|rejected|"
     r"would not allow)\b(?!\s+(?:nothing|no\b|zero\b))"
     r"|\b(?:refused|denied|blocked|rejected) by (?:the )?(?:command |start )?guard\b", re.I)
 GUARD_PROGRESS = re.compile(r"^(?:Runner: started\b|RESULT: DONE\b)", re.I)
@@ -108,7 +108,7 @@ GUARD_END = re.compile(r"\buntil[ \t]+(.+?)(?:[.!?](?=\s|$)|$)", re.I)
 HOLD_TOPIC = r"permission|money|privacy|owner(?:['’]s)?(?: approval| decision| action)?"
 ACTIVE_HOLD = re.compile(
     rf"\b(?P<topic>{HOLD_TOPIC}) hold\s+(?:is (?:still )?in force|remains|is (?:still )?active)\b"
-    rf"|\b(?:blocked|held|on hold|waiting|waits) (?:on|for|because of|pending|until) (?:the )?(?P<waiting>{HOLD_TOPIC})\b"
+    rf"|\b(?:blocked|held|on hold|(?<!\bno PR )waiting|waits) (?:on|for|because of|pending|until) (?:the )?(?P<waiting>{HOLD_TOPIC})\b"
     rf"|\b(?:hold|keep (?:it |this |the task )?(?:held|blocked)) (?:until|for|pending) (?:the )?(?P<pending>{HOLD_TOPIC})\b",
     re.I,
 )
