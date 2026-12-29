@@ -46,6 +46,40 @@ class InboxWaits(unittest.TestCase):
                     self.assertEqual(self.release(marked), [])
                     self.assertEqual(AW.tick([marked], {1: marked}.get, self.fail), [])
 
+    def test_each_hold_on_the_due_line_survives_and_goes_to_the_inbox(self):
+        now = 1800000000
+        for reason in ("needs a guard change: supervised session", "needs a permission", "costs money",
+                       "privacy: a new log", "needs the owner's approval"):
+            for label in ("manual", "hand", "needs-orchestrator"):
+                for due in (f"Due: 2020-01-01 10:00 (orchestrator: {reason})", f"**Due: 2020-01-01 10:00** {reason}",
+                            f"Due: 2020-01-01 10:00\nDue: 2020-01-02 10:00 {reason}"):
+                    with self.subTest(label=label, due=due):
+                        item = issue(1, f"Blocked by: #9\n{due}", ("blocked", label))
+                        self.assertEqual(self.release(item), [])
+                        sent, state = [], {}
+                        groom.inbox_waits(now, [item], state, sent.append, lambda line: None)
+                        groom.inbox_waits(now + 60, [item], state, sent.append, lambda line: None)
+                        self.assertEqual(len([t for t in sent if "#1" in t and "Due line" in t]), 1)
+
+    def test_the_due_line_is_judged_only_when_the_wait_is_over(self):
+        def sent_for(*items):
+            sent = []
+            groom.inbox_waits(1800000000, list(items), {}, sent.append, lambda line: None)
+            return [t for t in sent if "Due line" in t]
+
+        text = "(orchestrator: needs the owner's approval)"
+        held = ("blocked", "manual")
+        self.assertEqual(sent_for(issue(1, f"Blocked by: #9\nDue: 2099-01-01 10:00 {text}", held)), [])
+        self.assertEqual(sent_for(issue(1, f"Blocked by: #9\nDue: 2020-01-01 10:00 {text}", held), issue(9, labels=())), [])
+        self.assertEqual(sent_for(issue(1, f"Blocked by: #9\nDue: 2020-01-01 10:00 {text}\nHold: owner approval", held)), [])
+
+    def test_a_due_line_with_only_a_time_still_releases_a_hold_label(self):
+        for label in ("manual", "hand", "needs-orchestrator"):
+            for due in ("Due: 2020-01-01 10:00", "**Due: 2020-01-01 10:00**"):
+                with self.subTest(label=label, due=due):
+                    self.assertEqual(self.release(issue(1, f"Blocked by: #9\n{due}", ("blocked", label))),
+                                     [(1, ["ready-for-agent"], ["blocked", label], due)])
+
     def test_plain_references_on_the_blocked_by_line_release(self):
         for body in ("Blocked by: #9", "- Blocked by #9, #9.", "Blocked by: #9 and #9"):
             with self.subTest(body=body):

@@ -193,6 +193,15 @@ def protected(issue):
                for text in texts for line in text.splitlines())
 
 
+def due_hold(issue):
+    """A hold label plus text after the time on a `Due:` line: that text may be the hold's reason, so the inbox judges it."""
+    from due import DUE_RE
+
+    body = issue.get("body") or ""
+    return bool(BH.names(issue) & DEPENDENCY_HOLDS) and any(
+        re.search(r"\w", body[m.end():].split("\n", 1)[0].replace("_", "")) for m in DUE_RE.finditer(body))
+
+
 def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                   guarded=lambda n: False, prs=frozenset(), log=lambda line: None, trusted=lambda i: True):
     """Inbox fast pass. Read the task and every candidate blocker live before releasing."""
@@ -230,7 +239,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if current.get("state") != "OPEN" or not trusted(current) or protected(current):
             continue
         labels = BH.names(current)
-        if not labels & eligible:
+        if not labels & eligible or due_hold(current):
             continue
         body, lines, dated = until(current)
         if any(BH.REASON.search(line) for line in body.splitlines() if not BH.LINE.match(line)

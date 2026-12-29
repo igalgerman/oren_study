@@ -9,7 +9,7 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 
 - Whoever sets a wait names the task, date, check, or owner action that ends it on a `Blocked by:`, `Due:`, `Waits for:`, or `Hold:` line.
 - The inbox receives waits missing that condition within 10 minutes and records the condition or releases the task.
-- The inbox’s minute pass releases dependency-only holds within 5 minutes of the final blocker closing and preserves guard, permission, money, privacy, and owner holds.
+- The inbox’s minute pass releases dependency-only holds within 5 minutes of the final blocker closing and preserves guard, permission, money, privacy, and owner holds; a `manual`, `hand` or `needs-orchestrator` task with text after the time on its `Due:` line stays held and the inbox judges it.
 - A merged task waiting only for a live reading stops blocking dependents unless the dependency line explains why or the merged task has a `Block dependents:` reason.
 - The inbox reviews waits over 24 hours daily and refills below two startable tasks per allowed worker after 30 minutes, using owner orders, waits, then rolling-list batches through the value gate.
 
