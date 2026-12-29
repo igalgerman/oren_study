@@ -81,6 +81,37 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
         (e, so, se) => res({ log: so + se, state: JSON.parse(fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'state.json'), 'utf8')) }))); };
     const f = await go(true); ok(/1 collection steps failed: activity x/.test(f.log) && !f.state.complete && Object.keys(f.state.done).length === 3 && !/SECRET|done: all/.test(f.log), '#6118 one throwing step: reported as 1 failed step by name, complete unset', f.log);
     const g = await go(false); ok(!/failed/.test(g.log) && g.state.complete && /done: all 3/.test(g.log), '#6118 no failed step: complete is set as before', g.log); }
+  // The actual page callbacks must record caught errors, even when evaluate itself succeeds.
+  {
+    const { STATIC, startLevels } = require(PRE);
+    const { runInNewContext } = require('node:vm');
+    const empty = () => [];
+    const broken = () => { throw new Error('fixture failure'); };
+    const pack = { speakList: empty };
+    const started = [];
+    const window = {
+      OREN: {
+        WORLDS: [], WARD_SAY: [], FNAME: [], friendTexts: empty, save: { seen: {} },
+        ALLLV: [{ id: 'broken', type: 'learn', u: { id: 'unit' } }, { id: 'working', type: 'game' }],
+        startLevel: broken,
+      },
+      TAL: { storyWordList: empty, hideList: empty, choiceList: empty },
+      READBANK2: { speakList: broken },
+      GAPS: pack, CHESS: pack, EXPLORE2: { kidTexts: empty },
+      FRIEND: { ...pack, voiceList: empty }, TRIO: { lines: empty },
+      BW: pack, HELP: { allTexts: empty }, LESSONS: pack, HEALTH: { remTexts: empty },
+      PDAY: pack, ENGLISH2: pack,
+      __fullSpell: s => s, __ttsParts: s => [s], __sweep: () => {},
+      __oren4: { playLevel: lv => started.push(lv.id) },
+    };
+    const page = { window, setTimeout: resolve => resolve() };
+    await runInNewContext('(' + startLevels + ')()', page);
+    ok(JSON.stringify(window.__failed) === '["level broken"]' && started.join() === 'working',
+      '#6558 a failed level start is listed and collection continues to the next level', JSON.stringify(window.__failed));
+    runInNewContext('(' + STATIC + ')({})', page);
+    ok(JSON.stringify(window.__failed) === '["level broken","list W.READBANK2"]',
+      '#6558 a broken static list is added alongside earlier level failures', JSON.stringify(window.__failed));
+  }
   // 9. #5350 the early end: nothing missing (same build, all done) or the cap reached today -> no collect, no calls
   { const P = require(PRE), now = new Date(month + '-15T12:00:00Z'), d15 = month + '-15';
     ok(P.earlyEnd({ complete: 'k1' }, 'k1', now) && !P.earlyEnd({ complete: 'k1' }, 'k2', now) && !P.earlyEnd({}, 'k1', now), '#5350 ends early only when this build was completed');
