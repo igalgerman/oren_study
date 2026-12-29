@@ -53,12 +53,16 @@ def git_cwd(wt, fallback):
     """#2950: the folder git runs in. A remote run has no worktree folder (NotADirectoryError), so use the checkout `fallback`."""
     return str(wt) if wt and os.path.isdir(str(wt)) else str(fallback)
 
+def delta_args(old, new, main_ref):
+    return ["log", "-p", "--remerge-diff", "--no-color", f"{old}..{new}", "--not", main_ref,
+            "--", ".", *[":(exclude)" + b for b in BUILT]]
+
 def git_delta(git, old, new, main_ref, cap=60000):
     """The runner reads the delta for EVERY route (the credit lane may not run gh or git): the branch's own commits since `old`, a merge of main only by its
     hand edits (`git log -p --remerge-diff old..new --not main`), without the built files. -> text, or None = not safely readable (history rewritten, error, empty, over cap)."""
     try:
         if not old or not new or old == new or git(["merge-base", "--is-ancestor", old, new])[0]: return None
-        rc, out = git(["log", "-p", "--remerge-diff", "--no-color", f"{old}..{new}", "--not", main_ref, "--", ".", *[":(exclude)" + b for b in BUILT]])
+        rc, out = git(delta_args(old, new, main_ref))
         return out if not rc and "diff --git" in out and len(out) <= cap else None
     except Exception: return None
 

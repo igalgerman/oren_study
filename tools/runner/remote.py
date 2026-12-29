@@ -140,15 +140,25 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
-def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
-    """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
-    watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
+def _launch_args(n, task, cwd, name, model, desk, effort):
     if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
         task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
     task = f"{task}\n{NO_CARDS}"                                  # #6034: last, so cap_prompt keeps it and every head (lane A's mark, the usage reader's first words) stays
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), claude()]
+    return fixed, task
+
+def fits_launch(n, task, cwd, name=None, model=None, effort=None):
+    """Can a named cloud start carry the entire task and its launch rules?"""
+    fixed, task = _launch_args(n, task, cwd, name, model, bool(name), effort)
+    return len(task) <= task_budget([*fixed, HC]) and len(task.encode("utf-8", "replace")) <= MAX_ARG_BYTES
+
+def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
+    """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
+    watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
+    name = name or f"remote-{n}"
+    fixed, task = _launch_args(n, task, cwd, name, model, desk, effort)
     task = cap_prompt(task, task_budget([*fixed, HC]))           # HC: the real line starts with the hc path; #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
