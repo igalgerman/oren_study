@@ -13,7 +13,7 @@ import week_fill as WF
 
 
 def issue(number, body="", labels=("blocked",), **fields):
-    return {"number": number, "body": body, "labels": list(labels), "state": "OPEN", **fields}
+    return {"number": number, "body": body, "labels": list(labels), "state": "OPEN", "comments": [], **fields}
 
 
 class InboxWaits(unittest.TestCase):
@@ -23,6 +23,99 @@ class InboxWaits(unittest.TestCase):
         AW.release_waits([item], rows.get, lambda *args: edits.append(args) or True,
                          {9}, now=1800000000)
         return edits
+
+    def test_guard_refusal_in_live_comments_is_recorded_before_release(self):
+        from trust import BOTS
+
+        # Representative wording for the two reported command-guard holds.
+        for n, note in (
+            (6061, "The command guard refused the step. Keep blocked until the guard accepts the command."),
+            (6041, "RESULT: STUCK the comment could not be posted: the guard refused it"),
+        ):
+            with self.subTest(issue=n):
+                cached = issue(n, "Blocked by: #9")
+                live = {n: {**cached, "comments": [{"author": {"login": BOTS[0]}, "body": note}]},
+                        9: {"state": "CLOSED"}}
+                edits = []
+                released = AW.release_waits([cached], live.get, lambda *args: edits.append(args) or True,
+                                            {9}, now=1800000000)
+                self.assertEqual(released, [])
+                self.assertEqual(len(edits), 1)
+                number, add, remove, body = edits[0]
+                self.assertEqual((number, add, remove), (n, [], []))
+                self.assertIn("Blocked by: #9", body)
+                self.assertIn("\nHold:", body)
+                self.assertIn("until", body)
+
+    def test_unreadable_live_comments_keep_both_kinds_of_wait(self):
+        cached = issue(1, "Blocked by: #9", ("blocked", AW.MARK))
+        for comments in ({}, {"comments": None}, {"comments": [None]},
+                         {"comments": [], "comments_cut": True},
+                         {"comments": [], "comments_refused": True}):
+            with self.subTest(comments=comments):
+                current = {**cached, **comments}
+                if not comments:
+                    current.pop("comments")
+                live = {1: current, 9: {"state": "CLOSED"}}
+                self.assertEqual(AW.release_waits([cached], live.get, self.fail, {9}, now=1800000000), [])
+                self.assertEqual(AW.tick([cached], live.get, self.fail), [])
+
+    def test_comment_holds_without_a_due_dependency_go_to_inbox(self):
+        from trust import BOTS
+
+        for topic, end in (
+            ("permission", "permission is granted"),
+            ("money", "spending approval is recorded"),
+            ("privacy", "privacy requirement is resolved"),
+            ("owner", "owner provides the required decision or action"),
+        ):
+            with self.subTest(topic=topic):
+                task = issue(1, "Blocked by: #8", comments=[
+                    {"author": {"login": BOTS[0]}, "body": f"The {topic} hold is in force."},
+                    {"author": {"login": BOTS[0]}, "body": "The dependency is being worked on."},
+                ])
+                state, sent, edits = {"comment_review": {}}, [], []
+                AW.release_waits([task], {1: task}.get, lambda *args: edits.append(args) or True,
+                                 (), 1800000000,
+                                 judge=lambda n: state["comment_review"].update({str(n): True}))
+                self.assertIn(f"Hold: until the required {end}" if topic in ("permission", "money")
+                              else f"Hold: until the {end}", edits[0][3])
+                groom.inbox_waits(1800000000, [task], state, sent.append, lambda line: None)
+                self.assertTrue(any("#6501" in msg and "#1" in msg for msg in sent))
+                self.assertEqual(state["comment_review"], {})
+                task["body"] = edits[0][3]
+                AW.release_waits([task], {1: task}.get, self.fail, (), 1800000060)
+
+    def test_untrusted_and_non_hold_comments_do_not_stop_release(self):
+        from trust import BOTS
+
+        task = issue(1, "Blocked by: #9", comments=[
+            {"author": {"login": "outside-contributor"}, "body": "The guard refused the step."},
+            {"author": {"login": BOTS[0]}, "body": "The permission screen looks good."},
+        ])
+        self.assertEqual(self.release(task), [(1, ["ready-for-agent"], ["blocked"], "")])
+
+    def test_inbox_can_clear_a_comment_hold(self):
+        from trust import BOTS
+
+        author = {"login": BOTS[0]}
+        task = issue(1, "Blocked by: #9", comments=[
+            {"author": author, "body": "The command guard refused the step."},
+            {"author": author, "body": "Hold cleared: the guard now accepts the step."},
+        ])
+        self.assertEqual(self.release(task), [(1, ["ready-for-agent"], ["blocked"], "")])
+
+    def test_daily_line_counts_recent_releases_and_reholds(self):
+        now = 1800000000
+        state = {"releases": {"1": {"at": now - 60, "reheld": False},
+                              "2": {"at": now - 120, "reheld": False},
+                              "3": {"at": now - 86401, "reheld": True}}}
+        tasks = [issue(1, "Hold: check main CI", updatedAt="2027-01-15T08:00:00Z"),
+                 issue(2, labels=("ready-for-agent",))]
+        groom.observe_wait_reholds(now, tasks, state)
+        lines = []
+        groom.inbox_waits(now, tasks, state, lambda msg: None, lines.append)
+        self.assertIn("released 2 in 24h, re-held 1", lines[-1])
 
     def test_dependency_only_labels_go_with_the_last_blocker(self):
         for label in ("hand", "manual", "needs-orchestrator"):
@@ -232,15 +325,20 @@ class WatchdogWiring(unittest.TestCase):
                      comments=[{"author": author, "createdAt": "2026-12-01T11:00:00Z",
                                 "body": "The issue stays open: post LIVE: <what was read, date>."}])
         missing = issue(2, author=author)
-        cache = {"open_complete": True, "open": [task, missing], "prs": [
+        held = issue(3, "Blocked by: #9", author=author)
+        held_live = {**held, "comments": [{"author": author, "body": "The command guard refused the step."}]}
+        cache = {"open_complete": True, "open": [task, missing, held], "prs": [
             {"state": "MERGED", "headRefName": "lane/1", "mergedAt": "2026-12-01T10:00:00Z"}
         ]}
-        calls = []
+        calls, bodies = [], {}
 
         def github(*args):
             calls.append(args)
             if args[:2] == ("issue", "view"):
-                return 0, json.dumps(task if args[2] == "1" else {"state": "CLOSED"})
+                return 0, json.dumps({"1": task, "3": held_live}.get(args[2], {"state": "CLOSED"}))
+            if args[:2] == ("issue", "edit") and "--body-file" in args:
+                from pathlib import Path
+                bodies[args[2]] = Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8")
             return 0, ""
 
         with (patch.object(startup, "_cache", return_value=cache),
@@ -252,6 +350,13 @@ class WatchdogWiring(unittest.TestCase):
             W.blockers_tick()
         self.assertTrue(any(c[:3] == ("issue", "edit", "1") and "ready-for-agent" in c for c in calls))
         reset.assert_called_once_with(1, runs=W.R.RUNS, event="unblocked")
+        state = json.loads((W.R.RUNS / "inbox_waits.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(state["releases"]), {"1"})
+        self.assertIn("released 1 in 24h, re-held 0", state["report"])
+        self.assertIn("Hold: until the inbox verifies that the guard allows the refused step.", bodies["3"])
+        self.assertFalse(any(c[:3] == ("issue", "edit", "3") and "--remove-label" in c for c in calls))
+        self.assertTrue(any(c.args[0] == "inbox" and "#6501" in c.args[1] and "#3" in c.args[1]
+                            for c in send.call_args_list))
         self.assertTrue(any(c.args[0] == "inbox" and "#2" in c.args[1] for c in send.call_args_list))
 
     def test_stock_watchdog_delivers_to_inbox_after_thirty_minutes(self):
