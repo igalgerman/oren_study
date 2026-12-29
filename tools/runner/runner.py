@@ -1640,7 +1640,7 @@ def _stall_counts(issues, refuse=None):
     minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]), 0 if ci_queue_why() else len(_pass_now_cached(issues, refuse))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
+    raw, ready = len(sp["startable"]) + len(sp["core"]), len(_pass_now_cached(issues, queue_refuse(issues, refuse)))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
@@ -2264,7 +2264,7 @@ def live(name):
 def issue_labels(n):
     rc, out = gh("issue", "view", str(n), "--json", "labels")
     try: return [l["name"] for l in json.loads(out)["labels"]]
-    except (ValueError, KeyError): return None      # gh failed: unknown, never treat as parked
+    except (ValueError, KeyError, TypeError): return None      # gh failed: unknown, never treat as parked
 
 def park_issue(n, name, tail, since):
     """Give the lane back: a comment (never the screen text, #5883: the repo is public), blocked + ready-for-human (a QUESTION on screen) or needs-orchestrator (#264: anything else), drop in-progress, tell the orchestrator. Idempotent."""
@@ -3930,7 +3930,7 @@ def start_waits(issue):
         except (Exception, SystemExit): body = None
     bl = open_uncovered_blockers(n, body); why = "" if bl else same_file_wait(n, body)      # #5268
     if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
-    if not (bl or why) and (q := queue_start_wait(n)): return q      # #5915
+    if not (bl or why) and (q := queue_start_wait(n, issue.get("labels"))): return q      # #5915, #6427
     if not (bl or why) and NL.private_report(issue.get("title"), body) and not find_pr(n): return __import__("provider_run").to_executor(sys.modules[__name__], n)      # #5945
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
@@ -4225,7 +4225,7 @@ def process_locked(issue, where="local"):
             if rnd == 1 and step != "fix" and not passed:    # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
-                    with in_repo(_repo): mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log)
+                    with in_repo(_repo): mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log, **urgent_kw(n))
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
@@ -4920,7 +4920,7 @@ def run_pass():
     def _refuse(n):      # the one live check of a pick; #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif not drop_over([_byn.get(n) or {"number": n}]): REFUSED[n] = "closed"      # #1662
-        elif queue_holds(n) or pr_waits(n): REFUSED[n] = "ci-queue" if queue_holds(n) else "pr-wait"      # #5915
+        elif queue_holds(n, (_byn.get(n) or {}).get("labels")) or pr_waits(n): REFUSED[n] = "ci-queue" if queue_holds(n, (_byn.get(n) or {}).get("labels")) else "pr-wait"      # #5915, #6427
         elif read_timed("start gate")(HH.refuse)(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif read_timed("quality gate")(_lg_hold)(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif (why := refuse_logged(n)): REFUSED[n] = why if isinstance(why, str) else "stale-session"
