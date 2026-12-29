@@ -436,6 +436,14 @@ def _journal(runs, now, nums, cloud):
 
 SAMPLE_S = 300                    # #3402: one `sample` journal event per 5-minute slot
 
+def _open_blocked(runs, now, issues, nums):
+    """#6596: how many tasks are in the state 'Blocked' (an open blocker, never the label `blocked`): the board's own answer where it is fresh. None = unknown."""
+    try:
+        import ghcache, stats, task_state as TS
+        f = TS.facts(issues, (ghcache.load() or {}).get("prs"), now=now, working=set(nums), record=TS.merged_record(stats.read_events(Path(runs) / "stats.jsonl")))
+        return TS.count([i for i in issues if NL.is_task(i)], f, TS.board_states(runs, now))["blocked"]
+    except Exception: return None
+
 def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
     """#3402: the ONE state record of the factory every 5 minutes, from the numbers this tick already has (no new poll). Unknown (poller down, no governor file, no PR
     count, no ready split) is written as unknown. `merged` = PRs merged since the previous sample, unknown when there is no sample within 15 min. Never raises."""
@@ -454,7 +462,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         ow = len(owner_running(issues, runs, now, nums)) if known else None   # the owner's own running work OUTSIDE `workers`: counted apart, never a cause of "over"
         JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
-                         blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
+                         open_blocked=_open_blocked(runs, now, issues, nums) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
         S["sample_slot"], S["sample_at"] = slot, now
     except Exception: pass
 

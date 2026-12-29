@@ -849,7 +849,7 @@ async function conTopics(env){await conaInit(env);
  return {text:v.topics.length+' נושאים',sc:v};}
 const CON_TOPICS_JS=`
 const view=${conTopicsView.toString()};
-const STW={need:'מחכה לך',run:'בעבודה',wait:'ממתין לתור',done:'הסתיים'};
+const STW={need:'מחכה לך',run:'רצה',wait:'מוכנה',done:'הסתיים'};
 let D=null,more=false,from=null,to=null,seen=0,fresh=0;
 try{seen=+localStorage.getItem('conTopicsVisit')||0;}catch(e){}
 const DAY=864e5,sod=s=>new Date(s+'T00:00:00').getTime(),eod=s=>new Date(s+'T23:59:59').getTime();
@@ -953,9 +953,9 @@ const CON_EVT={
  pr_merged:['merge','i-merge',T=>'מוזג וחי באתר'+(T?': '+T:'')],
  owner_question:['q','i-bell',()=>'שאלה חדשה מחכה לך'],
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
- restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
+ restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'המשגיח':'';
   return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
- watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'השומר לא פעל במשך '+m[1]+' דקות וחזר לפעול':'השומר הפסיק לפעול וחזר לפעול';}],
+ watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המשגיח לא פעל במשך '+m[1]+' דקות וחזר לפעול':'המשגיח הפסיק לפעול וחזר לפעול';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
@@ -1012,6 +1012,8 @@ function conStateClean(o){
  for(const k of ['P0','P1','P2','P3','none']){const v=p[k]==null?0:p[k];if(!nn(v))return null;out.open[k]=v;}
  for(const k of ['blocked','human']){const v=o[k]==null?0:o[k];if(!nn(v))return null;out[k]=v;}
  out.prs={};for(const k of ['green','red','wait']){const v=pr[k]==null?0:pr[k];if(!nn(v))return null;out.prs[k]=v;}
+ if(o.states!=null){if(typeof o.states!=='object'||Array.isArray(o.states))return null;out.states={};/* #6596 one count per task state (task_state.py); an older push has none */
+  for(const k of ['working','waits_for_you','stuck','verifying','merging','blocked','can_start','unsorted','parked']){const v=o.states[k];if(v==null)continue;if(!nn(v))return null;out.states[k]=v;}}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}else out.deploy=null;
  if(o.lanes!=null&&!sx(o.lanes,300))return null;out.lanes=o.lanes||null;
  const ts=o.titles==null?[]:o.titles;if(!Array.isArray(ts)||ts.length>8)return null;out.titles=[];
@@ -1026,7 +1028,7 @@ function conNowClean(o){
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */
- if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.waits==null||typeof x.waits==='boolean')&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7))&&(x.who==null||(typeof x.who==='object'&&!Array.isArray(x.who)&&['p','m','d','e'].every(k=>typeof x.who[k]==='string'&&/^[\w.-]{1,20}$/.test(x.who[k])))))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.waits==null||typeof x.waits==='boolean')&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7))&&(x.who==null||(typeof x.who==='object'&&!Array.isArray(x.who)&&['p','m','d','e'].every(k=>typeof x.who[k]==='string'&&/^[\w.-]{1,20}$/.test(x.who[k])))))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting|stuck|verifying|merging|unsorted)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
  out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||'',who:x.who?{p:x.who.p,m:x.who.m,d:x.who.d,e:x.who.e}:null,waits:x.waits===true}));/* #3445 lane and PR of each worker, for the read-only factory API; #5061 who = provider, mode, model, effort of its step (null = no record); #5278 waits = the row uses no worker */
  /* #5061 one row per enabled provider (the panel's rows): name, mode (local / online), week % (null = unknown, never 0), the state word. Optional (an older push has none). */
  if(o.providers!=null){if(!Array.isArray(o.providers)||o.providers.length>6)return null;out.providers=[];
@@ -1039,13 +1041,13 @@ function conNowClean(o){
    out.tiles.push({key:x.key,value:x.value==null?null:x.value,why:x.why,unknown:x.unknown,at:x.at==null?null:Math.floor(x.at)});}}
  if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
   out.work={total:w.total==null?null:w.total,parts:{}};
-  for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
+  for(const k of P.concat(['stuck','verifying','merging','unsorted'].filter(k=>w.parts[k]!=null))){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
  out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||'',project:x.project||''}));
  /* #3734 the switcher: the project names (at most 8, text) and, per project, the numbers that add up to the numbers of 'all' (a count, or null = unknown); both optional (an older push has neither) */
  if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
  if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
   for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
-   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you','idle']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','stuck','verifying','merging','unsorted','prs','done_today','needs_you','idle']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
  /* #5333 the status table per sub-project: per row the name and six numbers, plus the 'the 7-day count is partial' mark. Optional (an older push has none; null = unknown) */
  if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
   for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}
@@ -1167,7 +1169,7 @@ function conStatusView(rows,project,now){
   const n=k=>o[k]||0;
   return {project:r.project,repo:r.repo,at:r.at,age_min:age,ago:ago(age),stale:age>30,
    open:{P0:n('P0'),P1:n('P1'),P2:n('P2'),P3:n('P3'),none:n('none')},total:n('P0')+n('P1')+n('P2')+n('P3')+n('none'),
-   blocked:s.blocked||0,human:s.human||0,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
+   blocked:s.blocked||0,human:s.human||0,states:s.states||null,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
    deploy:d?{ok:d.ok,at:d.at,ago:ago(Math.max(0,Math.floor((now-d.at*1e3)/6e4)))}:null,lanes:s.lanes||null,titles:s.titles||[],health:typeof s.word==='string'?{word:s.word,overall:s.overall,counts:s.counts||'',yellow:s.yellow||0,fixes_24h:s.fixes_24h||0,reds:s.reds||[],more_reds:s.more_reds||0}:null};});
  return {projects:names,selected:sel,cards,stale:cards.some(c=>c.stale),empty:!all.length};}
 /* end conStatusView */
@@ -1179,6 +1181,7 @@ async function conStatus(env,project,origin){
  return {text,sc:{rows,selected:v.selected,now:Date.now()}};}
 const CON_STATUS_JS=`
 const view=${conStatusView.toString()};
+const STN=[['working','רצה'],['waits_for_you','מחכה לך'],['stuck','תקועה'],['verifying','באימות'],['merging','במיזוג'],['blocked','חסומה'],['can_start','מוכנה'],['unsorted','לא מוינה'],['parked','בצד']];/* #6596 the names of GLOSSARY.md, in its order */
 let D=null,sel=null,fresh=0;
 function hline(c){const h=c.health;
  return '<section class="pc hc '+h.overall+(c.stale?' old':'')+'"><h2><bdi>'+esc(c.project)+'</bdi></h2>'+
@@ -1191,7 +1194,7 @@ function line(c){if(c.health)return hline(c);const o=c.open;
   (c.stale?'<p class="warn">ישן: אולי המחשב כבוי</p>':'')+
   '<p class="ag">עודכן '+esc(c.ago)+'</p>'+
   '<dl><dt>פתוחות</dt><dd>'+c.total+' · <bdi>P0 '+o.P0+'</bdi> · <bdi>P1 '+o.P1+'</bdi> · <bdi>P2 '+o.P2+'</bdi> · <bdi>P3 '+o.P3+'</bdi></dd>'+
-  '<dt>חסומות</dt><dd>'+c.blocked+'</dd><dt>מחכות לך</dt><dd>'+c.human+'</dd>'+
+  (c.states?STN.filter(([k])=>c.states[k]>0).map(([k,w])=>'<dt>'+w+'</dt><dd>'+c.states[k]+'</dd>').join(''):'<dt>מחכות לך</dt><dd>'+c.human+'</dd>')+
   '<dt><bdi>PR</bdi> ממתינים</dt><dd>ירוקים '+c.prs.green+' · אדומים '+c.prs.red+' · בבדיקה '+c.prs.wait+'</dd>'+
   '<dt>פריסה אחרונה</dt><dd>'+(c.deploy?(c.deploy.ok?'הצליחה':'נכשלה')+' · '+esc(c.deploy.ago):'אין נתון')+'</dd>'+
   (c.lanes?'<dt>מסלולים</dt><dd>'+esc(c.lanes)+'</dd>':'')+'</dl>'+
@@ -1219,7 +1222,7 @@ const CON_TOOLS=[
  {name:'answer_card',description:'The owner approves a card or answers it, in his own words (#4713). ref = a PR number, a card key, or "all" (every merge-OK card, recommended yes). quote = his exact words, required. Same path as the inspector chat: exact option only, quote stored, PR head check. Never use it without his explicit words; permission-rule cards need him to name them.',inputSchema:{type:'object',properties:{ref:{type:'string'},quote:{type:'string'}},required:['ref','quote']},_meta:{ui:{visibility:['model']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
- {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), blocked and waiting-for-him counts, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
+ {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), how many open tasks are in each state, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
  {name:'refresh_status',description:'App only: the current status rows for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['app']}}},
  {name:'refresh_topics',description:'App only: the current topics view for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['app']}}},
  {name:'answer_question',description:'App only: the owner taps an option on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},answer:{type:'string'},code:{type:'string'}},required:['repo','key','answer','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
