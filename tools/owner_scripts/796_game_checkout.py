@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Owner script (#796, #1486, #1673): make the local GAME checkout and point the runner at it. Agents' applier runs it (#2025).
-Uses a clone of the game repo (projects.toml [project.game] repo) that already stands next to this checkout under the repo's name (#6495);
+Uses a clone of the game repo (`game_repo` in tools/runner/config.toml) that already stands next to this checkout under the repo's name (#6495);
 else clones it to <checkout>-game. Then sets `game_checkout = "<that folder>"` in the untracked tools/runner/config.local.toml.
 Already done (folder is a git repo and the key is set) = nothing to do.
 Rules: backup of config.local.toml first (outside the repo, path printed); changes nothing if anything is unexpected (the folder exists but is not
@@ -21,9 +21,10 @@ def root_of(cwd=None):
 def main(check=False, root=None, backup_dir=None, clone=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     root = Path(root) if root else root_of()
-    if not root or not (root / "projects.toml").is_file(): print("Run it in the repo folder. Nothing changed."); return 1
-    repo = tomllib.loads((root / "projects.toml").read_text(encoding="utf-8")).get("project", {}).get("game", {}).get("repo", "")
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo): print("projects.toml has no game repo. Nothing changed."); return 1
+    if not root or not (root / "tools/runner/config.toml").is_file(): print("Run it in the repo folder. Nothing changed."); return 1
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "runner")); import repos
+    repo = repos.load(root / "tools/runner/config.toml")["game"]   # the copy's repo, as mirror.py; projects.toml [project.game] is this repo until the cutover
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo): print("The runner config has no game_repo. Nothing changed."); return 1
     target = root.parent / (root.name + "-game"); loc = root / LOCAL
     have = root.parent / repo.split("/")[1]                      # #6495: one clone only
     if have != root and (have / ".git").exists():

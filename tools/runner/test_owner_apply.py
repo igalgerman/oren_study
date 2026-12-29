@@ -97,7 +97,9 @@ import importlib.util, tomllib
 spec = importlib.util.spec_from_file_location("s796", s); S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
 def world(origin):
     top = Path(tempfile.mkdtemp()); root = top / "main"; (root / "tools" / "runner").mkdir(parents=True)
-    (root / "projects.toml").write_text('[project.game]\nrepo = "o/the-game"\n', encoding="utf-8")
+    # the real shape before the cutover: projects.toml still names THIS repo for the game; the copy's repo is `game_repo` of the runner config, as in mirror.py
+    (root / "projects.toml").write_text('default = "infra"\n[project.game]\nrepo = "o/main"\n[project.infra]\nrepo = "o/main"\n', encoding="utf-8")
+    (root / "tools" / "runner" / "config.toml").write_text('repo = "o/main"\ngame_repo = "o/the-game"\n', encoding="utf-8")
     subprocess.run(["git", "init", "-q", "-b", "main", str(top / "the-game")], check=True)
     subprocess.run(["git", "-C", str(top / "the-game"), "remote", "add", "origin", origin], check=True)
     return top, root

@@ -306,6 +306,8 @@ commit_infra({"oren2/talents.js": "// 6495\n"}); assert not off(hours=23), "less
 line = off(hours=25); assert len(line) == 1 and "24 hours behind" in line[0] and line == off(hours=49), line   # the same text each time: the alarm dedupe holds it
 assert not off(hours=25, is_open=False), "#796 closed"
 for missing in ("", None): assert "game_checkout is not set" in off(missing)[0], missing
+# the Do line names a step that works: the script is owner-only in the registry, so script_gate.py refuses it
+assert "owner runs: python3 tools/owner_scripts/796_game_checkout.py" in off("")[0] and "script_gate" not in off("")[0], off("")
 assert "not a git repo" in off(tmp / "nowhere")[0]
 M.save({"paused": "does not apply"}); assert "paused: does not apply" in off()[0]
 M.save({"stopped": True}); assert not off("", hours=25), "stopped with --stop"
