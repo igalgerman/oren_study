@@ -247,7 +247,7 @@ async function browser() {
         const q = window.__quiz, w = q.wrap;
         const c = window.READBANK2.detective.cases.find(c => 'dt:' + c.id === q.keys[q.i]);
         const expected = c.clues.map(clue => clue.t);
-        const readClues = () => [...w.querySelectorAll('.tqc .sent')].map(line => line.textContent);
+        const readClues = () => [...w.querySelectorAll('.tqc .sent')].map(line => [...line.childNodes].filter(n => !(n.matches && n.matches('.rdb'))).map(n => n.textContent).join(''));
         const buttons = [...w.querySelectorAll('.chs button')];
         const shown = [readClues()];
         buttons[(q.ans + 1) % 3].click();
