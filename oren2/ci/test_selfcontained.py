@@ -40,7 +40,7 @@ for t in sorted((tmp / "oren2" / "ci").glob("test_*.py")):
 run("bash tests/shard.test.sh", cwd=tmp / "oren2")
 run("bash tests/budget.test.sh", cwd=tmp / "oren2")
 # 3. deploy.yml: plan/guard helper and the 'no token' deploy step (stops before the secret is used); preview.yml summary
-out = run("python3 oren2/ci/deploy_ci.py plan", env={"EVENT": "workflow_dispatch", "RUN_SHA": "", "MAIN_SHA": "a" * 40, "GREEN_SHA": "a" * 40, "GITHUB_OUTPUT": str(tmp / "out.txt")})
+out = run("python3 oren2/ci/deploy_ci.py plan", env={"EVENT": "workflow_dispatch", "MAIN_SHA": "a" * 40, "GREEN_SHA": "a" * 40, "GITHUB_OUTPUT": str(tmp / "out.txt")})
 assert "a" * 40 in (tmp / "out.txt").read_text()
 run('[ -z "$CLOUDFLARE_API_TOKEN" ] && echo "no token" > deploy.log', cwd=tmp / "oren2", env={"CLOUDFLARE_API_TOKEN": ""})
 # #815: the deploy result as commit statuses and the preview compare need only the game tree (no tools/runner import)
