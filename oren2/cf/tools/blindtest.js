@@ -216,6 +216,17 @@ function compare(want, heard) {
 }
 const clean = r => r && r.wrong?.length === 0 && !r.stress.length;
 
+/* A judge that keeps failing on one clip abstains on it after this many tries (one try a run). */
+const TRIES = 3;
+/* The reply of /api/tts/verify as a listen result. 429 is handled by the caller. */
+function heardFrom(status, answer) {
+  const code = status === 200 ? answer.status : status;
+  if (status === 200 && code === 404) return { gone: true };
+  if (status === 200 && answer.ok) return answer.res || { failed: 'unreadable reply' };
+  if ((code === 400 && !/api.?key/i.test(answer?.err)) || code === 413 || code === 500) return { failed: 'refused the listen (' + code + ')' };
+  throw new Error('blind verification unavailable (' + code + '); resume with --rate');
+}
+
 async function rate({ rows, marks, controls, models, progress, listen, save, log }) {
   // At least ten independently verified clips, each giving a true and a false
   // reference. Include current human marks as additional word-only checks.
@@ -227,13 +238,20 @@ async function rate({ rows, marks, controls, models, progress, listen, save, log
   const human = new Map(marks.flatMap(m => m.c.map(c => [c.n, { ...c, none: !!m.none, note: m.note || '' }])));
   const get = async (model, n) => {
     const heard = progress[model] ??= {};
-    if (heard[n]) return heard[n];
+    if (heard[n] && 'ipa' in heard[n]) return heard[n];
     const answer = await listen(model, n);
     if (answer?.deferred) return undefined;
+    if (answer?.gone) return null;
     if (!answer || !(answer.ipa === null || typeof answer.ipa === 'string' && answer.ipa.length <= 2000)) {
-      throw new Error(model + ' returned no transcription response; resume with --rate');
-    }
-    heard[n] = { ipa: answer.ipa, natural: typeof answer.natural === 'boolean' ? answer.natural : null };
+      const tries = (heard[n]?.tries || 0) + 1;
+      if (tries < TRIES) {
+        heard[n] = { tries };
+        await save();
+        throw new Error(model + ' ' + (answer?.failed || 'returned no transcription response') + '; resume with --rate');
+      }
+      log(model + ' failed ' + tries + ' times on one clip: no answer is kept for it');
+      heard[n] = { ipa: null, natural: null };
+    } else heard[n] = { ipa: answer.ipa, natural: typeof answer.natural === 'boolean' ? answer.natural : null };
     await save();
     return heard[n];
   };
@@ -241,23 +259,27 @@ async function rate({ rows, marks, controls, models, progress, listen, save, log
   let pending = false;
   for (const model of models) {
     const checks = [];
-    let deferred = false;
+    let deferred = false, gone = false;
     for (const { n, ipa, wrong } of controls) {
       const answer = await get(model, n);
+      if (answer === null) { gone = true; break; }
       if (answer === undefined) { deferred = true; break; }
       const yes = compare(ipa, answer?.ipa), no = compare(wrong, answer?.ipa);
       checks.push({ good: true, passed: !!clean(yes) }, { good: false, passed: !no || !!clean(no) });
     }
+    if (gone) { log('SKIP ' + model + ' · not available (404)'); continue; }
     const proof = measure(checks);
     if (!deferred) {
       for (const [n, mark] of human) {
         if (!byClip.has(n) || (mark.none && !mark.w.length)) continue;
         const answer = await get(model, n);
+        if (answer === null) { gone = true; break; }
         if (answer === undefined) { deferred = true; break; }
         const reading = compare(byClip.get(n), answer?.ipa);
         checks.push({ good: !mark.w.length, passed: reading ? reading.wrong?.length === 0 : !!mark.w.length });
       }
     }
+    if (gone) { log('SKIP ' + model + ' · not available (404)'); continue; }
     if (deferred) { pending = true; continue; }
     const combined = measure(checks);
     const pass = proof.pass && combined.pass;
@@ -274,6 +296,8 @@ async function rate({ rows, marks, controls, models, progress, listen, save, log
     for (const model of judges) {
       const answer = await get(model, n);
       if (answer === undefined) return { complete: false };
+      // A judge that disappeared during the rating: choose the judges again without it.
+      if (answer === null) return rate({ rows, marks, controls, models: models.filter(m => m !== model), progress, listen, save, log });
       const reading = compare(row.ipa, answer?.ipa);
       votes.push({ model, reading, natural: answer?.natural ?? null });
       if (votes.length === 2 && votes[0].reading && JSON.stringify(votes[0].reading) === JSON.stringify(reading)) break;
@@ -355,15 +379,13 @@ async function runRatings(set, log) {
       headers: { 'x-admin-key': siteKey(), 'content-type': 'application/json' },
       signal: AbortSignal.timeout(60000),
     });
-    if (!response.ok) throw new Error('blind verification unavailable (' + response.status + ')');
-    const answer = await response.json();
-    if (answer.status === 429) {
+    const answer = response.ok ? await response.json() : null;
+    if (answer?.status === 429) {
       st.quota.counts[model] = 15;
       save(st);
       return { deferred: true };
     }
-    if (!answer.ok) throw new Error(model + ' refused the listen (' + answer.status + '); resume with --rate');
-    return answer.res;
+    return heardFrom(response.status, answer);
   };
   let result;
   try { result = await rate({ rows, marks: r.marks, controls, models: MODELS.filter(model => model !== 'local' || fs.existsSync(localModel)), progress, listen, log, save: () => save(st) }); }
@@ -389,7 +411,7 @@ async function pickFile(log) {
   const rows = L.map((x, i) => { const o = old.find(y => y.t === x.t) || {}; return { ...x, sent: sent[i], ...(/\d/.test(x.t) ? { say: o.say || '' } : {}), ipa: o.ipa || '' }; });
   fs.writeFileSync(SETF, '[\n' + rows.map(r => JSON.stringify(r)).join(',\n') + '\n]\n'); log(rows.filter(r => !r.ipa).length + ' sentences still need their ipa in ' + SETF);
 }
-module.exports = { pick, pool, bare, words, CANDS, TODAY, CAP_USD, costOf, readSet, plan, go, results, rate, decide };
+module.exports = { pick, pool, bare, words, CANDS, TODAY, CAP_USD, costOf, readSet, plan, go, results, rate, decide, heardFrom };
 if (require.main === module) (async () => {
   const a = process.argv.slice(2); if (a.length > 1 || (a[0] && !['--go', '--results', '--pick', '--rate', '--controls', '--notified', '--rerecord-ready'].includes(a[0]))) { console.error('usage: blindtest.js [--go | --results | --pick | --rate | --controls | --notified | --rerecord-ready]'); process.exitCode = 2; return; }
   if (a[0] && a[0] !== '--pick' && env.HTTPS_PROXY && !env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag

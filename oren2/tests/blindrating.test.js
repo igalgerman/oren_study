@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { rate, decide } = require('../cf/tools/blindtest.js');
+const { rate, decide, heardFrom } = require('../cf/tools/blindtest.js');
 
 (async () => {
   const rows = Array.from({ length: 40 }, (_, i) => ({ ipa: 'ˈsefeʁ', c: [2*i, 2*i+1] }));
@@ -70,6 +70,25 @@ const { rate, decide } = require('../cf/tools/blindtest.js');
     listen: async () => ({ ipa: 'a ˈsefeʁ' }),
   });
   assert.equal(joined.ratings.every(r => r.status === 'good'), true);
+  // One judge keeps failing on one clip: the clip becomes unknown and the rating still ends.
+  const stuck = { rows, marks: [], controls, models: ['a', 'b'], progress: {}, save: async () => {}, log,
+    listen: async (model, n) => model === 'b' && n === 21 ? heardFrom(200, { ok: true, status: 200, res: null }) : { ipa: n % 2 ? 'seˈfeʁ' : 'ˈsefeʁ' } };
+  for (let run = 0; run < 2; run++) await assert.rejects(rate(stuck), /unreadable reply; resume/);
+  const ended = await rate(stuck);
+  assert.equal(ended.complete, true);
+  assert.equal(ended.ratings.length, 80);
+  assert.equal(ended.ratings[21].status, 'unknown');
+  // A model that answers 404 is skipped, before and during the rating.
+  for (const from of [0, 21]) {
+    const skipped = await rate({ ...stuck, models: ['old', 'a', 'b'], progress: {},
+      listen: async (model, n) => model === 'old' && n >= from ? heardFrom(200, { ok: false, status: 404 }) : { ipa: 'ˈsefeʁ' } });
+    assert.equal(skipped.complete, true);
+    assert.deepEqual(skipped.qualification.map(q => q.model), ['a', 'b']);
+  }
+  assert(heardFrom(500, null).failed);
+  assert.throws(() => heardFrom(401, null), /resume/);
+  assert.throws(() => heardFrom(200, { ok: false, status: 503 }), /resume/);
+  assert.throws(() => heardFrom(200, { ok: false, status: 400, err: 'API key not valid' }), /resume/);
   console.log('PASS qualification, quota resume, 80 ratings, parent marks, disagreement and decision');
 
   const bundle = process.env.WORKER_OUT || path.join(L.ROOT, 'cf', 'dist', '_worker.js');
