@@ -16,6 +16,9 @@ assert not bad["ok"] and not bad.get("pending"), bad
 
 logs, starts, comments = [], [], []
 R.log_to = lambda log, msg: logs.append(msg)
+# Simulate unavailable prompt material at the external read boundaries.
+R.gh = lambda *a, **k: (1, "")
+R._pr_git = lambda *a, **k: lambda args: (1, "")
 R.skip_model_run = lambda *a, **k: ""
 R._approver_files = lambda pr, log=None: ([{"path": "oren2/talents.js", "status": "modified"}], None)
 R._approver_carried = R._approver_reject_carried = lambda *a, **k: ""

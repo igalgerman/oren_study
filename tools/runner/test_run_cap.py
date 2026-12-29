@@ -60,8 +60,10 @@ import runner as R, tester; R.FACTORY_MAX = 100   # #3766
 R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
 R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
 logged = len(starts._read(310, RUNS).get("log", []))
-try: R._approver_ask(777, "a" * 40, [310], {"labels": []})
-except Exception: pass
+from unittest.mock import patch
+with (patch.object(R, "gh", return_value=(1, "")),
+      patch.object(R, "_pr_git", return_value=lambda args: (1, ""))):
+    R._approver_ask(777, "a" * 40, [310], {"labels": []})
 check(len(starts._read(310, RUNS).get("log", [])) == logged + 1 and starts.count(310, RUNS) == 0, "the approver start (remote.start name=approver-<pr>) goes through take() and takes no start (#4032)")
 logged = len(starts._read(311, RUNS).get("log", []))
 try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, lambda: 0)

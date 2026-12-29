@@ -5,6 +5,9 @@ import runner as R
 H = "d" * 40
 D = {"labels": []}
 R._approver_files = lambda pr, log=None: (None, {})          # the file list could not be read (#4609)
+# Simulate unavailable prompt material at the external read boundaries.
+R.gh = lambda *a, **k: (1, "")
+R._pr_git = lambda *a, **k: lambda args: (1, "")
 R.skip_model_run = lambda *a, **k: ""
 assert R._approver_ask(31, H, [5], D, None) is False
 why = R.approver_not_started_why(31, H, [5])

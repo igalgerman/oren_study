@@ -4,6 +4,9 @@ import sys; sys.argv.append("--dry-run")
 import runner as R, approver
 H = "e" * 40
 D = {"labels": []}
+# Simulate unavailable prompt material at the external read boundaries.
+R.gh = lambda *a, **k: (1, "")
+R._pr_git = lambda *a, **k: lambda args: (1, "")
 R.skip_model_run = lambda *a, **k: "main-merge"
 calls = []
 R.remote.start = lambda *a, **k: calls.append(1) or {"ok": True}

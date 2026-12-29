@@ -36,6 +36,7 @@ R._pr_comments = lambda *a, **k: comments
 R._approver_carried = lambda *a, **k: ""
 R._approver_files = lambda *a, **k: (FILES, {})
 R.skip_model_run = lambda *a, **k: ""
+R.gh = lambda *a, **k: (1, "")  # no issue prefetch in this launch fixture
 R._pr_git = lambda *a, **k: lambda *a, **k: (1, "")
 R.starts.HEAD_OF = lambda n, what: current_head[0]
 current_head = [""]
@@ -71,6 +72,8 @@ assert ask(OTHER, HEADS[4]), "another PR of the task has its own budget"
 def gh(*args, **kwargs):
     if args[:2] == ("pr", "view"):
         return 0, json.dumps({**DATA, "headRefOid": current_head[0]})
+    if args[:2] == ("issue", "view"):
+        return 1, ""
     assert args[:2] == ("issue", "list"), args
     return 0, "[]"
 
