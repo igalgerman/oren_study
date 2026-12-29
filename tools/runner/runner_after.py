@@ -1,5 +1,6 @@
 """#5562: a PR the runner's own run brought to a review PASS, then merged outside a run (held for the merge-OK, merged by hand), gets the after-merge
-step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. Until it ran, no start path takes the
+step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. A recorded Codex handoff also makes
+a reviewed PR eligible (#6545). Until it ran, no start path takes the
 issue (runner.due_hold asks after_hold). It runs once per merged PR: finish_issue (`@after_step`) writes .runs/<n>/after_merge when its writes went
 through (a failed GitHub write or a crash = no mark, tried again next pass); only a PR merged later counts again.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_after import *`); runner's names are read through _R() at call time."""
@@ -112,7 +113,11 @@ def after_hold(n, now=None):
     now = _clock() if now is None else now
     hit = AFTER_SEEN.get(n)
     if hit and 0 <= now - hit[0] < SEEN_TTL_S: return hit[1]
-    if n not in _passed(): return ""
+    if n not in _passed():
+        from codex_task import handed_file
+        # The watchdog can merge a reviewed Codex PR before a lane records review_pass.
+        if not handed_file(_R().RUNS / "codex", n).is_file():
+            return ""
     try: pr = _merged_pr(n)
     except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"
     why = DUE % pr if pr else ""
