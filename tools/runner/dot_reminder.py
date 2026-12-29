@@ -6,7 +6,7 @@ import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import dot_reads as DR, eta as E, ghcache, tiers as TI, localcfg, israel_time, progress_alarm
+import dot_reads as DR, eta as E, ghcache, tiers as TI, localcfg, israel_time, progress_alarm, no_lane
 FIRST_S, GAP_S = 4 * 3600, 24 * 3600
 
 def _file(home=None): TI.split_dot_state(home); return TI.home(home) / "dot_reminders.json"
@@ -27,7 +27,7 @@ def record(out, home=None, now=None):
 
 def _waiting(i, iss):
     l = [x["name"] if isinstance(x, dict) else x for x in i.get("labels", [])]
-    return E._open(i) and bool([b for b in E.blockers(i) if E._open(iss.get(b))] or "blocked" in l or {"owner-merge", "ready-for-human"} & set(l))
+    return E._open(i) and bool([b for b in E.blockers(i) if E._open(iss.get(b))] or no_lane.held(l) or {"owner-merge", "ready-for-human"} & set(l))
 
 def due(cache, tasks, st, now, quiet):
     """Pure. st = {"since": {n: first seen waiting}, "sent": {n: last reminder}}. -> 0 or 1 reminder line. The 4 h run from when the task was first SEEN

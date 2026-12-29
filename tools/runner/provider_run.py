@@ -408,7 +408,7 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         st = P.state(R.RUNS); seen = st.get("refused")
         why = "" if extras(R.RUNS) or "codex" in (st.get("unsafe") or {}) else P.refusal(c, st, "codex", now, R.RUNS)
         usage = usage or P.usage_now(R.RUNS, now, read=None)
-        ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) and suits(R, i["labels"])
+        ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner"} & set(i["labels"]) and suits(R, i["labels"])
                             and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)
         if ready:
             seen = seen or {"since": now, "alarmed": False}

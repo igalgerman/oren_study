@@ -148,7 +148,7 @@ def _queue(runs, gh, now, base=""):
                     "rung": PL.rung_name(labels, PL.rung_of(labels, raised=1), hebrew=True), "url": _url(issue, base, "issues", n)})
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
-        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
+        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress"} | NL.HELD | NL.NO_LANE) and i.get("number") not in order)
     return {"ready": len(order), "held": held, "next": nxt, "open": len(tasks) if gh and gh.get("open_complete") else None}
 
 MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original
@@ -1113,11 +1113,11 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "blocked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
-        elif rung == 5 and not L & {"in-progress", "blocked", "later"}: k, why = "parked", "נחמד שיהיה: אף עובד לא מתחיל אותה"
-        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress", "blocked"} | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif rung == 5 and not L & ({"in-progress", "later"} | NL.HELD): k, why = "parked", "נחמד שיהיה: אף עובד לא מתחיל אותה"
+        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress"} | NL.HELD | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif BH.AUTO in L and (w := _auto_wait_why(i.get("body"), cards is None or n in cards, waits_on, by)): k, why = w      # #5830: the wait line names what it waits for
         elif n in batch and not L & {"in-progress"}: k, why = "blocked", f"מחכה לאצווה #{batch[n]}, שהיא חלק ממנה"
-        elif open_blk or "blocked" in L:
+        elif open_blk or NL.held(L):      # #6594: what the board calls these is its own task
             k = "blocked"
             why = waits_on(open_blk) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
         elif NL.no_lane(L): k, why = "parked", "עבודה ידנית"

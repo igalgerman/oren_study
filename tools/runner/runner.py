@@ -372,7 +372,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     if not out and hand and k == 0 and any("ready-for-agent" in i["labels"] for i in pool):      # #4870: only when hand took every slot (a free slot left = the cause is elsewhere); #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
         PICK_WHY.append(lane_count.hand_text(hand) + f": {len(hand)} of {slots} slot(s), the owner-worker issues are manual + in-progress")
     if not out:
-        ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)
+        ready_n = sum("ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"]) for i in pool)
         if not dropped and FACTORY_HELD: PICK_WHY.append(f"factory cap holds {len(FACTORY_HELD)} ready issue(s) ({', '.join('#' + str(n) for n in FACTORY_HELD[:5])}), limit {FACTORY_MAX:g}% factory starts (7 d): a game start frees them")      # #3873
         elif capped and not dropped and not ready_n: PICK_REFUSED.update(__import__("reason").cap_refused(full, capped, sum(1 for b in busy if not off(b)) < max(slots, 1))); PICK_WHY.append(f"run cap: {len(capped)} ready issue(s) parked or at the cap (" + ", ".join(f"#{n}" for n in sorted(capped)[:5]) + "): the planner's re-spec frees them")      # #4786
         elif dropped: PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused: " + "; ".join(f"#{n} {PICK_REFUSED.get(n, 'refused')}" for n in sorted(dropped)[:5]))      # #5056: the rule per pick, never the generic list
@@ -1726,7 +1726,7 @@ def human_without_question(issues):
     out = []
     for i in issues:
         L = {(l.get("name") if isinstance(l, dict) else l) for l in i.get("labels") or []}
-        if not {"blocked", "ready-for-human"} <= L: continue
+        if not (NL.held(L) and "ready-for-human" in L): continue
         bodies = [(c.get("body") or "") for c in trust.only(i.get("comments") or [])]    # #800
         if any(re.search(r"^\s*QUESTION:", b, re.M) or b.startswith("Reviewer PURPLE question") for b in bodies): continue
         out.append(i["number"])
@@ -2260,7 +2260,7 @@ def issue_labels(n):
 
 def park_issue(n, name, tail, since):
     """Give the lane back: a comment (never the screen text, #5883: the repo is public), blocked + ready-for-human (a QUESTION on screen) or needs-orchestrator (#264: anything else), drop in-progress, tell the orchestrator. Idempotent."""
-    if "blocked" in (issue_labels(n) or []): return False
+    if NL.held(issue_labels(n)): return False
     hhmm = time.strftime("%H:%M", time.localtime(since))
     if not pending_question(tail):                   # #264: a permission menu / stuck window is not an owner question
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
@@ -2437,7 +2437,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
                 waiting = None
             if time.time() - last_check > 60:                           # someone (watchdog / owner) parked or blocked the issue: stop waiting
                 last_check = time.time()
-                if "blocked" in (issue_labels(n) or []): raise Parked(name)
+                if NL.held(issue_labels(n)): raise Parked(name)
                 if over and over(): raise Ended(name)                      # #234: closed / merged elsewhere
             time.sleep(10)           # agent idle without a marker (e.g. the owner is talking to it): look again later
         else:
@@ -3097,8 +3097,8 @@ def resume_remote(n, answer):
 def parked_human_issues():
     """#2438: the open blocked + ready-for-human issues WITH their comments: the list has no comments (a comments list asks GraphQL for >500,000 nodes),
     the comments are one REST read per issue. -> [issue] or None when the list cannot be read."""
-    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels")
-    try: issues = json.loads(out) if rc == 0 and out.strip() else []
+    rc, out = gh("issue", "list", "--state", "open", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels")
+    try: issues = [i for i in (json.loads(out) if rc == 0 and out.strip() else []) if NL.held(i.get("labels"))]      # #6594: `blocked` may read `waiting-owner` by now
     except ValueError: return None
     for i in issues:
         if "comments" in i: continue
@@ -3389,7 +3389,7 @@ def cap_adapters():
         # behind the budget guard and failed whenever that budget was low (#4128 and others), and the park looked like a label that never landed.
         rc, out = gh("issue", "view", str(k), "--json", "labels")
         if rc == 0:
-            try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
+            try: return NL.held(json.loads(out).get("labels"))   # True only when blocked (or its #6594 state) is really on the issue now
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
     def task_state(k):                                                               # #4311: the live state of the task (open | closed)
@@ -3796,7 +3796,7 @@ def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
     li = lane_issues(issues)     # #910: the canary has its own slot
     try: return __import__("ready_hold").startable_now(li, core_limit_now(), core_held(), runner=sys.modules[__name__])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
-    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"]) for i in li)
 
 def waiting_count(issues):
     """#3289: work waiting in the queue whatever the core's startable count says: ready-for-agent issues (not running, not blocked) + open PRs. The floor of 1 lane holds on it."""
@@ -3805,7 +3805,7 @@ def waiting_count(issues):
 def waiting_ready_list(issues):
     """#1220: the ready-for-agent issues that are not running or blocked: [{number, labels}]."""
     return [{"number": i["number"], "labels": i["labels"]} for i in issues
-            if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+            if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"])]
 
 def busy_models(issues):
     """#709: {model: busy cloud lanes} of the in-progress issues (worker model from the label)."""
@@ -4592,7 +4592,7 @@ def issue_by_number(n):
     return {**d, "labels": [l["name"] for l in d["labels"]]}
 
 def ensure_labels():
-    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b"), ("fast-path", "d93f0b"), ("owner-now", "b60205")):    # #2596
+    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("verifying", "1d76db"), ("stuck", "b60205"), ("waiting-owner", "0e8a16"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b"), ("fast-path", "d93f0b"), ("owner-now", "b60205")):    # #2596
         gh("label", "create", lbl, "--color", color, "--force")   # no-op when present
 
 def log_line(line):
@@ -4965,7 +4965,7 @@ def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck,
     import reason, ready_hold
     free = max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None
     if not started or free:                                  # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it. #5486: also when a lane stays free
-        rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+        rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         try: nstart = ready_hold.startable_now(lane_issues(issues), core_limit_now(), core_held(), runner=sys.modules[__name__])      # #3873: what can start, not the raw label count
         except Exception: nstart = None

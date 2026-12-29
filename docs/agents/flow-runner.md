@@ -16,7 +16,9 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 - When `.claude/hooks/guard.py` changes on main, the tasks held for an older command-guard refusal go to the orchestrator once; nothing retries a refused step.
 - The inbox reviews waits over 24 hours daily and refills below the larger of 5 and two startable tasks per allowed worker after 10 minutes, using owner orders, waits, then rolling-list batches (#6534: the value gate's daily cap does not apply under that floor).
 
-The daily `INBOX WAITS` line records blocked, ready, waits over 24 hours, oldest wait (counted from the first hold), the three longest waits with how often each date moved, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
+- #6594: `blocked` stands only while a task names an open task; other holds read `verifying`, `stuck` or `waiting-owner` (`wait_labels.py`, each minute in the watchdog; `docs/agents/triage-labels.md`). The open tasks are relabelled once; `python3 tools/runner/wait_labels.py --check` previews, `--undo` reverts.
+
+The daily `INBOX WAITS` line records ready, blocked, verifying, stuck, waiting for the owner (each apart), waits over 24 hours, oldest wait (counted from the first hold), the three longest waits with how often each date moved, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
 
 ## Automatic lanes and the soft daily limit (#2412, v1)
 Automatic pacing uses the weekly plan (`tools/runner/auto_lanes.py`, `auto_lanes = true`). The allowed count is the lower of the budget pace and the active owner order. Changes wait 30 minutes from the last change. New owner orders, hard budget stops and recovery from an idle zero can apply immediately. `runner.py --lanes-mode` and `governor.py rule` require the exact owner words in `--quote`. Budget formula:

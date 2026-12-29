@@ -56,7 +56,7 @@ Every open task has exactly ONE state: the first line that fits, from the top.
 | **לא מוינה** | Unsorted | Not clear yet what to do, or how urgent it is. | `needs-triage`, `needs-info` |
 | **בצד** | Set aside | Put away on purpose; nobody starts it now. | `later`, `P3` |
 
-The label `blocked` is NOT the state "Blocked": until #6594 is merged it only keeps workers away, and stands on stuck, verifying and merging tasks too. Never show the owner a count of the label as "חסומות".
+The label `blocked` is the state "Blocked" only once the watchdog has settled it (#6594, `wait_labels.py`): code may set it for any hold, and within a minute a task that names no open task gets `stuck`, `verifying` or `waiting-owner` instead. A task tagged `auto-wait` also carries `blocked` only while it names an open task.
 
 ### How far the work got
 - **נרשמה** (Filed): a task exists. Nothing is done yet.

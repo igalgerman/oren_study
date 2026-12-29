@@ -112,7 +112,7 @@ def runs_part(events, open_issues, state_of, now):
         r = out.setdefault(i["number"], {"starts": 0, "fix_rounds": 0, "fix_verdicts": 0, "tags": {}, "tokens": 0, "last_event": "", "last_ts": 0, "state": ""})
         if not r["state"] or r["state"] == "done":
             labs = set(_names(i.get("labels"))); op = [b for b in blockers(i.get("body")) if state_of(b) == "open"]
-            r["state"] = "blocked" if op else "ready" if "ready-for-agent" in labs and not ({"blocked", "later", "in-progress"} | NL.NO_LANE) & labs else "idle"
+            r["state"] = "blocked" if op else "ready" if "ready-for-agent" in labs and not ({"later", "in-progress"} | NL.HELD | NL.NO_LANE) & labs else "idle"
     return out
 
 def logs_part(lines_by_name, n=10):

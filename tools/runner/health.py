@@ -165,8 +165,9 @@ def state_counts(cache, ready=()):
     out = {"ready": len(ready), "running": 0, "blocked": 0, "waiting-owner": 0, "review": 0}
     for i in (cache or {}).get("open") or []:
         l = labels(i)
-        if "ready-for-human" in l: out["waiting-owner"] += 1
+        if {"ready-for-human", "waiting-owner"} & set(l): out["waiting-owner"] += 1
         elif "blocked" in l: out["blocked"] += 1
+        elif NL.held(l): pass      # #6594: verifying / stuck are neither blocked nor running
         elif "in-progress" in l and not NL.no_lane(l): out["running"] += 1
     out["review"] = sum(1 for p in (cache or {}).get("prs") or [] if _open_pr(p) and not p.get("isDraft"))
     return out
@@ -822,7 +823,7 @@ def ready_numbers(cache, R=None):
         issues, _ = R.gate(open_)
         return [i["number"] for i in R.ready_issues(issues)]
     except Exception:
-        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"blocked", "in-progress", "ready-for-human"} | NL.NO_LANE)]
+        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"in-progress", "ready-for-human"} | NL.HELD | NL.NO_LANE)]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
 

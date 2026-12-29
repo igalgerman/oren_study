@@ -60,6 +60,7 @@ sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import model_pins
+import no_lane as NL
 import term_adapter
 import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
@@ -784,7 +785,7 @@ def cleanup(ts):
     if rc: return
     iss = json.loads(out)
     closed = {i["number"] for i in iss if i["state"] == "CLOSED"}
-    blocked = {i["number"] for i in iss if any(l["name"] == "blocked" for l in i["labels"])}
+    blocked = {i["number"] for i in iss if NL.held(i["labels"])}
     human = {i["number"] for i in iss if any(l["name"] == "ready-for-human" for l in i["labels"])}
     rows, now, stale, old = [], time.time(), set(), set()
     for t in ts:
@@ -2608,6 +2609,10 @@ def open_numbers_with_label(label):
     m = open_issue_labels()
     return None if m is None else {n for n, names in m.items() if label in names}
 
+def held_numbers():
+    """#6594: the open issues with `blocked` or one of its states (no_lane.HELD), from ONE read of the same shared list."""
+    return {n for n, names in (open_issue_labels() or {}).items() if NL.HELD & set(names)}
+
 def stuck_tick(ts, now=None):
     now = now or time.time()
     nums = [int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^run-(\d+)$", t.get("name") or "")] if m]
@@ -2771,12 +2776,12 @@ def held_prs(prs, parked, passed):
     out = set()
     for p in prs:
         n = _gap_issue(p)
-        if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
+        if n is not None and n in passed and (n in parked or NL.held(_labels(p))): out.add(p["number"])
     return out
 
 def blocked_prs(prs, parked):
     """Pure (#5216): -> {PR numbers} whose issue or the PR itself is labelled blocked: it waits for something no review gives, with or without a PASS."""
-    return {p["number"] for p in prs if "blocked" in _labels(p) or _gap_issue(p) in parked}
+    return {p["number"] for p in prs if NL.held(_labels(p)) or _gap_issue(p) in parked}
 
 def owner_rejected_prs(prs, nums):
     """#5216: -> {PR numbers} among `nums` whose current head has an approver OWNER-ONLY REJECT: its own, or an older head's with only main merged since (#4962).
@@ -2924,7 +2929,7 @@ def orch_idle_tick(now=None, ts=None):
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
     if locked or live_run or nums:       # #2633: skip the gh call only when nothing needs `parked` (run_owned, held_prs #1165, blocked_prs #5216)
-        parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
+        parked = held_numbers()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
     except Exception: held = set()
@@ -3036,7 +3041,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         raise
     if rc: return
     prs = json.loads(out)
-    parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
+    parked = held_numbers()   # #4692: from the shared list
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
         import hand_review
@@ -3688,7 +3693,7 @@ def blockers_tick():
 
 def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
-    import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
+    import auto_wait as AW, ready_hold, runner_samefile, tempfile, wait_labels as WL; importlib.reload(AW); importlib.reload(WL)
     issues, _ = AW.BH.with_readings(c)
     releases = (wait_state or {}).get("releases", {})
     prs, game = c.get("prs"), ready_hold.game_prs(c)
@@ -3713,12 +3718,14 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
+        for a in add:
+            if a in WL.COLORS: R.gh("label", "create", a, "--color", WL.COLORS[a], "--description", WL.ABOUT[a], "--force")      # #6594
         if body is None: return R.gh(*args)[0] == 0
         # Keep the dependency line as retry evidence until the label change lands.
         labels_released = False
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
-            labels_released = bool("blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS)
+            labels_released = bool(NL.held(remove) or set(remove) & AW.DEPENDENCY_HOLDS)
             if labels_released:
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
@@ -3742,6 +3749,10 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
             log=log, trusted=R.trust.ok, judge=judge, record_release=record_release,
         ))
+    once = R.RUNS / WL.UNDO
+    if prs is not None and c.get("open_complete") and not once.exists():      # #6594: the one relabel of the open tasks, with its undo file
+        WL.once([i for i in issues if i["number"] not in released], read, edit, R.RUNS, active_prs, say=lambda t: log(f"wait labels, first pass: {t}"))
+        if not once.exists(): once.write_text("[]", encoding="utf-8")
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
     seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
@@ -3750,7 +3761,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     import pace, fast_path
     hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
     pending = R.pending_nums(issues)
-    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
+    marked = AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
             orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge, record_release=record_release,
             allow_release=lambda i: (
@@ -3760,6 +3771,8 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
                 and not loops.retry_stopped(i["number"])
                 and cards is not None and i["number"] not in cards
             ))
+    if prs is not None and c.get("open_complete"):      # #6594: a held task that names no open task gets its own label
+        WL.tick(issues, read, edit, active_prs, skip=released | set(marked), log=log)
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
