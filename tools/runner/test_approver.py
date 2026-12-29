@@ -263,9 +263,49 @@ def test_approver_launch():
             assert "VERDICT: PASS confirmed" not in task  # the verdict names the old head
             comments.pop()
 
+        # A PR with the longest kind rule still fits the Windows limit with its read instructions.
+        kinds = [max(A.KIND_RULES, key=lambda k: len(A.KIND_RULES[k]))]
+        with patch.object(R.remote, "MAX_CMD_CHARS", 8191):
+            assert "KIND " + kinds[0] in MG._approver_task(7, rejected_head, [574, 575], [], A.new_code(kinds), kinds, logf)
 
+
+def test_approver_verdict():
+    """#5718: the verdict the approver is shown belongs to this head."""
+    old_time, head_time, new_time = "2026-12-28T10:00:00Z", "2026-12-28T11:00:00Z", "2026-12-28T12:00:00Z"
+    comment = {"body": "VERDICT: PASS without a head", "createdAt": old_time, "author": {"login": R.trust.OWNER}}
+    commits = [{"oid": H2, "committedDate": head_time}]
+
+    def read(*args, **kwargs):
+        return (0, json.dumps({"comments": [comment], "commits": commits, "headRefName": "lane/test"})) if args[0] == "pr" else (1, "")
+
+    def task():
+        return MG._approver_task(77, H2, [577], [], K, [], None)
+
+    with patch.object(R, "gh", read), patch.object(R, "run", lambda *a, **k: (1, "")):
+        # a verdict without a head, written before this head: an older head's
+        text = task()
+        assert "PASS without a head" not in text and "No trusted reviewer verdict for this head was found." in text
+        # the same verdict written after the head counts
+        comment["createdAt"] = new_time
+        assert "PASS without a head" in task()
+        # the head time cannot be read: neither shown nor called missing
+        commits.clear()
+        text = task()
+        assert "PASS without a head" not in text and "No trusted reviewer verdict" not in text and "Read the latest trusted reviewer verdict" in text
+        # only main was merged since the reviewed head: the PASS is only in the review log
+        commits.append({"oid": H2, "committedDate": head_time})
+        comment["createdAt"] = old_time
+        review_log.record(77, H1, "opus", "medium", "review", "pass", R.RUNS)
+        assert review_log.carry(77, H1, H2, R.RUNS)
+        text = task()
+        assert f"review log holds `VERDICT: PASS` for {H2}" in text and "No trusted reviewer verdict" not in text
+
+
+import merge as MG, review_log
 logf = os.path.join(os.environ["RUNNER_RUNS"], "log.txt")
 test_approver_launch()
+test_approver_verdict()
+print("ok #5718 approver material")
 
 # _approver_ask: once per head, one-time code in the marker and in the prompt, nothing started for an owner-only PR, a failure logged
 started = []
