@@ -47,6 +47,35 @@ for n, body in REAL.items():
     # and the text net alone (a flag `no` pasted on) still catches the real words of #4115 / #3917 / #3618
     check(S.approver_decision(body + "\nOWNER-ONLY: no")[0] == "reject", f"#{n}: the text net catches the real wording even if the flag says no")
 
+# #6316: the triggering excerpt quoted from the PR 6288 rejection.
+registry_excerpt = "the owner-only registry entry are fine"
+for phrase in (registry_excerpt, registry_excerpt.replace("owner-only", "owner only")):
+    check(not S.owner_only_reject(phrase + "\nOWNER-ONLY: no"),
+          f"#6288: {phrase!r} describes the registry entry")
+
+for wording in ("this change is owner-only", "only the owner can decide"):
+    check(S.owner_only_reject(f"{registry_excerpt}, but {wording}\nOWNER-ONLY: no"),
+          f"#6316: {wording!r} still reserves the decision for the owner")
+
+for flag_lines in ("OWNER-ONLY: yes", "", "OWNER-ONLY: no\nOWNER-ONLY: yes"):
+    check(S.owner_only_reject(f"{registry_excerpt}\n{flag_lines}"),
+          f"#6316: registry wording with flags {flag_lines!r} stays with the owner")
+
+# #6387: "owner-only" that describes a script, file or entry is not a claim on the decision (the sentences of card 6bc736312203 / PR 6377).
+for wording in ("The script is safe as read, it is owner-only, backup first, undo printed.",
+                "The entry is `pending` and owner-only, but PR #6262 already put the change on main.",
+                "The script itself is safe as read: owner-only, backup first.",
+                "This script is owner-only and the file is marked owner only."):
+    check(not S.owner_only_reject(wording + "\nOWNER-ONLY: no"), f"#6387: {wording!r} describes a script or entry")
+    for flag_lines in ("OWNER-ONLY: yes", "", "OWNER-ONLY: no\nOWNER-ONLY: yes"):
+        check(S.owner_only_reject(f"{wording}\n{flag_lines}"), f"#6387: {wording!r} with flags {flag_lines!r} stays with the owner")
+for wording in ("Only the owner may approve this.", "This change is owner-only.", "That decision is owner-only.", "This is owner only.",
+                "This is an owner-only decision.", "It touches an owner-only area.", "The decision is the owner's.",
+                "This is the owner's call.", "So the owner decides."):
+    check(S.owner_only_reject(wording + "\nOWNER-ONLY: no"), f"#6387: {wording!r} still reserves the decision for the owner")
+
 if fails:
     print("FAIL test_owner_only_reject.py"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok #4130 the three real overridden rejections stay rejections")
+print("ok #6316 registry wording and owner-only flags")
+print("ok #6387 owner-only as a description vs the owner's decision")

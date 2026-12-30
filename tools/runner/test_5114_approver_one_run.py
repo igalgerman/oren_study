@@ -23,6 +23,7 @@ R._pr_comments = lambda pr, log=None: list(comments)
 R._trusted = lambda c: True
 R._MO.pr_field = lambda pr, field: {"comments": list(comments)}
 D, H = {"labels": []}, "a" * 40
+R.head_oid_live = lambda pr: H
 
 def start_with(res):
     def start(n, task, cwd, **kw):
@@ -54,3 +55,13 @@ assert R._approver_ask(51, H, [6], D) is False and starts == []
 R._pr_comments = lambda pr, log=None: []
 assert R._approver_ask(51, H, [6], D) is False and len(starts) == 1
 print("ok #5114 one approver run per head")
+
+# #6547: the head is read fresh before a run starts: moved = no run for the old head, no marker left
+starts.clear(); start_with(slow)
+R.head_oid_live = lambda pr: "b" * 40
+assert R._approver_ask(52, H, [7], D) is False and starts == [] and not R._approver_mark(52, H, [7]).exists(), starts
+R.head_oid_live = lambda pr: H          # still the head: it starts
+assert R._approver_ask(52, H, [7], D) is True and len(starts) == 1
+R.head_oid_live = lambda pr: ""         # unreadable is not 'moved': as before
+assert R._approver_ask(53, H, [8], D) is True and len(starts) == 2
+print("ok #6547 no approver run for an old head")

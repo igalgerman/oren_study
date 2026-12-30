@@ -4,7 +4,7 @@
     python3 tools/move/data_jobs.py archive|digest|health|review|weekly
 
 Everything a job prints stays in that user's private folder (logs/<job>.log, the reports in reports/). Its own output, which goes to the system
-journal, is ONE line: the job and ok / failed, never a word or a number from play (#786). Nothing is sent to GitHub: this user has no GitHub login.
+journal, is ONE line: the job and ok / failed with a reason from a closed list (tools/job_reason.py, #6441), never a word or a number from play (#786). Nothing is sent to GitHub: this user has no GitHub login.
 Test with fakes: tools/move/test_data_user.py"""
 import argparse, os, subprocess, sys, time
 from pathlib import Path
@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 ROOT = TOOLS.parent
 for _d in (TOOLS / "runner", TOOLS): sys.path.insert(0, str(_d))
-import playlog
+import job_reason, playlog
 
 TIMEOUT_S = {"archive": 600, "digest": 600, "health": 900, "review": 1800, "weekly": 3600}
 
@@ -43,11 +43,12 @@ def command(job, now):
     if job == "digest": return [sys.executable, str(TOOLS / "parent_digest.py"), "day", yesterday], None, ""
     if job == "health": return [sys.executable, str(TOOLS / "runner" / "game_health_tick.py"), "--force"], None, ""
     if job == "review":
-        import game_retro as G
-        return G.command(), G.build_prompt(day(now)), G.drop_name(day(now))
+        import game_retro as G, israel_time
+        date = israel_time.now_il(G.slot_ts(now)).strftime("%Y-%m-%d")      # the day of its 23:30 slot, also when it runs late (#5260)
+        return [sys.executable, str(TOOLS / "runner" / "game_retro.py"), "report", date], None, G.drop_name(date)
     import game_health_weekly as W
     slot = W.slot_ts(now); date = W.IT.now_il(slot).strftime("%Y-%m-%d")
-    return W.command(), W.build_prompt(W.week_of_slot(slot), date), W.drop_name(date)
+    return [sys.executable, str(TOOLS / "runner" / "game_health_weekly.py"), "report", W.week_of_slot(slot), date], None, W.drop_name(date)
 
 def private(folder, name, text):
     """A file only this user can read."""
@@ -61,16 +62,16 @@ def main(argv, run=_run, now=None):
     except SystemExit as e: return e.code
     say = lambda what: print(f"play-data job {job}: {what}")
     try:
-        if not has_key(): say("failed (no read key, see tools/move/data_user.py)"); return 1
+        if not has_key(): say("failed (no key, see tools/move/data_user.py)"); return 1
         cmd, stdin, report = command(job, time.time() if now is None else now)
         rc, out = run(cmd, stdin, TIMEOUT_S[job])
         private(playlog.HOME / "logs", f"{job}.log", out)
         if rc == 0 and report: private(playlog.HOME / "reports", f"{report}.md", out)
     except Exception as e:      # the type only: a message could hold a word from play
-        say(f"failed ({type(e).__name__})"); return 1
+        say(f"failed (error type {type(e).__name__})"); return 1
     gap = setup_gap() if rc == 0 and job == "health" else ""
     if gap: say(f"failed ({gap}, see tools/move/data_user.py)"); return 1
-    say("ok" if rc == 0 else f"failed (exit {rc})")
+    say("ok" if rc == 0 else f"failed ({job_reason.read(rc, out)})")
     return 0 if rc == 0 else 1
 
 if __name__ == "__main__":

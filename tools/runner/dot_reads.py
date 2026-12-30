@@ -7,7 +7,7 @@ import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import ghcache, eta as E, owner_q as OQ, slack_bridge as B
+import causes, ghcache, eta as E, no_lane, owner_q as OQ, slack_bridge as B
 
 def _kid_names():
     import dot_request                                 # the one place that reads the kid names (private file + KID_NAME secret)
@@ -77,7 +77,7 @@ def task_card(c, number, now=None):
     l = _names(i); n = i["number"]
     bl = [b for b in E.blockers(i) if E._open(iss.get(b))]
     if not E._open(i): st = "done"
-    elif bl or "blocked" in l or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
+    elif bl or no_lane.held(l) or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
     elif "in-progress" in l: st = "active"
     else: st = "queued"
     blocker = ", ".join(nameref(b, iss.get(b)) for b in bl) or ("owner step" if {"owner-merge", "ready-for-human"} & set(l) else "none")
@@ -112,7 +112,7 @@ def throughput(now=None):
     now = now or time.time(); ev = [e for e in E.stats.read_events() if e.get("ts", 0) >= now - 86400]
     if not ev: return ["throughput: no events recorded in the last 24 h"]
     m6 = len({e.get("pr") or ("i", e.get("issue"), e.get("ts")) for e in ev if e.get("event") == "merged" and e["ts"] >= now - 6 * 3600})
-    ps, fx = (sum(e.get("event") == k for e in ev) for k in ("review_pass", "review_fix"))
+    ps, real = causes.review_counts(ev); fx = len(real)      # #2026: the same count as F6
     try: log = (ghcache.RUNS / "runner.log").read_text(encoding="utf-8", errors="replace")
     except OSError: log = ""
     by = collections.Counter(k for _, k in trends.blocked_lines(log, now - 86400))

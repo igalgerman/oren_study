@@ -122,7 +122,7 @@ assert calls == [] and len(alarms) == 1 and "auto-merge" in alarms[0][2], (calls
 assert MG.tick(lambda *a, **k: (1, ""), lambda *a, **k: (0, ""), lambda *a, **k: None, Path(os.environ["RUNNER_RUNS"]) / "x.json", now=NOW) == []
 # the watchdog runs it every tick and never a gate in its place: runner.merge_block still decides inside merge.merge_pr
 import merge as M, inspect
-assert "R.merge_block" in inspect.getsource(M.merge_pr)
+assert "_R().merge_block" in inspect.getsource(M.merge_pr)
 src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
 # ---- #5691: the diff decides the tester level before a merge (tester.effective_level, the runner's rule) ----
@@ -273,18 +273,18 @@ assert W.idle_alarms([], _p, NOW, None, 3, owner_wait={7}) == [] and any(k == "p
 print("ok #2855 owner-wait")
 
 
-# ---- #2272: merge-in-Actions mode: a clean green PR waiting 30+ min raises exactly ONE alert (plain words + who acts), never merges here ----
-def actions_tick(prs, state=False):
+# ---- #2272: a clean green PR that waits 30+ min and is refused raises exactly ONE alert (plain words + who acts) ----
+def refused_tick(prs):
     calls, alarms = [], []
     path = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
     gh = lambda *a: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-    MG.tick(gh, lambda p_, **k: calls.append(p_) or MERGE_RES[0], lambda *a, **k: alarms.append(a), path, now=NOW, where="actions")
-    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW + 300, where="actions")   # next tick: no repeat
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or (1, "PR is a draft"), lambda *a, **k: alarms.append(a), path, now=NOW)
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or (1, "PR is a draft"), lambda *a, **k: alarms.append(a), path, now=NOW + 300)   # next tick: no repeat
     return calls, alarms
-calls, alarms = actions_tick([pr(1, ago=45)])
-assert calls == [] and len(alarms) == 1, (calls, alarms)
+calls, alarms = refused_tick([pr(1, ago=45)])
+assert calls == ["1"] and len(alarms) == 1, (calls, alarms)
 assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2] and "Fix thing 1" in alarms[0][2], alarms
-calls, alarms = actions_tick([pr(2, ago=5)])
+calls, alarms = refused_tick([pr(2, ago=5)])
 assert calls == [] and alarms == [], alarms                                                   # under 15 min: quiet
 assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
 # #3022: a PR whose issue has an open owner question raises no IDLE alarm; without a question it still does
@@ -306,10 +306,10 @@ import journal_events as JE, time as _t
 def snap_tick(prs, **kw):
     d = Path(tempfile.mkdtemp(prefix="mg3448-")); calls = []
     gh = lambda *a: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-    MG.tick(gh, lambda p_, **k2: calls.append(p_) or kw.get("res", (0, "merged")), lambda *a, **k2: None, d / "mergegap.json", now=NOW, **{k: v for k, v in kw.items() if k == "where"})
+    MG.tick(gh, lambda p_, **k2: calls.append(p_) or kw.get("res", (0, "merged")), lambda *a, **k2: None, d / "mergegap.json", now=NOW, **{k: v for k, v in kw.items() if k != "res"})
     return d
 d = snap_tick([pr(1, ago=45, labels=["owner-merge"]), pr(2, green=False), pr(3, mergeable="CONFLICTING"), pr(4, labels=["blocked"]), pr(5, auto=True),
-               pr(6, level="T2", files=("oren2/talents.js",)), pr(7, verdict=""), pr(8, verdict="VERDICT: FIX x")], where="actions")
+               pr(6, level="T2", files=("oren2/talents.js",)), pr(7, verdict=""), pr(8, verdict="VERDICT: FIX x")], card=lambda r: None, gate=lambda r: "closed")
 out = JE.prs_lines(d, NOW + 60)
 reason = {int(re.match(r"PR #(\d+)", l).group(1)): l for l in out}
 assert sorted(reason) == [1, 2, 3, 4, 5, 6], out                       # review PASS only; red and conflicting ones are listed (stalled() skips them)
@@ -346,6 +346,7 @@ MG._default_card = _orig_dc
 
 # ---- #4004 reopened: tier_r_step with the REAL card/post path against a fake GitHub: a retired card is re-posted as a NEW card; an owner decline is never reopened ----
 import merge_ok as M4, owner_q as OQ4
+M4.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 class FakeGH:
     """The questions issue as a list of comments; `gh issue comment` appends one."""
     def __init__(self): self.cs = []
@@ -509,7 +510,7 @@ def _tick(num, head, seed=None, gate=None, labels=()):
     path = Path(tempfile.mkdtemp(prefix="mg3952s-")) / "mergegap.json"
     if seed: path.write_text(json.dumps(seed))
     MG.tick(lambda *a: (0, json.dumps([p])) if a[:2] == ("pr", "list") else (0, "[]"), lambda *a, **k: (1, "no"), lambda *a, **k: None, path,
-            now=NOW, where="pc" if gate else "actions", gate=gate)
+            now=NOW, gate=gate)
     held = ST.declined_prs([p], json.loads(path.read_text()))
     return held, [k for k, _t in W.idle_alarms([], [p], NOW, None, 3, owner_wait=held)]
 
@@ -557,3 +558,17 @@ assert c2 == [] and al2 == [], "the same reason still holds: named once"
 c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
 assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
 print("ok #5927 merge gap retries after a temporary reason")
+# ---- #5314: the wait mark (`blocked` + `auto-wait`, #5830) of a task that waits for its own open PR is no hold on that PR's merge ----
+MARK = ["blocked", "auto-wait"]
+acts, calls, alarms, path = run_tick([pr(310)], issues=[(310, MARK)])
+assert ids(acts) == [(310, "")] and calls == ["310"] and alarms == [], (acts, calls, alarms)
+assert reasons(path) == {310: "ready, merge not done yet"}, reasons(path)
+for held, on_pr in ((["blocked"], []), ([*MARK, "needs-orchestrator"], []), (MARK, ["blocked"])):      # a real hold still holds: a bare `blocked`, a second hold next to the mark, a `blocked` PR
+    acts, calls, alarms, path = run_tick([pr(311, labels=on_pr)], issues=[(311, held)])
+    assert ids(acts) == [(311, "blocked")] and calls == [] and len(alarms) == 1, (held, on_pr, acts, calls, alarms)
+    assert reasons(path) == {311: "blocked label"}, reasons(path)
+acts, calls, alarms, _ = run_tick([pr(312)], merge_rc={312: (1, "REFUSED: PR #312: touches a merge-gate path")}, issues=[(312, MARK)])
+assert calls == ["312"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], "the merge guard still decides"
+c1, al1, c2, al2 = again(pr(313, labels=["blocked"]), pr(313), issues2=[(313, MARK)])
+assert c1 == [] and c2 == ["313"], ("named as blocked before, only the wait mark is left", c1, c2)
+print("ok #5314 merge gap: a wait mark holds no merge")

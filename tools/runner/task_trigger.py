@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 EVERY_S = 600
 MISSED_S = 2 * 3600
 HAND_GAP_S, HAND_HOLD_S = 1800, 12 * 3600      # #5068: one hand issue at a time: 30 min between two, and the next waits for the last to close (12 h at most)
-HAND_STOP = {"blocked", "in-progress", "needs-orchestrator", "ready-for-human", "needs-info", "owner-worker", "owner-now"}
+HAND_STOP = {*NL.HELD, "in-progress", "needs-orchestrator", "ready-for-human", "needs-info", "owner-worker", "owner-now"}
 DUE_ANY = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+\d{4}-\d{2}-\d{2}")      # any Due line (the due path owns it: before the time it waits, at the time it is sent)
 DUE_TASK_RE = re.compile(r"(?im)^[\s*_>-]*Due-task:?[*_]*:?\s+executor\b")
 REPORT_OWNER_RE = re.compile(r"(?im)^[\s*_>-]*Report-to:?[*_]*:?\s+owner\b")      # #5203: the owner asked for this issue's report
@@ -39,6 +39,11 @@ def _load_state():
 def _save_state(st):
     p = _runs() / "task_trigger.json"; p.parent.mkdir(parents=True, exist_ok=True)
     AW.write_text(p, json.dumps(st))
+
+def handles_due(issue):
+    """Whether an issue's due work goes to the executor."""
+    return bool(DUE_TASK_RE.search(issue.get("body") or "")) or NL.is_hand_work(issue.get("labels"))
+
 
 def _send(to, text):
     import msg
@@ -99,7 +104,7 @@ def _events(issues, cfg, now, done=(), open_only=False):
         ev.append(("final", None, "FINAL report: every watched group is closed. Per task one plain line, merged or closed, any quality issue." + _how("final", cfg, asked=True)))
     import due
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or not handles_due(i): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
@@ -116,7 +121,13 @@ def _live_workers(runs=None):
 def taken(issues, runs=None):
     """The `hand` issues somebody works on: owner workers with a live tab, and the runs of another provider (#5098, provider_run.has_it)."""
     import provider_run
-    return _live_workers(runs) | {i["number"] for i in issues if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+    from codex_task import active_hands
+    from procs import alive
+
+    codex = active_hands(Path(runs or _runs()) / "codex", alive)
+    routed = {i["number"] for i in issues
+              if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+    return _live_workers(runs) | codex | routed
 
 def hand_pick(issues, st, now, workers=(), cfg=None):
     """#5068, pure: the ONE `hand` issue to hand the executor now, or None. Ready (ready-for-agent), open, no Due line (the due path owns those), none of HAND_STOP, no open Blocked-by, no live owner worker,

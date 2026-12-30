@@ -1,0 +1,9 @@
+{
+  "id": "6603",
+  "file": "6603_agy_enable.py",
+  "status": "standing",
+  "kind": "owner-only",
+  "reason": "settings",
+  "added": "2026-12-29T23:53:00Z",
+  "note": "Run on the server as the factory user after purchase. Checks readiness and enables Antigravity in the local config, with --check and --undo."
+}

@@ -8,6 +8,7 @@ sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r, prfake
 import starts; starts.day_limit = lambda: 0      # #4957: this suite re-enters one issue many times in a second; the day rule has its own test (test_4957_day_rule.py)
+r.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 repo = Path(tempfile.mkdtemp(prefix="head-moved-"))
@@ -70,10 +71,13 @@ assert not r.head_modified("auto-merge is not allowed")
 assert r.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: "moved", lambda s: None) == ("moved",)
 
 # ci_integrate with fakes: reviewed A, head B = merge of main -> merges B; head C = code -> rc 8 (re-review), no merge
+import fakegh
 def ci(head, moved_once=False):
     calls, st = [], {"head": A if moved_once else head, "merged": False}
     def fake_gh(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % st["head"]      # #911: JSON, no -q
@@ -113,7 +117,7 @@ print("ok ci_integrate head moved")
 # rc 8 is not a STUCK reason: process() re-reviews the new head once (cloud reviewer), then integrates again
 _src = Path(r.__file__).read_text(encoding="utf-8")
 _proc = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "remote_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
+assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "cloud_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
 assert "record the head at the verdict" not in _proc   # the sha comes from the pre-review read only
 assert "only the commits after" in r.rereview_prompt(344, 338, A, B) and A in r.rereview_prompt(344, 338, A, B)
 print("ok re-review on code change")
@@ -141,12 +145,14 @@ G(dev, "add", "-A"); G(dev, "commit", "-qm", "lane"); G(dev, "push", "-q", "orig
 G(dev, "checkout", "-q", "main"); (dev / "oren2" / "talents.js").write_text("t2 main\n")
 G(dev, "commit", "-qam", "main moves talents.js"); G(dev, "push", "-q", "origin", "main")
 G(dev, "checkout", "-q", "lane/77")
-saved_run = r.run
+saved_run = r.run; lane_head = G(dev, "rev-parse", "HEAD")
 r.run = lambda cmd, cwd=None, **k: (lambda p: (p.returncode, p.stdout + p.stderr))(subprocess.run(cmd, cwd=cwd, capture_output=True, text=True))
 try: rc, msg, sha = r.update_lane(str(dev), "lane/77", None)
 finally: r.run = saved_run
 assert rc == 0, msg
 assert sha == G(dev, "rev-parse", "origin/lane/77"), "the merge + rebuild were pushed"
+import script_heads
+assert script_heads.links(r.RUNS)[sha]["old"] == lane_head and script_heads.links(r.RUNS)[sha]["how"] == "main", "#5719: the head a script pushed is recorded"
 pushed = G(dev, "show", "origin/lane/77:oren2/index.html")
 assert pushed == "<html>t2 main\na2 lane", pushed                       # rebuilt: main's talents.js + the lane's arcade.js
 assert G(dev, "show", "origin/lane/77:oren2/cf/public/index.html") == "site " + pushed
@@ -463,7 +469,7 @@ for what, lv, vs, res0, nn in (("no verdict", pr_now(said(OLD_CI, before)), [], 
                                ("unreadable", lambda head, seen: (1, "HTTP 502"), [], FIX, 5905), ("no commit read", lambda head, seen: (0, json.dumps({"number": 9, "headRefOid": head, "commits": [], "comments": [said("VERDICT: PASS", before)]})), [], FIX, 5906),
                                ("this run's FIX is newer", pr_now(said("VERDICT: PASS", passed)), [FIX], None, 5907)):
     for name in ("resume", "resume_verdict", "resume_sha"): r._resume_file(nn, name).unlink(missing_ok=True)
-    out, seen = flow1219(vs, push=False, resume=res0, live=lv, n=nn)
+    out, seen = flow1219(vs, push=False, resume=res0, live=lv, n=nn, bounce=int(res0 == OLD_CI))      # #6217: a resume on a bounce runs the pre-check again: the check is still red there
     assert out.startswith("BLOCKED") and "pushed no new commit" in out and steps(seen) == ["review"] * len(vs) + ["fix", "blocked"], (what, out, seen)
     assert r.run_cap.fix_repeats(nn, "a" * 40), what
 # the tester failed the passed head in this very run (its comment is not read yet): the fix round runs, the PASS does not cancel it

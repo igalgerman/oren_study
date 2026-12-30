@@ -11,10 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import no_lane as NL
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 import owner_order as OO
+import prio_ladder
 
 READY = "ready-for-agent"
-STOP = ("blocked", *sorted(NL.NO_LANE), "later")                 # labels that stop select(): ready_issues() in runner.py
-HANDLED = NL.NO_LANE | {"blocked", "needs-orchestrator", "ready-for-human", "owner-merge", "needs-info", "later", "wontfix", "parked-final", "in-progress", "tracker", "epic", "review"}   # a normal wait, or a state somebody owns
+STOP = ("blocked", *NL.WAIT_STATES, *sorted(NL.NO_LANE), "later")                 # labels that stop select(): ready_issues() in runner.py
+HANDLED = NL.NO_LANE | NL.HELD | {"needs-orchestrator", "ready-for-human", "owner-merge", "needs-info", "later", "wontfix", "parked-final", "in-progress", "tracker", "epic", "review"}   # a normal wait, or a state somebody owns
 AFTER_S = 2 * 3600
 DAY_S = 24 * 3600
 STATE = "startable_alarm.json"
@@ -26,6 +27,7 @@ def label_reason(labels):
     if READY not in l: return f"missing {READY}"
     for s in STOP:
         if s in l: return f"label {s}"
+    if prio_ladder.rung_of(l) == 5: return "nice to have: no worker starts it"      # #5720
     return None
 
 def priority(labels):
@@ -71,7 +73,7 @@ def alarm_tick(items, now, st, send):
     return [n for n, _ in new]
 
 # ---------- unblock: the clearing script ----------
-CLEAR = ("blocked", "needs-orchestrator")
+CLEAR = ("blocked", "stuck", "needs-orchestrator")
 
 def plan(issue, blockers_open):
     """issue = {state, labels (names or {name}), ...}; blockers_open = the open 'Blocked by' numbers. -> (remove, add, refusal). refusal != "" = change nothing."""

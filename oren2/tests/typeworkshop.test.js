@@ -62,6 +62,13 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('no speed shown', !/WPM|בְּדַקָּה|בדקה/.test(r2.txt));
   const leak = await p.evaluate(() => { const q = window.__shop.seq.join(''); const j = JSON.stringify(window.OREN.save); return q.length > 3 && j.includes(q); });
   ok('no typed text stored: the typed sequence is not in the save', !leak);
+  // #6550 the whole keyboard is on the screen, without scrolling, on a short desktop window and on a phone
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await p.setViewportSize({ width, height }); await open(8);
+    const v = await p.evaluate(() => { const keys = [...document.querySelectorAll('#sTal .kk')]; return { n: keys.length, h: innerHeight, bottom: Math.round(Math.max(...[...document.querySelectorAll('#sTal .kb')].map(e => e.getBoundingClientRect().bottom))) }; });
+    ok('#6550 ' + width + 'x' + height + ': every keyboard row is above the screen edge', v.n > 25 && v.bottom <= v.h, JSON.stringify(v));
+    if (process.env.SHOTS) await p.screenshot({ path: L.SHOTDIR + '/workshop-' + width + '.png' });
+  }
   ok('no page errors', errs.length === 0, errs.join('|'));
   console.log(res.join('\n')); console.log('RESULT typeworkshop ' + res.filter(r => r.startsWith('PASS')).length + ' ' + res.filter(r => r.startsWith('FAIL')).length); await b.close(); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
 })();

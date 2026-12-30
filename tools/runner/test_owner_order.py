@@ -12,13 +12,13 @@ R, OO = "ready-for-agent", "owner-order"
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 def nums(x): return [i["number"] for i in x]
 
-# --- Lane C: an owner-order issue is picked before an older P0 (and before express); it takes the next free lane without a batch ---
+# --- Lane C: an owner-order issue is picked before express; #5720: only a show stopper (P0) goes first; it takes the next free lane without a batch ---
 q = [I(1, [R, "pack", "P0"], "2026-01-01"), I(2, [R, "pack", "express"], "2026-01-02"), I(3, [R, "pack", "P3", OO], "2026-02-01")]
-assert nums(sorted(q, key=r.queue_key)) == [3, 2, 1], "owner-order first, then express, then P0"
-assert nums(r.select(q, 3, 5, history={"game": 0, "infra": 0})) == [3, 2, 1], "the factory cap keeps it in front (and holds none of them)"
-assert nums(r.select(q, 1)) == [3], "the one free lane goes to the owner order"
-assert sorted(nums(r.select(q + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (P0 and express wait)"
-assert r.queue_order(q)[0] == 3, "the board queue shows it first"
+assert nums(sorted(q, key=r.queue_key)) == [1, 3, 2], "show stopper, then owner orders: owner-order before express"
+assert nums(r.select(q, 3, 5, history={"game": 0, "infra": 0})) == [1, 3, 2], "the factory cap keeps it in front (and holds none of them)"
+assert nums(r.select(q[1:], 1)) == [3], "the one free lane goes to the owner order"
+assert sorted(nums(r.select(q[1:] + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (express waits)"
+assert r.queue_order(q)[1] == 3, "the board queue shows it first"
 # the order in front of the older orders: oldest owner order first
 assert nums(sorted([I(5, [R, "pack", OO], "2026-05-02"), I(6, [R, "pack", OO], "2026-05-01")], key=r.queue_key)) == [6, 5]
 # ... and an order that is blocked, running, or labelled manual (lane B) is not started by the runner
@@ -136,6 +136,19 @@ assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "ch
 assert not O.is_tracker({"title": "Fix the trackers page"}) and not O.is_tracker({"title": "Epicenter quest"}), "whole word only"
 assert O.reportable(c3, NOW) == {7: "in review", 9: "stuck"}, "only a stale PR and a dead run are reported; 6 waits behind #2 whose PR is moving"
 assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {2: "stuck"}, "#4361: an idle head is reported, its tail waits quietly behind it"
+# #6574: a live-check wait must survive the merged PR aging out of the cache.
+from unittest.mock import patch
+future = {"open": [oi(5281, body="Due: 2030-01-01 08:00", upd=5 * H)]}
+cached_merge = {**future, "prs": [pr(5281, 5 * H, merged=True)]}
+assert O.reportable(cached_merge, NOW) == {}, "cached merged PR with future Due"
+with patch.object(r, "find_pr_merged", return_value=True) as merged:
+    assert O.reportable(future, NOW) == {}, "merged PR outside the cache with future Due"
+    merged.assert_called_once_with(5281)
+with patch.object(r, "find_pr_merged", return_value=False):
+    assert O.reportable(future, NOW) == {5281: "stuck"}, "future Due alone"
+past_due = {**cached_merge, "open": [oi(5281, body="Due: 2000-01-01 08:00", upd=5 * H)]}
+assert O.reportable(past_due, NOW) == {5281: "stuck"}, "merged PR with past Due"
+assert O.reportable({"open": past_due["open"]}, NOW) == {5281: "stuck"}, "past Due after eviction"
 # --- #4361: a planned serial chain of 3 orders (head <- mid <- tail) is a normal wait ---
 def chain(head_labels=(OO, "pack"), head_upd=5 * H):
     return {"open": [oi(21, head_labels, upd=head_upd), oi(22, body="Blocked by: #21", upd=5 * H), oi(23, body="Blocked by: #22", upd=5 * H)], "prs": [], "game": {"prs": []}}

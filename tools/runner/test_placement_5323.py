@@ -250,8 +250,7 @@ for kw, word in ((dict(me="server"), "pc"), (dict(me="server", down=True), "reco
                  (dict(me="pc", groups=moved_vps, names=names), "vps"), (dict(me="server", groups=moved_vps, names=names), "vps")):
     on(**kw); asked.clear(); why = R.merge_block("7")
     assert word in why and R.unreadable_gate(why), ("refused as a wait, never BLOCKED", kw, why)
-    for direct in (False, True):
-        rc, line = M.merge_pr("7", gh=gh, direct=direct, sha="a" * 40); assert rc == 1 and word in line, (kw, line)
+    rc, line = M.merge_pr("7", gh=gh, sha="a" * 40); assert rc == 1 and word in line, (kw, line)
     assert word in integrate() and not asked, (kw, asked)
 for kw in (dict(me="pc"), dict(me="vps", groups=moved_vps, names=names)):
     on(**kw); asked.clear(); M.merge_pr("7", gh=gh, sha="a" * 40)

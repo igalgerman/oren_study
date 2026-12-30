@@ -967,18 +967,29 @@ def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], rec
         sleep(bo.next())
 
 # ---------- watchdog side: restart and deterministic alarms (no model) ----------
+_IMPORTS = globals().get("_IMPORTS") or {}      # #6378: path -> ((mtime, size), module names); survives the watchdog's reload on every Slack step, so only a changed file is parsed again
+
+def _import_names(p):
+    """The module names file p imports (at any depth). #6378: parsed once per (mtime, size): parsing the whole import graph took seconds on every run."""
+    try:
+        st = p.stat(); key = (st.st_mtime_ns, st.st_size); old = _IMPORTS.get(str(p))
+        if old and old[0] == key: return old[1]
+        tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError): return []
+    out = []
+    for x in ast.walk(tree):
+        if isinstance(x, ast.Import): out += [a.name.split(".")[0] for a in x.names]
+        elif isinstance(x, ast.ImportFrom) and x.module and not x.level: out.append(x.module.split(".")[0])
+    _IMPORTS[str(p)] = (key, out)
+    return out
+
 def bridge_files(root):
     """#2008: tools/runner files the bridge runs: slack_bridge/slack_io/dot_factory plus the local modules they import (transitively), as names relative to root."""
     d = Path(root) / "tools" / "runner"; todo, seen = ["slack_bridge", "slack_io", "dot_factory"], set()
     while todo:
         n = todo.pop()
         if n in seen or not (d / f"{n}.py").is_file(): continue
-        seen.add(n)
-        try: tree = ast.parse((d / f"{n}.py").read_text(encoding="utf-8", errors="replace"))
-        except (OSError, SyntaxError, ValueError): continue
-        for x in ast.walk(tree):
-            if isinstance(x, ast.Import): todo += [a.name.split(".")[0] for a in x.names]
-            elif isinstance(x, ast.ImportFrom) and x.module and not x.level: todo.append(x.module.split(".")[0])
+        seen.add(n); todo += _import_names(d / f"{n}.py")
     return sorted(f"tools/runner/{n}.py" for n in seen)
 
 OWN_GLOBS = ("slack_*.py", "dot_*.py", "tiers.py", "relay.py", "roy_push.py", "tiers.json", "slack_allow.json")      # #3369 the bridge's own set: only these restart it at once
@@ -1068,6 +1079,10 @@ def read_private_channels(d):
     try: txt = (Path(d) / "private_channels").read_text(encoding="utf-8")
     except OSError: return DEFAULT_PRIVATE
     return tuple(l.split("#")[0].strip() for l in txt.splitlines() if l.split("#")[0].strip())
+
+def conf_here(cfg):
+    """#5696: the Slack settings this machine runs with, or None = Slack is off here (no tokens in the private folder, or [slack] enabled = false). cfg = the runner config."""
+    return load_conf() if ((cfg or {}).get("slack") or {}).get("enabled", True) else None
 
 def load_conf(home=None):
     """Tokens from the private folder <OREN_HOME or ~/.oren>/slack: bot_token, app_token, owner_id (+ optional channel). None when anything is missing."""

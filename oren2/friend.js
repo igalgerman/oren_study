@@ -81,9 +81,24 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
+/* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
+   #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
+   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
+let overB=null,overW=null;
+function placeChessBubble(){
+  const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
+  bub.classList.toggle('over',!!card);
+  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  if(!card)return;
+  overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
+  if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
+}
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
-  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
+  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
+  placeChessBubble();
+  void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
 function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
@@ -129,11 +144,15 @@ FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.
 function pointHelp(){const w=[...document.querySelectorAll('#screens .helpq')].find(x=>x.offsetParent&&!x.classList.contains('done'));if(!w)return false;
   w.classList.remove('offer');void w.offsetWidth;w.classList.add('offer');return true;}
 FR.reset=()=>{streak=0;missN=0;hintN=0;};
-/* #409 the first hint of the help button (#54) is said by the friend in his bubble (no popup), in his voice (#53; sp = the spoken text).
-   false = no friend on this screen (the caller shows its own box). */
+/* #409 the help button's clue is said in the friend's bubble. Return a cleanup
+   for this line, or false if the caller needs to show its own box. */
 const friendHere=()=>petOnScreen()||FR.shown();
 FR.hint=(html,sp,ms)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
-  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
+  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();
+  const target=petOnScreen()?$('#bText'):bub,line=target&&target.firstChild;
+  return ()=>{if(!line||target.firstChild!==line)return;/* praise or another clue already replaced this line */
+    if(target===bub){clearTimeout(bubT);target.hidden=true;}
+    target.innerHTML='';};};
 /* a story opens: try to read alone first (#355). Bubble only: the screen's own instruction (sayNow) says it */
 const READFIRST='קוֹדֶם נְנַסֶּה לִקְרֹא לְבַד!';FR.READFIRST=READFIRST;FR.readFirst=()=>talk(READFIRST,{quiet:1,ms:4000});
 
@@ -232,14 +251,24 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
    The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
 const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
-let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+let likeEl=null;const likeOff=ev=>{if(likeEl){const x=likeEl;likeEl=null;x.remove();if(x._undo)x._undo(ev!==undefined);}};
 O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
   const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
-O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
+    const hm=document.getElementById('sHome');
+    /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
+      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
+      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
+      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+    else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap
@@ -309,7 +338,7 @@ const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',
 const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
 /* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
-const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🅰️',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
 FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
@@ -366,10 +395,22 @@ O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.
 const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
-const HB=()=>window.HELP&&HELP.BT;
-FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
+function helpVoiceList(){
+  const H=window.HELP;if(!H)return [];
+  const {BT,GEN}=H, generic=Object.values(GEN), texts=[...new Set(window.HELP_TEXTS||[])];
+  const clues=[BT.elim,BT.again,...generic.map(g=>g.think),...texts];
+  const narrows=[BT.elim,...generic.map(g=>g.narrow),...texts];
+  return [
+    ...[BT.clue,BT.offer].flatMap(head=>clues.map(text=>head+': '+text)),
+    ...narrows.map(text=>BT.narrow+': '+text),
+    ...(window.CHESS?.boardHelpVoiceList?.(BT)||[])
+  ];
+}
+FR.voiceList=()=>{
+  const chess=window.CHESS;
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
-    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
+    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...helpVoiceList(),
+    ...(chess?.COACH?[...Object.values(chess.COACH),chess.NOW]:[]),
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),

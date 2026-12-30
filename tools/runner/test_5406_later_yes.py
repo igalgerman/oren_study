@@ -10,6 +10,9 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, qwin as QW
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
+M.CARD_ONLY = lambda pr: ""      # #6493: which PRs a standing approval never opens: test_6493_owner_gate.py
+M.CARD_ALLOWED = lambda *a: True     # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H, H2 = "a" * 40, "b" * 40
 OQ.CHAT_STATE = Path(TMP) / "qwin_chat.json"
@@ -125,11 +128,12 @@ for by_note in (True, False):
         rc, msg = QW.chat_answer(k, M.LATER, "no, later"); assert rc == 0 and gate() == "closed" and M.declined(7, H, [5]) is True, ("his clear 'not now' is recorded too", msg)
     rc, msg = QW.chat_answer("7", M.OK, "yes, merge it"); assert rc == 0 and gate() == "open" and guard() == "" and len(cards) == n, (by_note, msg)
     rc, msg = QW.chat_answer(k, M.OK, "yes"); assert rc and "no open question" in msg, "an approved card takes no further answer"
-# his standing approval of the task is beaten by a free-text refusal on the card, as by 'not now'
-standing = lambda: OQ.STANDING_STATE.write_text(json.dumps([{"issues": [5], "quote": "merge 5"}]), encoding="utf-8")
-OQ.STANDING_STATE = R.RUNS / "qwin_standing.json"
-k = fresh(); standing(); assert gate() == "open" and M.standing_state(7, H, [5]) == "open"
+# his standing approval of the task never opens a PR whose card is up (#6493): unanswered, 'not now' or a free-text refusal
+standing = lambda: OQ.STANDING_STATE.write_text(json.dumps([{"issues": [5], "quote": "merge 5", "question": "merge 5?", "until": "2099-01-01T00:00:00Z"}]), encoding="utf-8")
+OQ.STANDING_STATE = R.RUNS / "qwin_standing.json"; M.TASK_STATE = lambda n: "open"
+k = fresh(); standing(); assert gate() == "closed" == M.standing_state(7, H, [5]) and guard() != ""
 for word in (M.LATER, "do not merge", "what is this"):
     k = fresh(); standing(); said(k, word, T1); assert gate() == "closed" and M.standing_state(7, H, [5]) == "closed" and guard() != "", word
     k = fresh(); standing(); M.note_answer(7, H, word, k, via="console"); assert gate() == "closed" and M.standing_state(7, H, [5]) == "closed", ("noted only", word)
+fresh(); standing(); cards.clear(); s = OQ._state(); s.pop("merge_ok", None); s.pop("pending", None); OQ._save(s); assert gate() == "open" == M.standing_state(7, H, [5]), "no card up: it counts"
 print("OK")

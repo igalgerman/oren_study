@@ -1,5 +1,5 @@
 """#302: tools/lane.sh must not fail on leftovers of an earlier try. Run: python3 tools/runner/test_lane_sh.py"""
-import os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -8,8 +8,8 @@ BASH = shutil.which("bash") or r"C:/Program Files/Git/bin/bash.exe"
 def git(*a, cwd):
     p = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
     assert p.returncode == 0, (a, p.stdout, p.stderr); return p.stdout.strip()
-def lane(n, root):
-    return subprocess.run([BASH, str(LANE), str(n), "main"], cwd=root, capture_output=True, text=True)
+def lane(n, root, env=None):
+    return subprocess.run([BASH, str(LANE), str(n), "main"], cwd=root, capture_output=True, text=True, env=env)
 t = Path(tempfile.mkdtemp(prefix="lane-test-"))
 try:
     git("init", "-q", "--bare", "-b", "main", str(t / "origin.git"), cwd=t)
@@ -37,5 +37,34 @@ try:
         assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=t / "hand") == "lane/8"            # not detached, not deleted
         git("worktree", "remove", "--force", str(t / "hand"), cwd=root)
     print("ok #974 lane.sh branch checked out elsewhere")
+    # #6434: the leftover head is on no remote branch, but it is exactly the head of a merged PR of that branch (squash merge, branch deleted)
+    # the fake answers like the real `gh api repos/{owner}/{repo}/commits/<sha>/pulls --jq <filter>`: an unknown commit is HTTP 422, exit 1
+    fake = t / "fake"; (fake / "data").mkdir(parents=True)
+    (fake / "gh").write_text(f'''#!/usr/bin/env bash
+[ "$1" = api ] && [ "$3" = --jq ] || exit 2
+case "$2" in "repos/{{owner}}/{{repo}}/commits/"*/pulls) ;; *) exit 2;; esac
+sha="${{2%/pulls}}"; f="{(fake / "data").as_posix()}/${{sha##*/}}"
+[ -f "$f" ] || {{ echo "gh: No commit found (HTTP 422)" >&2; exit 1; }}
+exec jq -r "$4" "$f"
+''', newline="\n"); (fake / "gh").chmod(0o755)
+    env = {**os.environ, "PATH": str(fake) + os.pathsep + os.environ["PATH"]}
+    cases = (("merged", 20, "lane/20", "2026-01-01T00:00:00Z", False), ("open PR", 21, "lane/21", None, False),
+             ("merged PR of another branch", 22, "lane/99", "2026-01-01T00:00:00Z", False), ("on no PR", 23, None, None, False),
+             ("merged but dirty", 24, "lane/24", "2026-01-01T00:00:00Z", True))
+    for why, n, ref, merged, dirty in cases:
+        hand = t / f"hand{n}"
+        git("worktree", "add", "-q", "-b", f"lane/{n}", str(hand), "origin/main", cwd=root)
+        (hand / f"{n}.txt").write_text("y"); git("add", f"{n}.txt", cwd=hand); git("commit", "-qm", why, cwd=hand)
+        sha = git("rev-parse", "HEAD", cwd=hand)
+        if ref: (fake / "data" / sha).write_text(json.dumps([{"merged_at": merged, "head": {"ref": ref, "sha": sha}}]))
+        if dirty: (hand / "x.txt").write_text("changed")
+        p = lane(n, root, env)
+        if why == "merged":
+            assert p.returncode == 0 and git("rev-parse", "--abbrev-ref", "HEAD", cwd=t / f"wt-{n}") == f"lane/{n}", p.stderr
+            assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=hand) == "HEAD" and git("rev-parse", "HEAD", cwd=hand) == sha
+        else:
+            assert p.returncode != 0 and not (t / f"wt-{n}").exists(), why
+            assert "with uncommitted or unpushed work" in p.stderr and git("rev-parse", "--abbrev-ref", "HEAD", cwd=hand) == f"lane/{n}", (why, p.stderr)
+    print("ok #6434 lane.sh merged PR head")
 finally:
     shutil.rmtree(t, ignore_errors=True)

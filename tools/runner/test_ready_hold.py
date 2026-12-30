@@ -93,13 +93,13 @@ ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, [])
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
+    assert full[:3] == live and full[4] == [7] and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
-    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append((busy, ready)) or None
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
@@ -108,7 +108,7 @@ try:
     _UA.tick, W.importlib.reload, W._ualarm["last"] = (lambda *a, **k: got.append(k["live"])), (lambda m: m), 0.0   # reload would undo the stub
     try: W.usage_alarm_tick()
     finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
-    assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
+    assert got and len(got[0]) == 5 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
     ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
@@ -125,7 +125,7 @@ ghcache.load = ghcache.view = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append(ready) or None
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
@@ -355,3 +355,59 @@ finally:
     for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
 print("ok #1832")
+
+# #6271: the pass refused a pick whose cached PR cannot tell us whether it can resume.
+from unittest.mock import patch
+from runner_fill import save_pass_holds
+
+_recent = time.time()
+_pr_issue = iss(80, "pack", body="## Acceptance\n- Done")
+_file_issue = iss(81, "pack", body="## Acceptance\n- Done")
+_cut = {**pr(80), "comments_cut": True}
+_cut_cache = {"ts": _recent, "open": [_pr_issue, _file_issue], "prs": [_cut]}
+_live_cache = {**_cut_cache, "open": [{**i, "labels": [{"name": l} for l in i["labels"]]} for i in _cut_cache["open"]]}
+_pick_drops = {81: "#82 names the same file tools/example.py"}
+
+def _split6271():
+    return RH.split(_cut_cache["open"], _cut_cache["prs"], max_core=1)
+
+assert _split6271()["startable"] == [80, 81], "cut comments alone do not hold ready work"
+with patch.object(time, "time", return_value=_recent):
+    save_pass_holds([], {80: "pr-wait"}, _pick_drops)
+with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read")) as failed_gh, \
+     patch.object(_RN.remote, "sh", side_effect=AssertionError("unexpected remote command")) as failed_remote, \
+     patch.object(_RN, "total_lanes", return_value=4), patch.object(_RN, "core_held", return_value=0), \
+     patch.object(ghcache, "view", return_value=_live_cache), patch.object(ghcache, "load", return_value=_live_cache), \
+     patch.object(idle_kind, "check", return_value=None) as idle_check:
+    split = _split6271()
+    assert split.get("pr_wait") == [80] and split.get("same_file") == [81] and split["startable"] == [], split
+    assert "same file" in RH.reasons(_cut_cache["open"], [_cut], 1)[81]
+    # The health snapshot has separate GitHub-backed metrics. Deny their read budget for this C2 sample.
+    snapshot = H.snapshot(_recent, _RN.RUNS, {}, cache=_live_cache, R=_RN, conf={},
+                          gh=failed_gh, allow=lambda *a, **k: False, git=lambda *a: "")
+    assert H.SPECS["C2"]["fn"](snapshot) == 0.0, snapshot
+    assert W.live_idle_data() == (0, 0, 4)
+    W.idle_tick(_recent)
+    assert idle_check.call_args.args[3] == 0, idle_check.call_args
+    failed_gh.assert_not_called()
+    failed_remote.assert_not_called()
+
+assert RH.split([_pr_issue], [_done(80)], max_core=1)["startable"] == [80], "complete PR evidence takes precedence"
+with patch.object(time, "time", return_value=_recent + 600):
+    assert _split6271()["startable"] == [80, 81], "expired pass refusals stop counting"
+save_pass_holds([_file_issue], {}, _pick_drops)
+assert _split6271()["startable"] == [80, 81], "a later fill clears holds, including a clash that resolved during the fill"
+save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
+split = _split6271()
+assert split.get("pr_wait") == [80] and split.get("same_file") == [81], split
+save_pass_holds([], {}, {})
+assert _split6271()["startable"] == [80, 81], "an empty later fill replaces the previous refusals"
+print("ok #6271")
+
+# A watchdog check can refuse every pick, leaving no runner pass to renew the hold.
+with patch.object(time, "time", return_value=_recent + 1200), \
+     patch.object(_RN, "PICK_WHY", ["start checks: all 1 pick(s) refused"]), \
+     patch.object(_RN, "PICK_REFUSED", {80: "start check (pr-wait)"}), \
+     patch.object(W, "_gov_file", return_value={}):
+    W.note_all_refused([_pr_issue])
+    assert _split6271().get("pr_wait") == [80]

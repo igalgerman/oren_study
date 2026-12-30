@@ -60,7 +60,7 @@ def prompt_lines(n, labels=()):
             import skeptic; h = skeptic.hint_for(n, _runs())
             if h: out.append(h)
         except Exception: pass
-        if done_active(n): out.append(DONE_WORKER)
+        if done_active(n): out.append(DONE_WORKER); HF.acted("done-lines", key=n)
         return (" " + " ".join(out) + "\n") if out else ""
     except Exception: return ""
 
@@ -70,7 +70,7 @@ def review_lines(n=None):
         out = []
         if mode() == "on": out.append(SG.SCOPE_REVIEW)
         if done_active(n): out.append(DONE_REVIEW)
-        if HF.state("severity-levels") != "off": out.append(SEVERITY + " " + __import__("severity").RUBRIC_S + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
+        if HF.state("severity-levels") != "off": HF.acted("severity-levels", key=n); out.append(SEVERITY + " " + __import__("severity").RUBRIC_S + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
         return (" " + " ".join(out)) if out else ""
     except Exception: return ""
 
@@ -88,7 +88,7 @@ def begin_pass(issues, gv, now=None, runs=None, cache=None):
         runs = Path(runs) if runs else _runs(); st = _read(runs / STATE, {})
         m = SG.effective_mode(m, st, now)
         by = {i["number"]: i for i in issues or [] if isinstance(i, dict) and "number" in i}
-        ready = [i for i in by.values() if "ready-for-agent" in _names(i.get("labels")) and not {"in-progress", "blocked"} & set(_names(i.get("labels")))]
+        ready = [i for i in by.values() if "ready-for-agent" in _names(i.get("labels")) and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner"} & set(_names(i.get("labels")))]
         lines = {}
         try:
             import skeptic

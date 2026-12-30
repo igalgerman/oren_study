@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3954: "needs you" is only what the owner can act on now; everything else says what it waits for and when. Run: python3 tools/runner/test_owner_wait.py"""
-import contextlib, io, json, os, sys, tempfile, time
+import contextlib, io, json, os, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ow-runs-")   # never the real .runs
@@ -10,6 +10,9 @@ import owner_todo as T
 import console_mirror as CM
 
 NOW = 1_800_000_000
+# set_wait validates dates against Israel's current day without a now argument.
+_now_il = W.IL.now_il
+W.IL.now_il = lambda now=None: _now_il(NOW if now is None else now)
 R = "o/i"
 bot = {"login": "oren-study-bot"}
 W.trust.only = lambda cs: list(cs or [])          # the trust rule has its own tests
@@ -41,7 +44,7 @@ for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on":
             {"issue": 999}, {"issue": 4}, {"on": "x", "until": "2000-01-01"}):      # a mistyped or closed number, a passed date: each would hide the item
     try: W.set_wait(runs, "k", **bad); raise AssertionError(f"accepted {bad}")
     except ValueError: pass
-later = time.strftime("%Y-%m-%d", time.localtime(NOW + 3 * 86400))
+later = W.IL.day(NOW + 3 * 86400)
 W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy", now=NOW)
 stored = W._read(runs / W.FILE); stored["d"] = {"on": "old", "until": "2000-1-5"}; stored["e"] = {"issue": 4}; stored["f"] = {"issue": 999}; W._write(runs / W.FILE, stored)
 ex = W._read(runs / W.FILE)
@@ -157,7 +160,7 @@ CM.listed_snapshot = lambda now, st=None: []
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
-    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test"); T.push(conf, it); return it["key"]
+    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test", keep="account-click"); T.push(conf, it); return it["key"]
 T._save({"seen": [], "daily": NOW, "seed_at": NOW})
 held, free = add("held", 1), add("free", None)
 T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
@@ -214,7 +217,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     (runs / "gh_cache.json").write_text(json.dumps({**CACHE, "prs": [{"number": 5059, "state": "OPEN", "title": "p", "statusCheckRollup": [{"state": "FAILURE"}]}]}), encoding="utf-8")
     assert T.main(["wait", "free", "--issue", "5059"]) == 0 and W._read(runs / W.FILE)[free]["pr"] == 5059, "#5060: the wait command accepts a PR number"
     assert free not in [i["key"] for i in T._st()["open"]], "#5060: it leaves the saved needs-you list at once"
-    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
+    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test", keep="account-click")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
     fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
 CM.conf = _conf

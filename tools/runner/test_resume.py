@@ -140,10 +140,12 @@ _i = r.pr_resume_info(pj2)
 assert _i["test"] == "TEST: FAIL help -> read is silent", _i
 st, red = r.resume_of(_i)
 assert st == "fix" and red.startswith("VERDICT: FIX") and "help -> read is silent" in red, (st, red)
-assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == ("merge", "VERDICT: PASS")
+assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == (st, red)
 assert r.resume_of(r.pr_resume_info(dict(pj, mergeable="MERGEABLE"))) == ("merge", "VERDICT: PASS")   # no test yet: merge step, which runs the tester gate
 old_fail = dict(pj, mergeable="MERGEABLE", comments=[{"body": "TEST: FAIL old head", "createdAt": "2026-11-26T09:00:00Z"}, *pj["comments"]])
-assert r.resume_of(r.pr_resume_info(old_fail))[0] == "merge"      # a FAIL on an older head does not count
+from unittest.mock import patch
+with patch.object(r, "mech_root", return_value=(None, "diff unavailable")):
+    assert r.resume_of(r.pr_resume_info(old_fail))[0] == "fix"  # an unreadable older FAIL stands
 print("ok #618 resume_of: TEST: FAIL for the head -> fix")
 
 # #3494: a head that already has a review PASS in the review log is never reviewed again, even when its VERDICT comment is not found; a new head still is
@@ -192,18 +194,21 @@ print("ok park_issue labels")
 _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator", "find_pr", "branch_of", "agent",
           "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows", "live_proof")
 _saved = {k: getattr(r, k) for k in _names}
-def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
-    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": []}
+def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None, rest=None, on_fix=None):
+    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": [], "statx": []}
     ts = list(tests or [])
     __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every run is its own world, all on PR 99
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
     def _gh(*a, **k):
         if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])
+        if rest and (a[0] == "api" or a[:2] == ("issue", "view")): return __import__("prfake").gh(rest)(*a, **k)      # #6217: the PR as it is NOW, for the real pre-check
+        if a[:2] == ("pr", "view") and "state,isDraft,headRefOid,commits,comments" in a[-1]:
+            return 0, json.dumps({"number": 99, "state": "OPEN", "headRefOid": "sha1", "comments": [], **(prview or {})})
         if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
         return 0, "sha1"
     r.gh = _gh
     r.run = __import__("restfake").wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))  # #4301: the RESULT-line issue read is answered
-    r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
+    r.stat = lambda n_, lane, ev, **k: (calls["stat"].append(ev), calls["statx"].append({"issue": n_, "event": ev, **k})); r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
     r.find_pr = lambda n: 99; r.branch_of = lambda n: f"lane/{n}"
@@ -211,7 +216,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     vs = list(verdicts)
     if not real_review:
         r.remote_review = lambda *a, **k: (calls.__setitem__("review", calls["review"] + 1), (lambda v: (v, v.splitlines()[-1]))(vs.pop(0)))[1]
-    r.remote_fix = lambda n, sess, text, *a, **k: calls["fixtext"].append(text) or calls.__setitem__("fix", calls["fix"] + 1) or "RESULT: DONE"
+    r.remote_fix = lambda n, sess, text, *a, **k: calls["fixtext"].append(text) or calls.__setitem__("fix", calls["fix"] + 1) or (on_fix and on_fix()) or "RESULT: DONE"
     r.agent = lambda name, *a, **k: calls["agent"].append(name) or ("", "RESULT: STUCK cannot")
     r.remote_task = lambda n, text, *a, **k: calls["cloud"].append(text) or "RESULT: STUCK cannot"     # #289: a cloud lane resolves in the cloud
     ig = list(integ)
@@ -257,6 +262,30 @@ for nn, lv, ev in ((640, "T0", "test_skip"), (641, "T1", "test_skip"), (642, "T2
     res, c = e2e(nn + 10, "merge", [], [(0, "")], stored=f"TEST: {lv}\nVERDICT: PASS")
     assert res.startswith("DONE") and ev in c["stat"] and ("test_pass" in c["stat"]) == (lv == "T2"), (lv, c["stat"], "auto-resume")
 print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
+
+# #6645: a merge resume still uses the stored PASS when main alone advanced the head.
+from unittest.mock import patch
+before_head, after_head = "a" * 40, "b" * 40
+prview = {"number": 99, "headRefOid": after_head, "mergeable": "MERGEABLE", "comments": []}
+with patch.object(r, "tester_head_unchanged", side_effect=lambda old, new: (old, new) == (before_head, after_head)):
+    res, c = e2e(6645, "merge", [], [(0, "")], stored="VERDICT: PASS", sha=before_head, prview=prview)
+assert res.startswith("DONE") and c["test"] == ["T2"] and c["review"] == 0, (res, c)
+assert not any("blocked" in add for add, _ in c["labels"]) and r._count(6645, "resumes") == 0, c
+
+
+# #6529: a PURPLE hold on a task that gates its PR on the owner's answer goes on to the tester and the merge step (where the merge card waits for him); any other task parks before the tester
+_il, _post, _diff = r.ISSUE_LABELS, __import__("owner_q").post, r.pr_diff
+__import__("owner_q").post, r.pr_diff = (lambda *a, **k: "url"), (lambda *a, **k: "diff --git a/oren2/talents.js b/oren2/talents.js\n")
+try:
+    for lv in ("T2", "T3"):
+        r.ISSUE_LABELS = lambda n, log=None: [r._MO.TASK_GATE]
+        res, c = e2e(660, "review", [f"TEST: {lv}\nVERDICT: PURPLE האם למזג את PR #99? hold"], [(0, "")])
+        assert c["test"] == [lv] and c["ci"] == 1 and "parked" not in c["stat"] and not any("blocked" in a for a, _ in c["labels"]), (res, c)
+        r.ISSUE_LABELS = lambda n, log=None: []
+        res, c = e2e(661, "review", [f"TEST: {lv}\nVERDICT: PURPLE האם למזג את PR #99? hold"], [])
+        assert res.startswith("PARKED") and c["test"] == [] and c["ci"] == 0 and any("blocked" in a for a, _ in c["labels"]), (res, c)
+finally: r.ISSUE_LABELS, __import__("owner_q").post, r.pr_diff = _il, _post, _diff
+print("ok #6529 a gated PURPLE goes on to the tester and the merge step")
 
 # #618 (review of PR #620): a blocked issue resumed at merge never reaches ci_integrate without a TEST: PASS for its head
 res, c = e2e(622, "merge", ["TEST: T2\nVERDICT: PASS"], [(0, "")], tests=["TEST: FAIL skip does nothing", "TEST: PASS"])
@@ -460,6 +489,45 @@ assert _pp == ["a; b"], _pp
 assert not any("head moved" in b for b in c["comments"]), c["comments"]
 print("ok #1467 e2e resume-at-fix with PASS-NOTES on a moved head")
 
+# ---- #6217: a resume on a stored pre-check bounce runs the pre-check again on the PR as it is now, never a fix round on the old text ----
+_BOUNCE = r.precheck.verdict_text(["the PR body has no `Fixes #6217` line"])
+assert r.fix_resume(_BOUNCE, {"verdict": _BOUNCE}) == ("review", "", "") and r.fix_resume(_BOUNCE, {}) == ("review", "", "")
+assert r.fix_resume(_BOUNCE, {"verdict": "VERDICT: PASS"})[0] == "merge"
+assert r.fix_resume(_BOUNCE, {"verdict": "VERDICT: FIX add test"}) == ("fix", "VERDICT: FIX add test", "")      # a real review FIX on the head wins over the stored bounce
+assert r.fix_resume("TEST: FAIL repro", {"verdict": ""})[0] == "fix"
+def _bounced(n, body, verdicts, stored=_BOUNCE, test=True, on_fix=None):
+    """a run that resumes at `fix`: the PR's own comment holds the stored verdict, its body is `body` now; the real pre-check reads it"""
+    rest = {"body": body, "labels": [], "files": [{"path": p_, "additions": 1, "deletions": 0} for p_ in ("tools/a.py", "tools/test_a.py")[:1 + test]], "state": "OPEN", "mergeable": "MERGEABLE",
+            "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    pj = {"number": 99, "mergeable": "MERGEABLE", "headRefOid": "h" * 40, "commits": [{"committedDate": "2026-11-26T10:00:00Z"}],
+          "comments": [{"body": stored, "createdAt": "2026-11-26T12:00:00Z"}]}
+    runs, r.RUNS = r.RUNS, Path(__import__("tempfile").mkdtemp(prefix="runs-6217-"))      # the same PR and head in every case: its review log must not leak into the next
+    try: return e2e(n, "fix", verdicts, [(0, "")], stored=stored, sha="h" * 40, prview=pj, rest=rest, on_fix=on_fix and (lambda: on_fix(rest)))
+    finally: r.RUNS = runs
+# the body was corrected after the bounce: the pre-check passes, the review starts, no fix round
+res, c = _bounced(6217, "Fixes o/r#6217", ["TEST: T0\nVERDICT: PASS"])
+assert res.startswith("DONE") and (c["worker"], c["fix"], c["review"]) == (0, 0, 1) and "precheck_fix" not in c["stat"], (res, c)
+# still failing, for another reason now: the fix round gets the fresh text
+def _repair(rest): rest["body"] += "."; rest["files"].append({"path": "tools/test_a.py", "additions": 1, "deletions": 0})      # the worker adds the missing test
+_OLD = r.precheck.verdict_text(["an old point that is gone"])
+res, c = _bounced(6218, "Fixes o/r#6218", ["TEST: T0\nVERDICT: PASS"], stored=_OLD, test=False, on_fix=_repair)
+assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and c["stat"].count("precheck_fix") == 1, (res, c)
+assert "no test in the PR" in c["fixtext"][0] and "old point" not in c["fixtext"][0], c["fixtext"]
+# #2026: the runner marks the bounce and the head, so F6 counts only what a reviewer sent back
+assert [(e.get("bounce"), e.get("head")) for e in c["statx"] if e["event"] == "review_fix"] == [(True, "h" * 40)], c["statx"]
+assert r.causes.review_counts(c["statx"])[1] == [], c["statx"]
+# ... and it is no review round: every real FIX round is still there after it
+_fixes = [f"VERDICT: FIX add the test {k}" for k in range(r.FIX_ROUNDS)]
+res, c = _bounced(6219, "Fixes o/r#6219", [*_fixes, "TEST: T0\nVERDICT: PASS"], test=False, on_fix=_repair)
+assert res.startswith("DONE") and c["fix"] == r.FIX_ROUNDS + 1 and c["review"] == r.FIX_ROUNDS + 1, (res, c)
+# a real review FIX and a tester FAIL still go straight to the fix round, also when the pre-check would pass
+for _n, _st in ((6220, "VERDICT: FIX add test"), (6221, r.resume_of({"verdict": "VERDICT: PASS", "test": "TEST: FAIL help is silent"})[1])):      # the text a resume really stores
+    res, c = _bounced(_n, f"Fixes o/r#{_n}", ["TEST: T0\nVERDICT: PASS"], stored=_st, on_fix=lambda rest: rest.update(body=rest["body"] + "."))
+    assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and ("add test" if _n == 6220 else "help is silent") in c["fixtext"][0] and "precheck_fix" not in c["stat"], (_n, res, c)
+    _f = [e for e in c["statx"] if e["event"] == "review_fix"]      # #2026: a real review FIX counts, a tester FAIL does not
+    assert len(_f) == 1 and not _f[0].get("bounce") and len(r.causes.review_counts(c["statx"])[1]) == (1 if _n == 6220 else 0), (_n, _f)
+print("ok #6217 a resume on a pre-check bounce runs the pre-check again")
+
 # ---- #1209: after a PC reboot an in-progress issue with an open lane PR and no live run is picked up again at the right step ----
 def orph(issues, look, live=(), locked=(), seen=None, now=1000.0, where=lambda n: "remote"):
     q, lg, told = [], [], []
@@ -491,14 +559,46 @@ for it, lk, wh in ((I(833, IP + ["manual"]), look, None), (I(833, IP), look, lam
                    (I(833, IP), {833: {**rev, "verdict": "VERDICT: PURPLE q? hold"}}, None)):
     got, q, *_ = orph([it], lk, seen={"833": 1.0}, now=1000.0, **({"where": wh} if wh else {}))
     assert got == [] and not q, (it, lk)
-# at most 3 pickups per issue, then it stays with the orchestrator (told once)
+# at most 3 pickups per issue at a step that starts a model, then it stays with the orchestrator (told once)
 all_told = []
 for k in range(5):
-    got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+    got, q, lg, told = orph([I(900, IP)], {900: {**rev, "verdict": ""}}, seen={"900": 1.0}, now=1000.0)
     all_told += told
-    if k < 3: assert got == [(900, "merge")], k
+    if k < 3: assert got == [(900, "review")], k
     else: assert got == [] and not q, k
 assert len(all_told) == 1 and "#900" in all_told[0], all_told
+# #6555: a merge step that only waited (main held) uses no pickup, and a PR that used them all still goes on to the merge (#6457 / #6498 waited 2 hours)
+for k in range(5):
+    got, q, lg, told = orph([I(901, IP)], {901: rev}, seen={"901": 1.0}, now=1000.0)
+    assert got == [(901, "merge")] and not told, (k, got, told)
+got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+assert got == [(900, "merge")] and not told, "capped at review earlier, passed since: the merge is not held back"
+# #6555: a runner process that died leaves its issue lock with a dead pid. A local run is put back in line (ready-for-agent) within 15 minutes;
+# a live run, a cloud run (no lock of a dead process here, or the cloud worker may still work) is not touched
+def dead_run(n, where="local", dead=True, seen=None, now=1000.0, locked=(), live=()):
+    freed, q, lg = [], [], []
+    got = r.orphan_resumes([I(n, IP)], set(live), {}.get, q.append, lg.append, {} if seen is None else seen, now, locked=lambda k: k in locked,
+                           where=lambda k: where, dead=lambda k: dead, free=freed.append)
+    return freed, got, q, lg
+seen = {}
+assert dead_run(950, seen=seen)[0] == [] and "950" in seen, "first sight: only noted"
+freed, got, q, lg = dead_run(950, seen=seen, now=1000.0 + 301)
+assert freed == [950] and not got and not q and "#950" in lg[0] and "dead" in lg[0] and "950" not in seen, (freed, lg)
+assert r.ORPHAN_GRACE_S + 2 * 120 <= 15 * 60, "seen twice by a step that runs every 2 minutes"
+for kw in ({"dead": False}, {"where": "remote"}, {"locked": [950]}, {"live": [950]}):
+    assert dead_run(950, seen={"950": 1.0}, **kw)[0] == [], kw
+# the real lock: dead pid = dead process; a live pid and no lock file are not
+_lk, r.RUNS = r.RUNS, Path(__import__("tempfile").mkdtemp(prefix="runs-6555-"))
+try:
+    assert not r.dead_run(960), "no lock file: nothing proves a runner died (a cloud session has none)"
+    (r.RUNS / "issue-960.lock").write_text("999999999\n\n0", encoding="utf-8"); assert r.dead_run(960)
+    with r.FileLock("issue-961"): assert not r.dead_run(961)
+    moved = []
+    _sl, r.set_labels = r.set_labels, lambda n, add=(), remove=(): moved.append((n, list(add), list(remove))) or True
+    try: r.free_dead_run(960)
+    finally: r.set_labels = _sl
+    assert moved == [(960, ["ready-for-agent"], ["in-progress"])] and not (r.RUNS / "issue-960.lock").exists(), moved
+finally: r.RUNS = _lk
 _rs = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
 assert 'i["number"] not in handed' in _rs, "the stuck rule skips an orphan queued to the poller (#1209)"
 print("ok #1209 orphan in-progress resumed at its step")

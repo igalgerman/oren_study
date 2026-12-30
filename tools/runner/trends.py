@@ -54,10 +54,11 @@ def findings(log_text, events, open_issues, now):
     alarms = []
     if len(starts) >= MIN_STARTS and len(merged) / len(starts) < FINISH_MIN:
         alarms.append(("finish", f"runner finished only {len(merged)} of {len(starts)} issues it started in 24 h by itself"))
-    split = CA.sent_split(ev)                                             # #2526: a review sent back only because main was red is not the worker's
-    own = fixes - split["main_red"]
-    if fixes + passes >= MIN_REVIEWS and own / (fixes + passes) > FIX_MAX:
-        alarms.append(("fix", "reviews in 24 h " + CA.sent_text(fixes, fixes + passes, split)))
+    split = CA.sent_split(ev)
+    ok, real = CA.review_counts(ev)      # #2026: the alarm is F6: reviewer verdicts only
+    own = len(real) - CA.sent_split(real)["main_red"]      # #2526: a review sent back only because main was red is not the worker's
+    if ok + len(real) >= MIN_REVIEWS and own / (ok + len(real)) > FIX_MAX:
+        alarms.append(("fix", "reviews in 24 h " + CA.sent_text(len(real), ok + len(real), CA.sent_split(real))))
     if len(noprio) > NOPRIO_MAX:
         alarms.append(("noprio", f"{len(noprio)} open issues have no P-level (#{', #'.join(map(str, noprio[:8]))}{' …' if len(noprio) > 8 else ''})"))
     failed = sum(1 for l in log_text.splitlines() if (m := PASS_FAILED.match(l)) and time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) >= since)

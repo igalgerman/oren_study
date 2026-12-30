@@ -1,7 +1,7 @@
 """#5578: every review start path (runner pass, resume, re-review, watchdog gap review, by hand) takes ONE claim keyed by PR and diff before it starts.
 A second start is refused while a claim exists, or a PASS for the same diff exists (also on another head: the PASS row is then carried to the new head).
 Run: python3 tools/runner/test_5578_review_claim.py"""
-import os, tempfile, json, sys
+import os, tempfile, json, sys, time
 os.environ["RUNNER_RUNS"] = RUNS = tempfile.mkdtemp(prefix="runs-5578-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.argv.append("--dry-run")
@@ -75,6 +75,39 @@ except RuntimeError: pass
 assert hand().startswith("started"), "a start that raised leaves no claim"
 R.pr_diff, R.head_oid_live, R.hand_review_note = sv
 
+# --- 4b. #6546: a hand / gap review that ends blocked (RESULT: STUCK on the issue) or whose start is cancelled frees its claim at once
+import hand_review as HR, remote
+def who_says(body): return {"author": {"login": "igalgerman"}, "createdAt": "2099-01-01T00:00:00Z", "body": body}
+for how in ("hand", "gap"):
+    d = fresh(); C.take(d, 70, H1, D1, how); HR.note(70, H1, 9, "opus", "high", how, runs=d)
+    for quiet_note in ("STATUS: review running", "RESULT: STUCK the build is red", "RESULT: STUCK review of PR #71: refused"):
+        HR.settle_pending(lambda p: ([], H1), runs=d, issue_read=lambda n: [who_says(quiet_note)])
+        assert C.take(d, 70, H1, D1, "x")[0] == "held", (how, quiet_note)
+    HR.settle_pending(lambda p: ([], H1), runs=d, issue_read=lambda n: [who_says("RESULT: STUCK review of PR #70: the post was refused")] if n == 9 else [])
+    assert C.take(d, 70, H1, D1, "x")[0] == "go" and (70, H1) in HR.dead(d) and not HR.pending(d), how
+sv_d = R.pr_diff, R.head_oid_live, R.skip_model_run, W.alarm, W.locked_issues, W._pl_read, W.log, R.gh
+R.gh = lambda *a, **k: (0, "[]"); R.pr_diff = lambda p: D1; R.skip_model_run = lambda *a, **k: ""; R.head_oid_live = lambda p: H1
+W.alarm = lambda *a, **k: None; W.locked_issues = lambda: set(); W.log = lambda *a, **k: None
+gp = dict(number=900, isDraft=False, labels=[], autoMergeRequest=None, statusCheckRollup=[dict(name="build", conclusion="SUCCESS", status="COMPLETED")], updatedAt="2026-12-01T00:00:00Z",
+          createdAt="2026-12-01T00:00:00Z", headRefName="lane/90", headRefOid=H1, body="Fixes #90", comments=[], commits=[{"committedDate": "2026-12-01T00:00:00Z"}])
+W._pl_read = lambda fields: (0, json.dumps([gp]))
+def cancelled(*a, **k): raise remote.StepCancelled("abandoned")
+d = fresh()
+try: W.review_gap_tick(now=1e10, ts=[], launch=cancelled, seen_path=Path(tempfile.mkdtemp()) / "seen.json")
+except remote.StepCancelled: pass
+assert C.take(d, 900, H1, D1, "hand")[0] == "go", "a cancelled gap start leaves no claim"
+R.pr_diff, R.head_oid_live, R.skip_model_run, W.alarm, W.locked_issues, W._pl_read, W.log, R.gh = sv_d
+
+# --- 4c. #6546: a live fix round started by hand (its fix lock) is a fix run: the red PR is not "no fix run" (PR 6414)
+import fixlock, stuck_wire as SW
+red = dict(number=64, state="OPEN", isDraft=False, labels=[], headRefName="lane/6", headRefOid=H1, body="Fixes #6", mergeable="MERGEABLE", createdAt="2026-12-01T00:00:00Z",
+           commits=[{"committedDate": "2026-12-01T00:00:00Z"}], statusCheckRollup=[], comments=[who_says("VERDICT: FIX\n- a.py:1 wrong")])
+def busy(): return [r["fix_busy"] for r in SW.pr_rows(W, {"prs": [red]}, 1e10, {}, []) if r["kind"] == "red"]
+d = fresh(); assert busy() == [False], busy()
+assert fixlock.take(6, H1, "cloud-fix by hand")[0]
+assert busy() == [True], "the hand fix round counts"
+assert fixlock.running(6, H2) is False and fixlock.running(6, H1, now=time.time() + fixlock.LIMIT_S + 1) is False, "another head or a dead round does not"
+
 # --- 5. watchdog gap review
 ok = [dict(name="build", conclusion="SUCCESS", status="COMPLETED")]
 pr = dict(number=900, isDraft=False, labels=[], autoMergeRequest=None, statusCheckRollup=ok, updatedAt="2026-12-01T00:00:00Z", createdAt="2026-12-01T00:00:00Z",
@@ -115,8 +148,9 @@ class Tester:
     def gate(self, *a, **k): tested.append(1); raise R.Blocked("stop at the tester")
 R.fresh_tester = lambda: Tester()
 for resume in ("review", "merge"):          # a resume at merge on a moved head falls back to the review start
-    R.take_resume = lambda n, s=resume: s; R.take_resume_verdict = lambda n: "VERDICT: PASS"; R.take_resume_sha = lambda n: H4
-    run = lambda: R.process_locked({"number": N, "labels": ["pack"]}, "remote")
+    def run(s=resume):
+        R.set_resume(N, s, "VERDICT: PASS", H4)      # #6612: only a stored resume file is taken
+        return R.process_locked({"number": N, "labels": ["pack"]}, "remote")
     d = fresh(); reviews.clear(); tested.clear()
     run(); assert [r["url"] for r in reviews] == ["real"], (resume, reviews, blocked)
     d = fresh(); reviews.clear(); C.take(d, PR, H2, D1, "gap")
@@ -127,6 +161,6 @@ for resume in ("review", "merge"):          # a resume at merge on a moved head 
 # --- 7. the re-review of a moved head at merge takes the same claim; a run's claims end with the run
 src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
 blk = src.split("if outcome[0] == \"failed\" and outcome[1] in (8, 9):", 1)[1].split("kind_, text_, extra_ = parse_verdict(verdict)", 1)[0]
-assert blk.index("review_start(") < blk.index("remote_review("), "re-review: claim before the start"
+assert blk.index("review_start(") < blk.index("cloud_review("), "re-review: claim before the start"
 assert "release_mine" in src.split("def process_one(", 1)[1].split("\ndef ", 1)[0]
 print("OK test_5578_review_claim")

@@ -123,6 +123,12 @@ const theoryOpen=()=>ST().good>=GOOD;
 /* ---------- sound (exact pitch through the game's own synth: O.NT = 440·2^((n-69)/12)) ---------- */
 const play=(m,dur=.7,vol=1,at=0)=>{if(T.playMidi)return T.playMidi(m,dur,vol,at);if((O.save.snd|0)<1||!O.audio())return;O.tone(O.NT(m),O.A.ctx.currentTime+at,dur,{type:'triangle',vol:.2*vol,rel:.35,lp:3200});};
 const drum=()=>{if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
+function drumInput(button,hit){
+  button.onclick=()=>hit();
+  // The button handles the first Enter natively. Suppress the repeat clicks.
+  button.onkeydown=e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();};
+  T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+}
 const click=hi=>{if(O.audio()&&(O.save.snd|0)>=1)O.tone(hi?1760:1320,O.A.ctx.currentTime,.03,{vol:.07,lp:6000});};
 
 /* ---------- on-screen piano (one octave). Keys are the children of .chs so the shared test loop can press children[ans]. ---------- */
@@ -207,7 +213,7 @@ const KIND={
     wrap.append(card,msg,dr,go);O.sayNow='לְחַץ הַתְחֵל. קֹדֶם תִּשְׁמַע אֶת הַקֶּצֶב, אַחַר כָּךְ תּוֹפֵף אוֹתוֹ.';
     const lit=j=>{const g=card.querySelector(`.m2n[data-k="${j}"]`);if(g){g.classList.add('now');setTimeout(()=>g.classList.remove('now'),D(beat*BEATS[pat[j]]*.8));}};
     const hit=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();if(phase==='tap')taps.push(performance.now());};
-    dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+    drumInput(dr,hit);
     const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const judge=()=>{phase='idle';const tol=window.__fast?60:200;const used=new Set();let hits=0;
       on.forEach(o=>{const at=t0+o*D(beat);const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-at)<tol);if(k>=0){used.add(k);hits++;}});
@@ -239,7 +245,7 @@ const KIND={
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=T.stay(wrap,judge,D(3*beat));};
-    dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
+    drumInput(dr,hit);again.onclick=()=>{if(phase==='tap')demo();};
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
   /* #615 color memory: the colored keys light up and play a melody, the kid presses them in the same order */
@@ -368,8 +374,8 @@ function instrument(back){O.setScreen('sTal','final',back);const s=$('#sTal');s.
   INSTR.parts.forEach((p,k)=>{const r=h('div','m2irow');p.opts.forEach(o=>{const b=h('button','bigbtn blue sm',`<span aria-hidden="true">${o.pic}</span><span>${o.name}</span>`);b.dataset.id=o.id;
     b.onclick=()=>{if(busy)return;pick[k]=o.id;draw();hit(instrVoice(pick));};r.appendChild(b);});rows.appendChild(r);});
   const bump=()=>{view.classList.remove('hit');void view.offsetWidth;view.classList.add('hit');};
-  go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),mine=window.__instr;window.__instr.plan=pl;
-    pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();mine.played.push(x.at);},x.at*sp*1000));
+  go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),testHook=window.__instr;testHook.plan=pl;
+    pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();testHook.played.push(x.at);},x.at*sp*1000));
     T.stay(wrap,()=>{busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
   draw();window.__instr={pick,plan:null,played:[],go:()=>go.click()};}
 /* ---------- registration + parent info ---------- */

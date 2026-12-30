@@ -27,7 +27,7 @@ async function parentPush(req,env,u){
  if(p==='/api/pp/pending'&&get){const ep=u.searchParams.get('ep')||'';const fh=ep&&await env.SAVES.get('ppep:'+await sha(ep));const r=fh&&await ppReq(env,fh);
   return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x,t:'\u05e0\u05e2\u05d9\u05dc\u05d4?',a:['\u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05d0 \u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05e0\u05d3\u05e0\u05d3']}:{});}   /* t = the notification title, a = the three action titles (lock / no / nudge): kept here so the service worker has no new text */
  const m=/^\/api\/pp\/([a-f0-9]{32})\/(sub|unsub|ask)$/.exec(p);if(!m||req.method!=='POST')return J({error:'not found'},404);
- if(!(await famOk(req,env)))return J({error:'device'},401);
+ if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);if((m[1]!==MCP_FAM&&m[1]!==MCP_TEST_FAM)||!(await famOk(req,env)))return J({error:'device'},401);/* #5772 the family's own page and id only, by the device rule of the family save */
  let b;try{b=await req.json();}catch(e){return J({error:'bad request'},400);}if(!b||typeof b!=='object')return J({error:'bad request'},400);
  const fh=await sha(m[1]),key='pp:'+fh,o=(await ppGet(env,key))||{subs:[]};
  if(m[2]==='sub'||m[2]==='unsub'){const ep=String(b.endpoint||'');if(!/^https:\/\/.{8,500}$/.test(ep)||(m[2]==='sub'&&!ppEp(ep)))return J({error:'bad endpoint'},400);

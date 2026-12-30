@@ -30,6 +30,10 @@ REPO_TEXT = "# rules\n- " + " middle. ".join(old for old, _ in O.REPO) + "\n"
 USER_TEXT = "mine\r\n- ready script. " + O.USER_OLD + "\r\nend\r\n"
 branches = lambda w: sh(w, "git", "branch", "--list", "owner/*")
 
+# (#5260) a git warning never ends up in the text of a file read with `git show`; a failure still says why
+assert O.git(HERE, "-c", "alias.w=!echo text; echo warning >&2", "w") == (0, "text\n")
+rc, out = O.git(HERE, "no-such-command"); assert rc != 0 and "no-such-command" in out, (rc, out)
+
 # --check: nothing changes
 T, work, home = world(REPO_TEXT, USER_TEXT); uf = home / ".claude" / "CLAUDE.md"
 rc, out = go(root=work, home=home, check=True)
@@ -47,7 +51,8 @@ for repo_text, user_text in (("# other\n", USER_TEXT), (REPO_TEXT, "mine only\n"
     rc, out = go(root=work, home=home, tmp=T / "o", open_pr=lambda r: 0)
     assert rc == 1 and "Nothing changed" in out and uf.read_bytes() == user_text.encode() and not branches(work), out
 # registry: owner-only (settings), so the gate never runs it; strict flags
-reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "3972"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = [x for x in _load_registry(HERE / "owner_scripts" / "registry") if x["id"] == "3972"]
 assert len(reg) == 1 and reg[0]["file"] == SCRIPT.name and reg[0]["kind"] == "owner-only" and reg[0]["reason"] == "settings"
 assert subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True).returncode == 2
 print("ok #3972 owner script")

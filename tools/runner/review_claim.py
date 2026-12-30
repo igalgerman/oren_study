@@ -8,7 +8,7 @@ import hashlib, json, os, time
 from pathlib import Path
 import review_cut, review_log
 
-TTL_S = 5400            # a bit over the 3600 s review wait plus its start retries
+TTL_S = 7200            # a bit over the 5400 s review wait (runner.REVIEW_WAIT_S) plus its start retries
 
 def _dir(runs): return Path(runs) / "review_claims"
 def _lock(runs, pr, key): return _dir(runs) / f"{int(pr)}_{key}.lock"
@@ -67,6 +67,11 @@ def take(runs, pr, head, diff, who, local=False, now=None):
         return "held", key
     except Exception: return "go", ""
 
+def claimed_at(runs, pr, key):
+    """#6256: ISO UTC start of the live claim, the time its review's comments count from; '' when unknown."""
+    try: return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(_read(_lock(runs, pr, key))["at"])))
+    except (TypeError, KeyError, ValueError): return ""
+
 def release(runs, pr, key, who):
     """Free the claim of `who` (its review ended, or nothing started). -> True when `who` held it."""
     try:
@@ -74,6 +79,13 @@ def release(runs, pr, key, who):
         if not key or (_read(p) or {}).get("who") != who: return False
         p.unlink(missing_ok=True); return True
     except Exception: return False
+
+def release_head(runs, pr, head, who):
+    """#6546: free the claim of `who` on the diff that `head` was claimed for (its review ended blocked). -> True when one was freed."""
+    freed = False
+    for book in _dir(runs).glob(f"{int(pr)}_*.json"):
+        if head in (_read(book) or {}).get("heads", []): freed = release(runs, pr, book.stem.split("_", 1)[1], who) or freed
+    return freed
 
 def release_mine(runs, who):
     """A run ended: free every claim it still holds. -> how many."""

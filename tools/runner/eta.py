@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stats
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import startable      # #4687: the labels that keep an issue from starting
+import no_lane as NL
+import prio_ladder
 import projects as _P   # #956: the repo name lives only in projects.toml
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -25,6 +27,9 @@ def _rank(i):
     for p in range(4):
         if f"P{p}" in l: return p
     return 2
+def queue_rank(i):
+    """The place in the runner queue (#5720): the ladder rung first, then P0..P3."""
+    return prio_ladder.rung_of(_labels(i)), max(_rank(i), 0)
 def kind(i): return "core" if "core" in _labels(i) else "pack"
 def _open(i): return bool(i) and str(i.get("state", "open")).lower() == "open"
 
@@ -99,9 +104,9 @@ def eta(n, issues, events, now=None, pre=None, lanes=None):
     if lanes is not None and per_hour is not None:
         per_hour = min(per_hour, lanes * H / cyc) if cyc else per_hour
     ahead = [j["number"] for j in issues.values() if j["number"] != n and j["number"] not in ch and _open(j)
-             and {"ready-for-agent", "in-progress"} & set(_labels(j)) and kind(j) == k and _rank(j) <= _rank(i) and not [b for b in blockers(j) if _open(issues.get(b))]]
+             and {"ready-for-agent", "in-progress"} & set(_labels(j)) and kind(j) == k and queue_rank(j) <= queue_rank(i) and not [b for b in blockers(j) if _open(issues.get(b))]]
     l = _labels(i)
-    running = "owner-worker" in l and "in-progress" in l and not {"blocked", "ready-for-human"} & set(l)      # #4089: its own owner worker already runs: it does not wait in the lane queue
+    running = "owner-worker" in l and "in-progress" in l and not (NL.HELD | {"ready-for-human"}) & set(l)      # #4089: its own owner worker already runs: it does not wait in the lane queue
     if running: ahead = []
     waits = (["owner OK (merge)"] if "owner-merge" in l or "ready-for-human" in l else []) + (["preview day"] if "preview" in l else [])
     nw = None if waits else startable.label_reason(l)      # #4687: an owner wait is named below; any other issue the runner would not pick gets no time

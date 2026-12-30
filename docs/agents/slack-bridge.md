@@ -2,7 +2,7 @@
 
 Slack is kept only for talking with the Dot, which is also the route for owner messages (#3767); no report, digest, news or alarm is posted there (#5270). Everything else was removed in #3370 (the 30-minute FACTORY SYNC post, idle topic channels, the digest code, the pinned questions view and question threads, the fake end-to-end test). Owner questions live in the console (#3313), not in Slack. Neutral text only here: no ids, names or play data.
 
-One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring in `slack_io.py`), Socket Mode (outbound only). The watchdog (`slack_bridge_tick`, every 30 s) starts it and restarts it when `.runs/slack_bridge.beat` is older than 2 min. Off: `[slack] enabled = false` in `config.toml`. Tokens and channel ids live only in the private folder `~/.oren/slack` (never in the repo, a log or the heartbeat). The Dot protocol (receipt, ETA, nudge, read-back, numbered parts) is `dot-protocol.md`.
+One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring in `slack_io.py`), Socket Mode (outbound only). The watchdog (`slack_bridge_tick`, every 30 s) starts it and restarts it when `.runs/slack_bridge.beat` is older than 2 min. Off: `[slack] enabled = false` in `config.toml`, or no tokens on this machine: the step then does nothing and `health.py --text` ends with `Slack: off on this machine` (#5696). Tokens and channel ids live only in the private folder `~/.oren/slack` (never in the repo, a log or the heartbeat). The Dot protocol (receipt, ETA, nudge, read-back, numbered parts) is `dot-protocol.md`.
 
 ## Channels
 | channel | who posts | what goes there |

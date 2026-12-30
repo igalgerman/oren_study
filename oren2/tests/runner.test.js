@@ -50,16 +50,41 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    res.push(W.walkLine('#2391 result card: nikud, at most two buttons',wl));
    // the offer is spoken (a child who cannot read yet hears it)
    ok('#2391 the practice offer is spoken',await p.evaluate(()=>{const t=window.__said||[];return t.some(x=>x.includes('לְהִתְאַמֵּן'));}),'');
+   await p.evaluate(()=>{
+     const O=window.OREN,track=O.track;
+     window.__runnerLeaves=[];
+     O.track=function(k,d){
+       if(k==='mleft')window.__runnerLeaves.push([d.m,d.why]);
+       return track.apply(this,arguments);
+     };
+   });
+   const leaves=()=>p.evaluate(()=>window.__runnerLeaves.splice(0));
    await p.locator('#ov [data-act=again]').click();await sleep(300);
    const pr=await p.evaluate(()=>({pr:window.__run.practice,intro:window.__run.intro,cd:!!document.querySelector('.cdown'),rule:document.querySelector('.rule').textContent}));
    ok('#2391 practice starts at once, says it is practice',pr.pr&&!pr.cd&&/[ְ-ׇ]/.test(pr.rule)&&pr.rule.includes('מִתְאַמְּנִים'),JSON.stringify(pr));
    await sleep(2800);const it=await p.evaluate(()=>[...document.querySelectorAll('.rn-i')].map(e=>e.className));
    ok('#2391 practice has obstacles only (no stars to collect)',it.length>0&&it.every(c=>/rock|bar/.test(c)&&!/star/.test(c)),it.join('|'));
    await L.shot(p,{path:L.SHOTDIR+`/runner-${tag}-practice.png`});
-   await p.evaluate(()=>window.__arc.finish());await sleep(300);   // the end of practice: the real round follows, with no result card and no new intro
+   await p.waitForFunction(()=>window.__run.practice===false,null,{timeout:10000});
    const nx=await p.evaluate(()=>({pr:window.__run.practice,intro:window.__run.intro,cd:!!document.querySelector('.cdown'),ov:!document.querySelector('#ov').hidden}));
    ok('#2391 after practice the real round starts, no result card, no second intro',!nx.pr&&!nx.intro&&!nx.cd&&!nx.ov,JSON.stringify(nx));
-   await p.evaluate(()=>window.__arc.finish(0));await sleep(250);   // skip: "continue" leaves practice out
+   const transition=await leaves();
+   ok('#6230 practice ending on its own logs no mleft',transition.length===0,JSON.stringify(transition));
+   const backLeaves=async label=>{
+     await p.locator('#btnBack').click();
+     const events=await leaves();
+     ok(`#6230 Back during ${label} logs one mleft`,JSON.stringify(events)===JSON.stringify([['arc-runner','back']]),JSON.stringify(events));
+   };
+   await backLeaves('the real round after practice');
+   const lose=async()=>{
+     await p.locator('.cab',{hasText:'רִיצָה'}).click();
+     await p.evaluate(()=>window.__arc.finish(0));
+   };
+   await lose();
+   await p.locator('#ov [data-act=again]').click();
+   await p.waitForFunction(()=>window.__run.practice&&window.__run.state.alive);
+   await backLeaves('practice');
+   await lose();
    await p.locator('#ov [data-act=next]').click();await sleep(300);
    ok('#2391 practice can be skipped: continue goes back to the hall',await p.evaluate(()=>!!document.querySelector('.cabs')&&document.querySelector('#ov').hidden));}
  // #2391 (#745) the walk: the intro plays again on every visit from the hall; every arcade game's result card follows the rules

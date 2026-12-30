@@ -15,6 +15,7 @@ import creator   # #4315: creator:<name> tag on every issue
 import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
+import prio_ladder
 
 WEEK_S = int(R.CFG.get("polish_list_days", 7)) * 86400   # #4343 row 11 / #4344: one polish list per lane per week (config polish_list_days)
 NON_CODE = re.compile(r"(?i)\b(ci (has )?(not|n't) (run|ran|started)|ci (is )?(still )?(pending|running)|no change(s)? (needed|required)|nothing to (do|change)|looks good|lgtm|n/?a|already (fixed|done)|not a (code )?(task|change)|tests? (still )?(pass|green))\b")
@@ -41,7 +42,7 @@ def batch_safe(b):
 def batch_holds(b, open_nums=frozenset()):
     """#5435: the member waits with its batch: the batch is safe, or open and blocked (label, or an open blocker)."""
     if b is None or b["state"] != "OPEN": return False
-    return batch_safe(b) or "blocked" in b["labels"] or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
+    return batch_safe(b) or NL.held(b["labels"]) or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
 
 def kind(i, bm):
     """Dashboard bucket of a not-started issue: 'batch' (member of a safe or blocked batch), 'manual', 'later', or None."""
@@ -88,7 +89,7 @@ def unblockable(issues):
     out = []
     for i in _open(issues):
         L = set(i["labels"])
-        if "blocked" not in L or ({"ready-for-human", "later", "in-progress", "auto-wait"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
+        if not NL.held(L) or ({"ready-for-human", "later", "in-progress", "auto-wait", "verifying"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
         bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
         if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
     return out
@@ -156,7 +157,7 @@ def code_note(line):
 
 def polish_due(i, comments, now, last=None, done=()):
     """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week; #4495: never within 24 h)."""
-    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or "blocked" in i["labels"]: return False   # #4345: a list the groomer set aside as blocked waits (#3649)
+    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or NL.held(i["labels"]): return False   # #4345: a list the groomer set aside as blocked waits (#3649)
     if last and now - last < (WEEK_S if HF.on("polish") else POLISH_H * 3600): return False   # #4495: at most one list per lane per 24 h even with the flag off (the flag keeps the longer week rule, #4344)
     ts = polish_notes(i, comments, done)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600
@@ -229,7 +230,7 @@ def reason(i, issues, prs, qs, bm, now):
     if d and d >= time.strftime("%Y-%m-%d", time.gmtime(now)): return ("later until " if "later" in L else "due ") + d
     bl = [b for b in R.blockers(i.get("body")) if b in open_nums and b != n]
     if bl: return "waits for " + ", ".join(f"#{b}" for b in bl)
-    if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
+    if NL.held(L) and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
     if not NL.is_task(i): return "not a task"      # #5344
@@ -350,11 +351,6 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
-    for n, bl in unblockable(issues):      # #1708: the blocker is done: the issue is startable again
-        gh("issue", "edit", str(n), "--remove-label", "blocked", "--add-label", "ready-for-agent")
-        __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: the failed-attempt count starts again
-        gh("issue", "comment", str(n), "--body", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set (#1708).")
-        notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
     pat = _polish_at(st, disk)
     done = closed_done(gh) if polish else set()            # #5225: notes an earlier list already did
@@ -371,6 +367,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
+        if not prio_ladder.is_project(i["labels"]): continue      # #5720: factory polish is rung 5 (nice to have): it stays a list, no worker starts it
         cs = list_comments(i["number"], api)
         if cs is None or not polish_due(i, cs, now, pat.get(lane), done): continue
         head, rest = split_list(i, cs, done)

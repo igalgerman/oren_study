@@ -24,10 +24,11 @@ try:
     rc, out = node("voicecheck.js", "--report"); assert "refused" not in out, out                         # local report only
     # #815 the first run in a new repo (an empty Actions cache) starts from what the site already has. A fake site stores every
     # sentence ('hit' for each), holds one choice of the parent and a review page. pregen: 0 new recordings, no daily count, no
-    # queue hand-off, no wait. voicecheck: no sweep (no Gemini call), the choice is not applied again (no fix), the state is saved.
+    # queue hand-off, no wait. voicecheck: no sweep (no Gemini call), the choice is recorded once (#5763), the state is saved.
     import http.server, threading, time
     calls = []
-    REVIEW = [{"t": "רבע עוגה", "n": "רֶבַע עוּגָה", "st": "ok", "note": "", "v": "he-IL-Chirp3-HD-Kore", "r": 0.9}]
+    REVIEW = [{"t": "רבע עוגה", "n": "רֶבַע עוּגָה", "st": "ok", "note": "", "v": "he-IL-Chirp3-HD-Kore", "r": 0.9},
+              {"t": "משפט 1", "n": "מִשְׁפָּט 1", "st": "ok", "note": "", "v": "he-IL-Chirp3-HD-Kore", "r": 0.9}]
     class Site(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def send(self, out, ctype="application/json"):
@@ -60,14 +61,31 @@ try:
     calls.clear(); vrun = lambda: subprocess.run(["node", str(G / "cf" / "tools" / "voicecheck.js")], capture_output=True, text=True, encoding="utf-8", timeout=60, env=fenv)
     r = vrun(); out = r.stdout + r.stderr
     assert r.returncode == 0 and "sweep skipped: first run with an empty cache (starts from the site's marks)" in out, out
-    gem = [p for p, _ in calls if p in ("/api/tts/verify", "/api/tts/nikud", "/api/tts/respell", "/api/tts/fix")]
-    assert not gem, ("first run: no Gemini call and no choice made again", gem)
+    gem = [p for p, _ in calls if p in ("/api/tts/verify", "/api/tts/nikud", "/api/tts/respell")]
+    assert not gem, ("first run: no Gemini call", gem)
+    fixes = [b for p, b in calls if p == "/api/tts/fix"]                             # #5763 the review proves no recording: the choice is recorded, with a repair id
+    assert len(fixes) == 1 and fixes[0]["t"] == "רבע עוגה" and fixes[0]["words"] == {"רבע": "רעבע"} and fixes[0]["repair"], fixes
     vs = json.loads((home / ".cache" / "oren-voicecheck" / "state.json").read_text(encoding="utf-8"))
-    assert vs.get("swept") and vs["applied"].get("רבע") == "7" and any(x.get("st") == "ok" for x in vs["items"].values()), vs
-    posted = [b for p, b in calls if p == "/api/tts/review"]
-    assert posted and posted[-1][0]["t"] == "רבע עוגה", posted                     # the review page is not wiped
-    r = vrun(); out = r.stdout + r.stderr                                            # a second run that day: the state is there now
+    assert vs.get("swept") and len(vs["choiceClips"]) == 1 and any(x.get("st") == "ok" for x in vs["items"].values()), vs
+    posted = [[x for x in b if "voiceHealth" not in x] for p, b in calls if p == "/api/tts/review"]
+    assert posted and [x["t"] for x in posted[-1]] == ["משפט 1"], posted             # the review page is not wiped; the remade clip waits for a new check
+    calls.clear(); r = vrun(); out = r.stdout + r.stderr                             # a second run that day: the state is there now
     assert r.returncode == 0 and "sweep skipped: ran today" in out and "first run" not in out, out
+    assert not any(p == "/api/tts/fix" for p, _ in calls), calls                     # the choice is not recorded twice
+    # #5772 the tools send VOICE_KEY with every call to the site; a site that refuses them (401) stops them at once with an error, never the wait-a-minute loop
+    fenv["VOICE_KEY"] = "k" * 64; seen = []; deny = [False]; _get, _post = Site.do_GET, Site.do_POST
+    def gate(real):
+        def h(self):
+            seen.append(self.headers.get("x-voice-key"))
+            if not deny[0]: return real(self)
+            self.rfile.read(int(self.headers.get("content-length") or 0)); self.send_response(401); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
+        return h
+    Site.do_GET, Site.do_POST = gate(_get), gate(_post)
+    r = vrun(); assert r.returncode == 0 and seen and set(seen) == {"k" * 64}, (r.stdout + r.stderr, seen)
+    up = lambda: subprocess.run(["node", "-e", js, str(G / "cf" / "tools" / "pregen.js"), json.dumps(["משפט חדש"], ensure_ascii=False)], capture_output=True, text=True, encoding="utf-8", timeout=30, env=fenv)
+    seen.clear(); r = up(); assert r.returncode == 0 and seen and set(seen) == {"k" * 64}, (r.stdout + r.stderr, seen)
+    deny[0] = True; r = vrun(); out = r.stdout + r.stderr; assert r.returncode == 1 and "no valid voice key" in out, out
+    r = up(); out = r.stdout + r.stderr; assert r.returncode == 1 and "no valid voice key" in out and "waiting a minute" not in out, out
     srv.shutdown()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

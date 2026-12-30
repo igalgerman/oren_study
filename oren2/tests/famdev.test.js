@@ -89,7 +89,7 @@ function fakeD1() {
 
   // #5926 the parent's notification routes: under the switch only a connected device writes, and only a browser push service is ever called
   { const FCM = 'https://fcm.googleapis.com/fcm/send/abcdef123456', EVIL = 'https://elsewhere.test/hook-12345678';
-    const pp = (p, b, h = {}) => f('/api/pp/' + FAM + '/' + p, { method: 'POST', headers: h, body: JSON.stringify(b) });
+    const pp = (p, b, h = {}) => f('/api/pp/' + FAM + '/' + p, { method: 'POST', headers: Object.assign({ origin: SITE }, h), body: JSON.stringify(b) });   // #5772 from the family's own page
     for (const ep of [EVIL, 'https://fcm.googleapis.com.elsewhere.test/x1234567', 'https://fcm.googleapis.com@elsewhere.test/x1234567', 'https://fcm.googleapis.com:8443/x1234567'])
       ok('#5926 an address that is no push service is refused: ' + ep, (await pp('sub', { endpoint: ep })).status === 400);
     for (const ep of [FCM, 'https://web.push.apple.com/QGabcdefgh', 'https://updates.push.services.mozilla.com/wpush/v2/gAAAA', 'https://wns2-db5p.notify.windows.com/w/?token=abcd'])
@@ -99,13 +99,13 @@ function fakeD1() {
     const pair2 = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']), jwk = await crypto.subtle.exportKey('jwk', pair2.privateKey);
     const pub = Buffer.from(await crypto.subtle.exportKey('raw', pair2.publicKey)).toString('base64url'), V = Object.assign({ VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: jwk.d }, env);
     const called = [], real = globalThis.fetch; globalThis.fetch = async u => { called.push(String(u)); return new Response('', { status: 201 }); };
-    try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
+    try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', headers: { origin: SITE }, body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
     ok('#5926 only the push service is called', called.length === 1 && called[0] === FCM, JSON.stringify(called));
     // #6122 a lock request is one write, and the phone that asks at once finds it although KV still answers with the old copy (up to a minute)
     { const B = 'https://fcm.googleapis.com/fcm/send/second-123456', old = new Map(kv); let puts = [], gone = [];
       const LAG = { ...V, SAVES: { ...env.SAVES, get: async k => old.has(k) ? old.get(k) : null, put: async (k, v) => { puts.push(k); kv.set(k, v); } },
         DB: Object.assign({}, D1, { prepare: q => { if (/^\s*(INSERT|UPDATE)/i.test(q) && /meta/.test(q)) puts.push('D1'); return D1.prepare(q); } }) };
-      const ask = async (i, status) => { puts = []; globalThis.fetch = async u => new Response('', { status: String(u) === gone[0] ? 410 : status }); try { return await (await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i, x: 'why ' + i }) }, LAG)).json(); } finally { globalThis.fetch = real; } };
+      const ask = async (i, status) => { puts = []; globalThis.fetch = async u => new Response('', { status: String(u) === gone[0] ? 410 : status }); try { return await (await f('/api/pp/' + FAM + '/ask', { method: 'POST', headers: { origin: SITE }, body: JSON.stringify({ i, x: 'why ' + i }) }, LAG)).json(); } finally { globalThis.fetch = real; } };
       const waits = async ep => (await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep), {}, LAG)).json()).i;
       const r1 = await ask('n1', 201); ok('#6122 a lock request with no dead subscription writes once', r1.sent === 1 && puts.length === 1, JSON.stringify([r1, puts]));
       ok('#6122 the phone finds the request at once, also while KV is behind', await waits(FCM) === 'n1', await waits(FCM));
@@ -180,13 +180,41 @@ function fakeD1() {
         ok('#6120 ' + n + ': the pause is stored once', Object.keys(cur.set.rcpt).length === 1 && cur.set.mcpLog.length === 1); }
       { const e = mk(); let k = 0; const D = e.DB, busy = Object.assign({}, e, { DB: { exec: D.exec, prepare: q => { const s = D.prepare(q), r = {}; for (const m of ['run', 'all', 'first']) r[m] = async () => { if (/INTO (saves|famsave)/.test(q)) for (const t of ['saves', 'famsave']) D.db.prepare('UPDATE ' + t + ' SET data=?').run(JSON.stringify(Object.assign({}, start, { gems: 100 + ++k }))); return s[m](); }; r.bind = (...a) => { s.bind(...a); return r; }; return r; } } });
         const p = await pause(busy); ok('#6120 ' + n + ': a save that changes on every try: the connector says it failed, never "sent"', p.isError && !paused(await read(e)), JSON.stringify(p)); }
-      { const e = mk(); await pause(e); const r = await up(e, Object.assign({}, start, { gems: 77, rst: Date.now() }));
+      { const e = mk(); await pause(e); const r = await f('/api/savehist/restore', { method: 'POST', headers: Object.assign({ origin: SITE, 'content-type': 'application/json' }, C), body: JSON.stringify({ save: Object.assign({}, start, { gems: 77, rst: Date.now() }) }) }, e);   // #5772 an import goes through the restore route
         ok('#6120 ' + n + ': a backup import (newer restore stamp, older settings) is still stored', r.status === 200 && (await read(e)).gems === 77, r.status); }
       { const e = mk(), a = await up(e, Object.assign({}, start, { gems: 14 })), b = await up(e, Object.assign({}, start, { gems: 15, setT: 6 }));
         ok('#6120 ' + n + ': the same or newer settings time: stored as before', a.status === 200 && b.status === 200 && (await read(e)).gems === 15 && (enf ? rowOf(e, 'saves').gems === 10 : rowOf(e, 'saves').gems === 15 && rowOf(e, 'famsave').gems === 15), [a.status, b.status].join()); } }
     { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, e); ok('#6120 the first upload of a new family is stored', r.status === 200 && rowOf(e, 'saves').gems === 1 && rowOf(e, 'famsave').gems === 1); }
     { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e)), j = await J6(r); ok('#6120 a refused upload still answers 503 with the reason', r.status === 503 && j.error === 'store' && j.why === REFUSED, r.status); }
     Date.now = realNow; }
+
+  // ---------- #6257 which devices are in use: the switch waits until each one is connected and has uploaded ----------
+  { const e = fresh6(), rows = () => Object.fromEntries(e.DB.db.prepare('SELECT dev,kind,ok FROM famuse').all().map(r => [r.dev, r.ok + ':' + r.kind]));
+    const G = (dev, h = {}) => f('/api/save/' + FAM, { headers: Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h) }, e), U = (o, dev, h = {}) => put(o, Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h), FAM, e);
+    ok('#6257 the migration starts the watch', +(e.DB.db.prepare("SELECT v FROM meta WHERE k='fam_use_at'").get() || {}).v > 0);
+    await U({ v: 4, gems: 1 }, 'kidtab01.tablet'); await G('mumphone.phone'); await G('server'); await G('');
+    ok('#6257 a device that is not connected is noted on a read and on an upload; a bare read with no device id is not (a tool, not the game)', JSON.stringify(rows()) === JSON.stringify({ 'kidtab01': '0:tablet', 'mumphone': '0:phone', server: '0:' }), JSON.stringify(rows()));
+    await G('<script>.tablet'); ok('#6257 a device id of another shape is not stored', Object.keys(rows()).length === 3, JSON.stringify(rows()));
+    const p2 = await f('/api/pair', { method: 'POST', headers: { origin: SITE, 'cf-connecting-ip': '7.7.7.7' }, body: JSON.stringify({ code: CODE, label: 'טאבלט' }) }, e), K = { cookie: ck(p2) };
+    await G('kidtab01.tablet', K);
+    ok('#6257 connected but nothing uploaded yet: still waiting (what it holds has not gone up)', rows().kidtab01 === '0:tablet', rows().kidtab01);
+    const held = await U({ v: 4, gems: 40 }, 'kidtab01.tablet', K);
+    ok('#6257 the held play goes up and the device is ready', held.status === 200 && rowOf(e, 'famsave').gems === 40 && rows().kidtab01 === '1:tablet', JSON.stringify(rows()));
+    await G('server', K); ok('#6257 the server copy only reads: a connected read makes it ready', rows().server === '1:', rows().server);
+    ok('#6257 an upload that is not stored does not make a device ready', (await put({ v: 4, gems: 1 }, Object.assign({ 'x-game-dev': 'mumphone.phone' }, K), FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e))).status === 503 && rows().mumphone === '0:phone');
+    await U({ v: 4, gems: 41 }, '', { origin: SITE }); const ua = Object.keys(rows()).find(k => k.startsWith('ua:'));
+    ok('#6257 a page from before this change (no device id) that uploads is noted by its browser', !!ua && rows()[ua] === '0:', JSON.stringify(rows()));
+    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K); ok('#6257 once that browser is connected the old note goes', !rows()[ua], JSON.stringify(rows()));
+    const bad = await f('/api/save/' + FAM, { headers: { 'x-game-dev': 'newdev01.phone' } }, broken(q => /famuse/.test(q), e));
+    ok('#6257 a refused note never fails the read', bad.status === 200, bad.status);
+    const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await G('mumphone.phone');
+    ok('#6257 the note is written at most once an hour', e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen === before);
+    // held play and the undo
+    e.DB.db.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1'),('fam_enforce_at','1')").run();
+    ok('#6257 switch on: a connected device that was offline uploads what it holds', (await U({ v: 4, gems: 50 }, 'kidtab01.tablet', K)).status === 200 && rowOf(e, 'famsave').gems === 50);
+    ok('#6257 switch on: the server copy still reads with its connection', (await G('server', K)).status === 200);
+    e.DB.db.prepare("UPDATE meta SET v='0' WHERE k='fam_enforce'").run();
+    ok('#6257 undo: every device reads and uploads again, the newest save stays', (await (await G('mumphone.phone')).json()).gems === 50 && (await U({ v: 4, gems: 51 }, 'mumphone.phone')).status === 200 && rowOf(e, 'famsave').gems === 51 && rowOf(e, 'saves').gems === 51); }
 
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();

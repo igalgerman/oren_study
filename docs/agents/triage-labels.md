@@ -41,7 +41,15 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 |---|---|---|
 | `blocked` + `needs-orchestrator` | the orchestrator (unblocks, splits, or asks the owner only if it is truly his decision) | worker `RESULT: STUCK`, runner error, reviewer asked for fixes twice |
 | `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step, or only answered questions, the watchdog returns it to the agents, #5721, #6060) |
-| `blocked` + `auto-wait` | nobody: it ends by itself | #5830: a ready task whose file running work (or a waiting owner order) holds, or with an open `Blocked by` task, or the pick holds it (core limit, run cap, merge-OK, its own waiting PR). `auto_wait.py` (watchdog, each minute) swaps `ready-for-agent` for the pair, writes `Waits for #n ... (auto)` in the body, and swaps back when the wait ends. A `blocked` task held for the owner or the orchestrator with no written reason gets the same kind of line; never add or remove `auto-wait` by hand |
+| `blocked` + `auto-wait` | nobody: it ends by itself | #5830: a ready task whose file running work (or a waiting owner order) holds, or with an open `Blocked by` task, or the pick holds it (core limit, run cap, merge-OK, its own waiting PR). `auto_wait.py` (watchdog, each minute) swaps `ready-for-agent` for the pair, writes `Waits for #n ... (auto)` in the body, and swaps back when the wait ends. It never holds the merge of the task's PR (`mergegap.py`, #5314). A `blocked` task held for the owner or the orchestrator with no written reason gets the same kind of line; never add or remove `auto-wait` by hand |
+
+**`blocked` means only: waits for another open task (#6594).** Scripts and agents may still set `blocked` for any hold (the two first rows above); each minute `wait_labels.py` (watchdog) swaps it, on a task that names no open task, for one of the labels below, which the picker skips like `blocked` and which are never counted as blocked. `ready-for-human`, `needs-orchestrator` and `hand` stay beside them. `ready-for-agent` or `in-progress` ends the state.
+
+| Label | Meaning |
+|---|---|
+| `verifying` | merged code, only a live reading is left (`Due:` says when); it blocks no other task (#6445) |
+| `stuck` | a guard refusal, failed runs or a due decision; one `Stuck: ... (auto)` line in the body says what ends it and who does it |
+| `waiting-owner` | only the owner's answer or step ends it; one `Waiting for the owner: ... (auto)` line |
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
@@ -53,9 +61,8 @@ One rule picks the repo a cloud session works in (`repos.route`): `project:<name
 
 `P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. A missing one is added at filing and by the observer (`task_hygiene.priority_for`: bug or main-red `P1`, polish `P3`, else `P2`; on `hand` / `manual` issues the observer adds only this label, #5711).
 Inbox P-level rule (#1827): the inbox sets the P-level itself, so "P2 default when missing" above only covers an issue with no label; a feature issue is `P1` by default. `P0` only for a broken live game, a leak (privacy or secrets) or a safety issue for the kid; everything else is never `P0`. (The inbox prompt in `tools/runner/desks.py` says the same.)
-Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.
-The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or the kid's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.
-The runner starts `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then the oldest; the panel shows `Pn` (and `T2`/`T3`) in UP NEXT.
+## Priority ladder (#5720)
+One ladder decides what workers start: show stopper (`showstopper`, `main-red`, `P0`) > owner order (`owner-order`, `owner-now`, `express`) > project (label of a non-infra project of `projects.toml`: `<name>` / `area:<name>` / `project:<name>`; `core` = game) > high (factory `P1`, `P2`) > nice to have (factory `P3`: no worker starts it, unless it blocks a more urgent task). The `tier-*` labels are no longer used. Code: `tools/runner/prio_ladder.py`. The inbox sets the P-level; its reply to the owner states the rung and a one-line reason.
 
 ## Owner-reported bugs (#1626)
 The inbox adds the label `owner-reported` to a bug the owner reported himself. Its worker lists ALL causes it found in ONE issue comment line `CAUSES: <n> (<cause>; <cause>)` and shows the REPORTED symptom gone; its reviewer gives FIX when either is missing (both prompts say it: `runner.ACCEPT`, `runner.REVIEW_REPORT`). The closing check (#1343, `runner.finish_issue`) closes it only with that line AND the `LIVE:` proof (docs/tooling issues are exempt from LIVE, not from the cause list); with no line the issue is reopened and goes back to a worker. Test: `tools/runner/test_runner.py` (#1626).
@@ -77,10 +84,11 @@ One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and
 ## Value gate for agent-opened factory tasks (#5716, owner 24 Dec)
 A factory task (no `core`/`game`/`area:game` label) that an agent opens (`tools/file.py issue`, creator `agent`, `retro` or `followup`) shows its value or it does not enter the queue. Code: `tools/runner/value_gate.py`; switch: hygiene flag `value-gate`. This changes the all-tasks-equal order for these tasks only.
 - Every such body has `Problem:`, `Gain:` (quality or speed) and `Measured:` (a log, a count or an incident, with its number). One missing = **dropped**: nothing is filed.
-- **Stopper** (starts): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
-- **Proven gain** (starts): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
-- **Nice to have** (does not start): anything else is one line on the creator's rolling list. The script places the tier; a tier the filer writes is not read.
+- **Stopper** (rung 1 of the ladder: `showstopper`, with a `Reason:` line copied from the `Stopper:` line; `P0` / `main-red` are rung 1 already): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
+- **Proven gain** (rung 4: keeps `P1` or `P2`, else gets one): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
+- **Nice to have** (rung 5: `P3`, no worker starts it): anything else is one line on the creator's rolling list; filed as a task only when the list cannot be written. A `showstopper`, `P1` or `P2` the filer gave it is taken off (#5712). The script places the tier; a tier the filer writes is not read.
 - At most 5 accepted a day; a stopper is counted and the cap never parks it.
+- The cap does not apply while the startable count is under the larger of 5 and two per allowed worker (#6534; unknown count = it applies). The other checks stay. A task parked only by the cap is filed by script (`week_fill.promote`), oldest first, once the count is under that floor, and its list line is marked `TAKEN`. Held, blocked, guard-refused work and anything about money, privacy, secrets, permissions or deletes is never promoted this way; 0 allowed workers files nothing.
 - A new alarm, step or setting, or a repair of one, also needs `Why not remove: <reason>`: remove a broken extra before repairing it. This holds for a `Stopper:` line too (not for `P0` / `main-red`); `none` is no reason.
 - Not gated: owner orders (`--owner-order`) and owner tasks, game tasks, `needs-triage`, money / privacy / security, script alarms, parts filed with `--creator groomer`.
 - The nightly report shows `VALUE GATE (7 days): accepted, parked, dropped` (this machine's filings).

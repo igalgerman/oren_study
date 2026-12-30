@@ -31,7 +31,7 @@ DENY = {
     "external_send": r"(?i)(send (an )?e-?mail|\bsmtp\b|\bwebhook\b|tweet|post to (twitter|facebook|reddit)|\bsms\b)",
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
-GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", *NL.HELD, *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
 # #5925 the same stops in Hebrew (with the one-letter prefixes), and the short merge forms
 _HE = r"(?<![א-ת])[ובלהשכמ]{0,3}"
 for _kind, _more in (("money", _HE + r"(?:תשלום|לשלם|חשבונית|רכישה|לקנות|כרטיס אשראי)"), ("secret", _HE + r"(?:סיסמ|טוקן|מפתח ?api|מפתח סודי)"),
@@ -96,7 +96,7 @@ def commands(op, a, repo):
         "issue_comment": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")])[0],
         "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
         "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
-        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", ""), "--why", a.get("why", ""), "--why-you", a.get("why_you", ""), "--no-check-why", "added from the dot chat: no automatic check was given; the owner taps done"],   # #3399, #4083
+        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", ""), "--why", a.get("why", ""), "--why-you", a.get("why_you", ""), "--keep", a.get("keep", ""), "--no-check-why", "added from the dot chat: no automatic check was given; the owner taps done"],   # #3399, #4083
     }[op]
 
 def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):

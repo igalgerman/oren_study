@@ -101,6 +101,8 @@ class RepoCache(TypedDict, total=False):
 class GhCache(RepoCache, total=False):
     """The whole cache: INFRA at the top level, the GAME repo's PRs and lanes under `game`."""
     ts: float
+    closed_history: list[Task]         # fresh closed issues for T3
+    closed_covered_from: float         # update-time boundary, or 0 for an exhausted list
     game: RepoCache
     deploys: dict[str, list[Deploy]]    # repo -> its last main commits
     deploy_runs: dict[str, list[dict[str, Any]]]
@@ -163,6 +165,7 @@ class GovernorState(TypedDict, total=False):
     shift: int
     need: float
     n_hi: float
+    n_hi_week: float       # n_hi without the 5h cap (#6455)
     n_lo: int
     n_week: float
     reserve: float
@@ -197,8 +200,12 @@ class GovernorState(TypedDict, total=False):
     gov_rules: str
     pause_until: float
     budget_zero: BudgetZero | None      # runner.governor_now (not checked) returns a short form with a plain True here: only test it for truth there
+    budget_proposal_zero: BudgetZero
     budget_zero_capped: float
-    gap_uncapped: int
+    lane_changed_at: float
+    lane_hold_until: float
+    lane_order: dict[str, Any]
+    owner_lanes: int
     run_cap: int
     token_mult: float
     credit: Any

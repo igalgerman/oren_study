@@ -101,28 +101,22 @@ L = Live(many); assert len(BH.clean({n: [999] for n in range(200, 212)}, L.read,
 L = Live({160: {"state": "OPEN", "body": "Blocked by: #999, #150", "labels": []}, 999: {"state": "CLOSED"}})      # a boom in a read = the caller's try (tick) keeps the pass alive
 def boom(n): raise OSError("net")
 runs = tempfile.mkdtemp(prefix="bh-"); notes = []
-r = BH.tick(1000.0, runs, OPEN, CLOSED, None, lambda *a: notes.append(a), boom, lambda *a: True, lambda *a: None, notes.append)
+r = BH.tick(1000.0, runs, OPEN, CLOSED, None, boom, lambda *a: True, lambda *a: None, notes.append)
 assert r["cleaned"] == [] and any("clean failed" in str(x) for x in notes), notes
 
-# 5. tick: GitHub not read = nothing judged; the share alarm fires ONCE per episode and clears itself; the 60 s rate limit
-runs = tempfile.mkdtemp(prefix="bh-"); al = []
-alarm = lambda rule, subj, text: al.append((rule, subj, text))
+# 5. Skip unreadable snapshots and rate-limit the cleanup pass.
+runs = tempfile.mkdtemp(prefix="bh-")
 none = lambda n: None
-T = lambda now, issues, closed=(): BH.tick(now, runs, issues, closed, None, alarm, none, lambda *a: True, lambda *a: None)
-assert T(1000, None) is None and al == []
-blocked_most = [I(1, [R])] + [I(n, [R], "Blocked by: #1") for n in range(2, 8)]      # 6 of 7 blocked
-assert T(1000, blocked_most) is not None and [a[0] for a in al] == ["BLOCKED-SHARE"] and "6 of 7" in al[0][2], al
-assert T(1010, blocked_most) is None            # inside the minute
-assert T(1100, blocked_most) is not None and len(al) == 1, al      # still the same episode
-assert T(1200, [I(1, [R]), I(2, [R])]) is not None and len(al) == 1      # the share fell: it clears
-assert T(1300, blocked_most) is not None and len(al) == 2, al      # a new episode, one more
-assert json.loads(open(os.path.join(runs, BH.STATE), encoding="utf-8").read())["share_told"] is True
-open(os.path.join(runs, BH.STATE), "w").write("{broken"); assert BH._load(__import__("pathlib").Path(runs) / BH.STATE) == {"last": 0, "share_told": False, "skip": {}}      # a bad file starts again
-# the held roots, the chains and the 15 min / 24 h clocks are NOT here (stuck.py): tick raises no BLOCKER-HELD / LANES-ZERO
-al.clear(); BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "n": 0, "ready": 3, "held": HELD}, alarm, none, lambda *a: True, lambda *a: None)
-assert [a[0] for a in al] == [] or [a[0] for a in al] == ["BLOCKED-SHARE"], al
-assert BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "unknown": True}, alarm, none, lambda *a: True, lambda *a: None)["roots"][0]["why"] == "manual", "an unknown working.json: the picker's holds are left out"
-assert [x["why"] for x in BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "held": HELD}, alarm, none, lambda *a: True, lambda *a: None)["roots"]] == ["manual", "blocked", "picker: refused"]
+T = lambda now, issues: BH.tick(now, runs, issues, (), None, none, lambda *a: True, lambda *a: None)
+assert T(1000, None) is None
+blocked_most = [I(1, [R])] + [I(n, [R], "Blocked by: #1") for n in range(2, 8)]
+assert T(1000, blocked_most)["blocked"] == list(range(2, 8))
+assert T(1010, blocked_most) is None
+assert T(1100, blocked_most)["blocked"] == list(range(2, 8))
+open(os.path.join(runs, BH.STATE), "w").write("{broken")
+assert BH._load(__import__("pathlib").Path(runs) / BH.STATE) == {"last": 0, "skip": {}}
+assert BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "unknown": True}, none, lambda *a: True, lambda *a: None)["roots"][0]["why"] == "manual", "an unknown working.json: the picker's holds are left out"
+assert [x["why"] for x in BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "held": HELD}, none, lambda *a: True, lambda *a: None)["roots"]] == ["manual", "blocked", "picker: refused"]
 
 # 6. the ONE rule for what can block: never_blocks, and in_line = runner.blockers
 assert BH.never_blocks(I(1, ["later"])) and BH.never_blocks(I(1, ["followup"])) and BH.never_blocks(I(1, [], title="Polish backlog (core): x")) and BH.never_blocks(I(1, [], title="Follow-up (runner): x"))
@@ -140,9 +134,11 @@ CORPUS = ["Blocked by: #1, #2", "- blocked by #3", "> Blocked by #4", "**Blocked
 bad = [c for c in CORPUS if not (BH.in_line(c) == runner_blockers(c) == board_blockers(c))]
 assert not bad, "in_line, runner.blockers and board._blockers read different lines:\n  " + "\n  ".join(map(repr, bad))
 # the picker, the board and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
-for path, name in (("runner_picks.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
+for path, name in (("runner_picks.py", "pending_nums"), ("runner.py", "blocker_open"), ("task_state.py", "blockers"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too; #6596: the board's blockers are task_state's
     n, src = func(path, name)
     assert "never_blocks" in ast.get_source_segment(src, n), f"{path}: {name} does not use blocker_hygiene.never_blocks: a rolling list or a later issue could block again"
+n, src = func("../herdr/factory-board/board.py", "_work")
+assert "TS.of(" in ast.get_source_segment(src, n), "board._work does not read the state (and its blockers) from task_state.of"
 # the rolling titles are the ones the creators write
 assert 'POLISH = "Polish backlog ("' in open(os.path.join(HERE, "groom.py"), encoding="utf-8").read() and 'FOLLOWUP_ROLL = "Follow-up ("' in open(os.path.join(HERE, "severity.py"), encoding="utf-8").read()
 assert BH.ROLLING == ("Polish backlog (", "Follow-up (")
@@ -160,7 +156,7 @@ assert BH.clean({160: [999]}, L.read, L.write, L.note, skip=skip, now=2000) == [
 assert BH.clean({160: [999]}, L.read, L.write, L.note, skip=skip, now=1000 + BH.SKIP_S) == [] and L.reads == [160, 999, 160, 999], "not read again after the day"
 runs = tempfile.mkdtemp(prefix="bh-"); L = Live({160: {"state": "OPEN", "body": "Blocked by: #999", "labels": []}, 161: {"state": "OPEN", "body": "Blocked by: #999", "labels": [{"name": "blocked"}]}, 999: {"state": "MERGED"}})
 iss = [I(160, [R], "Blocked by: #999"), I(161, ["blocked"], "Blocked by: #999")]
-for now in (5000, 5100, 5200): BH.tick(now, runs, iss, {999}, None, alarm, L.read, L.write, L.note)
+for now in (5000, 5100, 5200): BH.tick(now, runs, iss, {999}, None, L.read, L.write, L.note)
 assert L.reads == [160, 999], f"live reads per pass: {L.reads}"      # 161 (blocked label) never, 160 once for the day
 assert json.loads(open(os.path.join(runs, BH.STATE), encoding="utf-8").read())["skip"] == {"160": 5000}
 

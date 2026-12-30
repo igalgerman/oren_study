@@ -55,7 +55,7 @@ def duplicates(issues, immune=()):
     return sorted(out)
 
 def ready_count(issues):
-    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"blocked", "in-progress"} | NL.NO_LANE))
+    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"in-progress"} | NL.HELD | NL.NO_LANE))
 
 def shortage(ready, lanes):
     need = lanes * PER_LANE
@@ -84,7 +84,7 @@ def close(i, why, now, log):
     if GH("issue", "close", str(n), "--comment", f"Closed by the daily backlog upkeep (#3293): {why}. Undo: `python3 tools/runner/groom_apply.py undo {n}`.")[0] == 0: return True
     HL.mark({"undone": rid, "issue": n, "void": True}, now); return False      # GitHub refused: nothing happened, nothing to undo or to show
 
-def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
+def tick(now, send, alarm, log, hour=UPKEEP_HOUR):
     """Watchdog step. send(who, text) -> rc. -> the summary line, or None when nothing ran. Never raises."""
     try:
         st = N.load_state()
@@ -102,8 +102,10 @@ def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
         stale = merged_fixes(issues, prs, now, reopened_after, immune); named = {n for n, _ in stale}
         ns = sum(close(by[n], f"PR #{pr} merged with a Fixes line for this issue, more than {STALE_H} h ago", now, log) for n, pr in stale)
         nd = sum(close(by[n], f"duplicate of #{old} (same title)", now, log) for n, old in duplicates(issues, immune) if n not in named)
+        # Estimate the next day's work at the governor's current allowed pace.
+        lanes = max(1, N.R.governor_now(now, fallback_lanes=N.R.GOV_FIX_FLOOR())["lanes"])
         ready = ready_count(issues); need = shortage(ready, lanes)
-        if need: send("orchestrator", f"WATCHDOG: ready work is low ({ready} ready, the lanes can use ~{lanes * PER_LANE} in 24 h). File tasks from the open audits (duplicate check first).")
+        if need: send("orchestrator", f"WATCHDOG: ready work is low ({ready} ready, the lanes can use ~{need} in 24 h). File tasks from the open audits (duplicate check first).")
         line = summary(len(tri), ns, nd, ready, lanes * PER_LANE)
         st = N.load_state(); st.update(upkeep_day=time.strftime("%Y-%m-%d", time.localtime(now)), upkeep_at=now); N.save_state(st)
         log(line); return line

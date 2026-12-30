@@ -9,7 +9,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
-    const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
+    const fake = { log: [], speaking: false, speak(u) {
+      this.log.push(u.text);
+      if (this.sentences) this.sentences.push({ text: u.text, sentence: window.__sq.cur?.t });
+    }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto(L.URL); await L.noCoach(p);
   if (!await p.evaluate(() => !!window.FRIEND)) { await p.addStyleTag({ path: L.ROOT + '/friend.css' }); await p.addScriptTag({ path: L.ROOT + '/friend.js' }); }
@@ -25,6 +28,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 the friend has its own Google Chirp3-HD Hebrew voice, not the narrator\'s', /^he-IL-Chirp3-HD-[A-Za-z]+$/.test(FX.voice) && FX.voice !== 'he-IL-Chirp3-HD-Kore', FX.voice);
   ok('#53 one wording for the help button: the wrong-answer line and the silence hint (#408)', FX.ev.wrong.endsWith(FX.help) && FX.hint.endsWith(FX.help), JSON.stringify([FX.ev.wrong, FX.hint]));
   ok('#53 the friend-voice lines are all in the full list, every one with nikud', FX.vl.length >= 40 && FX.vl.every(t => FX.sl.includes(t)) && !FX.vl.filter(t => HEB.test(t) && !NIK.test(t)).length);
+  const missingChessCoach = await p.evaluate(() => {
+    const { COACH, NOW } = window.CHESS;
+    const listed = new Set(window.FRIEND.voiceList());
+    return [...new Set([...Object.values(COACH), NOW])].filter(line => !listed.has(line));
+  });
+  ok('#6407 every chess coach line is in the friend voice list', !missingChessCoach.length, missingChessCoach.join(' | '));
   const KN = Object.fromEntries(FX.kinds.map(([k, a, b]) => [k, { intro: a, ok: b }]));
   // --- #1852 hero look: long hair stays over glasses / scarf, an unset trousers key is the default olive ---
   const hv = await p.evaluate(() => { const O = window.OREN, keep = O.save.av, fill = (svg, x, y) => (svg.match(new RegExp('<rect x="' + x + '" y="' + y + '" width="1.04" height="1.04" fill="([^"]+)"')) || [])[1];
@@ -38,6 +47,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- a day path: math done, now "first letter" ---
   await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['math', 'read-first', 'read-wp', 'eng-word']; d.done = [1, 0, 0, 0]; d.ch = 'readg'; window.OREN.persist(); });
   const said = async (f, ms = 700) => { await p.evaluate(() => { speechSynthesis.log = []; window.__fast = false; }); await f(); await sleep(ms);
+    if (await p.evaluate(() => speechSynthesis.log.some(x => /^[A-Za-z ]+$/.test(x)))) await sleep(900);   // #6138 a line with an English word is several utterances, one after the other
     return p.evaluate(() => { window.__fast = true; return speechSynthesis.log.slice(); }); };
   const V = t => p.evaluate(t => (window.__fullSpell ? window.__fullSpell(t) : t).replace(/[\u0591-\u05C7]/g, ''), t);   // how a line sounds in the voice log
   const has = async (s, t) => { const v = await V(t); return s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(v)); };
@@ -390,7 +400,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     sparts.filter(t => !spec.voice.includes(t)).slice(0, 4).join(' | '));
   hm = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL, E = window.ENGLISH2; O.save.alog = {}; O.save.mixw = { [M.WORDS()[0]]: E.day() - 1 };
     O.save.mix = { c: 1, s: 2 }; O.save.daily = null; const d = T.dailyEnsure(); d.t = []; d.done = []; d.ch = 0; O.persist(); window.__fast = false; speechSynthesis.log = []; O.showMap();
-    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 900)); });
+    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 1900)); });   // #6138 the English word in the line makes it several utterances
   ok('#407 home at the start of the day: the friend shows and says the specific line (one bubble)', /לָמַדְנוּ בְּאַנְגְּלִית/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm).slice(0, 400));
   await L.shot(p, { path: L.SHOTDIR + '/memory-specific-' + L.variant + '.png' });
   await p.evaluate(() => { window.OREN.save.mixw = {}; window.OREN.save.alog = {}; });
@@ -415,6 +425,17 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const gbad = (gt.lines || []).filter(t => t.replace(/[^א-ת֑-ׇ ]/g, '').split(' ').some(w => w.length > 1 && !NIK.test(w)) || t.length > 70);
   ok('#414 goal lines: short, kid text with nikud on every word', gt.lines && gt.lines.length >= 100 && !gbad.length, gbad.join(' | '));
   ok('#414 every goal line is in the friend\'s pregen list', gt.lines && gt.lines.every(t => gt.fl.includes(t)));
+  // --- #6144 no key twice in the goals table (read from the source text: the loaded object has already dropped the first one) ---
+  const gsrc = require('fs').readFileSync(L.ROOT + '/goals.js', 'utf8'), gtab = gsrc.slice(gsrc.indexOf('const G={T:{'), gsrc.indexOf('G.key=')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const gkeys = [...gtab.matchAll(/'([^']+)'\s*:/g)].map(m => m[1]), gdup = [...new Set(gkeys.filter((k, i) => gkeys.indexOf(k) !== i))];
+  const gload = await p.evaluate(() => Object.keys(window.GOALS.T));
+  const sourceOnly = [...new Set(gkeys.filter(k => !gload.includes(k)))], loadedOnly = gload.filter(k => !gkeys.includes(k));
+  const keyProblems = [['repeated', gdup], ['source only', sourceOnly], ['loaded only', loadedOnly]]
+    .filter(([, keys]) => keys.length).map(([label, keys]) => label + ': ' + keys.join(', '));
+  ok('#6144 goals table keys match the source and none are repeated (goals.js)', !keyProblems.length, keyProblems.join(' | '));
+  const hub = await p.evaluate(() => window.GOALS.line('games-hub'));
+  ok('#6144 thinking games hub: the goal says "to play", and it is in the pregen list', hub === 'הַיּוֹם נִלְמַד לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ.' && gt.lines.includes(hub) && gt.fl.includes(hub), hub);
+  ok('#6144 no goal line ends with the old wrong sentence', !gt.lines.some(t => t.endsWith('לִשְׂחֹק בּוֹ.')), gt.lines.filter(t => t.endsWith('לִשְׂחֹק בּוֹ.')).join(' | '));
   // free play: an activity opens -> its goal is said before the instruction, once a day
   const goalRun = async id => { let o; const s = await said(async () => { o = await p.evaluate(id => { const O = window.OREN, T = window.TAL; O.showMap(); T.ACT[id].run(O.showMap); return { line: window.GOALS.line(id) }; }, id); }, 900);
     o.bub = await p.evaluate(() => [...document.querySelectorAll('.frb, #bText')].map(e => e.textContent).join(' ')); o.s = s; return o; };
@@ -427,9 +448,21 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#414 the same mission again today: the goal is not said again', !await voiced(g1.s, g1.line), JSON.stringify(g1.s));
   // the path: the story line first, then the goal
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.gls = null; O.showMap(); const d = T.dailyEnsure(); d.t = ['math', 'read-wp', 'read-pw']; d.done = [1, 0, 0]; O.persist(); });
-  s = await said(() => p.evaluate(() => window.TAL_step(1)), 900);
-  const gp = await p.evaluate(() => window.GOALS.line('read-wp'));
-  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && s.some(x => /^(נקח אתנו[^⁣]+⁣)?([^⁣]+ ⁣)+היום נלמד/.test(x.replace(/[\u0591-\u05C7]/g, ''))), JSON.stringify({ gp, s }));
+  await said(() => p.evaluate(() => { speechSynthesis.sentences = []; window.TAL_step(1); }), 900);
+  const { gp, story, sentences } = await p.evaluate(() => {
+    const M = window.STORYMIX, sentences = speechSynthesis.sentences;
+    delete speechSynthesis.sentences;
+    return { gp: window.GOALS.line('read-wp'), story: [M.scene().open, M.neutral], sentences };
+  });
+  const goalSpeech = await V(gp), stripMarks = text => text.replace(/[\u0591-\u05C7]/g, '');
+  const storyBeforeGoal = sentences.some(({ text, sentence }) => {
+    if (!stripMarks(text).includes(goalSpeech) || !sentence) return false;
+    // #6138 English words can split one queued sentence into several utterances.
+    const parts = sentence.split(SEP).map(part => part.trim());
+    const goalAt = parts.indexOf(gp);
+    return goalAt > 0 && parts.slice(0, goalAt).some(part => story.some(line => part.endsWith(line)));
+  });
+  ok('#414 path mission: the goal is spoken in the same sentence after the story line', storyBeforeGoal, JSON.stringify({ gp, story, sentences }));
   // finished -> the goal goes into the day log line (parent text, no nikud); left in the middle -> not learned
   const grec = await p.evaluate(() => { const O = window.OREN, T = window.TAL, G = window.GOALS; O.emit('tlDone', 'read-wp', 2);
     T.ACT['sci-mag'].run(O.showMap); O.showMap();
@@ -786,6 +819,225 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
+  // --- #6118 help steps 1 and 2 with the friend shown: every generic line he says is in his own voice list ---
+  const hv6118 = await p.evaluate(() => { const O4 = window.__oren4, H = window.HELP, F = window.FRIEND, said = [], orig = F.hint; O4.playLevel(O4.ALLLV.find(l => l.id === 'add-2-0')); H.stop();
+    const host = document.querySelector('#sPlay .left'), row = document.createElement('div'); row.innerHTML = '<button>1</button><button>2</button><button>3</button>'; let refused = 0;
+    F.hint = (h, sp) => { const r = orig(h, sp); if (r) said.push(sp); else refused++; return r; };
+    try { for (const topic of ['math', 'read', 'know']) for (const auto of [0, 1]) { const b = H.button(host, { topic }); if (auto) b.offer(); else b.tap(); b.tap(); }
+      const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
+    const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
+  ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
+  // #6250 tap the help button on the activity itself and capture speech accepted by the friend.
+  const activityHelp = await p.evaluate(async () => {
+    const F = window.FRIEND, T = window.TAL, original = F.hint;
+    const listed = new Set(F.voiceList()), failures = [];
+    let said = [];
+    F.hint = (html, line, ms) => {
+      const accepted = original(html, line, ms);
+      if (accepted) said.push(line);
+      return accepted;
+    };
+    const tapHelp = label => {
+      const help = document.querySelector('#sTal .helpbtn');
+      if (!help) {
+        failures.push(label + ': no help button');
+        return;
+      }
+      said = [];
+      help.click();
+      help.click();
+      if (said.length !== 2) failures.push(label + ': friend said ' + said.length + ' of 2 lines');
+      for (const line of said) {
+        if (!listed.has(line)) failures.push(label + ': ' + line);
+      }
+    };
+    try {
+      for (const id of ['sci-phys', 'sci-bio', 'sci-chem', 'shop-coins', 'bridge-measure', 'pizza-share',
+        'place-blocks', 'array-share', 'fraction-forms', 'chess-board']) {
+        document.querySelector('#ov').hidden = true;
+        T.ACT[id].run(() => {});
+        if (id !== 'chess-board') {
+          tapHelp(id);
+          continue;
+        }
+        for (let task = 0; task < 6; task++) {
+          tapHelp(id + ' task ' + (task + 1));
+          if (task === 5) break;
+          window.CHESS.cur.solve();
+          for (let tries = 0; tries < 100 && window.__quiz.i === task; tries++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (window.__quiz.i !== task + 1) {
+            failures.push(id + ': could not reach task ' + (task + 2));
+            break;
+          }
+        }
+      }
+    } finally { F.hint = original; }
+    return failures;
+  });
+  ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
+  // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
+  if (L.variant === 'phone') {
+    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+    const lightDark = async () => {
+      await p.evaluate(() => {
+        window.__fast = true; window.OREN.save.set.skip = 'all';
+        document.querySelector('#ov').hidden = true;
+        window.TAL.ACT['chess-board'].run(() => {});
+        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
+      });
+      await p.waitForFunction(() => window.__quiz.i === 1);
+      await p.evaluate(() => { window.__fast = false; });
+    };
+    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+    const measure = () => p.evaluate(() => {
+      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+      const bubble = document.querySelector('.frb:not([hidden])');
+      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+      const at = selector => rect(document.querySelector('#sTal ' + selector));
+      const text = document.createRange(); text.selectNodeContents(document.querySelector('#sTal .czb.clr').previousElementSibling.querySelector('.qq'));
+      return { lines: [...text.getClientRects()].map(r => r.toJSON()), bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+    });
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
+      const start = await measure(), bad = [], hidden = [];
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').tap();
+        const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
+        const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
+        const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
+        if (!now.bubble || !now.lines.length || now.lines.some(line => overlaps(now.bubble, line))) hidden.push(tap);
+        if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
+      }
+      await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+      const closed = await measure();
+      const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
+      ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
+        !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+      // under 690 px there is no free place next to the friend once the answer box is open: there the hint still lies on the question card
+      if (height >= 690) ok('#6571 chess light/dark: the open hint covers no line of the question after 1, 2 and 3 help taps, at ' + width + '×' + height,
+        !hidden.length, 'covered after tap ' + hidden.join(','));
+    }
+    // the parent's try-out bar is at the bottom of the window: the hint does not go there
+    await p.setViewportSize(L.VIEWPORT.viewport); await lightDark();
+    await p.evaluate(() => document.body.classList.add('pplay')); await p.locator('#sTal .helpbtn').tap();
+    const parentHint = await measure(); await p.evaluate(() => { document.body.classList.remove('pplay'); document.querySelector('.frb').hidden = true; });
+    ok('#6571 in the parent\'s try-out the hint stays off the bar at the bottom', !!parentHint.bubble && parentHint.bubble.bottom <= 844 - 62, JSON.stringify(parentHint.bubble));
+    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
+    // Closing does not depend on the screen size, so one phone size is enough.
+    await p.setViewportSize(L.VIEWPORT.viewport);
+    for (const taps of [1, 2, 3]) {
+      await lightDark();
+      for (let tap = 1; tap <= taps; tap++) await p.locator('#sTal .helpbtn').tap();
+      const hint = await p.evaluate(() => { const b = document.querySelector('.frb.over:not([hidden])'); return b && b.textContent; });
+      // fast from here: the next question comes at once, while the hint's own timer (set at real speed) is still running
+      await p.evaluate(answer => { window.__fast = true; if (answer) document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click(); }, taps < 3);
+      await p.waitForFunction(() => window.__quiz.i === 2, null, { timeout: 15000 });
+      const left = await p.evaluate(() => { const b = document.querySelector('.frb:not([hidden])'); return b && { over: b.classList.contains('over'), text: b.textContent }; });
+      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s)',
+        !!hint && !(left && (left.over || left.text === hint)), JSON.stringify({ hint, left }));
+    }
+  }
+  // --- #6571 on a computer the whole light/dark question is in the window when it opens, and after the last help tap its answer box too ---
+  if (L.variant === 'desktop') {
+    await p.evaluate(() => {
+      window.__fast = true; window.OREN.save.set.skip = 'all';
+      document.querySelector('#ov').hidden = true;
+      window.TAL.ACT['chess-board'].run(() => {});
+      window.CHESS.cur.solve();
+    });
+    await p.waitForFunction(() => window.__quiz.i === 1 && document.querySelector('#sTal .czb.clr'));
+    const outside = box => p.evaluate(box => {
+      const sc = document.querySelector('#screens').getBoundingClientRect(), all = s => [...document.querySelectorAll('#sTal ' + s)];
+      const parts = { question: all('.qq'), board: all('.czb.clr'), answers: all('.cz .chs .chb'), help: all('.helpbtn'), skip: all('.skipbtn') };
+      if (box) parts.box = all('.helpbox');
+      const seen = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= sc.top && r.bottom <= sc.bottom && r.left >= 0 && r.right <= innerWidth; };
+      return Object.keys(parts).filter(k => parts[k].length !== (k === 'answers' ? 2 : 1) || !parts[k].every(seen)).concat(document.querySelector('#screens').scrollTop ? ['scrolled'] : []);
+    }, box);
+    const open = await outside(false);
+    await L.shot(p, { path: L.SHOTDIR + '/chess-colour-desktop.png' });
+    ok('#6571 chess light/dark at 1366×768: question, board, both answers, help and skip are on screen without scrolling', !open.length, open.join());
+    for (let tap = 1; tap <= 3; tap++) await p.evaluate(() => document.querySelector('#sTal .helpbtn').click());
+    const helped = await outside(true);
+    ok('#6571 chess light/dark at 1366×768: the answer box of the last help tap is on screen too', !helped.length, helped.join());
+    // a short window: the whole screen is scaled to fit (core.html fitNow), so the board must not be made small a second time
+    await p.setViewportSize({ width: 1280, height: 600 });
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-board'].run(() => {}); window.CHESS.cur.solve(); });
+    await p.waitForFunction(() => window.__quiz.i === 1 && document.querySelector('#sTal .czb.clr') && document.querySelector('#screens').scrollHeight <= document.querySelector('#screens').clientHeight + 1);
+    const short = await outside(false), board = await p.evaluate(() => document.querySelector('#sTal .czb.clr').getBoundingClientRect().width);
+    ok('#6571 chess light/dark at 1280×600: all on screen, and the board is at least 190px wide', !short.length && board >= 190, short.join() + ' ' + Math.round(board));
+    await p.setViewportSize(L.VIEWPORT.viewport);
+  }
+  // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
+  { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
+    await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+    const p6 = await c6.newPage(); p6.on('pageerror', e => errs.push(e.message)); await p6.goto(L.URL); await L.noCoach(p6);
+    for (const st of ['usual', 'tall', 'doors']) {
+      const r = await p6.evaluate(async st => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noDaily = st === 'doors' ? 1 : 0; O.save.lk = null;
+        if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        if (st === 'tall') { const t = document.querySelector('#sHome .hbub2'); t.textContent = (t.textContent + ' ').repeat(6); }
+        await w(500); const el = document.querySelector('.lkq'), sc = document.querySelector('.screens'); if (!el) return { strip: false };
+        const hits = () => { const k = el.getBoundingClientRect(); return [...document.querySelectorAll('button,[role=button]')].filter(x => x.offsetParent !== null && !el.contains(x))
+          .filter(x => { const q = x.getBoundingClientRect(); return q.width && q.left < k.right && q.right > k.left && q.top < k.bottom && q.bottom > k.top; }).map(x => x.className); };
+        const again = !!document.querySelector('#sHome .againbtn'), out = { strip: true, again, top: hits() }; sc.scrollTop = 1e5; await w(50); out.end = hits();
+        const reach = [...el.querySelectorAll('button')].every(x => { const q = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+        sc.scrollTop = 0; const k = el.getBoundingClientRect(); return Object.assign(out, { reach, seen: k.top >= 0 && k.bottom <= sc.getBoundingClientRect().bottom /* the ground is drawn over what is below */ && k.left >= 0 && k.right <= innerWidth }); }, st);
+      if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
+      ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
+      ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
+    // #6571 the big play button that is in view when home opens stays whole with the strip up, also when the kid scrolls back to the very top; one, two or three greeting lines
+    let play; for (const [width, height, lines] of [[360, 640, 1], [360, 640, 2], [360, 640, 3], [375, 667, 3], [899, 700, 2]]) { await p6.setViewportSize({ width, height });
+      play = await p6.evaluate(async lines => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        const g = document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), mid = () => { const r = go.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        await w(60); const late = document.createElement('div'); late.style.height = (lines - 1) * 28 + 'px'; g.appendChild(late); // home still grows a moment after it is drawn (the greeting's read button comes late)
+        await w(300); const el = document.querySelector('.lkq'), out = { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]') };
+        const see = () => { const r = go.getBoundingClientRect(), s = sc.getBoundingClientRect(), x = r.left + r.width / 2; return r.top >= s.top && r.bottom <= s.top + sc.clientHeight + 1 && [r.top + 4, r.top + r.height / 2, r.bottom - 4].every(y => go.contains(document.elementFromPoint(x, y))); };
+        out.land = see(); sc.scrollTop = 0; await w(60); out.top = see(); const m = mid(); el.querySelector('button').click(); await w(60);
+        return Object.assign(out, { moved: Math.round(Math.abs(mid() - m)), after: see(), left: document.querySelector('#sHome').style.marginTop }); }, lines);
+      ok('#6571 the strip leaves the whole big play button in view at ' + width + '×' + height + ' with ' + lines + ' greeting line(s), also scrolled to the very top; nothing jumps when it goes',
+        play.strip && play.land && play.top && play.after && play.moved <= 1 && !play.left, JSON.stringify(play)); }
+    // #6571 a four-line greeting that is there before the strip: the button's end is already a little below the window, but a tap on its middle works; the strip must not take that away
+    await p6.setViewportSize({ width: 360, height: 640 });
+    const long = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+      T.S().set.noDaily = 0; const g = () => document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = () => document.querySelector('#sHome .bigbtn.huge');
+      const tap = () => { const r = go().getBoundingClientRect(); return go().contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+      const whole = () => go().getBoundingClientRect().bottom <= sc.getBoundingClientRect().top + sc.clientHeight + 1;
+      // the greeting grows until the button is cut but its middle is not: what a long line of the friend does on a small phone
+      const add = px => { const x = document.createElement('div'); x.style.height = px + 'px'; g().appendChild(x); return x; };
+      if (DL.cur()) DL.end('b'); O.showMap(); await w(300); let px = 0; const x0 = add(0); sc.scrollTop = 0; // home at rest without the strip (its read button is there), so the size is the real one
+      while (px < 200 && whole()) x0.style.height = (px += 4) + 'px'; x0.style.height = (px += 8) + 'px'; await w(100);
+      const out = { px, cut: !whole(), before: tap() && !document.querySelector('.lkq') };
+      O.save.lk = null; DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); add(px); out.early = !document.querySelector('.lkq'); await w(300); // the same greeting, there before the strip
+      out.strip = !!document.querySelector('.lkq'); out.land = tap(); sc.scrollTop = 0; await w(60); out.top = tap(); out.whole = whole();
+      const x = document.querySelector('.lkq button'); if (x) x.click(); await w(60); sc.scrollTop = 0; return Object.assign(out, { after: tap(), left: document.querySelector('#sHome').style.marginTop }); });
+    ok('#6571 a long greeting that already cuts the big play button a little: with the strip up a tap on its middle still works at 360×640, also scrolled to the very top',
+      long.cut && long.before && long.early && long.strip && long.land && long.top && long.whole && long.after && !long.left, JSON.stringify(long));
+    ok('#6571 the strip is not inside a part hidden from screen readers', play.spoken);
+    // #6571 small windows: the strip is in view at any scroll place, and no button is under it (a button counts where it is really drawn: inside the scrolling part)
+    for (const [width, height] of [[360, 640], [844, 390], [899, 700]]) { await p6.setViewportSize({ width, height });
+      for (const st of ['usual', 'doors']) {
+        const r = await p6.evaluate(async st => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+          T.S().set.noDaily = st === 'doors' ? 1 : 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); await w(300);
+          const el = document.querySelector('.lkq'), sc = document.querySelector('#screens'); if (!el) return { strip: false };
+          const place = to => { sc.scrollTop = to; const k = el.getBoundingClientRect(), s = sc.getBoundingClientRect(), top = s.top + sc.clientTop, end = top + sc.clientHeight;
+            const on = (x, q) => x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2));
+            const under = [...document.querySelectorAll('button,[role=button]')].filter(x => x.offsetParent !== null && !el.contains(x)).filter(x => { const q = x.getBoundingClientRect(), inSc = sc.contains(x);
+              const t = inSc ? Math.max(q.top, top) : q.top, b = inSc ? Math.min(q.bottom, end) : q.bottom; return b > t && q.left < k.right && q.right > k.left && t < k.bottom && b > k.top; }).map(x => x.className);
+            const btns = [...el.querySelectorAll('button')];
+            return { seen: k.top >= 0 && k.bottom <= innerHeight && k.left >= 0 && k.right <= innerWidth, tap: btns.length === 2 && btns.every(x => on(x, x.getBoundingClientRect())), under }; };
+          const max = sc.scrollHeight - sc.clientHeight, places = [0, max / 4, max / 2, max * 3 / 4, max].map(place);
+          sc.scrollTop = max; const last = document.querySelector('#sHome .againbtn').getBoundingClientRect(), y = last.top; el.querySelector('button').click(); await w(50);
+          return { strip: true, places, moved: Math.abs(document.querySelector('#sHome .againbtn').getBoundingClientRect().top - y), gone: !document.querySelector('.lkq') }; }, st);
+        const good = r.strip && r.places.every(x => x.seen && x.tap && !x.under.length);
+        ok('#6571 the like strip is seen, tappable and covers no button at ' + width + '×' + height + ' (' + st + '), scrolled up, down and between', good, JSON.stringify(r));
+        ok('#6571 a tap on the strip closes it and home does not jump at ' + width + '×' + height + ' (' + st + ')', r.strip && r.gone && r.moved <= 1, JSON.stringify(r.moved)); } }
+    await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

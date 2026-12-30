@@ -62,7 +62,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
 | `moments.js` | 66, 81, 84-88 (the daily surprise line, the riddle and its answer, #680 / #1011; all through `say` via `O.say`) |
 | `bridge.js` | 43, 44, 49, 56 (the broken bridges, #998) |
-| `backgammon.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2393), called at 112, 124 |
+| `backgammon.js` | 82 (`say`: sets `O.sayNow` for each tutorial / game / feedback sentence, #2393, #6135), called at 131, 136, 137, 152, 158, 162 |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `checkers.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2392), called at 71 |
 | `chess.js` | 95, 111, 115, 181, 258 |
@@ -110,9 +110,20 @@ For each sentence the queue picks ONE voice, in this order:
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
 - Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/blindtest.js` (the blind listening test that chooses the voice, #5759),
   `cf/tools/voicecheck.js`
-  (pronunciation check), `cf/tools/voicemissing.js` (missing-recording report).
+  (pronunciation check; `--local`, #5761, once a day in `voice-local.yml`: a local open model hears every clip and `cf/tools/voicelocal.js` compares it with the
+  author's nikud; it acts only after it passed against the parent's marks (#6016: its limit is chosen on one half of the marks and checked on the other);
+  not caught: an extra word of one sound, and an extra short word that melts into its neighbour), `cf/tools/voicemissing.js` (missing-recording report).
 
 ## 5. Not speech
 
 - Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`); Six feedback sounds (`sfx.ok`, `no`, `pop`, `yes`, `star`, `win`) are files in `cf/public/sfx/` on the website, with the tones as the fallback (#5766). Music and background: three loops and seven background sounds in the same folder; the parent can pick the quieter generated music instead, which is also the fallback (#5767).
   `duck()` `index.html:1558` lowers the music while a voice speaks.
+
+### Blind model ratings (#6447)
+
+- Use the existing test and clips. Run `node oren2/cf/tools/blindtest.js --results` with the parent key. A test created before #6447 needs a one-time import by the agent with the original private `blindtest/state.json`. Clip numbers were shuffled, so the public listening links cannot recover the map. The import preserves the test key and saved marks.
+- Before a model run, an agent verifies the actual reading of at least ten distinct existing clips by ear. In a private file, record each clip number as `n`, the verified IPA as `ipa`, and a deliberately wrong reference as `wrong`. Include vowel and stress changes, such as comparing an actual `ˈsefeʁ` with `saˈfaʁ` or `seˈfeʁ`. Install the file once using `BLIND_CONTROLS=/private/path/controls.json node oren2/cf/tools/blindtest.js --controls`. Existing human word marks also enter the measurement. The bar is at least 90% of wrong references caught and at most 10% false alarms, on both the controls and the combined evidence.
+- Run `node oren2/cf/tools/blindtest.js --rate` from an agent machine with the parent key and a persistent private `OREN_HOME`. The local listener is tried when its model is installed. The site's existing Gemini key serves separate blind transcriptions from distinct models. Every judge must qualify before its vote counts. The worker counts calls from both tools against the same Pacific-day quota. Blind rating stops at 15 calls per model and defers on a provider quota response. Fewer than two qualified judges leaves the result pending. Resume with the same command and private state after the reset. An unreadable or refused reply counts as a try; after three tries on one clip that judge keeps no answer for it, so the clip can end as unknown. A model that answers 404 is skipped. This workflow reuses existing clips and quotas.
+- The decision rule requires 40 good clips for a form. A good clip needs two matching qualified judgments on words and stress, using a third listener when necessary. Unknown clips block eligibility. If both forms qualify, plain letters wins. If neither qualifies, the result is “neither is good”. Naturalness is reported separately as model opinion. The parent-key results endpoint includes each sentence's clip numbers, model ratings and any saved human marks.
+- Send only the private owner line from `--results`, with the sample links and the objection page. If neither form qualifies, use the additional owner question before any paid experiment or new key. Keep all sentence-level evidence and test links off GitHub.
+- After confirming the owner received the private result, record delivery with `--notified`. Before starting the re-record in #5763, require `--rerecord-ready` to succeed. The check requires a qualifying result, 48 hours since delivery and no recorded objection. The listening link for the model test shows the result or a pending message.

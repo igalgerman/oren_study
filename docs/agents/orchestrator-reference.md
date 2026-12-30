@@ -16,18 +16,18 @@
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)
-- A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
-- PR preview (where the Tester runs): `https://pr-<pr>.oren-game.pages.dev`.
+- To start a tester by hand, use only `python3 tools/runner/runner.py <n> --cloud-test`. It takes the same local PR claim as the runner and says why it refuses, including a running tester or an existing result.
+- PR preview (where the Tester runs, #6163): local, `node oren2/ci/local_preview.js --pr <pr>` in a cloud session (`http://localhost:8788`), never on the owner's PC or the factory server; nothing on Cloudflare.
 - The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
 
 ## Flow details
 - Bugs: label `bug`, no grilling, first in the queue, worker writes a failing test first. Clear tasks skip grilling; fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
 - Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run is retried by itself (`live_tries`, `live_retry_s`), then the issue stays open (`blocked` + `needs-orchestrator`) with ONE alarm to you (#1343; `LIVE: not checked` never closes a game issue); a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check. A game issue whose PR was merged outside a runner run (by hand, body says `Refs`) never gets its `LIVE:` line by itself: run `python3 tools/runner/close_gate.py <issue>` (no model; the same gate; refuses with an open PR, no merged PR or a non-game issue) (#5385).
-- Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues get their own lane (`express_lanes`), start first and may exceed max_core (#72).
+- Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues have `express_lanes` lanes of their own (#6440: beside the governor's lanes), start first, may exceed max_core (#72), are reviewed when the PR opens and merge first.
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
 - Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.
-- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: at most 40% of the newly started work is factory work; FLOW.md 'Game first').
+- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: now 100 = no cap, owner 19 Dec; FLOW.md 'Game first').
 - Deploys and voice pregen run automatically after each green merge. Stats: `python3 tools/runner/dashboard.py --text` or `python tools/runner/stats.py` (answer in <= 5 lines).
 
 ## Rotation (#28)
@@ -35,7 +35,7 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Phone and push (owner, 26 Nov)
 - `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
-- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; anything not urgent waits for the one daily round. One line under 200 characters. Never for routine progress.
+- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; the console card already rings his phone, so no second push for the same ask. One line under 200 characters. Never for routine progress.
 - Code Mode does not work with Remote Control: you run without it. Workers of every 3rd issue run with it (trial, `code_mode_every` in config.toml, 0 = off; `runner.code_mode`).
 
 ## Owner questions, the full path (#193)
@@ -74,7 +74,7 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 |---|---|
 | PR CI running / red / green, then the merge | `runner.ci_merge` (wait for the checks, rerun a red job once, red again -> back to the worker, green -> merge; polls through the gh cache) |
 | Green PR waiting for its review | `watchdog.review_gap_tick` (#1093, starts the review after 5 min) and `watchdog.orch_idle_tick` (#225, nudges an idle orchestrator while green PRs wait) |
-| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (again, or merged, when that reason no longer holds, e.g. `tester` after TEST: PASS, #5736; a failed read is retried every pass, #5927) as a log line (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |
+| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (again, or merged, when that reason no longer holds, e.g. `tester` after TEST: PASS, #5736; a failed read is retried every pass, #5927) as a log line (`MERGE-GAP`: Tier R, a `blocked` hold (the wait mark `auto-wait` is none, #5314), a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |
 | Waiting for a merge / the merge lock | `watchdog.lock_tick` / `lock_alarm` (#181, alarm when the lock is held 20+ min) and `watchdog.merges_tick` (#851, records every merge) |
 | Waiting for deploy, deploy result, live tour | `deploy_watch.py` (#815: `Deploy failed` P0, `Live tour failed after deploy` P0, 'fixed' comment on the next green deploy) |
 | PR conflicting with main | `conflicts.py` (#262, a cloud resolve session; two failed rounds -> `needs-orchestrator`) |

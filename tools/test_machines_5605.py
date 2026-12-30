@@ -1,6 +1,6 @@
 """#5605: tools/owner_scripts/5605_machines.py writes the machine settings on both sides (two temp checkouts, a fake ssh).
 Run: python3 tools/test_machines_5605.py"""
-import contextlib, importlib, io, json, os, sys, tempfile, tomllib
+import contextlib, importlib, io, json, os, shlex, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 top = Path(tempfile.mkdtemp(prefix="mm-"))
@@ -58,6 +58,19 @@ for folder, old in (("pc-backups", PC), ("server-backups", SERVER)):
     assert str(kept[0]) in out, out
 assert all("BatchMode=yes" in c for c in calls)
 
+def undo_all(out):
+    """(#5260) run every printed undo line as it is (only the python path is this one)."""
+    lines = [l.split("ndo: ", 1)[1] for l in out.splitlines() if "ndo: " in l]
+    for l in lines: subprocess.run([sys.executable, *shlex.split(l)[1:]], check=True)
+    return len(lines)
+pc2, server2 = checkout("pc-u", PC), checkout("s-u", SERVER); assert undo_all(go(pc2, server2)) == 2 and (read(pc2), read(server2)) == (PC, SERVER)
+pc2, server2 = checkout("pc-u2", None), checkout("s-u2", SERVER); assert undo_all(go(pc2, server2)) == 2 and (read(pc2), read(server2)) == (None, SERVER)
+
+# (#5260) a git worktree with no local settings is not the PC's main checkout: nothing changes on either side
+wt, server2 = checkout("pc-wt", None), checkout("s-wt", SERVER); (wt / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+for flags in ((), ("--check",)):
+    out = go(wt, server2, *flags, code=1); assert "Nothing changed" in out and "main checkout" in out and (read(wt), read(server2)) == (None, SERVER), out
+
 # a second run changes nothing
 a, b = read(pc), read(server)
 assert "nothing to change" in go(pc, server) and (read(pc), read(server)) == (a, b)
@@ -80,4 +93,11 @@ pc = checkout("pc-off", PC); assert "did not answer" in go(pc, None, code=1) and
 # bad input and unknown flag
 go(pc, None, "--host=-oProxyCommand=x", code=1); go(pc, None, "--name", "pc", code=1); go(pc, None, "--chek", code=2)
 assert read(pc) == PC
+
+# (#5260) the server stops answering while it writes: the next step is a whole command with the same flags
+pc, server = checkout("pc-half", PC), checkout("s-half", SERVER); n = [0]
+def flaky(argv):
+    n[0] += 1; return (0, json.dumps({"ok": True, "lines": [], "changed": True})) if n[0] == 1 else (255, "")
+with contextlib.redirect_stdout(io.StringIO()) as buf: rc = M.main(["--host", "box"], root=pc, run=flaky, backups=top / "b")
+assert rc == 2 and "tools/owner_scripts/5605_machines.py --host box --check" in buf.getvalue() and read(pc) == PC, buf.getvalue()
 print("ok")

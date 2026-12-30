@@ -49,6 +49,8 @@ const TEXT={
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
   end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+const DEMO_NEXT='הַמְשֵׁךְ';
+T.addSay([...Object.values(TEXT),DEMO_NEXT]);
 /* ---------- tutorial positions (synthetic) ---------- */
 const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
   cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
@@ -100,7 +102,7 @@ function run(back,screen){
   function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
-    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    const btn=h('button','ckn',DEMO_NEXT);btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}

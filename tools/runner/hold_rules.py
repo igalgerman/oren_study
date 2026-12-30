@@ -7,7 +7,7 @@
 State: the same .runs/<n>/model_starts.json as starts.py: np_head, np_moved, np_still, np_points, np_worked, extended (once), ext_on, owner_order, decide_by.
 Run: python3 tools/runner/test_hold_rules.py"""
 import math, time
-import starts
+import findwork, starts
 
 EXTRA = 1.5            # the second chance: 50% more
 OWNER_CEILING = 2      # owner-order: the token ceiling only warns below this multiple
@@ -38,10 +38,11 @@ def ran(n, head=None, moved=None, runs=None):
         still = d["np_still"]
     if still >= 2: _stop(n, "no progress: two worker or fix runs in a row with no new commit")
 
-def worker_ran(R, n):
-    """The worker run of n ended: the head of its PR, else of its pushed branch."""
+def worker_ran(R, n, title="", res=""):
+    """The worker run of n ended: the head of its PR, else of its pushed branch. A normal end without a PR (#6430) is not counted."""
     try:
         pr = R.find_pr(n)
+        if not pr and findwork.is_normal_end_without_pr(title, res): return
         if pr: head = R.head_oid_live(pr) or None
         else:
             rc, out = R.run(["git", "ls-remote", "--heads", R.REMOTE, R.branch_of(n)], cwd=R.ROOT)
@@ -113,7 +114,7 @@ def board_lines(runs, issues):
     out = []
     for i in sorted(issues or [], key=lambda i: i.get("number") or 0):
         labels = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
-        if "blocked" not in labels: continue
+        if not labels & {"blocked", "stuck", "waiting-owner"}: continue      # #6594 (no_lane.HELD without the readings)
         n = i.get("number"); d = starts._read(n, runs); stage = d.get("stage")
         if stage == "replanned" and not d.get("released"): nxt = "המתכנן מפצל את מה שנשאר"
         elif stage == "parked-final": nxt = "המתזמר מחליט" + (f" עד {_hhmm(d['decide_by'])}" if d.get("decide_by") else "")

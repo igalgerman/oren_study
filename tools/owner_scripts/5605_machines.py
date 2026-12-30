@@ -3,7 +3,7 @@
 Run on the PC, in the factory's checkout, after tools/setup/setup.sh ran on the server:
     python3 tools/owner_scripts/5605_machines.py [--check] [--host factory] [--checkout factory/a] [--name server]
 --host = the ssh name of the server (key login as its factory user). --checkout = its checkout, as seen from that user's home.
-Each file is backed up first (owner_backups/ in that machine's private folder; undo = copy it back). --check changes nothing. If either side looks wrong
+Each file is backed up first (owner_backups/ in that machine's private folder; the undo command is printed). --check changes nothing. If either side looks wrong
 (a file that does not read, another value already there, no answer), nothing is written on either. It writes no key and no login. Agents do not run it.
 Test: tools/test_machines_5605.py"""
 import argparse, json, os, re, subprocess, sys, time, tomllib
@@ -11,6 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE)); import _py   # #2431: the python path to print
 
 LOCAL = "tools/runner/config.local.toml"
 
@@ -53,8 +54,8 @@ def write(path, old, new, backups):
     if old is not None:
         kept = backups / f"5605-{time.strftime('%Y%m%d-%H%M%S')}-config.local.toml"
         kept.parent.mkdir(parents=True, exist_ok=True); kept.write_text(old, encoding="utf-8", newline="")
-        said.append(f"Backup: {kept} (undo: copy it over {path})")
-    else: said.append(f"Undo: delete {path}")
+        said += [f"Backup: {kept}", "Undo: " + _py.cmd(f'-c "import shutil,sys; shutil.copyfile(sys.argv[1], sys.argv[2])" "{kept}" "{path}"')]
+    else: said.append("Undo: " + _py.cmd(f'-c "import os,sys; os.remove(sys.argv[1])" "{path}"'))
     path.parent.mkdir(parents=True, exist_ok=True); tmp = path.with_suffix(".tmp")
     tmp.write_text(new, encoding="utf-8", newline=""); os.replace(tmp, path)
     return said + [f"CHANGED wrote {path}"]
@@ -98,10 +99,14 @@ def main(argv, root=ROOT, run=_run, backups=None):
         print("--name, --host or --checkout is not a plain name. Nothing changed."); return 1
     if a.receive: return receive(a.name, a.check, Path(root), backups)
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", a.host]
+    again = lambda *more: _py.cmd(" ".join([f"tools/owner_scripts/{Path(__file__).name}", *argv, *more]))
     remote = lambda f: [*ssh, "python3", f"{a.checkout}/tools/{f}"]
     path = Path(root) / LOCAL
     try: old, new = plan(path, "pc", a.name, {"switch": [*remote("move/switch.py"), "serve"], "open": [*remote("runner/link.py"), "serve"], "herdr": a.host})
     except (Wrong, OSError) as e: print(f"{e}. Nothing changed."); return 1
+
+    if old is None and (Path(root) / ".git").is_file():      # (#5260) a worktree: its new file would leave the main checkout unset
+        print(f"{root} is a git worktree with no {LOCAL}: run it from the main checkout: {again()} . Nothing changed."); return 1
 
     def server(*flags):
         _, out = run([*remote(f"owner_scripts/{Path(__file__).name}"), "--receive", "--name", a.name, "--checkout", a.checkout, *flags])
@@ -119,13 +124,13 @@ def main(argv, root=ROOT, run=_run, backups=None):
         return 0
     if there:
         got = server()
-        if got is None: print(f"{a.name} did not answer while writing: look at its config.local.toml, then run again with --check. The PC is not changed."); return 2
+        if got is None: print(f"{a.name} did not answer while writing: the PC is not changed. Look at its config.local.toml, then run: {again('--check')}"); return 2
         for line in got[1]: print(f"{a.name}: {line}")
         if not got[0]: return 1
     if old != new:
         try:
             for line in write(path, old, new, backups): print(line)
-        except OSError as e: print(f"Stopped half-way: {a.name} is written, the PC is not ({e}). Run again."); return 2
+        except OSError as e: print(f"Stopped half-way: {a.name} is written, the PC is not ({e}). Run again: {again()}"); return 2
     return 0
 
 if __name__ == "__main__":

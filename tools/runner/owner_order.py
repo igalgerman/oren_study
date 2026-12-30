@@ -2,7 +2,7 @@
 Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA and its basis from eta.py):
   A  read-only investigation: labels `owner-order` + `review`; a worker starts at once; its task starts with LANE_A_MARK, so the repo guard hook refuses every write (cloud and local), and locally only Read/Grep/Glob/Bash exist (LANE_A_CLI), no PR, no code change.
   B  PC-local change: labels `owner-order` + `manual` (the runner ignores `manual`); the executor writes an owner script (tools/owner_scripts/TEMPLATE.py), no PR, the owner runs it.
-  C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
+  C  repo code: label `owner-order` + pack/core; rung 2 of the priority ladder (#5720; only a show stopper goes first, runner.queue_key), takes the next free lane, no batch.
      The normal Opus review and tester stay; no merge without them.
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
@@ -271,12 +271,18 @@ def _head(byn, i):
         if not nxt: return i
         seen.add(nxt[0]); i = byn[nxt[0]]
 
+def _due(i):
+    from due import due_of
+    return due_of(i.get("body"))
+
 def _state(cache, i, now, after_s, allowed=None, asked=None):
     """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
-    if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
+    if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs):
+        due = _due(i)
+        if due is None or now < due[1]: return "merged", True
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     if asked and any(p.get("state") == "OPEN" and asked(p.get("number"), p.get("headRefOid")) for p in prs): return "owner card", True      # #5369: its merge-OK card is asked for this head
     byn = {x["number"]: x for x in cache.get("open") or []}
@@ -302,7 +308,14 @@ def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
         w, quiet = _state(cache, i, now, after_s, allowed, asked)
-        if not quiet: out[i["number"]] = w
+        if quiet: continue
+        due = _due(i)
+        if due and now < due[1]:
+            # The cache only holds recent PRs. Confirm the merge before alarming on an open live-check wait.
+            import ghcache, runner
+            with ghcache.live_prs():
+                if runner.find_pr_merged(i["number"]): continue
+        out[i["number"]] = w
     return out
 
 def alarm_batch(items):

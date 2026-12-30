@@ -1,13 +1,13 @@
 # After the move: the PC window, what stays, what does not work yet (#5327, part of #5303)
 
 The move is `python3 tools/move/switch.py to NAME`, the way back is `switch.py back` (#5326; settings: the top of `tools/move/switch.py`).
-Nothing here was tried on a real second machine: there is none yet. All tests use fakes, and `hc` itself was not available where this was written.
+Most of this was written before there was a second machine: all tests use fakes, and `hc` itself was not available where it was written. What was seen on the real server since is said at its own line (24 Dec 2026: the tab label, under "Which sessions show").
 
 ## The PC window: herdr's remote machines (#5510)
 The PC is only the window: its herdr app has the server as a machine, so the owner sees the server's live sessions (orchestrator, inbox, inspector, executor, workers) and types into them.
 - **Settings on the PC** (`config.local.toml`, under `[machines.<name>]`): `switch` (the move), `open` (messages, `link.py serve`), `herdr` (the server's ssh host). On the server: `this_machine` and the same machine names.
 - **Registering:** `switch.py to` runs `hc machine add <herdr> --name <name>` (after `hc machine ls`) before it moves anything, and refuses the move when that fails. By hand: `python3 tools/move/window.py` (`--check`: says what is missing). Both setup scripts run it too.
-- **Which sessions show:** `show_sessions` in the settings of the machine that runs the factory (default `["inspector"]`; names or patterns such as `"orchestrator"`, `"issue-*"`). The others start with no tab, in the background: open one with `hc attach <name>`. **A server without the herdr app** has no spaces. The PC's herdr app lists no tab for a server session without a `herdr.space` label (seen with herdr 0.1.23; `hc ls` still lists it as `server/<address>`), so each listed session starts there with the label `herdr.space=factory`: it shows under the machine `server`, in a space named after its folder, also after a restart or a handoff. The others get no label and stay in the background. This covers the roles and the sessions the runner names; owner task tabs and the governor tab do not read `show_sessions` and get no label there. Not tried yet: the phone view. A change takes effect at the session's next start (`python3 tools/runner/recover.py refresh <role>`).
+- **Which sessions show:** `show_sessions` in the settings of the machine that runs the factory (default `["inspector"]`; names or patterns such as `"orchestrator"`, `"issue-*"`). The others start with no tab, in the background: open one with `hc attach <name>`. **A server without the herdr app** has no spaces. The PC's herdr app lists no tab for a server session without a `herdr.space` label (seen on the real server, herdr 0.1.23; `hc ls` still lists it as `server/<address>`), so each listed session starts there with the label `herdr.space=factory`: it shows under the machine `server`, in a space named after its folder, also after a restart or a handoff. The others get no label and stay in the background. This covers the roles and the sessions the runner names; owner task tabs and the governor tab do not read `show_sessions` and get no label there. Not tried yet: the phone view. A change takes effect at the session's next start (`python3 tools/runner/recover.py refresh <role>`).
 - **Messages:** `msg.py` works role to role on the server. From a PC session, a control role is found on the server by the move mark. The server never has to reach the PC: the PC collects (`away_view.py`, once a minute).
 - **Sounds:** the PC plays the same blocked and done sounds as before (`tools/herdr/sounds/`) for the sessions in the server's `show_sessions`; background ones are silent. `away_view.py` compares each session's status with the last look, once a minute: a sound can come up to a few minutes late, two changes at once give one sound (blocked wins), and a change that came and went between two looks gives none. herdr 0.1.23 has no command for this, so `window.py` plays them with Windows' own player. Not heard yet on the owner's PC.
 - **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down and the last data over 5 min old, or when the server stops writing for 10 min, they show one line with the time of the last data; a shorter gap keeps the last data with its age (#5749). `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
@@ -71,16 +71,19 @@ The play log and its review jobs run on the server, so they run with the PC off.
 - **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line and no missing-report alarm. While a `play-data-*.timer` there is not enabled, one `PLAY-JOBS-OFF` alarm a day goes to the orchestrator (watchdog step `play_jobs_tick`, #5698).
 
 Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key, the parent key (for the health page on the site) and the Claude login, each with its command. The factory user has no sudo, so from the PC: `ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory` (`--check` first). The owner's to-do card for it (#5698) closes by itself when the timers are enabled and the hourly health job has succeeded (that job counts as failed while the parent key or the Claude login is missing).
-It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
+It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root`, `disk`, `docker` or `lxd` group, or sudo without a password). The one sudo rule it accepts is the Codex one (start programs as the user `codex` only, `codex.md`), and then the Codex user is checked the same way.
 
-Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+**Its code does not update by itself** (#5980): the jobs run the version put there at setup. To move it to the newest main, run the setup command with `--update` (`--check --update` first: it says from which version to which).
+
+Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), the weekly owner page shows no data for the game (`owner_weekly.py` reads the health page, which is with the `play-data` user), the weekly round can count waiting lines of `seen-in-play.md` as unseen after real play too (`tools/seen_in_play.py` finds no play days there), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
 When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly,saves-copy}.timer`).
 
 ## What does not work after the first move
 - **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
-- **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
+- **Jobs that need one of these:** the Codex jobs of the first line; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): built, never tried on a real second machine ("Workers on another machine" below; docs/setup.md, "Split the factory over machines").
+- **The alarm for a down server or an expired login there** (`tools/move/alive.py`): the PC's watchdog asks the server, and it does not run while the factory is away, so this alarm never comes then.
 - **The PC's installed board view is not updated** while away (the checkout is, above). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
 
 ## Move in stages (#5303)
@@ -116,7 +119,7 @@ Only what needs the owner: money, a login, a key file, root on the server, a set
 
 | # | Step | Command | A good result |
 |---|---|---|---|
-| 1 | Buy the server (Debian or Ubuntu) on the provider's site, with the PC's public SSH key as root's key; tell the inspector the address | `ssh root@SERVER exit` | returns with no password question and no error |
+| 1 | Buy the server (Debian 13 or Ubuntu 24.04, or newer: python 3.12) on the provider's site, with the PC's public SSH key as root's key; tell the inspector the address | `ssh root@SERVER exit` | returns with no password question and no error |
 | 2 | Copy the user script to the server | `scp tools/setup/server_users.py root@SERVER:server_users.py` | the file shows 100% |
 | 3 | Create the users and base programs | `ssh root@SERVER python3 server_users.py` | `CHANGED` lines, no `FAILED` or `MISSING` |
 | 4 | Install herdr core in this root shell, as https://herdr.dev says | `ssh root@SERVER` | `command -v hc` prints `/usr/local/bin/hc` (a copy in root's own folder does not count: the factory user would not find it) |
@@ -143,9 +146,9 @@ The factory does the rest itself and is not asked of the owner:
 ### Still to check
 Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):
 - [ ] `server_users.py --check`, `setup.sh --check`, `5605_machines.py --check`, `server_backup.py --check` and `harden.py --check` say nothing is left to do and nothing is MISSING.
-- [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
+- [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
 - [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
-- [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
+- [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens. The backup settings are written by `server_backup.py`.
 - [ ] Both clocks are right (a wrong clock makes the board look old or current when it is not).
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
@@ -169,6 +172,6 @@ Right after the switch:
 - [ ] Restart the other machine: the factory starts by itself.
 - [ ] One issue goes start to merge there (worker, review, merge).
 - [ ] One owner question is asked and answered; one `owner_run.py --cmd` action is run there.
-- [ ] Phone push and Slack messages arrive; the alarm for a down server or an expired login.
-- [ ] Idle worker windows may stay open on the PC after the move: close them. A freeze the owner set himself is lifted by the move.
+- [ ] Phone push and Slack messages arrive.
+- [ ] Idle worker windows may stay open on the PC after the move: close them. A freeze the owner set himself is lifted by the move, also by one that fails; `switch.py` says so (`--check` too).
 - [ ] **Try the way back:** `switch.py back`, then check the factory runs on the PC and not there. With the other machine unreachable, read what `back` asks before using `--target-is-off`.

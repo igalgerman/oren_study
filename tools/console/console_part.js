@@ -1,16 +1,16 @@
-/* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
-   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
-   #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
+/* #869 owner console: questions + notices in D1, first answer wins. Two separate keys (Pages secrets, never in the repo):
+   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists. One key opens only its own door. Answers and commands take no key (#5709): only the owner's own session.
+   #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY, or the outside clock's CONSOLE_CLOCK_KEY (#5520, clock_worker.js) (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE INDEX IF NOT EXISTS idx_todos_status_created ON todos(status,created_at);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE INDEX IF NOT EXISTS idx_merge_cards_at ON merge_cards(at);CREATE INDEX IF NOT EXISTS idx_merge_cards_key ON merge_cards(key);CREATE INDEX IF NOT EXISTS idx_todos_done_at ON todos(done_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);CREATE INDEX IF NOT EXISTS idx_questions_answered_asked ON questions(answered_at,asked_at);CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,ts INTEGER NOT NULL,source TEXT NOT NULL,project TEXT,kind TEXT NOT NULL,event TEXT NOT NULL,severity TEXT NOT NULL,worker TEXT,issue INTEGER,cid TEXT,text TEXT NOT NULL,detail TEXT,icon TEXT);CREATE INDEX IF NOT EXISTS events_ts ON events(ts);CREATE INDEX IF NOT EXISTS events_issue ON events(issue,ts);CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind,ts);CREATE INDEX IF NOT EXISTS events_project_ts ON events(project,ts);CREATE INDEX IF NOT EXISTS events_sev_ts ON events(severity,ts);CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'events is append only'); END;CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;CREATE TABLE IF NOT EXISTS con_later(repo TEXT NOT NULL,key TEXT NOT NULL,until INTEGER NOT NULL,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS con_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_what TEXT,until_when TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS site_keys(name TEXT PRIMARY KEY,sealed TEXT NOT NULL,at INTEGER NOT NULL);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS con_gen(id INTEGER PRIMARY KEY,n INTEGER);CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE INDEX IF NOT EXISTS idx_todos_status_created ON todos(status,created_at);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE INDEX IF NOT EXISTS idx_merge_cards_at ON merge_cards(at);CREATE INDEX IF NOT EXISTS idx_merge_cards_key ON merge_cards(key);CREATE INDEX IF NOT EXISTS idx_todos_done_at ON todos(done_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);CREATE INDEX IF NOT EXISTS idx_questions_answered_asked ON questions(answered_at,asked_at);CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,ts INTEGER NOT NULL,source TEXT NOT NULL,project TEXT,kind TEXT NOT NULL,event TEXT NOT NULL,severity TEXT NOT NULL,worker TEXT,issue INTEGER,cid TEXT,text TEXT NOT NULL,detail TEXT,icon TEXT);CREATE INDEX IF NOT EXISTS events_ts ON events(ts);CREATE INDEX IF NOT EXISTS events_issue ON events(issue,ts);CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind,ts);CREATE INDEX IF NOT EXISTS events_project_ts ON events(project,ts);CREATE INDEX IF NOT EXISTS events_sev_ts ON events(severity,ts);CREATE TABLE IF NOT EXISTS con_events_day(id INTEGER PRIMARY KEY,day INTEGER NOT NULL,base INTEGER NOT NULL,purged INTEGER NOT NULL,last INTEGER NOT NULL);CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'events is append only'); END;CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;CREATE TABLE IF NOT EXISTS con_later(repo TEXT NOT NULL,key TEXT NOT NULL,until INTEGER NOT NULL,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS con_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_what TEXT,until_when TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS site_keys(name TEXT PRIMARY KEY,sealed TEXT NOT NULL,at INTEGER NOT NULL);";
 /* #4989 "open OR done since" as two indexed branches: an OR (and the ORDER BY with it) walked the whole table on every poll. Bind: the done cut in ms. */
 const conTodoSince=(cols,limit)=>"SELECT * FROM (SELECT "+cols+" FROM todos WHERE status='open' ORDER BY created_at DESC LIMIT "+limit+") UNION ALL SELECT * FROM (SELECT "+cols+" FROM todos INDEXED BY idx_todos_done_at WHERE done_at>? AND status<>'open') ORDER BY created_at DESC LIMIT "+limit;
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 /* #5728 the key store: an agent makes a console-site key and stores it here through POST /api/console/key-store (tools/console_key.py), with no owner step per key. Write only: no route returns a stored value.
-   Its own token CONSOLE_STORE_TOKEN opens this one door. Only the names below can be stored: machine doors. NEVER add a key that decides who the owner is or speaks for him: the answer key, the sign key,
-   the sign-in secrets (Google, owner address, mail), the push key (its import can write answers), the hook secret, or the store's own two. A new door's key: add its name here and read it with conSiteKey.
+   Its own token CONSOLE_STORE_TOKEN opens this one door. Only the names below can be stored: machine doors. NEVER add a key that decides who the owner is or speaks for him: the sign key,
+   the sign-in secrets (Google, owner address), the push key, the hook secret, or the store's own two. A new door's key: add its name here and read it with conSiteKey.
    Values are encrypted (AES-GCM) with the site secret CONSOLE_STORE_SEAL, tied to their name. Weaker than a site secret: whoever has BOTH the database and that secret can read them. */
 const CON_STORE_NAMES=['CONSOLE_WATCH_KEY','CONSOLE_SUBSCRIBE_KEY'];
 const conSealKey=async env=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode('console-key-store|'+env.CONSOLE_STORE_SEAL)),'AES-GCM',false,['encrypt','decrypt']);
@@ -34,7 +34,7 @@ async function conStoreKey(req,env,o){
  return w&&w.meta&&w.meta.changes===1?J({ok:true,name}):J({error:'already stored'},409);}
 /* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
    (RS256 against Google's published keys, aud, issuer, expiry, email_verified, nonce, email = OWNER_EMAIL) and starts a session: a random cookie (HttpOnly, Secure, SameSite=Strict, 30 days),
-   stored only as its hash in D1. A session opens the page's own doors (read and answer, like the read and answer keys did); it never opens a push door, the journal add door or the mcp door.
+   stored only as its hash in D1. A session opens the page's own doors (read, answer and command); it never opens a push door, the journal add door or the mcp door.
    Every POST with a session must carry our own Origin. The machine keys (header) still work for scripts. Secrets (Pages): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_EMAIL. */
 const CON_SESS_S=30*86400,CON_OA_S=600,CON_LOGIN_MAX=20,CON_LOGIN_WIN_MS=10*6e4,CON_CERTS_MIN_MS=6e4,CON_CERTS_TTL_MS=36e5;
 const CON_G_AUTH='https://accounts.google.com/o/oauth2/v2/auth',CON_G_TOKEN='https://oauth2.googleapis.com/token',CON_G_CERTS='https://www.googleapis.com/oauth2/v3/certs';
@@ -124,7 +124,47 @@ const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
 const conCheck=x=>typeof x==='string'&&/^[\w:.=#\/-]{0,80}$/.test(x);/* #4431 a done check: a strict allow-list (letters, digits, _ : . - and = # / for a `main-has:path=text` or `variable:NAME=VALUE` check); no space, quote, backtick, $ or ; ; the checks are read back and run by the watchdog */
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
+/* Messages to deliver, and delivered tasks still waiting for an issue number (for a week). */
+async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[];}
+
+/* #6393 the card read (conQuestions) is kept for 300 s (QUESTIONS_CACHE_S, 0 = off), so old chat cards stop using up the D1 read limit. #6401 one answer for ALL server instances (conShared: this isolate's memory, then the
+   Cache API), also for the merge card and reason lookups of the page's lists. Every write of a row the card shows calls conBump: the next call, in ANY instance, sees another number in con_gen (a one-row read) and reads again.
+   A new writer of those rows must be added to CON_CARD_WRITES / CON_CARD_TOOLS (or call conBump itself). */
+const CON_Q_CACHE_S=300,conShMem=new WeakMap();
+/* #6442 the database rows brake: the PC's meter (d1_meter_tick.py) POSTs /api/console/brake at 70 percent of the day's rows; kept in con_gen row 2 as the ms it ends (never past the next 00:00 UTC, it ends by itself).
+   While on, the question card, the console state, the topics, the journal, the diary and the factory read answer from a cache of up to CON_BRAKE_CACHE_S. It lives here, so an old open chat window is slowed too. The owner's answers and every write are never touched.
+   Each instance looks at the row once a minute; a failed read is "off". */
+const CON_BRAKE_CACHE_S=900,conBrakeMem=new WeakMap();
+async function conBrakeUntil(env,now){let m=conBrakeMem.get(env.DB);
+ if(!m||now-m.at>=60e3||now<m.at){let until=0;try{until=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=2').first())||{}).n||0;}catch(e){}conBrakeMem.set(env.DB,m={at:now,until});}
+ return now<m.until?m.until:0;}
+/* the cache seconds to use: the usual `base`, or longer while the brake is on (never past its end) */
+async function conTtl(env,now,base){const until=await conBrakeUntil(env,now);return until?Math.max(base,Math.min(CON_BRAKE_CACHE_S,Math.ceil((until-now)/1e3))):base;}
+/* a read that is not cached at all unless the brake is on */
+async function conSlow(env,origin,name,compute){const now=Date.now();return (await conBrakeUntil(env,now))?conShared(env,origin,name,compute):compute(now);}
+async function conShared(env,origin,name,compute){
+ const now=Date.now(),ttl=await conTtl(env,now,env.QUESTIONS_CACHE_S==null?CON_Q_CACHE_S:Math.max(0,Number(env.QUESTIONS_CACHE_S)||0));if(!ttl)return compute(now);
+ const gen=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=1').first())||{}).n||0;/* read BEFORE the rows: a write during the read reloads next time */
+ let mem=conShMem.get(env.DB);if(!mem)conShMem.set(env.DB,mem=new Map());
+ const fresh=e=>!!e&&e.gen===gen&&now-e.at<ttl*1e3,keep=e=>{if(mem.size>40)mem.clear();mem.set(name,e);return e.v;};
+ let e=mem.get(name);if(fresh(e))return e.v;
+ const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null,ck=origin+'/__console-cache/'+name+'?gen='+gen;
+ if(cApi)try{const c=await cApi.match(new Request(ck));if(c){e=await c.json();if(fresh(e))return keep(e);}}catch(x){}/* a failing cache never breaks the read */
+ e={gen,at:now,v:await compute(now)};
+ if(cApi)try{await cApi.put(new Request(ck),new Response(JSON.stringify(e),{headers:{'content-type':'application/json','cache-control':'public, s-maxage='+ttl}}));}catch(x){}
+ return keep(e);}
+/* #6401 the merge cards (merge = true) and reasons of the shown cards, shared and cached by exactly which cards are shown */
+async function conLooks(env,origin,cards,merge){
+ if(!cards.length)return {mc:{},wm:{}};
+ return conShared(env,origin,(merge?'cards-':'why-')+await sha(JSON.stringify(cards.map(r=>r.repo+'|'+r.key).sort())),async()=>({mc:merge?await conMergeCards(env,cards):{},wm:await conWhyMap(env,cards)}));}
+const CON_CARD_WRITES=/^\/api\/console\/(question|question-close|question-reopen|todo|todo-done|todo-tap|later|pending|answer|merge-receipt)$/,CON_CARD_TOOLS=/^(answer_question|tap_todo|decide_answer)$/;
+async function conBump(env){try{await env.DB.prepare('INSERT INTO con_gen(id,n) VALUES(1,1) ON CONFLICT(id) DO UPDATE SET n=n+1').run();}catch(e){}/* the write itself stands; the cache time still ends */}
 async function consoleApi(req,env,u){
+ if(!env.DB||req.method!=='POST'||!CON_CARD_WRITES.test(u.pathname))return conRoute(req,env,u);
+ let r;try{r=await conRoute(req,env,u);}catch(e){await conBump(env);/* it may have written a part */throw e;}
+ if(r.status<400)await conBump(env);
+ return r;}
+async function conRoute(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
  if(u.pathname.startsWith('/api/console/auth/'))return conLogin(req,env,u);/* #3732 sign in with Google */
@@ -135,7 +175,7 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conStr(o.text_he,2000)||(o.project!=null&&!conStr(o.project,60))||(o.issue!=null&&!Number.isInteger(o.issue)))return J({error:'bad request'},400);
   const now=Date.now();
-  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
+  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();if(o.ring===true)await conPushAll(env,u.origin);/* #6312 a step that needs him now rings; a plain notice never does */return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
   const g=conGates(o.gates);if(!conKey(o.key)||g===null||(o.options!=null&&(!Array.isArray(o.options)||o.options.length>10))||(o.recommended!=null&&!conStr(o.recommended,200)))return J({error:'bad request'},400);
   /* the same (repo,key) is one row: a second push updates the text of a question still open; an answered one is never touched */
   await conSaveWhy(env,o.repo,o.key,o.why);/* #3399 why / why-you / keep / what it blocks: a side table, like the merge card link */
@@ -145,11 +185,18 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ if(p==='/api/console/brake'){/* #6442 the rows brake is switched on by the PC's meter, with the push key */
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const now=Date.now();if(!Number.isInteger(o.until)||o.until<=now)return J({error:'bad request'},400);
+  const until=Math.min(o.until,(Math.floor(now/864e5)+1)*864e5);
+  await env.DB.prepare('INSERT INTO con_gen(id,n) VALUES(2,?) ON CONFLICT(id) DO UPDATE SET n=excluded.n').bind(until).run();conBrakeMem.delete(env.DB);
+  return J({ok:true,until});}
  if(p==='/api/console/key-store')return post?conStoreKey(req,env,o):J({error:'method'},405);/* #5728 write only */
  /* #866 the silent-PC tick (see conPcSilence): its own watch key, GET or POST, no body */
  if(p==='/api/console/pc-watch'){
   if(!(get||post))return J({error:'method'},405);
-  if(!(await conAuth(req,await conSiteKey(req,env,'CONSOLE_WATCH_KEY'))))return J({error:'forbidden'},403);
+  if(!(await conAuth(req,await conSiteKey(req,env,'CONSOLE_WATCH_KEY')))&&!(await conAuth(req,env.CONSOLE_CLOCK_KEY)))return J({error:'forbidden'},403);
   return conPcWatch(env,u);}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (#3424: login session, never the read key) */
  if(p==='/api/console/vapid-key'){
@@ -181,7 +228,7 @@ async function consoleApi(req,env,u){
   /* #4886 with since the planner picked the asked_at index (no sort) and walked EVERY question on each mirror poll: the answered_at index reads only the newer answers */
   const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+(st==='answered'&&sc!=null?' INDEXED BY idx_questions_answered':'')+W+' ORDER BY asked_at DESC LIMIT 200');
   const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
-  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env),wt=lite?{}:await conWaitMap(env);/* #5017 a card that waits on other work is marked for the page (the mirror's lite read is unchanged) */
+  const {mc,wm}=lite?{mc:{},wm:{}}:await conLooks(env,u.origin,rows,true),lm=await conLaterMap(env),wt=lite?{}:await conWaitMap(env);/* #5017 a card that waits on other work is marked for the page (the mirror's lite read is unchanged) */
   return J({questions:rows.map(r=>({...r,...(wt[r.repo+'|'+r.key]?{waiting:wt[r.repo+'|'+r.key]}:{}),...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
@@ -190,6 +237,13 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const r=await env.DB.prepare("UPDATE questions SET answer='',answered_at=?,via='closed-local' WHERE repo=? AND key=? AND answered_at IS NULL").bind(Date.now(),o.repo,o.key).run();
+  return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
+ /* #5929 the owner typed a question back, not an answer: the push key opens exactly that row again (the same answered_at: a newer answer is never wiped; a row closed locally stays closed). No phone push. */
+ if(p==='/api/console/question-reopen'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key)||!Number.isInteger(o.answered_at))return J({error:'bad request'},400);
+  const r=await env.DB.prepare("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE repo=? AND key=? AND answered_at=? AND COALESCE(via,'')<>'closed-local'").bind(o.repo,o.key,o.answered_at).run();
   return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
  /* #895 owner to-do list: push key writes (upsert; a done row is never reopened), read key lists, same key closes */
  if(p==='/api/console/todo'||p==='/api/console/todo-done'){
@@ -222,6 +276,7 @@ async function consoleApi(req,env,u){
    .concat([...want].filter(([k,v])=>{const r=had.get(k);return !r||r.on_what!==v[2]||r.until_when!==v[3];}).map(([,v])=>env.DB.prepare('INSERT INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?) ON CONFLICT(repo,key) DO UPDATE SET on_what=excluded.on_what,until_when=excluded.until_when').bind(...v)));
   if(!sts.length)return J({ok:true,count:ws.length});
   if(typeof env.DB.batch==='function')await env.DB.batch(sts);else for(const s of sts)await s.run();
+  await conBump(env);/* #6393 only when a row changed: the whole list is pushed often */
   return J({ok:true,count:ws.length});}
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
@@ -230,31 +285,14 @@ async function consoleApi(req,env,u){
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const cols='key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
   const q=env.DB.prepare(st==='all'?conTodoSince(cols,400):'SELECT '+cols+' FROM todos'+(st==='open'?" WHERE status='open'":'')+' ORDER BY created_at DESC LIMIT 400');
-  const trows=((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[];const wm=await conWhyMap(env,trows),lm=await conLaterMap(env),wt=await conWaitMap(env);
+  const trows=((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[];const {wm}=await conLooks(env,u.origin,trows,false),lm=await conLaterMap(env),wt=await conWaitMap(env);
   return J({todos:conTodoRows(trows).map(t=>({...t,...(wt[t.repo+'|'+t.key]?{waiting:wt[t.repo+'|'+t.key]}:{}),...(wm[t.repo+'|'+t.key]?{why:wm[t.repo+'|'+t.key]}:{}),...(lm[t.repo+'|'+t.key]?{later_until:lm[t.repo+'|'+t.key]}:{})}))});}
-/* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
-   INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
-   Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
- if(p==='/api/console/import'){
-  if(!post)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
-  const L=k=>Array.isArray(o[k])?o[k]:[],qs=L('questions'),ns=L('notices'),ts=L('todos'),I=Number.isInteger,N=x=>x==null||I(x),S=(x,n)=>x==null||conStr(x,n);
-  if(qs.length>500||ns.length>500||ts.length>1000)return J({error:'too many'},400);
-  for(const q of qs){const g=conGates(q.gates);if(!q||!conRepo(q.repo)||!conKey(q.key)||g===null||!conStr(q.text_he,2000)||!S(q.project,60)||!N(q.issue)||!I(q.asked_at)||!N(q.answered_at)||!S(q.answer,2000)&&q.answer!==''||!S(q.via,30)||!S(q.recommended,200)||(q.options!=null&&(!Array.isArray(q.options)||q.options.length>10)))return J({error:'bad request'},400);}
-  for(const n of ns)if(!n||!conRepo(n.repo)||!conStr(n.text_he,2000)||!S(n.project,60)||!N(n.issue)||!I(n.at))return J({error:'bad request'},400);
-  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!conCheck(t.check))||(t.done_by!=null&&!/^(check|owner|agent|retired|credit_review)$/.test(t.done_by)))return J({error:'bad request'},400);}
-  const add=async(sql,a)=>{const r=await env.DB.prepare(sql).bind(...a).run();return r&&r.meta&&r.meta.changes?1:0;};
-  const c={questions:0,notices:0,todos:0};
-  for(const q of qs){const n=await add('INSERT OR IGNORE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[q.repo,q.key,q.project||null,q.issue==null?null:q.issue,JSON.stringify(conGates(q.gates)),q.text_he,JSON.stringify(q.options||[]),q.recommended||null,q.asked_at,q.answered_at==null?null:q.answer==null?'':q.answer,q.answered_at==null?null:q.answered_at,q.answered_at==null?null:q.via||null]);c.questions+=n;if(n)await conSaveWhy(env,q.repo,q.key,q.why);}
-  for(const n of ns)c.notices+=await add('INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notices WHERE repo=? AND at=? AND text_he=?)',[n.repo,n.project||null,n.at,n.text_he,n.issue==null?null:n.issue,n.repo,n.at,n.text_he]);
-  for(const t of ts){const n=await add('INSERT OR IGNORE INTO todos(key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[t.key,t.project,t.repo,t.issue==null?null:t.issue,t.kind,t.title_he,JSON.stringify(t.steps_he||[]),t.check||'',t.status,t.created_at,t.done_at==null?null:t.done_at,t.done_by||null,t.tap_at==null?null:t.tap_at,t.missing==null?null:String(t.missing).slice(0,200)]);c.todos+=n;if(n)await conSaveWhy(env,t.repo,t.key,t.why);}
-  return J({ok:true,...c});}
-/* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
- /* #4443 later / back: the answer key (the owner's own tap). One row per item, any kind (question, merge card, to-do step); nothing is answered, done or dropped. */
+/* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). The owner's session; it is not an answer and writes no question. */
+ /* #4443 later / back: the owner's own tap (his session). One row per item, any kind (question, merge card, to-do step); nothing is answered, done or dropped. */
  if(p==='/api/console/later'){
   if(get){if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);await conaInit(env);return J({later:((await env.DB.prepare('SELECT repo,key,until FROM con_later WHERE until>? LIMIT 400').bind(Date.now()).all()).results)||[]});}
   if(!post)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key)||(o.until!=null&&!(Number.isInteger(o.until)&&o.until>Date.now()&&o.until<=LATER_OPEN)))return J({error:'bad request'},400);
   await conaInit(env);
   if(o.back)await env.DB.prepare('DELETE FROM con_later WHERE repo=? AND key=?').bind(o.repo,o.key).run();
@@ -262,7 +300,7 @@ async function consoleApi(req,env,u){
   return J({ok:true});}
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
-    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
   if(!t)return J({error:'already closed'},409);
@@ -283,11 +321,10 @@ async function consoleApi(req,env,u){
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
-    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
-  if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
-  if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);/* #5709 the owner's own session only, no key; so `via` is written here, never read from the body */
+  if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000))return J({error:'bad request'},400);
   const now=Date.now();
-  const r=await env.DB.prepare('UPDATE questions SET answer=?,answered_at=?,via=? WHERE repo=? AND key=? AND answered_at IS NULL').bind(o.answer,now,o.via,o.repo,o.key).run();
+  const r=await env.DB.prepare("UPDATE questions SET answer=?,answered_at=?,via='console' WHERE repo=? AND key=? AND answered_at IS NULL").bind(o.answer,now,o.repo,o.key).run();
   if(r&&r.meta&&r.meta.changes===1)return J({ok:true,answered_at:now});
   const x=await env.DB.prepare('SELECT via,answered_at FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first();
   if(!x)return J({error:'no such question'},404);
@@ -310,8 +347,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/msgs'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  /* to deliver, and delivered tasks that still wait for their issue number (a week) */
-  return J({msgs:((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[]});}
+  return J({msgs:await conQueuedMsgs(env)});}
  if(p==='/api/console/msg-sent'||p==='/api/console/msg-issue'||p==='/api/console/msg-reply'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -351,15 +387,15 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/topics'){
   if(!(post||get))return J({error:'method'},405);
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-  if(get){const r=await env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first();return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
+  if(get){const r=await conSlow(env,u.origin,'topics',()=>env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first());return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
   return J({ok:true,topics:v.topics.length});}
- /* #880 'שליטה': the owner's taps are queued here (ANSWER key only), the watchdog PULLS them (read key) and acknowledges (push key); nothing connects into the PC.
+ /* #880 'שליטה': the owner's taps are queued here (his own session only), the watchdog PULLS them (read key) and acknowledges (push key); nothing connects into the PC.
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
-    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer */
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
   const now=Date.now();
@@ -369,11 +405,16 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const q=u.searchParams.get('queued')==='1',msgs=q&&u.searchParams.get('msgs')==='1';
+  /* The joined response includes the message queue, which requires the read key. */
+  const allowed=msgs?await conAuth(req,env.CONSOLE_READ_KEY):await conAuthS(req,env,env.CONSOLE_READ_KEY);
+  if(!allowed)return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
-  const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
-  const out=rows.map(r=>({...r,confirm:r.confirm===1}));return J({cmds:q?out:out.reverse()});}
+  const out={cmds:rows.map(r=>({...r,confirm:r.confirm===1}))};
+  if(!q)out.cmds.reverse();
+  if(msgs)out.msgs=await conQueuedMsgs(env);
+  return J(out);}
  if(p==='/api/console/cmd-done'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -384,13 +425,13 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/now'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  const r=(await conStates(env,'now'))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
+  const r=(await conSlow(env,u.origin,'now',()=>conStates(env,'now')))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
  /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
     Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
  if(p==='/api/console/state'){
   if(!(post||get))return J({error:'method'},405);
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-  if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
+  if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conSlow(env,u.origin,'state-'+encodeURIComponent(pj||''),()=>conStates(env,pj))});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   const smax=o.project==='journal'?CON_JOURNAL_IN_MAX:CON_STATE_MAX,sz=x=>new TextEncoder().encode(JSON.stringify(x==null?null:x)).length;if(sz(o.state)>smax)return J({error:'too big (max '+smax+' bytes)'},413);
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
@@ -398,7 +439,7 @@ async function consoleApi(req,env,u){
   await env.DB.prepare('INSERT INTO console_state(project,repo,json,at) VALUES(?,?,?,?) ON CONFLICT(project) DO UPDATE SET repo=excluded.repo,json=excluded.json,at=excluded.at')/* #5818 one row written, a REPLACE is a delete and an insert */.bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
-    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days (at most CON_EVT_PURGE). READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
+    append only, the table refuses UPDATE; #5998 at most CON_EVT_DAY rows a UTC day for all pushers, the answer counts the refused as `capped`), `purge:true` once a day drops rows older than 14 days (at most CON_EVT_PURGE a UTC day).READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
     one answer cached 60 s per query AFTER the key check. The numbers are in tools/runner/d1_budget.json (`events`, a test compares them with the constants here). No play data: an event with a secret shape, a private-looking
     field (answer, text, question, kid, play ...), free text or a bad shape is SKIPPED, a question event keeps no detail. */
  if(p==='/api/console/events'){
@@ -406,17 +447,14 @@ async function consoleApi(req,env,u){
   if(post){
    if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
    if(!Array.isArray(o.events)||o.events.length>CON_EVT_BATCH||(o.purge!=null&&typeof o.purge!=='boolean'))return J({error:'bad request'},400);
-   let added=0,dup=0,skipped=0;const rows=[];
+   let skipped=0;const rows=[];
    for(const x of o.events){const r=conEvClean(x);if(r)rows.push(r);else skipped++;}
-   const ins=r=>env.DB.prepare('INSERT OR IGNORE INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(...r);
-   const rs=rows.length?(typeof env.DB.batch==='function'?await env.DB.batch(rows.map(ins)):await Promise.all(rows.map(r=>ins(r).run()))):[];
-   for(const r of rs){if(r&&r.meta&&r.meta.changes>0)added++;else dup++;}
-   const out={ok:true,added,dup,skipped};
-   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart. #5818 at most CON_EVT_PURGE rows, the oldest first: each drop is 7 row writes of the free 100,000 a day */const r=await env.DB.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts<? ORDER BY ts LIMIT ?)').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600,CON_EVT_PURGE).run();out.purged=r&&r.meta?r.meta.changes:0;}
+   const out={ok:true,...(await conEvStore(env,rows)),skipped};
+   if(o.purge===true)out.purged=await conEvPurge(env);
    return J(out);}
   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const qy=conEvQuery(u);if(qy.err)return J({error:'bad request: '+qy.err},400);
-  const ttl=env.EVENTS_CACHE_S==null?CON_EVT_CACHE_S:Math.max(0,Number(env.EVENTS_CACHE_S)||0),ck=u.origin+'/__events-cache?'+qy.key,now=Date.now();
+  const now=Date.now(),ttl=await conTtl(env,now,env.EVENTS_CACHE_S==null?CON_EVT_CACHE_S:Math.max(0,Number(env.EVENTS_CACHE_S)||0)),ck=u.origin+'/__events-cache?'+qy.key;
   const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
   if(ttl>0){
    if(cApi){const c=await cApi.match(new Request(ck));if(c)return new Response(await c.text(),{status:200,headers:{...JH,'x-events-cache':'hit'}});}
@@ -433,11 +471,12 @@ async function consoleApi(req,env,u){
   if(!(get||post))return J({error:'method'},405);
   if(get){
    if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-   const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
+   return J(await conSlow(env,u.origin,'journal',async now=>{
+   const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first();
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
-   return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
+   return {api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,workers:v?v.workers:null,lanes:v?v.lanes:null,
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added};}));}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -458,7 +497,7 @@ async function consoleApi(req,env,u){
   const hours=hrs==null?48:+hrs,now=Date.now();
   /* the read is cheap to repeat (D1 is shared with the kid's saves): ONE answer (all 48 h of events, no filter) is cached 60 s, AFTER the key check (a refused key never reaches the cache), and every filter is applied to that copy,
      so a poller that changes the query string still costs at most one D1 read a minute. Cache API when there is one, else this isolate's memory. FACTORY_CACHE_S (a plain variable, 0 = off) exists for the tests. */
-  const ttl=env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0),ck=u.origin+'/__factory-cache';
+  const ttl=await conTtl(env,now,env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0)),ck=u.origin+'/__factory-cache';
   const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
   const view=(b,hit)=>{const t=Date.now()/1000;b.events={...b.events,hours,from:Math.floor(t-hours*3600),filters:{source:src,severity:sev,issue:iss==null?null:+iss},
    items:b.events.items.filter(e=>e.t>=t-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss))};
@@ -482,7 +521,7 @@ async function consoleApi(req,env,u){
   const wr=((await env.DB.prepare([wb("severity='warn'"),wb("severity='error'"),wb("severity='critical'"),wb("kind='prob' AND severity NOT IN ('warn','error','critical')")].join(' UNION ALL ')+' ORDER BY ts DESC,id DESC LIMIT 121').bind(wsince,wsince,wsince,wsince).all()).results)||[],wrCut=wr.length>120;if(wrCut)wr.pop();/* warn+ rows and every incident_* row (kind prob, an incident_resolved row is info) of the whole 48 h next to the newest rows */
   const seenE=new Set(er.map(r=>r.id)),rfT=erCut?er[er.length-1].ts:null,pfT=erCut&&wrCut?wr[wr.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
   const evs=erAll.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
-  const qs=((await env.DB.prepare(['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+' LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const qs=((await env.DB.prepare('SELECT * FROM ('+['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+') ORDER BY answered_at IS NOT NULL,asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
    return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
@@ -515,12 +554,13 @@ async function conPushNew(env,repo,key,origin){
   if(!q||q.answered_at!=null)return;
   await conPushAll(env,origin);
  }catch(e){}}
+/* urgency high: a sleeping phone gets it now, not at its next wake-up; ttl one day: a phone that was off still gets it */
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
-   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
+   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'86400',urgency:'high','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}
@@ -542,7 +582,7 @@ async function conPcWatch(env,u){
  const age=lastAt==null?null:Math.max(0,Math.floor((now-lastAt)/6e4));
  if(act==='no')return J({action:'no',age_min:age});
  const repo=(last&&last.repo)||'unknown/unknown';
- const text=act==='send'?'המחשב לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שאף אחד לא מחובר אליו':'המחשב חזר ושולח';
+ const text=act==='send'?'המחשב של המפעל (השרת) לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שהמפעל עליו נעצר':'המחשב של המפעל חזר ושולח';
  const r=await env.DB.prepare("INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,NULL WHERE (SELECT COALESCE(MAX(id),0) FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back'))=?").bind(repo,act==='send'?'pcwatch-silent':'pcwatch-back',now,text,row?row.id:0).run();
  if(!r||!r.meta||!r.meta.changes)return J({action:'no',age_min:age,raced:true});
  await conPushAll(env,u.origin);
@@ -568,18 +608,17 @@ function conTopicsClean(o){
 
 /* #885 owner console in the Claude chat: a SECOND route `/mcp` (+ OAuth 2.1 under /oauth and /.well-known/oauth-*), separate from /api/mcp (#674).
    Own small OAuth flow (workers-oauth-provider needs a Workers KV/DO setup that does not fit the single generated Pages _worker.js).
-   Login = a 6-digit code mailed (Resend API) to the secret CONSOLE_OWNER_EMAIL; the key is CONSOLE_MAIL_KEY; CONSOLE_SIGN_KEY peppers every stored hash,
-   so a new CONSOLE_SIGN_KEY revokes every token, code and card code at once. Only hashes are stored in D1; the address, codes and keys never leave the worker. */
-const CONA_SQL="CREATE TABLE IF NOT EXISTS con_clients(id TEXT PRIMARY KEY,redirects TEXT,at INTEGER);CREATE TABLE IF NOT EXISTS con_txn(id TEXT PRIMARY KEY,client TEXT,redirect TEXT,challenge TEXT,state TEXT,at INTEGER,code_hash TEXT,code_exp INTEGER,tries INTEGER DEFAULT 0,used INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS con_tokens(hash TEXT PRIMARY KEY,kind TEXT,client TEXT,exp INTEGER,txn TEXT);CREATE TABLE IF NOT EXISTS con_otc(hash TEXT PRIMARY KEY,exp INTEGER);CREATE TABLE IF NOT EXISTS con_mail(at INTEGER);";
+   Login = the owner's Google session (#3786); there is no mailed code any more (#5709). CONSOLE_SIGN_KEY peppers every stored hash,
+   so a new CONSOLE_SIGN_KEY revokes every token and card code at once. Only hashes are stored in D1; the keys never leave the worker. */
+const CONA_SQL="CREATE TABLE IF NOT EXISTS con_clients(id TEXT PRIMARY KEY,redirects TEXT,at INTEGER);CREATE TABLE IF NOT EXISTS con_txn(id TEXT PRIMARY KEY,client TEXT,redirect TEXT,challenge TEXT,state TEXT,at INTEGER,code_hash TEXT,code_exp INTEGER,tries INTEGER DEFAULT 0,used INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS con_tokens(hash TEXT PRIMARY KEY,kind TEXT,client TEXT,exp INTEGER,txn TEXT);CREATE TABLE IF NOT EXISTS con_otc(hash TEXT PRIMARY KEY,exp INTEGER);CREATE INDEX IF NOT EXISTS idx_con_otc_exp ON con_otc(exp);";
 let conaReady=false;
-const CON_CODE_MS=6e5,CON_TRIES=5,CON_MAILS_H=5,CON_TOKEN_MS=30*864e5,CON_OTC_MS=12*36e5;
+const CON_CLIENTS=50,CON_TOKEN_MS=30*864e5,CON_OTC_MS=12*36e5;
 function conRand(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,'0')).join('');}
-function conDigits(){const a=new Uint32Array(1);for(;;){crypto.getRandomValues(a);if(a[0]<4294000000)return String(a[0]%1000000).padStart(6,'0');}}
 const conH=(env,k,v)=>sha((env.CONSOLE_SIGN_KEY||'')+'|'+k+'|'+v);
 const conOrigin=u=>u.origin;
-async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state,m.detail,l.link FROM merge_cards m LEFT JOIN merge_card_links l ON l.repo=m.repo AND l.key=m.key ORDER BY m.at DESC LIMIT 400').all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||'',link:x.link||null};return m;}
+async function conMergeCards(env,cards){/* #6386 only the shown keys, like conWhyMap: one indexed read per repo and 40 keys (the newest-400 read cost ~800 D1 rows on every poll) */const m={},by={};for(const c of cards||[])if(c&&c.repo&&c.key!=null)(by[c.repo]=by[c.repo]||new Set()).add(c.key);for(const repo of Object.keys(by)){const all=[...by[repo]];for(let i=0;i<all.length;i+=40){const ks=all.slice(i,i+40);for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state,m.detail,l.link FROM merge_cards m LEFT JOIN merge_card_links l ON l.repo=m.repo AND l.key=m.key WHERE m.repo=? AND m.key IN ('+ks.map(()=>'?').join(',')+')').bind(repo,...ks).all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||'',link:x.link||null};}}return m;}
 /* #3399 why / why-you / keep / what it blocks of a card or to-do: ONE side table row per (repo,key); the page shows 'אין סיבה רשומה' when a card has none */
-const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
+const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|settings|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();if(r.card)await env.DB.prepare('INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)').bind(repo,key,JSON.stringify(r.card)).run();}
 async function conWhyMap(env,cards){/* #4671 only the shown cards: one indexed read per repo and 40 keys (the old newest-800 read of each table cost ~1600 D1 rows on every poll) */const m={},by={};for(const c of cards||[])if(c&&c.repo&&c.key!=null)(by[c.repo]=by[c.repo]||new Set()).add(c.key);const get=async(tbl,cols,repo,ks)=>((await env.DB.prepare('SELECT '+cols+' FROM '+tbl+' WHERE repo=? AND key IN ('+ks.map(()=>'?').join(',')+')').bind(repo,...ks).all()).results)||[];for(const repo of Object.keys(by)){const all=[...by[repo]];for(let i=0;i<all.length;i+=40){const ks=all.slice(i,i+40);for(const x of await get('question_why','repo,key,why,keep,why_you,blocks',repo,ks)){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}for(const x of await get('question_card','repo,key,card',repo,ks)){try{const c=JSON.parse(x.card);if(c){const k=x.repo+'|'+x.key;m[k]=m[k]||{};m[k].card=c;}}catch(e){}}}}return m;}
 /* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.
@@ -637,12 +676,16 @@ function conTodoRows(rows){return rows.map(r=>({...r,steps_he:JSON.parse(r.steps
 const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why});
 function conRows(rows){return rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]')}));}
 async function conaInit(env){if(!conaReady){if(env.DB.exec)await env.DB.exec(CONA_SQL+CON_SQL);conaReady=true;}}
-async function conQuestions(env){await conaInit(env);
- const now=Date.now(),since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
+async function conQuestions(env,origin){await conaInit(env);
+ const c=await conShared(env,origin,'questions',now=>conQuestionRows(env,now));
+ const v=conSortCollapse(c.raw,Date.now());v.raw=c.raw;v.pending=c.pending;return v;}
+async function conQuestionRows(env,now){
+ const since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
  const rows=((await env.DB.prepare(['FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 400','FROM questions INDEXED BY idx_questions_answered WHERE answered_at>?'].map(w=>'SELECT * FROM (SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via '+w+')').join(' UNION ALL ')+' ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
  const trs=((await env.DB.prepare(conTodoSince('key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing',400)).bind(since).all()).results)||[];
- const mcs=await conMergeCards(env),wm=await conWhyMap(env,rows.concat(trs)),lm=await conLaterMap(env),wt=await conWaitMap(env);const raw=conRows(rows.filter(r=>!wt[r.repo+'|'+r.key])).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).filter(t=>!wt[t.repo+'|'+t.key]).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})}))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
- v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
+ const mcs=await conMergeCards(env,rows.concat(trs)),wm=await conWhyMap(env,rows.concat(trs)),lm=await conLaterMap(env),wt=await conWaitMap(env);const raw=conRows(rows.filter(r=>!wt[r.repo+'|'+r.key])).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).filter(t=>!wt[t.repo+'|'+t.key]).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})})))
+  .filter(q=>q.answered_at==null||now-q.answered_at<=864e5);
+ const pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return {raw,pending};}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}
 /* ---- the card (a ui:// MCP App resource): the only place the one-time code lives ---- */
@@ -701,7 +744,7 @@ async function send(q,a,el){if(busy||!a)return;busy=true;el.classList.add('wait'
  if(!res||res.isError){el.classList.remove('wait');const m=res&&res.structuredContent&&res.structuredContent.error;let n=el.querySelector('.err');if(!n){n=document.createElement('p');n.className='err';el.appendChild(n);}n.textContent=m||'לא נשמר, נסה שוב';return;}
  await load();}
 (async()=>{await rpc('ui/initialize',{appInfo:{name:'console',version:'1'},appCapabilities:{},protocolVersion:'2025-11-21'});parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');
- load();setInterval(()=>{if(!document.hidden)load();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});})();`;
+ load();setInterval(()=>{if(!document.hidden)load();},300000);/* #6386 */document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});})();`;
 const CON_CARD_CSS=`:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ac:#2d7ff9;--ok:#2a9d4a;--bad:#c62828;--ln:#e3ddd0}@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,Arial,sans-serif;padding:12px;max-width:640px;margin-inline:auto;overflow-x:hidden}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:16px;color:var(--mut);margin:16px 0 6px}.q{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.q.wait{opacity:.5}
@@ -806,7 +849,7 @@ async function conTopics(env){await conaInit(env);
  return {text:v.topics.length+' נושאים',sc:v};}
 const CON_TOPICS_JS=`
 const view=${conTopicsView.toString()};
-const STW={need:'מחכה לך',run:'בעבודה',wait:'ממתין לתור',done:'הסתיים'};
+const STW={need:'מחכה לך',run:'רצה',wait:'מוכנה',done:'הסתיים'};
 let D=null,more=false,from=null,to=null,seen=0,fresh=0;
 try{seen=+localStorage.getItem('conTopicsVisit')||0;}catch(e){}
 const DAY=864e5,sod=s=>new Date(s+'T00:00:00').getTime(),eod=s=>new Date(s+'T23:59:59').getTime();
@@ -860,6 +903,29 @@ function conJournalAddClean(o){
  return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
 /* #3736 the diary: limits (tools/runner/d1_budget.json `events` says the same numbers; a test compares), the plain-sentence builder (the wording of the page's #3408 table, as text) and the checks */
 const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60,CON_EVT_PURGE=2500;
+/* #5998 the daily cap, held HERE for all pushers together, per UTC day of insert: CON_EVT_DAY_INFO rows of any severity, up to CON_EVT_DAY with warn / error / critical (journal_view.py keeps the same two as its first filter).
+   The day's count is newest rowid - `base` (con_events_day): no counter write per event, the check is inside each INSERT, and a batch is one transaction, so two pushes cannot both take the last place. An ignored (stored) id uses no rowid.
+   The count holds because the purge never drops the newest row, so a rowid is never used twice. */
+const CON_EVT_DAY=2300,CON_EVT_DAY_INFO=2000;
+const conEvTx=async(env,l)=>{if(typeof env.DB.batch==='function')return env.DB.batch(l);const out=[];for(const s of l)out.push(await s.run());return out;};
+const conEvNewDay=env=>env.DB.prepare('INSERT INTO con_events_day(id,day,base,purged,last) SELECT 1,?,COALESCE((SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1),0),0,0 WHERE true ON CONFLICT(id) DO UPDATE SET day=excluded.day,base=excluded.base,purged=0,last=0 WHERE excluded.day>con_events_day.day').bind(Math.floor(Date.now()/864e5));
+/* rows (conEvClean) -> {added, dup (the id is stored), capped (refused: the day is full)} */
+async function conEvStore(env,rows){
+ if(!rows.length)return {added:0,dup:0,capped:0};
+ const ins=r=>env.DB.prepare('INSERT OR IGNORE INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1),0)-(SELECT base FROM con_events_day WHERE id=1)<?').bind(...r,['warn','error','critical'].includes(r[6])?CON_EVT_DAY:CON_EVT_DAY_INFO);
+ const rs=(await conEvTx(env,[conEvNewDay(env),...rows.map(ins)])).slice(1);
+ const not=rows.filter((r,i)=>!(rs[i]&&rs[i].meta&&rs[i].meta.changes>0)).map(r=>r[0]);let dup=0;
+ if(not.length){const have=new Set((((await env.DB.prepare('SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(not)).all()).results)||[]).map(x=>x.id));dup=not.filter(id=>have.has(id)).length;}
+ return {added:rows.length-not.length,dup,capped:not.length-dup};}
+/* the daily purge -> rows dropped. A 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart. #5818 the oldest first (each drop is 7 row writes of the free 100,000 a day);
+   #5998 at most CON_EVT_PURGE rows a UTC day, however many pushers ask. */
+async function conEvPurge(env){
+ const old=Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600,pick=' FROM events WHERE ts<? AND rowid<(SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1)';
+ const k='(SELECT COUNT(*) FROM (SELECT 1'+pick+' LIMIT (SELECT MAX(0,'+CON_EVT_PURGE+'-purged) FROM con_events_day WHERE id=1)))';
+ const r=await conEvTx(env,[conEvNewDay(env),
+  env.DB.prepare('UPDATE con_events_day SET last='+k+',purged=purged+'+k+' WHERE id=1 AND (last>0 OR '+k+'>0)').bind(old,old,old),
+  env.DB.prepare('DELETE FROM events WHERE id IN (SELECT id'+pick+' ORDER BY ts LIMIT (SELECT last FROM con_events_day WHERE id=1))').bind(old)]);
+ return r[2]&&r[2].meta?r[2].meta.changes:0;}
 const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
 const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
 const CON_PVN={claude:'Claude',codex:'Codex',agy:'Agy',opencode:'OpenCode'},CON_PVW={limit:'הגיע לגבול',error:'שגיאה',outage:'תקלה אצל הספק',login:'כניסה נכשלה',timeout:'לא ענה בזמן',busy:'עסוק'},conPvw=w=>CON_PVW[w]?' ('+CON_PVW[w]+')':'';      /* #5061 a fallback or a dead end of the provider router, one line in the hour it happened */
@@ -887,9 +953,9 @@ const CON_EVT={
  pr_merged:['merge','i-merge',T=>'מוזג וחי באתר'+(T?': '+T:'')],
  owner_question:['q','i-bell',()=>'שאלה חדשה מחכה לך'],
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
- restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
+ restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'המשגיח':'';
   return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
- watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'השומר לא פעל במשך '+m[1]+' דקות וחזר לפעול':'השומר הפסיק לפעול וחזר לפעול';}],
+ watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המשגיח לא פעל במשך '+m[1]+' דקות וחזר לפעול':'המשגיח הפסיק לפעול וחזר לפעול';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
@@ -946,6 +1012,8 @@ function conStateClean(o){
  for(const k of ['P0','P1','P2','P3','none']){const v=p[k]==null?0:p[k];if(!nn(v))return null;out.open[k]=v;}
  for(const k of ['blocked','human']){const v=o[k]==null?0:o[k];if(!nn(v))return null;out[k]=v;}
  out.prs={};for(const k of ['green','red','wait']){const v=pr[k]==null?0:pr[k];if(!nn(v))return null;out.prs[k]=v;}
+ if(o.states!=null){if(typeof o.states!=='object'||Array.isArray(o.states))return null;out.states={};/* #6596 one count per task state (task_state.py); an older push has none */
+  for(const k of ['working','waits_for_you','stuck','verifying','merging','blocked','can_start','unsorted','parked']){const v=o.states[k];if(v==null)continue;if(!nn(v))return null;out.states[k]=v;}}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}else out.deploy=null;
  if(o.lanes!=null&&!sx(o.lanes,300))return null;out.lanes=o.lanes||null;
  const ts=o.titles==null?[]:o.titles;if(!Array.isArray(ts)||ts.length>8)return null;out.titles=[];
@@ -960,7 +1028,7 @@ function conNowClean(o){
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */
- if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.waits==null||typeof x.waits==='boolean')&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7))&&(x.who==null||(typeof x.who==='object'&&!Array.isArray(x.who)&&['p','m','d','e'].every(k=>typeof x.who[k]==='string'&&/^[\w.-]{1,20}$/.test(x.who[k])))))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.waits==null||typeof x.waits==='boolean')&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7))&&(x.who==null||(typeof x.who==='object'&&!Array.isArray(x.who)&&['p','m','d','e'].every(k=>typeof x.who[k]==='string'&&/^[\w.-]{1,20}$/.test(x.who[k])))))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting|stuck|verifying|merging|unsorted)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
  out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||'',who:x.who?{p:x.who.p,m:x.who.m,d:x.who.d,e:x.who.e}:null,waits:x.waits===true}));/* #3445 lane and PR of each worker, for the read-only factory API; #5061 who = provider, mode, model, effort of its step (null = no record); #5278 waits = the row uses no worker */
  /* #5061 one row per enabled provider (the panel's rows): name, mode (local / online), week % (null = unknown, never 0), the state word. Optional (an older push has none). */
  if(o.providers!=null){if(!Array.isArray(o.providers)||o.providers.length>6)return null;out.providers=[];
@@ -973,13 +1041,13 @@ function conNowClean(o){
    out.tiles.push({key:x.key,value:x.value==null?null:x.value,why:x.why,unknown:x.unknown,at:x.at==null?null:Math.floor(x.at)});}}
  if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
   out.work={total:w.total==null?null:w.total,parts:{}};
-  for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
+  for(const k of P.concat(['stuck','verifying','merging','unsorted'].filter(k=>w.parts[k]!=null))){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
  out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||'',project:x.project||''}));
  /* #3734 the switcher: the project names (at most 8, text) and, per project, the numbers that add up to the numbers of 'all' (a count, or null = unknown); both optional (an older push has neither) */
  if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
  if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
   for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
-   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','stuck','verifying','merging','unsorted','prs','done_today','needs_you','idle']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
  /* #5333 the status table per sub-project: per row the name and six numbers, plus the 'the 7-day count is partial' mark. Optional (an older push has none; null = unknown) */
  if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
   for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}
@@ -1001,8 +1069,8 @@ function conNowClean(o){
   for(const x of o.topics){if(!x||!sx(x.title||'',40)||!sx(x.status||'',100)||!sx(x.tone||'plain',10)||typeof x.stale!=='boolean'||typeof x.needs_owner!=='boolean')return null;out.topics.push({title:x.title||'',status:x.status||'',tone:x.tone||'plain',stale:x.stale,needs_owner:x.needs_owner});}}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
-const conApproveOk=o=>o.cmd==='approve'&&typeof o.arg==='string'&&o.arg.length<=700&&(()=>{try{const a=JSON.parse(o.arg);return a&&typeof a.ref==='string'&&a.ref.length>0&&a.ref.length<=80&&typeof a.quote==='string'&&a.quote.trim().length>0&&a.quote.length<=500&&(a.channel==='app'||a.channel==='console');}catch(e){return false;}})();
-const conCmdOk=o=>conApproveOk(o)||(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
+/* #5709 only the page's own commands with only their own fields; an approval is queued by the chat's answer_card tool, never through this route */
+const conCmdOk=o=>Object.keys(o).every(k=>k==='cmd'||k==='arg'||k==='confirm')&&((o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null));
 /* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
    Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
 /* #2910 the rule that refused a journal push (a name only, never the payload text): the 400 body says it, so the sender's log names the failing field */
@@ -1101,18 +1169,19 @@ function conStatusView(rows,project,now){
   const n=k=>o[k]||0;
   return {project:r.project,repo:r.repo,at:r.at,age_min:age,ago:ago(age),stale:age>30,
    open:{P0:n('P0'),P1:n('P1'),P2:n('P2'),P3:n('P3'),none:n('none')},total:n('P0')+n('P1')+n('P2')+n('P3')+n('none'),
-   blocked:s.blocked||0,human:s.human||0,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
+   blocked:s.blocked||0,human:s.human||0,states:s.states||null,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
    deploy:d?{ok:d.ok,at:d.at,ago:ago(Math.max(0,Math.floor((now-d.at*1e3)/6e4)))}:null,lanes:s.lanes||null,titles:s.titles||[],health:typeof s.word==='string'?{word:s.word,overall:s.overall,counts:s.counts||'',yellow:s.yellow||0,fixes_24h:s.fixes_24h||0,reds:s.reds||[],more_reds:s.more_reds||0}:null};});
  return {projects:names,selected:sel,cards,stale:cards.some(c=>c.stale),empty:!all.length};}
 /* end conStatusView */
 const CON_STATUS_URI='ui://console/status.html';
-async function conStatus(env,project){
- const rows=await conStates(env);
+async function conStatus(env,project,origin){
+ const rows=await conSlow(env,origin,'status',()=>conStates(env));
  const v=conStatusView(rows,project,Date.now());
  const text=v.empty?'עוד אין נתונים':v.cards.length+' פרויקטים'+(v.stale?' · ישן: אולי המחשב כבוי':'');
  return {text,sc:{rows,selected:v.selected,now:Date.now()}};}
 const CON_STATUS_JS=`
 const view=${conStatusView.toString()};
+const STN=[['working','רצה'],['waits_for_you','מחכה לך'],['stuck','תקועה'],['verifying','באימות'],['merging','במיזוג'],['blocked','חסומה'],['can_start','מוכנה'],['unsorted','לא מוינה'],['parked','בצד']];/* #6596 the names of GLOSSARY.md, in its order */
 let D=null,sel=null,fresh=0;
 function hline(c){const h=c.health;
  return '<section class="pc hc '+h.overall+(c.stale?' old':'')+'"><h2><bdi>'+esc(c.project)+'</bdi></h2>'+
@@ -1125,7 +1194,7 @@ function line(c){if(c.health)return hline(c);const o=c.open;
   (c.stale?'<p class="warn">ישן: אולי המחשב כבוי</p>':'')+
   '<p class="ag">עודכן '+esc(c.ago)+'</p>'+
   '<dl><dt>פתוחות</dt><dd>'+c.total+' · <bdi>P0 '+o.P0+'</bdi> · <bdi>P1 '+o.P1+'</bdi> · <bdi>P2 '+o.P2+'</bdi> · <bdi>P3 '+o.P3+'</bdi></dd>'+
-  '<dt>חסומות</dt><dd>'+c.blocked+'</dd><dt>מחכות לך</dt><dd>'+c.human+'</dd>'+
+  (c.states?STN.filter(([k])=>c.states[k]>0).map(([k,w])=>'<dt>'+w+'</dt><dd>'+c.states[k]+'</dd>').join(''):'<dt>מחכות לך</dt><dd>'+c.human+'</dd>')+
   '<dt><bdi>PR</bdi> ממתינים</dt><dd>ירוקים '+c.prs.green+' · אדומים '+c.prs.red+' · בבדיקה '+c.prs.wait+'</dd>'+
   '<dt>פריסה אחרונה</dt><dd>'+(c.deploy?(c.deploy.ok?'הצליחה':'נכשלה')+' · '+esc(c.deploy.ago):'אין נתון')+'</dd>'+
   (c.lanes?'<dt>מסלולים</dt><dd>'+esc(c.lanes)+'</dd>':'')+'</dl>'+
@@ -1153,7 +1222,7 @@ const CON_TOOLS=[
  {name:'answer_card',description:'The owner approves a card or answers it, in his own words (#4713). ref = a PR number, a card key, or "all" (every merge-OK card, recommended yes). quote = his exact words, required. Same path as the inspector chat: exact option only, quote stored, PR head check. Never use it without his explicit words; permission-rule cards need him to name them.',inputSchema:{type:'object',properties:{ref:{type:'string'},quote:{type:'string'}},required:['ref','quote']},_meta:{ui:{visibility:['model']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
- {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), blocked and waiting-for-him counts, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
+ {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), how many open tasks are in each state, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
  {name:'refresh_status',description:'App only: the current status rows for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['app']}}},
  {name:'refresh_topics',description:'App only: the current topics view for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['app']}}},
  {name:'answer_question',description:'App only: the owner taps an option on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},answer:{type:'string'},code:{type:'string'}},required:['repo','key','answer','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
@@ -1165,18 +1234,21 @@ const CON_TOOLS=[
  {name:'submit_message',description:'App only: the owner taps "פתח" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'},project:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}},
  {name:'drop_message',description:'App only: the owner taps "תקן" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}}];
 const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structuredContent:sc}:{}),...(meta?{_meta:meta}:{}),isError:!!err});
-async function conTool(name,a,env){
+async function conTool(name,a,env,origin){
  if(!env.DB)return conMcpT('no database',null,null,1);
- if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
+ if(!CON_CARD_TOOLS.test(name))return conToolRun(name,a,env,origin);
+ try{return await conToolRun(name,a,env,origin);}finally{await conBump(env);}}
+async function conToolRun(name,a,env,origin){
+ if(name==='show_questions'){const v=await conQuestions(env,origin);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
  if(name==='answer_card'){
   if(!a||typeof a.ref!=='string'||typeof a.quote!=='string'||!a.ref||!a.quote.trim()||a.quote.length>500||a.ref.length>80)return conMcpT('בקשה לא תקינה',{error:'bad request'},null,1);
   const arg=JSON.stringify({ref:a.ref,quote:a.quote,channel:'app'});
   const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd='approve' AND IFNULL(arg,'')=? AND status='queued'").bind(arg).first();
   if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
   return conMcpT('התשובה נשלחה; היא תיכנס לתוקף תוך דקה',{queued:true});}
- if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
- if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
- if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
+ if(name==='refresh_questions'){const v=await conQuestions(env,origin);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
+ if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj,origin);return conMcpT(v.text,v.sc);}
+ if(name==='show_topics'||name==='refresh_topics'){const v=await conSlow(env,origin,'topics-card',()=>conTopics(env));return conMcpT(v.text,v.sc);}
  if(name==='decide_answer'){
   const fail=(m,meta)=>conMcpT(m,{error:m},meta||null,1);
   if(!a||!conRepo(a.repo)||!conKey(a.key)||(a.decision!=='undo'&&a.decision!=='approve'))return fail('בקשה לא תקינה');
@@ -1210,7 +1282,9 @@ async function conTool(name,a,env){
 /* ---- OAuth 2.1 (authorization code + PKCE S256, dynamic client registration, refresh) ---- */
 const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'same-origin'}});
 const conEsc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const conRedirOk=x=>{try{const r=new URL(x);return r.protocol==='https:'||(r.protocol==='http:'&&(r.hostname==='localhost'||r.hostname==='127.0.0.1'));}catch(e){return false;}};
+/* #5709 only Claude's own callback (claude.com/docs/connectors/building/authentication, 'Callback URLs'); no other site and no localhost: the connector is used through claude.ai only.
+   Asked at registration, at authorize, at every token call and at every /mcp call, so a client stored before this rule gets nothing. */
+const CON_REDIRS=['https://claude.ai/api/mcp/auth_callback','https://claude.com/api/mcp/auth_callback'],conRedirOk=x=>CON_REDIRS.includes(x),conClientOk=c=>!!c&&JSON.parse(c.redirects).every(conRedirOk);
 async function conB64url(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 function conMeta(u){const o=conOrigin(u);return {
  '/.well-known/oauth-authorization-server':{issuer:o,authorization_endpoint:o+'/oauth/authorize',token_endpoint:o+'/oauth/token',registration_endpoint:o+'/oauth/register',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']},
@@ -1230,47 +1304,30 @@ async function conOauth(req,env,u){
  if(p==='/oauth/register'){if(!post)return J({error:'method'},405);
   let b;try{b=JSON.parse(await req.text());}catch(e){return oerr('invalid_client_metadata');}
   const rs=b&&Array.isArray(b.redirect_uris)?b.redirect_uris:[];if(!rs.length||rs.length>5||!rs.every(conRedirOk))return oerr('invalid_redirect_uri');
-  if((await env.DB.prepare('SELECT COUNT(*) AS n FROM con_clients').first()).n>=50)return oerr('too many clients',429);
+  /* #5709 full: the oldest client with no live token makes room (a chat that was never approved, or whose tokens ran out); 429 only when every one is in use */
+  if((await env.DB.prepare('SELECT COUNT(*) AS n FROM con_clients').first()).n>=CON_CLIENTS){
+   const d=await env.DB.prepare('DELETE FROM con_clients WHERE id=(SELECT id FROM con_clients WHERE id NOT IN (SELECT client FROM con_tokens WHERE exp>? AND client IS NOT NULL) ORDER BY at LIMIT 1)').bind(now).run();
+   if(!(d&&d.meta&&d.meta.changes===1))return oerr('too many clients',429);}
   const id=conRand(16);await env.DB.prepare('INSERT INTO con_clients(id,redirects,at) VALUES(?,?,?)').bind(id,JSON.stringify(rs),now).run();
   return J({client_id:id,redirect_uris:rs,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']},201);}
  if(p==='/oauth/authorize'){
   if(req.method==='GET'){const q=u.searchParams;
    const c=await env.DB.prepare('SELECT redirects FROM con_clients WHERE id=?').bind(q.get('client_id')||'').first();
    const ru=q.get('redirect_uri')||'';
-   if(!c||JSON.parse(c.redirects).indexOf(ru)<0)return conHtml('<p class="e">בקשה לא תקינה</p>',400);
+   if(!c||!conRedirOk(ru)||JSON.parse(c.redirects).indexOf(ru)<0)return conHtml('<p class="e">בקשה לא תקינה</p>',400);
    if(q.get('response_type')!=='code'||q.get('code_challenge_method')!=='S256'||!/^[\w-]{43,128}$/.test(q.get('code_challenge')||''))return conHtml('<p class="e">בקשה לא תקינה</p>',400);
    const id=conRand(16);await env.DB.prepare('DELETE FROM con_txn WHERE at<?').bind(now-36e5).run();
    await env.DB.prepare('INSERT INTO con_txn(id,client,redirect,challenge,state,at) VALUES(?,?,?,?,?,?)').bind(id,q.get('client_id'),ru,q.get('code_challenge'),q.get('state')||'',now).run();
-   /* #3786 the Google session approves (no mail secrets needed); the mail code stays only where its secrets exist. The approve button is a same-origin POST: the Strict session cookie is not sent on this cross-site GET */
-   const mailOn=!!(env.CONSOLE_OWNER_EMAIL&&env.CONSOLE_MAIL_KEY);
-   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="approve"><button>אישור חיבור (כניסה עם Google)</button></form>'+(mailOn?'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>':''));}
+   /* #3786 the Google session approves. The approve button is a same-origin POST: the Strict session cookie is not sent on this cross-site GET.
+      #5709 the page says who gets the access (the callback's host) and that an approval he did not start is not his */
+   return conHtml('<h1>קונסולה</h1><p>Claude מבקש להתחבר לקונסולה. מי שמחובר רואה את השאלות שמחכות לך ויכול לענות עליהן בשמך.</p><p>החיבור יעבור אל: <b><bdi>'+conEsc(new URL(ru).hostname)+'</bdi></b></p><p class="e">לאשר רק אם התחלת עכשיו את החיבור בעצמך, מתוך Claude. הגעת לכאן מקישור? לסגור את הדף.</p><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="approve"><button>אישור חיבור (כניסה עם Google)</button></form>');}
   if(!post)return J({error:'method'},405);
   const f=new URLSearchParams(await req.text()),txn=f.get('txn')||'';
   const t=await env.DB.prepare('SELECT * FROM con_txn WHERE id=? AND used=0 AND at>?').bind(txn,now-36e5).first();
-  if(!t)return conHtml('<p class="e">הבקשה פגה, התחל שוב מהצ׳אט</p>',400);
-  const form=(msg)=>conHtml('<h1>קונסולה</h1>'+(msg?'<p class="e">'+msg+'</p>':'<p>נשלח קוד למייל שלך</p>')+'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+txn+'"><input type="hidden" name="step" value="check"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>כניסה</button></form>');
+  if(!t||!conRedirOk(t.redirect))return conHtml('<p class="e">הבקשה פגה, התחל שוב מהצ׳אט</p>',400);
   if(f.get('step')==='approve'){
    if(!(await conAuthS(req,env,null)))return conHtml('<p class="e">צריך להיכנס קודם עם Google</p><p><a href="/api/console/auth/start">כניסה עם Google</a>, ואז לחזור לצ׳אט ולנסות שוב.</p>',403);
    const w=await env.DB.prepare('UPDATE con_txn SET used=1 WHERE id=? AND used=0').bind(txn).run();if(!(w&&w.meta&&w.meta.changes===1))return conHtml('<p class="e">הבקשה כבר נוצלה</p>',400);
-   const ac=conRand(24);await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,'authcode',ac),'authcode',t.client,now+6e4,txn).run();
-   const ru=new URL(t.redirect);ru.searchParams.set('code',ac);if(t.state)ru.searchParams.set('state',t.state);
-   return new Response(null,{status:302,headers:{location:ru.toString(),'cache-control':'no-store'}});}
-  if(f.get('step')==='send'){
-   if(!env.CONSOLE_OWNER_EMAIL||!env.CONSOLE_MAIL_KEY)return conHtml('<p class="e">שליחת מייל לא מוגדרת</p>',503);
-   await env.DB.prepare('DELETE FROM con_mail WHERE at<?').bind(now-36e5).run();
-   if((await env.DB.prepare('SELECT COUNT(*) AS n FROM con_mail').first()).n>=CON_MAILS_H)return conHtml('<p class="e">יותר מדי בקשות, נסה בעוד שעה</p>',429);
-   const code=conDigits();
-   const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.CONSOLE_MAIL_KEY,'content-type':'application/json'},body:JSON.stringify({from:'Console <onboarding@resend.dev>',to:[env.CONSOLE_OWNER_EMAIL],subject:'קוד כניסה: '+code,text:'קוד הכניסה לקונסולה: '+code+'\nתקף 10 דקות.'})}).catch(()=>null);
-   await env.DB.prepare('INSERT INTO con_mail(at) VALUES(?)').bind(now).run();
-   if(!r||!r.ok)return conHtml('<p class="e">המייל לא נשלח, נסה שוב</p>',502);
-   await env.DB.prepare('UPDATE con_txn SET code_hash=?,code_exp=?,tries=0 WHERE id=?').bind(await conH(env,'code:'+txn,code),now+CON_CODE_MS,txn).run();
-   return form('');}
-  if(f.get('step')==='check'){
-   const n=t.tries+1;await env.DB.prepare('UPDATE con_txn SET tries=? WHERE id=?').bind(n,txn).run();
-   const code=(f.get('code')||'').trim();
-   if(!t.code_hash||n>CON_TRIES||now>t.code_exp)return conHtml('<p class="e">הקוד לא תקף, בקש קוד חדש</p>',403);
-   if(!/^\d{6}$/.test(code)||(await conH(env,'code:'+txn,code))!==t.code_hash)return form('קוד שגוי');
-   const w=await env.DB.prepare('UPDATE con_txn SET used=1 WHERE id=? AND used=0').bind(txn).run();if(!(w&&w.meta&&w.meta.changes===1))return conHtml('<p class="e">הקוד כבר נוצל</p>',403);
    const ac=conRand(24);await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,'authcode',ac),'authcode',t.client,now+6e4,txn).run();
    const ru=new URL(t.redirect);ru.searchParams.set('code',ac);if(t.state)ru.searchParams.set('state',t.state);
    return new Response(null,{status:302,headers:{location:ru.toString(),'cache-control':'no-store'}});}
@@ -1282,11 +1339,12 @@ async function conOauth(req,env,u){
    const del=await env.DB.prepare('DELETE FROM con_tokens WHERE hash=?').bind(h).run();/* single use */
    if(!row||!(del&&del.meta&&del.meta.changes===1)||row.client!==f.get('client_id'))return oerr('invalid_grant');
    const t=await env.DB.prepare('SELECT challenge,redirect FROM con_txn WHERE id=?').bind(row.txn).first();
-   if(!t||(await conB64url(f.get('code_verifier')||''))!==t.challenge||f.get('redirect_uri')!==t.redirect)return oerr('invalid_grant');
+   if(!t||!conRedirOk(t.redirect)||(await conB64url(f.get('code_verifier')||''))!==t.challenge||f.get('redirect_uri')!==t.redirect)return oerr('invalid_grant');
    return J(await conTokens(env,row.client,row.txn));}
   if(gt==='refresh_token'){
    const h=await conH(env,'refresh',f.get('refresh_token')||''),row=await env.DB.prepare("SELECT * FROM con_tokens WHERE hash=? AND kind='refresh' AND exp>?").bind(h,now).first();
    if(!row||row.client!==f.get('client_id'))return oerr('invalid_grant');
+   if(!conClientOk(await env.DB.prepare('SELECT redirects FROM con_clients WHERE id=?').bind(row.client).first()))return oerr('invalid_grant');
    await env.DB.prepare('DELETE FROM con_tokens WHERE hash=?').bind(h).run();return J(await conTokens(env,row.client,row.txn));}
   return oerr('unsupported_grant_type');}
  return J({error:'not found'},404);}
@@ -1294,7 +1352,7 @@ async function conOauth(req,env,u){
 const conRpcR=(id,result)=>J({jsonrpc:'2.0',id:id==null?null:id,result});
 const conRpcE=(id,code,message)=>J({jsonrpc:'2.0',id:id==null?null:id,error:{code,message}});
 async function conAuthed(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');if(!m||!env.DB||!env.CONSOLE_SIGN_KEY)return false;await conaInit(env);
- return !!(await env.DB.prepare("SELECT 1 AS x FROM con_tokens WHERE hash=? AND kind='access' AND exp>?").bind(await conH(env,'access',m[1]),Date.now()).first());}
+ return conClientOk(await env.DB.prepare("SELECT c.redirects FROM con_tokens t JOIN con_clients c ON c.id=t.client WHERE t.hash=? AND t.kind='access' AND t.exp>?").bind(await conH(env,'access',m[1]),Date.now()).first());}
 async function conMcp(req,env,u){
  if(!env.DB||!env.CONSOLE_SIGN_KEY)return conOff(env);
  if(!(await conAuthed(req,env)))return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...JH,'www-authenticate':'Bearer resource_metadata="'+conOrigin(u)+'/.well-known/oauth-protected-resource"'}});
@@ -1311,7 +1369,7 @@ async function conMcp(req,env,u){
   const code=await conNewOtc(env);
   return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code,conOrigin(u)):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
-  return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
+  return conRpcR(id,await conTool(n,b.params.arguments||{},env,u.origin));}
  return conRpcE(id,-32601,'method not found');}
 async function consoleMcp(req,env,u){const p=u.pathname;if(p==='/mcp')return conMcp(req,env,u);return conOauth(req,env,u);}
 /* #873 the console page (tools/console/console_page.html): ONE html file; it holds no data, the read key (kept in the browser) opens /api/console/questions.

@@ -400,13 +400,20 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   {
     await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked');
       window.HEALTH.setCfg('meals', { l: '' }); // Clear the previous test's lunch before the panel exit returns to the map.
-      const reg = { pushManager: { getSubscription: async () => null, subscribe: async () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abcdef123456' }) } };
-      Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, ready: Promise.resolve(reg) }, configurable: true });
-      window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
+      const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abcdef123456' };
+      subscription.unsubscribe = async () => { window.__ppSubscription = null; };
+      window.__ppSubscription = window.__ppFixture = subscription; window.__ppPrompts = 0; window.__ppCreates = 0;
+      const reg = { pushManager: {
+        getSubscription: async () => window.__ppSubscription,
+        subscribe: async () => { window.__ppCreates++; return (window.__ppSubscription = subscription); }
+      } };
+      Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, getRegistration: async () => reg, ready: Promise.resolve(reg) }, configurable: true });
+      window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'granted', requestPermission: async () => { window.__ppPrompts++; return window.Notification.permission; } };
       const real = window.fetch; window.__pp = 'refused'; window.__ppSubs = 0;
       window.fetch = async (u, o) => { const J = (b, s) => new Response(JSON.stringify(b), { status: s });
         if (u === '/api/pp/key') return J({ key: 'QUJDREVGR0g' }, 200);
-        if (/^\/api\/pp\/[a-f0-9]{32}\/sub$/.test(u)) { window.__ppSubs++; if (window.__pp === 'down') throw new TypeError('Failed to fetch'); if (window.__pp === 'delayed') await window.__ppReply; return window.__pp === 'refused' ? J({ error: 'device' }, 401) : J({ ok: true, n: 1 }, 200); }
+        if (/^\/api\/pp\/[a-f0-9]{32}\/unsub$/.test(u)) { if (window.__ppUnsubReply) await window.__ppUnsubReply; return J({ ok: true }, 200); }
+        if (/^\/api\/pp\/[a-f0-9]{32}\/sub$/.test(u)) { window.__ppSubs++; if (window.__pp === 'down') throw new TypeError('Failed to fetch'); if (window.__pp === 'delayed') await window.__ppReply; return window.__pp === 'refused' ? J({ error: 'device' }, 401) : window.__pp === 'unavailable' ? J({ error: 'unavailable' }, 503) : J({ ok: true, n: 1 }, 200); }
         return real(u, o); };
       Object.defineProperty(window.OREN, 'family', { value: 'f1'.repeat(16), configurable: true }); localStorage.removeItem('oren4-pp'); window.TAL.parentPanel('day'); });
     const btn = p.locator('#sPar .hppbtn'); await btn.waitFor();
@@ -428,10 +435,15 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
       window.__ppReply = new Promise(resolve => { window.__ppRelease = resolve; });
       return window.__ppSubs;
     });
+    const opacity = await btn.evaluate(b => Number(getComputedStyle(b).opacity));
     await btn.click();
+    ok('#6213 a retry clears the previous failure immediately', await p.locator('#sPar .hpperr').count() === 0);
     await p.waitForFunction(n => window.__ppSubs > n, before);
     await p.evaluate(() => window.TAL.parPull());
     const disabled = await btn.isDisabled();
+    ok('#6213 a delayed enable shows a dimmed working button after redraw',
+      disabled && await btn.textContent() === '⏳ מפעילים…' &&
+      await btn.evaluate(b => Number(getComputedStyle(b).opacity)) < opacity);
     await btn.evaluate(b => b.click());
     const sent = await p.evaluate(() => window.__ppSubs);
     ok('#6101 a refresh keeps the pending button disabled and a second tap sends no request', disabled && sent === before + 1);
@@ -443,10 +455,137 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
     ok('#6101 a refusal that arrives after reopening shows the failure',
       reopenedDisabled && await p.locator('#sPar .hpperr').isVisible() && await p.locator('#sPar .hpperr').textContent() === FAIL);
+    await p.evaluate(() => { window.Notification.permission = 'denied'; });
+    await btn.click();
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
+    ok('#6137 a blocked browser shows browser-settings instructions and leaves the switch off',
+      await p.locator('#sPar .hpperr').textContent() === 'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.' &&
+      await p.evaluate(() => !localStorage.getItem('oren4-pp') && !document.querySelector('#sPar .hppbtn.on')));
+    await p.evaluate(() => { window.Notification.permission = 'granted'; });
     await tap('accepted');
     await p.waitForFunction(() => document.querySelector('#sPar .hppbtn.on:not(:disabled)'));
     ok('#6093 the server accepted: the button is on, the failure line is gone',
       await p.evaluate(() => localStorage.getItem('oren4-pp') === '1' && !document.querySelector('#sPar .hpperr')));
+
+    const state = () => p.evaluate(() => ({
+      mark: localStorage.getItem('oren4-pp'),
+      on: document.querySelector('#sPar .hppbtn').classList.contains('on'),
+      error: !!document.querySelector('#sPar .hpperr'),
+      subs: window.__ppSubs, prompts: window.__ppPrompts, creates: window.__ppCreates
+    }));
+    for (const [label, permission, hasSubscription, mode, shouldSend, staysOn] of [
+      ['permission was reset', 'default', true, 'accepted', false, false],
+      ['subscription is missing', 'granted', false, 'accepted', false, false],
+      ['server returned 401', 'granted', true, 'refused', true, false],
+      ['server accepted', 'granted', true, 'accepted', true, true],
+      ['network failed', 'granted', true, 'down', true, true],
+      ['server returned 503', 'granted', true, 'unavailable', true, true],
+    ]) {
+      const previous = await state();
+      await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+      await p.evaluate(({ permission, hasSubscription, mode }) => {
+        window.Notification.permission = permission;
+        window.__ppSubscription = hasSubscription ? window.__ppFixture : null;
+        window.__pp = mode;
+        localStorage.setItem('oren4-pp', '1');
+        window.TAL.parentPanel('day');
+      }, { permission, hasSubscription, mode });
+      if (shouldSend) {
+        await p.waitForFunction(n => window.__ppSubs > n, previous.subs);
+      }
+      if (!staysOn) {
+        await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(.on)'));
+      }
+      const current = await state();
+      ok('#6137 opening with an on mark when ' + label,
+        current.on === staysOn && current.mark === (staysOn ? '1' : null) && !current.error &&
+        current.subs === previous.subs + Number(shouldSend) && current.prompts === previous.prompts &&
+        current.creates === previous.creates, JSON.stringify(current));
+      if (mode === 'accepted' && staysOn) {
+        await p.evaluate(async () => { await window.TAL.parPull(); window.TAL.parentPanel('day'); });
+        const redrawn = await state();
+        ok('#6137 redraws keep the validated on state without another sub request',
+          redrawn.subs === current.subs && redrawn.on && redrawn.mark === '1' && !redrawn.error);
+      }
+    }
+
+    const last = await state();
+    await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+    await p.evaluate(() => {
+      window.__pp = 'delayed';
+      window.__ppReply = new Promise(resolve => { window.__ppRelease = resolve; });
+      window.TAL.parentPanel('day');
+    });
+    await p.waitForFunction(n => window.__ppSubs === n + 1, last.subs);
+    await btn.click();
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(.on):not(:disabled)'));
+    await tap('accepted');
+    await p.evaluate(async () => {
+      window.__pp = 'refused';
+      window.__ppRelease();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const afterTap = await state();
+    ok('#6137 a late validation refusal cannot undo a later successful tap',
+      afterTap.on && afterTap.mark === '1' && !afterTap.error && afterTap.subs === last.subs + 2);
+
+    // #6213: freeze the browser clock so the pending state and deadline are deterministic.
+    const clockStart = Date.now();
+    await p.clock.install({ time: clockStart });
+    await p.clock.pauseAt(clockStart + 60000);
+    const err = p.locator('#sPar .hpperr');
+    const flush = () => p.evaluate(() => new Promise(resolve => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
+      channel.port2.postMessage(null);
+    }));
+    for (const [on, reply, working, failure] of [
+      [true, '__ppUnsubReply', '⏳ מבטלים…', 'ההתראות לא בוטלו. אפשר לנסות שוב.'],
+      [false, '__ppReply', '⏳ מפעילים…', FAIL],
+    ]) {
+      await p.evaluate(reply => {
+        window.__pp = 'delayed';
+        window[reply] = new Promise(resolve => { window.__ppRelease = resolve; });
+      }, reply);
+      await btn.evaluate(b => b.click());
+      await flush();
+      await p.clock.fastForward(14999);
+      ok('#6213 pending at 14,999 ms, initially on=' + on,
+        await btn.isDisabled() && await btn.textContent() === working &&
+        await btn.evaluate(b => Number(getComputedStyle(b).opacity)) < opacity);
+      await p.clock.fastForward(1);
+      const timedOut = await state();
+      ok('#6213 usable at 15,000 ms, initially on=' + on,
+        await btn.isEnabled() && timedOut.on === on && timedOut.error && await err.textContent() === failure);
+      await p.evaluate(() => window.__ppRelease());
+      await flush();
+      const afterReply = await state();
+      ok('#6213 late success leaves the failure consistent with the button, initially on=' + on,
+        await btn.isEnabled() && afterReply.on === on && afterReply.mark === timedOut.mark &&
+        afterReply.error && await err.textContent() === failure);
+
+      // Complete a fresh turn-off so the next iteration starts with notifications off.
+      if (on && afterReply.on && await btn.isEnabled()) {
+        await btn.evaluate(b => b.click());
+        await flush();
+      }
+    }
+
+    await p.evaluate(() => {
+      window.__pp = 'accepted';
+      window.Notification.permission = 'default';
+      window.Notification.requestPermission = () => new Promise(resolve => { window.__ppGrant = resolve; });
+    });
+    await btn.evaluate(b => b.click());
+    await flush();
+    await p.clock.fastForward(30000);
+    ok('#6213 a slow permission prompt stays pending past the deadline',
+      await btn.isDisabled() && await btn.textContent() === '⏳ מפעילים…' && await err.count() === 0);
+    await p.evaluate(() => window.__ppGrant?.('granted'));
+    await flush();
+    const granted = await state();
+    ok('#6213 granting permission after the wait still enables notifications',
+      await btn.isEnabled() && granted.on && granted.mark === '1' && !granted.error);
   }
   await b.close(); L.finish('health-' + L.variant, res);
 })().catch(e => { console.error(e); L.finish('health', res.concat(['FAIL crashed: ' + e.message])); });

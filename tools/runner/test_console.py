@@ -63,10 +63,10 @@ class GH:
 def world(cfg=CFG):
     d, h, g, alarms = D1(), HC(), GH(), []
     CM.http = d.http
-    for f in Path(TMP).glob("console_msgs.json"): f.unlink()
+    C.STATE = Path(tempfile.mkdtemp(dir=TMP)) / "console_msgs.json"
     def tick(now=NOW, **k):
         d.now = now
-        return C.tick(now=now, alarm=lambda *a: alarms.append(a), hc=h, run=g, c=CONF, cfg=k.get("cfg", cfg), reg=REG)
+        return C.tick(now=now, alarm=lambda *a: alarms.append(a), hc=h, run=g, c=CONF, cfg=k.get("cfg", cfg), reg=REG, msgs=k.get("msgs"))
     return d, h, g, alarms, tick
 
 # ---------- the projects list: registry + config + console.json, nothing in the code ----------
@@ -186,15 +186,24 @@ assert got and json.loads(got[1])[0]["author"]["login"] == "igalgerman", got
 cfg = tomllib.loads((Path(C.__file__).parent / "config.toml").read_text(encoding="utf-8"))
 assert isinstance(cfg.get("console_msgs"), bool) and cfg["projects"]["infra"]["inbox"] and cfg["projects"]["game"]["inbox"]
 assert not cfg["projects"]["data"].get("inbox")
-assert 'step("console_msgs_tick", console_msgs_tick)' in (Path(C.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+# A snapshot from the joined pull goes through normal delivery without a second GET.
+d, h, g, al, tick = world()
+message = d.add(50)
+assert tick(msgs=[message.copy()]) is False
+assert len(h.sent) == 1 and d.rows[50]["status"] == "sent"
+assert tick(NOW + 60, msgs=[]) is False
+assert all(path != "msgs" for path, _, _ in d.calls)
 # a failed send is retried on the very NEXT tick (no backoff wait), with one alert while it keeps failing
 import importlib, watchdog as W
 ran, told = [], []
 importlib.reload, real_reload = (lambda m: m), importlib.reload
 C.tick, W.tell, W.log = (lambda **k: ran.append(k) or True), told.append, (lambda m: None)
 for _ in range(3): W.console_msgs_tick()
-importlib.reload = real_reload
 assert len(ran) == 3 and ran[0]["alarm"] is W.alarm and len(told) == 1, (len(ran), told)
+W.console_messages_read(CONF, [])
+W.join_bg()
+importlib.reload = real_reload
+assert len(ran) == 4 and ran[-1]["c"] == CONF and ran[-1]["msgs"] == [], ran
 print("console tests ok")
 
 # ---------- #1323: Cloudflare refuses the default Python-urllib User-Agent (error 1010): every call names itself ----------
@@ -233,7 +242,8 @@ ISS8 = [i8(1, "a", ["P0"]), i8(2, "b", ["P1", "blocked"]), i8(3, "c", ["P1", "re
         i8(6, "owner waits Zzkidname", ["P2", "ready-for-human"]), i8(7, "closed", ["P1"], "CLOSED")] + [i8(10 + n, f"human {n}", ["P3", "ready-for-human"]) for n in range(6)]
 PRS8 = [p8(1, "SUCCESS"), p8(2, "FAILURE"), p8(3, "ERROR"), p8(4, "PENDING"), p8(5, None), p8(6, "SUCCESS", "MERGED")]
 b = CS.build(ISS8, PRS8, {"at": NOW8, "ok": True}, "3 lanes: week 40%")
-assert b["open"] == {"P0": 1, "P1": 2, "P2": 2, "P3": 6, "none": 1} and b["blocked"] == 1 and b["human"] == 8, b
+assert b["open"] == {"P0": 1, "P1": 2, "P2": 2, "P3": 6, "none": 1} and b["blocked"] == 0 and b["human"] == 8, b      # #6596: a `blocked` label with no open blocker is not "blocked"
+assert b["states"] == {"waits_for_you": 8, "unsorted": 4} and sum(b["states"].values()) == sum(b["open"].values()), b["states"]
 assert b["prs"] == {"green": 1, "red": 2, "wait": 2}, "merged PRs are not waiting; no checks / pending = wait: " + str(b["prs"])
 assert len(b["titles"]) == CS.MAX_TITLES and [t["n"] for t in b["titles"]][:2] == [3, 6] and all("Zzkidname" not in t["t"] for t in b["titles"]), b["titles"]
 assert b["deploy"] == {"at": NOW8, "ok": True} and b["lanes"] == "3 lanes: week 40%"
@@ -277,8 +287,8 @@ assert tk(NOW8) is False
 assert sorted(x[3]["project"] for x in sent8) == ["app", "game", "infra"] and all(x[0] == "POST" and x[1] == "https://x.test/api/console/state" and x[2] == "pk" for x in sent8), sent8
 by = {x[3]["project"]: x[3] for x in sent8}
 assert by["game"]["repo"] == "o/r" and by["game"]["state"]["open"]["P1"] == 1 and by["game"]["state"]["prs"]["green"] == 1 and by["game"]["state"]["lanes"].startswith("2 lanes"), by["game"]
-assert by["infra"]["state"]["human"] == 1 and by["infra"]["state"]["blocked"] == 1 and by["infra"]["state"]["prs"]["red"] == 1 and by["infra"]["state"]["deploy"]["ok"] is True, by["infra"]
-assert by["app"]["repo"] == "o/foreign" and by["app"]["state"]["open"]["P1"] == 2 and by["app"]["state"]["blocked"] == 2 and by["app"]["state"]["lanes"] is None and by["app"]["state"]["deploy"]["ok"] is False, by["app"]
+assert by["infra"]["state"]["human"] == 1 and by["infra"]["state"]["blocked"] == 0 and by["infra"]["state"]["prs"]["red"] == 1 and by["infra"]["state"]["deploy"]["ok"] is True, by["infra"]
+assert by["app"]["repo"] == "o/foreign" and by["app"]["state"]["open"]["P1"] == 2 and by["app"]["state"]["blocked"] == 0 and by["app"]["state"]["lanes"] is None and by["app"]["state"]["deploy"]["ok"] is False, by["app"]
 assert len(gf.calls) == 1 and gf.calls[0][:3] == ["gh", "api", "graphql"] and "o/foreign" not in " ".join(gf.calls[0]) and "o=o" in gf.calls[0] and "r=foreign" in gf.calls[0], "ONE read for the foreign repo, none for ours"
 assert tk(NOW8 + 60) is False and len(sent8) == 3 and len(gf.calls) == 1, "nothing changed: no push, no read"
 assert tk(NOW8 + 600) is False and len(sent8) == 6 and len(gf.calls) == 2, "10 min: heartbeat for every project; ONE new read of the foreign repo"

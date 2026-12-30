@@ -46,7 +46,7 @@ try:
     for n in listed_clean: assert any(f"CLEAN {n} " in l for l in logged), (n, logged)
     n = len(logged); W.wtclean_tick(); assert len(logged) == n, "once a day"
 finally: wt_clean.default_root, W.log = orig, W_log
-assert wt_clean.main(["--apply", "--root", str(root), "--checkout", str(W.R.ROOT)], out=lambda t: None) == 0
+assert wt_clean.main(["--apply", "--root", str(root), "--checkout", str(seed)], out=lambda t: None) == 0
 assert {p.name for p in root.iterdir()} == kept, sorted(p.name for p in root.iterdir())
 
 # a cleaner error is logged, not raised; one folder that cannot be deleted does not stop the others
@@ -62,7 +62,7 @@ two = top / "two"; two.mkdir()
 for n in ("wt-a", "wt-b"): (two / n).mkdir(); os.utime(two / n, (old, old))
 rm, out = wt_clean.remove, []
 wt_clean.remove = lambda d: boom() if d.name == "wt-a" else rm(d)
-try: assert wt_clean.main(["--apply", "--root", str(two), "--checkout", str(W.R.ROOT)], out=out.append) == 1
+try: assert wt_clean.main(["--apply", "--root", str(two), "--checkout", str(seed)], out=out.append) == 1
 finally: wt_clean.remove = rm
 assert (two / "wt-a").exists() and not (two / "wt-b").exists(), out
 

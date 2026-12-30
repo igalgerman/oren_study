@@ -73,7 +73,7 @@ ev4 = [{"ts": 1000, "issue": 10, "event": "start", "model": "sonnet"}, {"ts": 16
 r4 = {r["entity"]: r for r in U.cloud_rows(ev4, 0)}
 assert r4["#10 reviewer"]["model"] == "sonnet" and r4["#10 tester"]["model"] == "sonnet" and r4["#11 reviewer"]["model"] == "opus", r4
 import inspect, runner as _R
-_src = inspect.getsource(_R.process_locked); assert "tester_model=tester_model(level)" in _src and '"resolve_done"' in _src
+_src = inspect.getsource(_R.process_locked); assert ".test_fields(n, tester_model(level))" in _src and '"resolve_done"' in _src
 
 # #2875: measured cloud burn. Real tokens count (not run-minutes); a fix round is a fix, not review time; a credit or script review used no plan;
 # a run without numbers counts the median of its role's measured runs
@@ -142,7 +142,7 @@ tb = U.tick(tell=tolds.append, log=print, now=T0 + 10, send=tgs.append, root=roo
 assert tolds and tolds == tgs and "orchestrator" in tolds[0], tolds           # 100% of the day is the orchestrator (> 15%)
 n_told = len(tolds); U.tick(tell=tolds.append, log=print, now=T0 + 20, send=tgs.append, root=root, known=KNOWN); assert len(tolds) == n_told   # not again within 3 h
 out = (U.RUNS / U.OUT_NAME).read_text(encoding="utf-8"); d = json.loads(out)
-assert set(d) == {"day", "rows", "roles", "sessions", "split", "attention", "at"} and d["rows"] and d["attention"]
+assert set(d) == {"day", "rows", "roles", "sessions", "split", "window", "attention", "at"} and d["rows"] and d["attention"]
 assert SECRET not in out and "ORCHESTRATOR.md" not in out and SECRET not in "".join(tolds) and "content" not in out
 U.record_headless("governor", "haiku", {"input_tokens": 5, "output_tokens": 1}, 0.01, now=T0)
 assert SECRET not in (U.RUNS / "usage_headless.jsonl").read_text() and U.headless_rows(0)[0]["entity"] == "governor"
@@ -150,13 +150,12 @@ assert "Usage per entity" in U.text(d) and "NEEDS-ATTENTION" in U.text(d)
 # --- (6) headless claude -p calls: --output-format json -> one row per call, reply text returned, plain output untouched ---
 import subprocess, ai_observer as AO, nightly as NG
 (U.RUNS / "usage_headless.jsonl").unlink()
-reply = json.dumps({"type": "result", "result": "OBSERVER: " + SECRET, "total_cost_usd": 0.02, "usage": {"input_tokens": 100, "output_tokens": 20}})
-class P:  returncode, stderr, stdout = 0, "", reply
-AO.RUN = lambda *a, **k: P
-assert "--output-format" in AO.command() and "--output-format" in NG.command()
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake("OBSERVER: " + SECRET)
 ok, txt = AO.ask_claude("x"); assert ok and txt == "OBSERVER: " + SECRET
 hr = U.headless_rows(0); assert len(hr) == 1 and hr[0]["entity"] == "observer" and hr[0]["tokens"] == 120 and SECRET not in (U.RUNS / "usage_headless.jsonl").read_text()
-NG.RUN = AO.RUN; assert NG.ask_claude("x")[0] and {r["entity"] for r in U.headless_rows(0)} == {"observer", "retro"}
+assert NG.ask_claude("x")[0] and {r["entity"] for r in U.headless_rows(0)} == {"observer", "retro"}
+assert [cmd[cmd.index("--output-format") + 1] for cmd, _ in CC.RUN.calls] == ["json", "json"]
 assert U.unwrap("plain text", "observer") == "plain text" and len(U.headless_rows(0)) == 2
 g = U.build(U.headless_rows(0) + [{"entity": "governor", "model": "haiku", "effort": "", "tokens": 5000, "ts": T0}], None)   # a governor row appears in the table
 assert any(r["entity"] == "governor" for r in g)
