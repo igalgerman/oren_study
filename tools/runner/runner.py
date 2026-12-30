@@ -278,7 +278,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
 
 LIVE_NOTE = ("An Acceptance point that can only be proven live (on the production site, on a phone or a real device, after deploy) is NOT a point to wait for (#4032): build and test everything else, "
              "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. "
-             "Not a game change: add a PR body line `LIVE-CHECK: <command>` (grep on a repo file, curl -sf https://..., or an owner script with --check) that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. ")
+             "Not a game change: add a PR body line `LIVE-CHECK: <command>` (grep on a repo file, curl -sf https://..., or an owner script with --check) that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. A `grep` check does not close a task with a live point (a `LIVE-PROOF:` line or an open `LIVE` Acceptance point, #6628). ")
 PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. " "In the PR body write them under `Acceptance:`, one numbered line per point (`1. <test or file>`); over 10 files (tests, docs, built not counted) add one line `Cannot split: <why>` (#5282). ")
 ACCEPT = (PROOF_LINE + LIVE_NOTE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
@@ -433,7 +433,7 @@ def finish_issue(n, text, live=None):
             body_c = redact(text + "\n" + line_c)
             return after_ok(n, gh("issue", "comment", str(n), "--body", body_c)[0] == 0) if closed else after_ok(n, gh("issue", "close", str(n), "--comment", body_c)[0] == 0)
         note = reopen_note(n, closed)
-        detail = ok_c is False or "program not found:" in line_c or line_c.startswith(LIVE_MERGE_NOT_RUN)
+        detail = ok_c is False or "program not found:" in line_c or line_c.startswith((LIVE_MERGE_NOT_RUN, LIVE_UNPROVEN))
         gh("issue", "comment", str(n), "--body", (redact(line_c) + "\n" if detail else "") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
         tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
@@ -1205,7 +1205,7 @@ def _stall_counts(issues, refuse=None):
     minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]), 0 if ci_queue_why() else len(_pass_now_cached(issues, refuse))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
+    raw, ready = len(sp["startable"]) + len(sp["core"]), len(_pass_now_cached(issues, queue_refuse(issues, refuse)))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
@@ -1286,7 +1286,7 @@ def human_without_question(issues):
     out = []
     for i in issues:
         L = {(l.get("name") if isinstance(l, dict) else l) for l in i.get("labels") or []}
-        if not {"blocked", "ready-for-human"} <= L: continue
+        if not (NL.held(L) and "ready-for-human" in L): continue
         bodies = [(c.get("body") or "") for c in trust.only(i.get("comments") or [])]    # #800
         if any(re.search(r"^\s*QUESTION:", b, re.M) or b.startswith("Reviewer PURPLE question") for b in bodies): continue
         out.append(i["number"])
@@ -1816,11 +1816,11 @@ def live(name):
 def issue_labels(n):
     rc, out = gh("issue", "view", str(n), "--json", "labels")
     try: return [l["name"] for l in json.loads(out)["labels"]]
-    except (ValueError, KeyError): return None      # gh failed: unknown, never treat as parked
+    except (ValueError, KeyError, TypeError): return None      # gh failed: unknown, never treat as parked
 
 def park_issue(n, name, tail, since):
     """Give the lane back: a comment (never the screen text, #5883: the repo is public), blocked + ready-for-human (a QUESTION on screen) or needs-orchestrator (#264: anything else), drop in-progress, tell the orchestrator. Idempotent."""
-    if "blocked" in (issue_labels(n) or []): return False
+    if NL.held(issue_labels(n)): return False
     hhmm = time.strftime("%H:%M", time.localtime(since))
     if not pending_question(tail):                   # #264: a permission menu / stuck window is not an owner question
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
@@ -1997,7 +1997,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
                 waiting = None
             if time.time() - last_check > 60:                           # someone (watchdog / owner) parked or blocked the issue: stop waiting
                 last_check = time.time()
-                if "blocked" in (issue_labels(n) or []): raise Parked(name)
+                if NL.held(issue_labels(n)): raise Parked(name)
                 if over and over(): raise Ended(name)                      # #234: closed / merged elsewhere
             time.sleep(10)           # agent idle without a marker (e.g. the owner is talking to it): look again later
         else:
@@ -2657,8 +2657,8 @@ def resume_remote(n, answer):
 def parked_human_issues():
     """#2438: the open blocked + ready-for-human issues WITH their comments: the list has no comments (a comments list asks GraphQL for >500,000 nodes),
     the comments are one REST read per issue. -> [issue] or None when the list cannot be read."""
-    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels")
-    try: issues = json.loads(out) if rc == 0 and out.strip() else []
+    rc, out = gh("issue", "list", "--state", "open", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels")
+    try: issues = [i for i in (json.loads(out) if rc == 0 and out.strip() else []) if NL.held(i.get("labels"))]      # #6594: `blocked` may read `waiting-owner` by now
     except ValueError: return None
     for i in issues:
         if "comments" in i: continue
@@ -2949,7 +2949,7 @@ def cap_adapters():
         # behind the budget guard and failed whenever that budget was low (#4128 and others), and the park looked like a label that never landed.
         rc, out = gh("issue", "view", str(k), "--json", "labels")
         if rc == 0:
-            try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
+            try: return NL.held(json.loads(out).get("labels"))   # True only when blocked (or its #6594 state) is really on the issue now
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
     def task_state(k):                                                               # #4311: the live state of the task (open | closed)
@@ -3356,7 +3356,7 @@ def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
     li = lane_issues(issues)     # #910: the canary has its own slot
     try: return __import__("ready_hold").startable_now(li, core_limit_now(), core_held(), runner=sys.modules[__name__])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
-    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"]) for i in li)
 
 def waiting_count(issues):
     """#3289: work waiting in the queue whatever the core's startable count says: ready-for-agent issues (not running, not blocked) + open PRs. The floor of 1 lane holds on it."""
@@ -3365,7 +3365,7 @@ def waiting_count(issues):
 def waiting_ready_list(issues):
     """#1220: the ready-for-agent issues that are not running or blocked: [{number, labels}]."""
     return [{"number": i["number"], "labels": i["labels"]} for i in issues
-            if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+            if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"])]
 
 def busy_models(issues):
     """#709: {model: busy cloud lanes} of the in-progress issues (worker model from the label)."""
@@ -3478,7 +3478,7 @@ def start_waits(issue):
         except (Exception, SystemExit): body = None
     bl = open_uncovered_blockers(n, body); why = "" if bl else same_file_wait(n, body)      # #5268
     if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
-    if not (bl or why) and (q := queue_start_wait(n)): return q      # #5915
+    if not (bl or why) and (q := queue_start_wait(n, issue.get("labels"))): return q      # #5915, #6427
     if not (bl or why) and NL.private_report(issue.get("title"), body) and not find_pr(n): return __import__("provider_run").to_executor(sys.modules[__name__], n)      # #5945
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
@@ -3782,7 +3782,7 @@ def process_locked(issue, where="local"):
             if rnd == 1 and step != "fix" and not passed:    # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
-                    with in_repo(_repo): mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log)
+                    with in_repo(_repo): mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log, **urgent_kw(n))
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
@@ -3863,7 +3863,7 @@ def process_locked(issue, where="local"):
             kind, text, extra = parse_verdict(verdict); rmodel = ran["model"] if ran.get("provider") == "codex" else plan["model"]      # #6174
             no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
-            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], {**ran, "joined": tk[0] == "held" and since_of == join}, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
             if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578: the verdict is logged (or none came): the claim is free
             if ran and not (rnd == 1 and step == "fix"): __import__("review_effort").check_guard(RUNS)      # #4339: the quality guard: fix verdicts down > 5 points over 50 reviews or escapes up = the previous rule returns
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
@@ -3998,12 +3998,12 @@ def process_locked(issue, where="local"):
                 stat(n, lane, "rereview")
                 plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
-                rv, verdict, _ = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
+                rv, verdict, since_of = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
                                               lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().rereview_prompt(n, pr, base, new, plan),
-                                              join=__import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else "", ended=over)
+                                              join=(join := __import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else ""), ended=over)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
-                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
+                record_review(pr, new, {**plan, "joined": since_of == join}, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
                 if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578
                 if kind_ == "notes":
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
@@ -4161,7 +4161,7 @@ def issue_by_number(n):
     return {**d, "labels": [l["name"] for l in d["labels"]]}
 
 def ensure_labels():
-    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b"), ("fast-path", "d93f0b"), ("owner-now", "b60205")):    # #2596
+    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("verifying", "1d76db"), ("stuck", "b60205"), ("waiting-owner", "0e8a16"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b"), ("fast-path", "d93f0b"), ("owner-now", "b60205")):    # #2596
         gh("label", "create", lbl, "--color", color, "--force")   # no-op when present
 
 def log_line(line):
@@ -4477,7 +4477,7 @@ def run_pass():
     def _refuse(n):      # the one live check of a pick; #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif not drop_over([_byn.get(n) or {"number": n}]): REFUSED[n] = "closed"      # #1662
-        elif queue_holds(n) or pr_waits(n): REFUSED[n] = "ci-queue" if queue_holds(n) else "pr-wait"      # #5915
+        elif queue_holds(n, (_byn.get(n) or {}).get("labels")) or pr_waits(n): REFUSED[n] = "ci-queue" if queue_holds(n, (_byn.get(n) or {}).get("labels")) else "pr-wait"      # #5915, #6427
         elif read_timed("start gate")(HH.refuse)(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif read_timed("quality gate")(_lg_hold)(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif (why := refuse_logged(n)): REFUSED[n] = why if isinstance(why, str) else "stale-session"
@@ -4534,7 +4534,7 @@ def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck,
     import reason, ready_hold
     free = max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None
     if not started or free:                                  # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it. #5486: also when a lane stays free
-        rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+        rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         try: nstart = ready_hold.startable_now(lane_issues(issues), core_limit_now(), core_held(), runner=sys.modules[__name__])      # #3873: what can start, not the raw label count
         except Exception: nstart = None

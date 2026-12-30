@@ -88,7 +88,7 @@ def begin_pass(issues, gv, now=None, runs=None, cache=None):
         runs = Path(runs) if runs else _runs(); st = _read(runs / STATE, {})
         m = SG.effective_mode(m, st, now)
         by = {i["number"]: i for i in issues or [] if isinstance(i, dict) and "number" in i}
-        ready = [i for i in by.values() if "ready-for-agent" in _names(i.get("labels")) and not {"in-progress", "blocked"} & set(_names(i.get("labels")))]
+        ready = [i for i in by.values() if "ready-for-agent" in _names(i.get("labels")) and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner"} & set(_names(i.get("labels")))]
         lines = {}
         try:
             import skeptic

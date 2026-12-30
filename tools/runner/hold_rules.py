@@ -114,7 +114,7 @@ def board_lines(runs, issues):
     out = []
     for i in sorted(issues or [], key=lambda i: i.get("number") or 0):
         labels = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
-        if "blocked" not in labels: continue
+        if not labels & {"blocked", "stuck", "waiting-owner"}: continue      # #6594 (no_lane.HELD without the readings)
         n = i.get("number"); d = starts._read(n, runs); stage = d.get("stage")
         if stage == "replanned" and not d.get("released"): nxt = "המתכנן מפצל את מה שנשאר"
         elif stage == "parked-final": nxt = "המתזמר מחליט" + (f" עד {_hhmm(d['decide_by'])}" if d.get("decide_by") else "")

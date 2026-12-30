@@ -31,6 +31,22 @@ assert RC.skip_same_head(5, H1, RUNS, OFF) == "", "flag off: reviewed again"
 assert RL.opus_pass(5, H1, RUNS), "merge gate still reads the Opus medium+ PASS row"
 assert RC.skip_same_head(5, "", RUNS, ON) == ""
 
+# #6574: an unfinished review on the intermediate head cannot hide its earlier FIX.
+import script_heads as SH
+RL.record(28, H1, "opus", "medium", "review", "pass", RUNS)
+RL.record(28, H2, "opus", "medium", "review", "fix", RUNS)
+RL.record(28, H2, "opus", "medium", "rereview", "", RUNS)
+SH.note(H1, H2, "main", runs=RUNS)
+SH.note(H2, H3, "fix", all_points=False, runs=RUNS)
+assert RC.skip_head(28, H3, RUNS, ON, lambda: lambda args: (1, ""), "main") == ""
+assert not RL.opus_pass(28, H3, RUNS)
+# 'none' is what the runner logs when no verdict came: it must not hide the FIX either.
+RL.record(29, H1, "opus", "medium", "review", "pass", RUNS)
+RL.record(29, H2, "opus", "medium", "review", "fix", RUNS)
+RL.record(29, H2, "opus", "medium", "rereview", "none", RUNS)
+assert RC.skip_head(29, H3, RUNS, ON, lambda: lambda args: (1, ""), "main") == ""
+assert not RL.opus_pass(29, H3, RUNS)
+
 # 3. clean main merge skipped (carried row, merge gate satisfied); own change not; non-Opus PASS not; flag off not
 repo = Path(tempfile.mkdtemp(prefix="rc-"))
 def g(*a):
@@ -55,7 +71,6 @@ assert RC.skip_main_merge(8, old, merged, RUNS, OFF, git, "main") is False, "fla
 print("OK")
 
 # 4. #5719: a head the runner's own scripts made (recorded in script_heads) keeps the PASS; the same commit with no record is a model change
-import script_heads as SH
 def on(parent, text, msg="fix"): g("checkout", "-q", "--detach", parent); w("pr.txt", text); return c(msg)
 def skip(pr, new): return RC.skip_head(pr, new, RUNS, ON, lambda: git, "main")
 def passed(pr): RL.record(pr, old, "opus", "medium", "review", "pass", RUNS)
@@ -70,12 +85,21 @@ passed(23); assert skip(23, below) == "", "a model change below a script head is
 passed(24); RL.record(24, merged, "opus", "medium", "review", "fix", RUNS); assert skip(24, fixed) == "main-merge"
 part = on(merged, "one\ntwo\nthree\nPART\n"); SH.note(merged, part, "fix", False, RUNS)
 passed(25); RL.record(25, merged, "opus", "medium", "review", "fix", RUNS); assert skip(25, part) == "", "points are left"
+# a review that ended with no verdict after the FIX hides nothing: the FIX still counts, and a script that did all of it still answers it
+for pr, none in ((28, "none"), (29, "")):
+    passed(pr); RL.record(pr, merged, "opus", "medium", "review", "fix", RUNS); RL.record(pr, merged, "opus", "medium", "review", none, RUNS)
+    assert skip(pr, part) == "" and skip(pr, fixed) == "main-merge", (none, "a row with no verdict must not hide the FIX")
 passed(26); RL.record(26, merged, "opus", "medium", "review", "purple", RUNS); assert skip(26, fixed) == "", "an owner question is not answered by a script"
 RL.record(27, old, "sonnet", "medium", "review", "pass", RUNS); assert skip(27, fixed) == "", "a Sonnet PASS never carries"
 import mechsync as MS
 assert not MS.only_main_moved(git, old, fixed, "main"), "the test the approver and the owner's yes carry by is unchanged"
 # the count: a model review of a script-made head with a PASS below it; carried rows are no review
 SH.note(old, merged, "main", runs=RUNS); n0 = SH.count(RUNS, 0); RL.record(21, fixed, "opus", "medium", "review", "pass", RUNS); assert SH.count(RUNS, 0) == n0 + 1, (n0, SH.count(RUNS, 0))
+# a run that waited for another start's review logs its verdict for the new head: one review, not a repeat; the line names what it counted
+RL.record(40, old, "opus", "medium", "review", "pass", RUNS); n1 = SH.count(RUNS, 0)
+R.RUNS, _runs = Path(RUNS), R.RUNS; R.record_review(40, merged, {"model": "opus", "effort": "medium", "joined": True}, "review", "pass", 40); R.RUNS = _runs
+assert RL.rows(RUNS)[-1].get("joined") is True and SH.count(RUNS, 0) == n1, "a joined review is no second review"
+assert f"PR 21 {fixed[:7]}" in SH.line(RUNS, 0, 48) and "PR 40" not in SH.line(RUNS, 0, 48), SH.line(RUNS, 0, 48)
 assert SH.main(["count", "--hours", "48"]) == 0 and SH.main(["--bogus"]) == 2
 print("ok #5719 a script-made head keeps the PASS, a model change does not")
 

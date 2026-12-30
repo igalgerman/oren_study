@@ -63,6 +63,7 @@ assert R.start_waits(issue(2)) == ""
 # main into a PR: no merge and no push while the queue is long
 ran = []
 R.run = lambda cmd, **k: (ran.append(cmd), (1, ""))[1]
+REAL_MECH = R.mech_update
 assert R.mech_update(7, "lane/7") == (0, "held: " + QUEUE[0], "") and ran == [] and "#7" in lines[-1], (ran, lines)
 
 # the merge step: a PR behind main waits (retry next pass, never BLOCKED); an up-to-date PR still merges
@@ -93,13 +94,126 @@ got = reason.classify({"lanes": 3}, 2, {1: "ci-queue"}, [], "", "", "", False, F
 assert got["code"] == "CI-QUEUE" and got["issues"] == [1], got
 assert "ci-queue" in R.refusal_code(T)
 
-# the watchdog's resolve runs merge main into a PR too: none while the queue is long
+# the watchdog's resolve runs merge main into a PR too (which PRs: below)
 import watchdog as W, conflicts
-ticked = []
-conflicts.tick = lambda *a, **k: (ticked.append(1), [])[1]
 W.log = lambda *a: None
-W.conflicts_tick([]); assert ticked == [], "a resolve run was looked for while the CI queue is long"
+
+# ---- #6427: urgent tasks (prio_ladder.STOPPERS) are not held; unreadable labels are
+QUEUE[0] = "CI queue: 99 queued runs (limit 30)"
+LABELS = {31: ["P0"], 32: ["main-red"], 33: ["showstopper"], 34: ["P1"], 35: None}      # None = gh could not read them
+R.issue_labels = lambda n: LABELS[n]
+task = lambda n: {"number": n, "labels": LABELS[n], "body": "x", "title": "t"}
+
+# new starts: the runner pass (queue_holds) and every other start path (start_waits)
+for n in (31, 32, 33):
+    assert not R.queue_holds(n) and not R.queue_holds(n, LABELS[n]) and R.start_waits(task(n)) == "", n
+assert R.queue_holds(34) and R.queue_holds(34, LABELS[34]) and R.start_waits(task(34)).startswith("WAITING: CI queue")
+assert R.queue_holds(35) and R.start_waits({"number": 35, "body": "x", "title": "t"}).startswith("WAITING: CI queue")
+assert not R.queue_holds(31, None) and R.queue_holds(34, None), "a queue entry without labels: read live"
+
+# every other gate stays for an urgent task
+R.open_uncovered_blockers = lambda n, body: [99]
+assert "#99" in R.start_waits(task(31))
+R.open_uncovered_blockers = lambda n, body: []
+
+# main into the PR: the merge step of an urgent task
+pushed = []
+R.queue_merge_hold(7, "behind", 31)
+for n in (34, 35, None):
+    try: R.queue_merge_hold(7, "behind", n); raise AssertionError(f"not held: {n}")
+    except R.GateUnreadable: pass
+R.mech_update = REAL_MECH
+R.mech_root = lambda: (None, "stop here: the hold was passed")
+assert R.mech_update(7, "lane/7", urgent=True) == (0, "stop here: the hold was passed", "")
+assert R.mech_update(7, "lane/7")[1].startswith("held: ")
+assert R.urgent_kw(31) == {"urgent": True} and R.urgent_kw(34) == {} == R.urgent_kw(35)
+
+R.merge_ok_wait = lambda pr, sha, log, update=None: None
+def merged_main(pr, br, log=None, urgent=False):
+    pushed.append(urgent); return (2, "STOP after the main merge", "")
+R.mech_update = merged_main
+assert R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/7") == (2, "STOP after the main merge") and pushed == [True], pushed
+R.mech_update = lambda pr, br, log=None, urgent=False: (0, "", "")      # the main merge did not happen: still behind
+try: R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/7"); raise AssertionError("merged an urgent PR that is behind main")
+except R.GateUnreadable as e: assert "behind main" in str(e), e
+
+# Main can advance again while the checks on the updated head run.
+from contextlib import nullcontext
+from unittest.mock import patch
+import merge
+
+updated_head = "a" * 40
+merge_attempts = []
+behind = [0]
+R.BEHIND_BY = lambda pr, sha: behind[0] if sha == updated_head else 3
+R.mech_update = lambda pr, br, log=None, urgent=False: (0, "", updated_head if urgent else "")
+R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": updated_head, "state": "OPEN", "mergeable": "MERGEABLE"}))
+R.cached_checks = lambda *a: lambda: [{"name": "tests", "bucket": "pass"}]
+
+def green_checks(*args):
+    behind[0] = 1
+    return [{"name": "tests", "bucket": "pass"}]
+
+with (
+    patch.object(R.time, "sleep"),
+    patch.object(merge, "main_lock", return_value=nullcontext()),
+    patch.object(merge, "main_merge_hold", return_value=""),
+    patch.object(merge, "checked_merge", side_effect=lambda *a, **k: (merge_attempts.append(k["sha"]), (0, ""))[1]),
+    patch.object(merge, "APPROVER_NOTICE"),
+    patch.object(R, "OWNER_GATE_NOTE"),
+    patch.object(R, "not_here", return_value=""),
+):
+    assert R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/31") == (0, "merged PR #7")
+    assert merge_attempts == [updated_head], merge_attempts
+    R.cached_checks = lambda *a: green_checks
+    try:
+        R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/31")
+        raise AssertionError("merged after main advanced during CI")
+    except R.GateUnreadable as e:
+        assert "behind main" in str(e), e
+    rc, why = merge.merge_pr(7, sha=updated_head)
+    assert rc == 1 and "behind main" in why, (rc, why)
+    assert merge_attempts == [updated_head], merge_attempts
+R.BEHIND_BY = lambda pr, sha: {"behind": 3, "current": 0, "unread": None}[sha]
+
+# the release of a head held behind main
+assert R.main_moved_while_held(31, {"pr": 7, "sha": "behind"}) is True
+assert R.main_moved_while_held(34, {"pr": 7, "sha": "behind"}) is False
+
+# the other main merges of a task's PR: before a fix round and before a resolve run
+import watchdog as W2
+seen = []
+rec = lambda pr, br, log=None, urgent=False: (seen.append(urgent), (0, "", ""))[1]
+R.mech_update = rec
+R.fix_premerge(31, 7, "lane/31"); R.fix_premerge(34, 7, "lane/34")
+W2.mech_first({"n": 31, "pr": 7, "branch": "lane/31"}); W2.mech_first({"n": 34, "pr": 7, "branch": "lane/34"})
+assert seen == [True, False, True, False], seen
+
+# the stall count: an urgent task is ready, ordinary ones alone stay refused as ci-queue
+real_pass = R._pass_now_cached
+R.gate = lambda i: (i, []); R.untrusted_not_ready = lambda i: i
+import ready_hold
+ready_hold.split = lambda issues, *a, **k: {"startable": [i["number"] for i in issues], "core": [], "owner": []}
+R._pass_now_cached = lambda issues, refuse: [i for i in issues if not (refuse and refuse(i["number"]))]
+R.refusal_code = lambda now=None: "ci-queue"
+got = R.stall_counts([task(31), task(34)])
+assert got["ready"] == 1 and not got["refusal"], got
+got = R.stall_counts([task(34)])
+assert got["ready"] == 0 and got["refusal"] == "ci-queue", got
+got = R.stall_counts([task(31)], refuse=lambda n: True)
+assert got["ready"] == 0, ("another refusal still holds an urgent task", got)
+
+# conflict resolve runs: only an urgent task's PR
+import importlib
+importlib.reload(conflicts)
+dirty = lambda pr, n: {"number": pr, "headRefName": f"lane/{n}", "headRefOid": "h", "mergeable": "CONFLICTING", "autoMergeRequest": {}, "comments": []}
+acts = conflicts.decide([dirty(71, 31), dirty(74, 34), dirty(75, 35)], set(), set(), st := {}, held=lambda n: not R.ci_urgent(n))
+assert [a["n"] for a in acts] == [31] and list(st) == ["71"], (acts, st)
+kw = {}
+conflicts.tick = lambda *a, **k: (kw.update(k), [])[1]
+W.conflicts_tick([])
+assert kw["held"](34) and kw["held"](35) and not kw["held"](31), "the watchdog holds ordinary PRs only"
 QUEUE[0] = ""
-W.conflicts_tick([]); assert ticked == [1], "the resolver runs again once the queue is short"
+W.conflicts_tick([]); assert not kw["held"](34), "queue short: nothing is held"
 shutil.rmtree(os.environ["RUNNER_RUNS"], ignore_errors=True)
 print("ok #5915 long CI queue: no new start, no main into a PR, said once")

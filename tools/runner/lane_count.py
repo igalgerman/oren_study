@@ -119,7 +119,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, issues=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    parked = {i["number"] for i in issues or () if "blocked" in i["labels"]}      # #5145: a parked task runs nothing
+    parked = {i["number"] for i in issues or () if NL.held(i["labels"])}      # #5145: a parked task runs nothing
     return out | (set(hand_sends(runs, now)) - parked)             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def run_alive(runs, n):
@@ -159,7 +159,7 @@ def hand_started(issues, stale=()):
     """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them.
     #4860: `stale` = owner workers whose owner-task tab is gone (stale_owner): nothing runs, no lane held."""
     st = set(stale or ())
-    return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
+    return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and not NL.held(i["labels"])      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
                   and i["number"] not in st)
 
 def holders(issues, runs, now, off=None, canary_slot=False, fx=(), fin=None):
@@ -223,7 +223,7 @@ def owner_running(issues, runs, now, nums):
     stale, out = stale_owner(runs, now), []
     for i in issues or []:
         n, lab = i["number"], set(i["labels"])
-        if n in set(nums or []) or lab & {"blocked", "ready-for-human"}: continue
+        if n in set(nums or []) or lab & (NL.HELD | {"ready-for-human"}): continue
         if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") == "running"
         else: run = "in-progress" in lab and bool(lab & ({"owner-now"} | NL.NO_LANE))
         if run: out.append(n)
@@ -354,7 +354,7 @@ def express_held(issues, nums, express_limit, fast_limit):
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
     if sp is not None: return sorted(sp.get("startable", []))
-    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not ({"in-progress", "blocked"} | NL.NO_LANE) & set(i["labels"]))
+    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD | NL.NO_LANE) & set(i["labels"]))
 
 def ready(issues, sp=None):
     """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
