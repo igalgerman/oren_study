@@ -5,6 +5,7 @@ import contextlib, functools, json, os, re, shutil, subprocess, sys, tempfile, t
 sys.modules.setdefault("runner", sys.modules[__name__])   # #4912: moved runner_*.py code reads patched names through sys.modules["runner"], also when this runs as __main__
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import atomic_io
 import testguard
 import token_settlement
 from token_settlement import NOCALL, TOKENS, VIA, WHO
@@ -197,7 +198,7 @@ REBUILD = ("Right after ANY merge of main into the branch (also one you did not 
 
 def ci_fix_prompt(n, names, br=None):
     br = br or f"lane/{n}"
-    return (f"Issue #{n}: the CI check(s) {', '.join(names) or '(see the PR)'} failed on {br} even after one rerun. "
+    return (f"Issue #{n}: the CI check(s) {', '.join(names) or '(see the PR)'} failed on {br}. "
             f"Use `gh run list --branch {br}` and `gh run view <id> --log-failed`, fix the real cause in this worktree, "
             + REBUILD + PC_TESTS + f"Commit, and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
@@ -223,7 +224,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     project = repo in repos.extras()           # #5832: another repo with no game tree and none of its rebuild
     game = bool(repo) and repo != REPO and not project
     rflag = f" --repo {repo}" if game or project else ""
-    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list{rflag} --branch {br}` and "
+    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br}: use `gh run list{rflag} --branch {br}` and "
             f"`gh run view{rflag} <id> --log-failed` and fix the real cause" if ci else
             f"{br} conflicts with {BRANCH}" + (f" (files: {', '.join(files)})" if files else "") +
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent")
@@ -3337,6 +3338,46 @@ def ci_fix_round(n, labels, round_fn, log=None, ended=None):
     try: return round_fn()
     finally: mark_pass(n)
 
+class RedMergeAlreadyRun(Exception):
+    """The same PR head and check results already got their CI fix round."""
+
+
+def red_merge_snapshot(pr, log):
+    """Read the head and its gating checks together, without the PR snapshot cache."""
+    repo = cur_repo()
+    fields = ["state", "isDraft", "baseRefName", "headRefOid", "headRefName", "statusCheckRollup"]
+    rc, out = pr_rest.view(pr, repo, fields, lambda c: gh(*c[1:], log=log))
+    if rc:
+        raise GateUnreadable(f"PR #{pr}: cannot read head and checks: {out}")
+    pj = json.loads(out)
+    checks = [
+        check for check in merge_rules.latest_checks(gate_checks(pj["statusCheckRollup"], repo))
+        if check.get("workflowName") != merge_rules.OWN_WORKFLOW
+    ]
+    results = sorted(
+        (check.get("workflowName") or "", check.get("name") or check.get("context") or "",
+         check.get("status") or "", check.get("conclusion") or check.get("state") or "")
+        for check in checks
+    )
+    key = json.dumps([repo, pr, pj["headRefOid"], results])
+    return pj, merge_rules.red_checks(checks), key
+
+
+def red_merge_file(pr):
+    return RUNS / f"red-merge-{cur_repo().replace('/', '.')}-{pr}.json"
+
+
+def merge_red_state(pr, log):
+    path = red_merge_file(pr)
+    previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    pj, red, key = red_merge_snapshot(pr, log)
+    if red and previous == key:
+        raise RedMergeAlreadyRun(f"PR #{pr} head {pj['headRefOid'][:7]} already had a fix round for these check results")
+    if previous:
+        path.unlink(missing_ok=True)
+    return pj, red, key
+
+
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
     return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
@@ -3638,6 +3679,11 @@ def process_locked(issue, where="local"):
             except Exception: _fi = {}
             step, red0, polish0 = fix_resume(red0, _fi, resume_pr)      # #6217: a pre-check bounce -> review
             if step == "merge": sha0 = _fi.get("sha", "")   # #1467: the PASS was read from this exact head; the stored sha0 is the head before the fix commit
+        if step == "merge" and red_merge_file(resume_pr).exists():
+            try: merge_red_state(resume_pr, log)
+            except (RedMergeAlreadyRun, GateUnreadable):
+                set_resume(n, step, red0, sha0)
+                raise
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
             out = res = f"RESULT: DONE (auto-resume at {step})"
@@ -3947,7 +3993,30 @@ def process_locked(issue, where="local"):
         kind = {"ci": False}
         def integrate():
             main_red_gate(n, pr, log)
-            return merge_round(n, pr, wt, log, over, reviewed["sha"], started, kind)      # #5713: merge.py
+            kind.pop("red_start", None)
+            kind.pop("red_key", None)
+            if CFG.get("ci_merge", True) and reviewed["sha"]:
+                if why := not_here(): raise GateUnreadable(why)
+                try:
+                    pj, red, key = merge_red_state(pr, log)
+                except GateUnreadable:
+                    if red_merge_file(pr).exists(): raise
+                else:
+                    if (red and pj["headRefOid"] == reviewed["sha"] and pj["state"] == "OPEN"
+                            and not pj.get("isDraft") and pj.get("baseRefName") == BRANCH):
+                        kind.update(ci=True, rc=6, red_start=(pj, key))
+                        return 6, "CI RED\n" + "\n".join(red)
+            rc, out = merge_round(n, pr, wt, log, over, reviewed["sha"], started, kind)      # #5713: merge.py
+            if rc == 6:
+                # CI can also turn red during the merge wait, after main was updated.
+                try:
+                    _, red, key = merge_red_state(pr, log)
+                except GateUnreadable:
+                    pass
+                else:
+                    if red and set(red) == set(conflict_files(out)):
+                        kind["red_key"] = key
+            return rc, out
         rounds = [0]
         def resolve(files):
             r0 = rounds[0]
@@ -3955,6 +4024,32 @@ def process_locked(issue, where="local"):
             finally: __import__("fixlock").end(pr, n); rounds[0] != r0 and stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)   # #4870: a lane wait that ended ran none: no line
         def resolve_round(files):
             main_red_gate(n, pr, log)
+            merge_first = ""
+            red_key = kind.pop("red_key", "")
+            if red_start := kind.get("red_start"):
+                pj, red_key = red_start
+                _, _, current = merge_red_state(pr, log)
+                if current != red_key: return True
+                if not disable_auto(pr, log):
+                    raise GateUnreadable(f"PR #{pr}: waiting for auto-merge to be disarmed")
+                queue_merge_hold(pr, pj["headRefOid"], n)
+                br = pj["headRefName"]
+                rc, out, new = mech_update(pr, br, log, **urgent_kw(n))
+                if not rc and out.startswith("held:"):
+                    raise GateUnreadable(out)
+                if rc and rc != 2:
+                    raise Blocked(integrate_failure(rc, out))
+                if new and where == "local":
+                    if run(["git", "merge", "--ff-only", new], cwd=wt, log=log)[0]:
+                        raise Blocked(f"PR #{pr}: could not fast-forward the fix worktree to {new[:7]}")
+                if rc == 2:
+                    conflicts = ", ".join(conflict_files(out)) or "see merge output"
+                    merge_first = (f"After checking out the PR branch, fetch and merge {REMOTE}/{BRANCH} "
+                                   f"and resolve the conflicts ({conflicts}) before fixing CI. ")
+            if red_key:
+                atomic_io.write_text(red_merge_file(pr), red_key)
+            if kind["ci"]:
+                fixed[0] = True
             rounds[0] += 1
             stat(n, lane, "resolve", model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1], where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
@@ -3962,11 +4057,12 @@ def process_locked(issue, where="local"):
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: no_call(n, "resolver"); return False      # #4884: no session started: the resolve_done line made no model call
-                with starts.for_pr(pr): r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
+                with starts.for_pr(pr): r_ = remote_task(n, merge_first + remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"])      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
-            with starts.for_pr(pr): o, r_ = staged_call("fix", n, agent, f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
+            prompt = ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr))
+            with starts.for_pr(pr): o, r_ = staged_call("fix", n, agent, f"issue-{n}-resolve{rounds[0]}", merge_first + prompt, wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
             return r_.startswith("RESULT: DONE")
         outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
@@ -4048,6 +4144,10 @@ def process_locked(issue, where="local"):
     except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
         stat(n, lane, "parked", why="model start limit")
         return f"PARKED: {e}"
+    except RedMergeAlreadyRun as e:
+        settle_waiting(n, base0, resumed[0], fixed[0], "red merge")
+        set_labels(n, remove=["in-progress"])
+        return f"WAITING: {e}"
     except MainRedWaiting as e:
         __import__("fixlock").end(pr, n, drop=True)
         stat(n, lane, "waiting", why="main red")
