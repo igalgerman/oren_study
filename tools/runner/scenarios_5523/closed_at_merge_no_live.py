@@ -12,7 +12,10 @@ def scenario():
     def view():
         return {"open": [], "prs": [merged], "closed": [{"number": 701, "closedAt": iso(at + 2), "labels": [{"name": "pack"}]}] if state["s"] == "CLOSED" else []}
     def gh(*a, **k):
-        if a[0] == "api" and a[1].endswith("issues/701"): return 0, state["s"].lower()
+        if a[:2] == ("api", "graphql") and "number=701" in a:      # #6664: the closing event names the merged PR
+            event = {"createdAt": iso(at + 2), "closer": {"__typename": "PullRequest", "mergedAt": iso(at)}}
+            return 0, json.dumps({"data": {"repository": {"issue": {"state": state["s"], "closedAt": iso(at + 2), "timelineItems": {"nodes": [event]}}}}})
+        if a[0] == "api" and a[1].endswith("issues/701"): return 0, state["s"].lower() + ("\t" + iso(at + 2) if "closed_at" in a[-1] else "")
         if a[:3] == ("issue", "view", "701"): return 0, json.dumps({"labels": [{"name": l} for l in state["labels"]], "comments": [], "state": state["s"], "body": body})
         if a[:3] == ("issue", "reopen", "701"): state["s"] = "OPEN"; return 0, ""
         if a[:3] == ("issue", "comment", "701"): said.append(a[-1]); return 0, ""
@@ -21,9 +24,9 @@ def scenario():
     R.gh, R.ghcache.view = gh, view
     R.remote.pr_for = lambda n, *a, **k: (None, None)
     R.remote.find_pr = lambda n, *a, **k: {"number": 88, "body": ""}
-    R.remote.find_pr_repo = lambda n, *a, **k: (None, None)
+    R.remote.find_pr_repo = lambda n, *a, **k: ({"number": 88, "body": ""}, R.REPO)
     R.reopened_at = lambda *a, **k: ""
-    R.merged_is_game, R.merged_proof = (lambda n: True), (lambda n: "")
+    R.merged_is_game, R.merged_proof = (lambda n, **k: True), (lambda n: "")
     R.live_proof_retry = lambda: (True, "LIVE: production smoke ok on the site: page loads")
     R.RUNS.mkdir(parents=True, exist_ok=True)
     minutes(15)
