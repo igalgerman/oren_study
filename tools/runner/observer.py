@@ -45,13 +45,23 @@ def integrating():
 # ---------- snapshot ----------
 def label_times(n):
     """#2489: {label: time of its latest 'labeled' event} of one issue ({} when the events cannot be read)."""
-    rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/events?per_page=100")
-    t = {}
+    page_size = 100
+    path = f"repos/{R.REPO}/issues/{n}/events?per_page={page_size}"
+    page, times = 1, {}
     try:
-        for e in json.loads(out) if rc == 0 else []:
-            if e.get("event") == "labeled": t[e["label"]["name"]] = max(t.get(e["label"]["name"], 0), ts(e.get("created_at")))
+        while True:
+            rc, out = R.gh("api", path if page == 1 else f"{path}&page={page}")
+            if rc: return {}
+            events = json.loads(out)
+            if not isinstance(events, list): return {}
+            for event in events:
+                if event.get("event") == "labeled":
+                    name = event["label"]["name"]
+                    times[name] = max(times.get(name, 0), ts(event.get("created_at")))
+            if len(events) < page_size: return times
+            page += 1
     except Exception: return {}
-    return t
+
 
 def snapshot(now=None, st=None):
     now = now or time.time(); st = st if st is not None else load_state()
