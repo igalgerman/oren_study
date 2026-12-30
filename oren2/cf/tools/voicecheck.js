@@ -236,7 +236,8 @@ async function applyVotes() {
   for (const [k, raw] of Object.entries(votes).sort((a, b) => (a[1]?.at || 0) - (b[1]?.at || 0))) {
     const vo = typeof raw === 'string' ? { v: raw } : raw, v = voteValue(raw);
     const { q, w, global, ask } = voteScope(k, vo, S.queue, RISKY, votes);
-    const t = q?.t || q?.s;
+    // Cached notes are not kept, so a word missing from the queue still finds its sentence.
+    const t = q?.t || q?.s || (!v && !k.includes('#') ? SAID.find(x => speechWords(x.t).has(k))?.t : undefined);
     if (!v) {
       if (ask && !S.queue.some(c => c.from === k)) {
         const used = new Set([...Object.keys(votes), ...S.queue.map(c => c.id)]);
@@ -331,8 +332,7 @@ async function pages(votes, marks) {
   const sample = [...new Map([...awaiting, ...risky, ...rest].map(x => [id(x), x])).values()]
     .slice(0, 40).map(x => ({ t: x.t, v: x.v, r: x.r }));
   const { j } = await call('/api/tts/listen/q', { choose, sample }); S.writes++; save();
-  const followed = new Set(choose.map(c => c.from).filter(Boolean));
-  log(`listening page: ${choose.filter(c => !voteValue(votes[c.id]) && !followed.has(c.id)).length} words to choose, ${sample.length} sentences → ${SITE}/api/tts/listen ${j && j.ok ? '' : '(failed)'}`);
+  log(`listening page: ${choose.filter(c => !(c.id in (votes || {}))).length} words to choose, ${sample.length} sentences → ${SITE}/api/tts/listen ${j && j.ok ? '' : '(failed)'}`);
 }
 /* new audio under old URLs: bump the version the game puts in its URLs (&k=ver), so devices fetch it again.
    #3967 the version is the row 'ttsver' of the meta table in the site's database. The deploy's voice check adds 1 there itself with

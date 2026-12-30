@@ -51,8 +51,7 @@ const keep=()=>{try{localStorage.setItem('listen',JSON.stringify(LS));}catch(e){
 function flush(){if(!marks.length)return;const b=JSON.stringify(marks);marks=[];try{if(!navigator.sendBeacon('/api/tts/listen/marks',b))throw 0;}catch(e){fetch('/api/tts/listen/marks',{method:'POST',body:b,keepalive:true});}}
 addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
 async function load(){D=await (await fetch('/api/tts/listen/data')).json();D.votes=D.votes||{};
-  const followed=new Set((D.choose||[]).map(x=>x.from).filter(Boolean));
-  D.pend=(D.choose||[]).filter(x=>{const id=x.id||x.w,v=D.votes[id];return !(typeof v==='string'?v:v?.v)&&!followed.has(id);}).map(x=>({...x,vars:x.vars.slice().sort(()=>Math.random()-.5)}));
+  D.pend=(D.choose||[]).filter(x=>!((x.id||x.w) in D.votes)).map(x=>({...x,vars:x.vars.slice().sort(()=>Math.random()-.5)}));
   if(LS.sid!==D.sid){LS={sid:D.sid,si:0};keep();}si=LS.si||0;mode=D.pend.length?'c':'s';draw(false);}
 function draw(auto){if(mode==='c')choose();else sample(auto);}
 const NOTE='הערה (למשל: ב׳ כמעט טוב, אבל ההטעמה בסוף)';
