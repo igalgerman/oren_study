@@ -1000,6 +1000,9 @@ t('5061 (owner 21 Dec): one row per enabled provider in the BUDGET fold (icon, n
   assert.ok(lim[1].hover.includes('מ-50% לא מתחילה משימה חדשה') && lim[1].hover.includes('ב-60% כל ריצה נגמרת'), lim[1].hover)
   assert.ok(sum.includes('Codex 4%'), 'the closed budget line names the other provider\'s week: ' + sum)
   assert.equal(l.tiles.length, 6, 'no new tile'); assert.equal(l.workers.num, '2', 'the count is the running rows')
+  const [noFive] = L({ ...full, providers: { ...PROV, rows: [{ name: 'agy', title: 'Agy', mode: 'local', week: 5, state: 'working', stop: 50, limit: 60, note: 'אין מגבלת 5 שעות' }] } }).panel.folds.find(f => f.id === 'budget').prov
+  assert.equal(noFive.limits, 'עצירה 50% · סוף 60% · אין מגבלת 5 שעות', 'a plan with no five-hour window says so on its row (#6186)')
+  assert.ok(noFive.hover.includes('אין מגבלת 5 שעות'), noFive.hover)
 })
 t('6177: the budget fold says which tool runs every step, and where Claude stands in; no rows = nothing invented', () => {
   const row = (role, tool = 'claude', model = '', effort = '', why = '') => ({ role, tool, model, effort, why })
