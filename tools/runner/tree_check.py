@@ -161,7 +161,11 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         if m in closed: add("batch-orphan", min(bs), f"batch lists closed member #{m}", member=m)
     for n, i in sorted(by.items()):
         nb = BL.named_batch(i)
-        if nb is not None and nb not in by and not L[n] & {"ready-for-agent", "in-progress"} and cls[n] not in ("system", "running"): add("batch-orphan", n, f"its comment says 'In batch #{nb}', but that batch is not open", batch=nb)
+        if nb is None or nb in by or L[n] & {"ready-for-agent", "in-progress", NL.OWNER_STEP} or cls[n] in ("system", "running"):
+            continue
+        if cls[n] == "blocked" and (edges[n] or BH.has_reason(by[n])):
+            continue
+        add("batch-orphan", n, f"its comment says 'In batch #{nb}', but that batch is not open", batch=nb)
     lack = GF.lacking(lambda x: f"{_title(by[x])}\n{by[x].get('body') or ''}", {n: bs for n, bs in edges.items() if bs})
     for x, roles in sorted(lack.items()):
         add("no-files", x, ("blocked task" if "blocked task" in roles else "open blocker") + " names no file" + (f" (holds {', '.join(f'#{y}' for y in sorted(dep.get(x, ()))[:6])})" if x in dep else ""), roles=sorted(roles))
