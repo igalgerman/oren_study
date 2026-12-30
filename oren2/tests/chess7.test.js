@@ -53,7 +53,12 @@ async function revealedAnswers(p, { focused = false, auto = false, taps = 1 } = 
             checked++;
             for (let j = 0; j < taps; j++) {
               const before = sounds, animations = target.getAnimations();
+              // the question is still being read: the row is resting (#408; suites switch that hold off, so on for this tap)
+              const listen = window.__listen;
+              window.__listen = true;
+              target.closest('.chs')?.classList.add('lsn');
               target.click();
+              window.__listen = listen;
               if (sounds !== before + 1 || !target.getAnimations().some(a => !animations.includes(a))) {
                 broken.push(label + ' did not acknowledge a shown answer');
                 break;
