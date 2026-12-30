@@ -155,6 +155,15 @@ class T(unittest.TestCase):
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "rung": "חשוב", "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
+    def test_6749_an_owner_task_row_shows_the_issues_hebrew_title(self):
+        row = lambda n: {"kind": "owner-worker", "issue": n, "where": "local", "state": "running", "title": f"English {n}"}
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [row(9001), row(9002)]},
+                "gh_cache.json": {"ts": NOW, "prs": [], "open": [{"number": 9001, "title": "English 9001", "body": "x\n\nשם בעברית: לתקן את הדלת", "labels": []},
+                                                              {"number": 9002, "title": "Renamed since", "body": "", "labels": []}]}})
+        b = B.build(d, NOW)
+        want = {9001: "לתקן את הדלת", 9002: "English 9002"}      # no Hebrew line: the row keeps its own title
+        self.assertEqual({r["n"]: r["title"] for r in b["running"] if r.get("own")}, want)
+        self.assertEqual({r["issue"]: r["title"] for r in b["owner_workers"]["rows"]}, want)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
                                     "warn": "WARNING owner workers: projected week use 120 %"}})
@@ -488,6 +497,9 @@ class T(unittest.TestCase):
         self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed("main_tests"))["reds"]], ["S2"], "a red main branch is the fixed row's fault: counted once")
         self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed())["reds"]], ["Q3", "S2"])
         self.assertIsNone(B._health_check(card("S2", at=NOW - 7200), NOW, fixed()), "an old check is not read")
+        named = mk({"health/card.json": {"at": NOW - 60, "reds": [{"id": "S2", "state": "מתקן", "task": 800}, {"id": "C5", "state": "צריך אותך", "task": None}, {"id": "F3", "state": "x"}]}})
+        got = {x["id"]: x.get("task", "absent") for x in B._health_check(named, NOW, fixed())["reds"]}
+        self.assertEqual(got, {"S2": 800, "C5": None, "F3": "absent"}, "#6750: the handling task reaches the board")
         import health as H
         self.assertEqual(sorted(k for k in H.SPECS if k not in B.CHECK_HE), ["Q1"], "every check that can be red has a Hebrew name (Q1 is shown only)")
         tile = lambda d: next(x for x in B.build(d, NOW)["tiles"] if x["key"] == "health")

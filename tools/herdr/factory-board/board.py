@@ -659,7 +659,7 @@ def _own_rows(ow, seen, gh, base, proj=None, still_on=()):
         state = "running" if n in still_on and r.get("state") in OVER_STATES else r.get("state")
         if state not in OWN_STATES: continue
         i = by.get(n) or {}; pr = re.fullmatch(r"#(\d+)", str(r.get("pr") or ""))
-        out.append({"n": n, "project": _side(proj, _names(i)), "title": str(r.get("title") or i.get("title") or ""), "url": _url(i, base, "issues", n), "state": state,
+        out.append({"n": n, "project": _side(proj, _names(i)), "title": _own_title(r, i), "url": _url(i, base, "issues", n), "state": state,
                     "pr": {"n": int(pr[1]), "url": _url(None, base, "pull", int(pr[1]))} if pr else None, "lane": None, "own": True})
     return out
 
@@ -1246,7 +1246,7 @@ def _health_check(runs, now, rows):
     card = _src(runs, "health/card.json", now, "at", 1800)
     if card is None or not isinstance(card.get("reds"), list): return None
     said = {r["key"] for r in rows if r["state"] == "failing"}
-    return {"reds": [{"id": x["id"], "name": CHECK_HE.get(x["id"], "בדיקה בלי שם בעברית"), "state": str(x.get("state") or "")} for x in card["reds"] if isinstance(x, dict) and isinstance(x.get("id"), str) and CHECK_ROW.get(x["id"]) not in said]}
+    return {"reds": [{"id": x["id"], "name": CHECK_HE.get(x["id"], "בדיקה בלי שם בעברית"), "state": str(x.get("state") or ""), **({"task": x["task"]} if "task" in x else {})} for x in card["reds"] if isinstance(x, dict) and isinstance(x.get("id"), str) and CHECK_ROW.get(x["id"]) not in said]}
 
 FOR_OWNER, FOR_AGENTS = "בשבילך: ", "לא בשבילך: "      # #5068: a health row that is not ok starts with whom it is for
 HEALTH_FOR_OWNER = ("this_pc",)      # only he can switch his PC on; everything else the agents repair
@@ -1446,7 +1446,13 @@ def _hebrew_titles(gh):
             h = re.match(r"Health: ([A-Z]\d+) ", str(i.get("title") or "")) if isinstance(i, dict) and not m else None      # #6734: the health check files its own tasks, with its own English name
             if h and h[1] in CHECK_HE: i["title"] = "בדיקה אדומה: " + CHECK_HE[h[1]]
             if m and m[1].strip(" *_\r"): i["title"] = " ".join(m[1].strip(" *_\r").split())[:100]
+            if isinstance(i, dict) and (h and h[1] in CHECK_HE or m and m[1].strip(" *_\r")): i["he"] = True      # #6749: its title is now Hebrew
     return gh
+
+def _own_title(row, issue):
+    """#6749: an owner task's row shows its issue's Hebrew title when there is one, else its own title."""
+    i = issue or {}
+    return str(i.get("title") if i.get("he") else row.get("title") or i.get("title") or "")
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, todos=None):
     now = time.time() if now is None else now
@@ -1565,7 +1571,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         if by_rec: r["by"] = by_rec      # #5061: the row says who runs it, when its record says so
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
-    owner_workers = None if ow is None else {"rows": [{**r, "title": str(r.get("title") or (by_issue.get(r.get("issue")) or {}).get("title") or ""), "project": _side(reg, _names(by_issue.get(r.get("issue")))), **({"still_on": True} if r.get("issue") in still else {})} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
+    owner_workers = None if ow is None else {"rows": [{**r, "title": _own_title(r, by_issue.get(r.get("issue"))), "project": _side(reg, _names(by_issue.get(r.get("issue")))), **({"still_on": True} if r.get("issue") in still else {})} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
     out = {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
