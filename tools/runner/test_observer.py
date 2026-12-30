@@ -41,6 +41,33 @@ def test_ready_and_blocked():
         assert ob.execute("fix_labels", 7, "x", s) is True
         assert f.labels == [(7, [], ["ready-for-agent"])] and any(g[:2] == ("issue", "comment") for g in f.gh)
 
+def label_removals_from_events(second_page_rc):
+    def labeled(name, day):
+        return {"event": "labeled", "label": {"name": name}, "created_at": f"2026-01-{day:02d}T00:00:00Z"}
+
+    first_page = [labeled("blocked", 1), labeled("ready-for-agent", 2)] + [{"event": "commented"}] * 98
+    second_page = [{"event": "commented"}] * 7 + [labeled("blocked", 3)]
+    with Fake() as f:
+        def events_api(*args, **kwargs):
+            if args[0] != "api": return 0, ""
+            if args[1].endswith("&page=2"): return second_page_rc, json.dumps(second_page)
+            return 0, json.dumps(first_page)
+
+        R.gh = events_api
+        s = snap(issue(7, "P2", "ready-for-agent", "blocked", times=ob.label_times(7)))
+        ob.snapshot = lambda now=None, st=None: s
+        ob.run_once(now=NOW)
+        return f.labels
+
+
+def test_newest_label_on_second_page():
+    assert label_removals_from_events(0) == [(7, [], ["ready-for-agent"])]
+
+
+def test_failed_second_event_page_removes_no_label():
+    assert label_removals_from_events(1) == []
+
+
 def test_contradiction_3_fixture():      # #2489
     a = issue(21, "P2", "ready-for-agent", "blocked", times={"ready-for-agent": 9, "blocked": 5})          # agent is newer: drop blocked
     b = issue(22, "P2", "ready-for-agent", "ready-for-human", times={"ready-for-agent": 3, "ready-for-human": 8})  # human newer: drop agent
