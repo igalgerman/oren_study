@@ -27,7 +27,7 @@ def reason(i, open_issues, prs):
     lb = _labels(i); n = i["number"]
     if "in-progress" in lb: return None
     if "parked" in lb: return "parked"
-    if "blocked" in lb: return "blocked (label)"
+    if held := [l for l in ("blocked", "verifying", "stuck", "waiting-owner") if l in lb]: return f"{held[0]} (label)"
     import gap_check
     try:
         if gap_check.blocked_fact(i.get("body") or "", open_issues): return "blocked (open Blocked by)"

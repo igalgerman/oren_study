@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -45,9 +45,9 @@ def fix_resume(red0, info, pr=0):
     if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
 
-def _ask(body, created, new, test, own_diff=False):
+def _ask(body, created, new, test, own_diff=False, *, judged_head=""):
     """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
-    cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
+    cached PR list has no commit ids): use the explicit judged_head when supplied, otherwise find the commit the comment belongs to. Reads in the PR's checkout (mech_root; a
     shallow one, as in the sweep of merge.yml, is completed first). For tester results, None means the diff comparison could not be made.
     #5284: review carries cache the main fetch. A tester comparison refreshes main because treating incoming main lines as PR lines could clear a FAIL."""
     try:
@@ -67,7 +67,7 @@ def _ask(body, created, new, test, own_diff=False):
         if want and git(["fetch", "-q", R.REMOTE, *want])[0] and own_diff: return None
         if own_diff:
             from reviewed_head import reviewed_head
-            named = reviewed_head(body)
+            named = judged_head or reviewed_head(body)
             if named:
                 rc, old = git(["rev-parse", "--verify", named + "^{commit}"])
                 if rc and len(named) == 40:
@@ -161,7 +161,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
+        if not {"blocked", "stuck", "waiting-owner"} & set(L) or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
@@ -299,10 +299,16 @@ def live_tester_snapshot(pr):
         return R.tester.pr_snapshot(pr, lambda *args: R.gh(*args, timeout=30))
 
 
+def tester_head_unchanged(reviewed, head):
+    """Prove that a live head still carries the reviewed diff after a main update."""
+    return bool(reviewed and head and _ask("", "", head, _R().mechsync.pr_diff_unchanged,
+                                          own_diff=True, judged_head=reviewed))
+
+
 def tester_claim(pr, expected="", ttl=5400, clock=None):
     R = _R()
     return R.tester.claim(R.RUNS, R.cur_repo(), pr, lambda: R.live_tester_snapshot(pr), R.tester_result, R._on_head,
-                        expected=expected, ttl=ttl, clock=clock or R.time.time)
+                        expected=expected, ttl=ttl, clock=clock or R.time.time, head_unchanged=R.tester_head_unchanged)
 
 
 def start_cloud_tester(n, pr, level, expected="", start=None):

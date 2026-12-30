@@ -28,7 +28,8 @@ assert W.owner_rejected_prs(prs, [p["number"] for p in prs]) == {903, 904}
 calls = []
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-W.open_numbers_with_label = lambda label: {901, 902} if label == "blocked" else set()
+W.open_numbers_with_label = lambda label: set()
+W.open_issue_labels = lambda: {901: ["blocked"], 902: ["stuck"]}      # #6594: a stuck task is held like a blocked one
 W.pass_waits_for_owner = lambda p, f: False
 W.alarm = lambda rule, subj, text, info=False: calls.append((rule, subj))
 W.NUDGED_HEADS = Path(tempfile.mkdtemp()) / "nh.json"
