@@ -7,7 +7,7 @@ own label. A release (ready-for-agent back, or a run going) drops the label and 
 The one-time relabel of the open tasks is once(): the watchdog runs it at the first pass, and by hand:
   python3 tools/runner/wait_labels.py [--check | --undo]
 --check writes nothing. Each edit of the one-time run goes to .runs/wait_relabel_undo.json before the next one; --undo puts the labels and bodies back."""
-import json, re, sys
+import json, re, sys, time
 from pathlib import Path
 
 import atomic_io, auto_wait as AW, blocker_hygiene as BH, due, no_lane as NL, trust
@@ -16,7 +16,9 @@ UNDO = "wait_relabel_undo.json"
 MERGES = "wait_merges.json"
 LOOKUPS_MAX, MERGED_TTL_S, UNMERGED_TTL_S = 10, 86400, 3600      # a merge stays a merge (re-read for a reopen); a new one shows up in the PR cache
 EDITS_MAX = 10
-STATE_LINE = re.compile(r"^(?:Stuck|Waiting for the owner): .*\(auto\)\s*$")
+STATE_LINE = re.compile(r"^(?:Stuck|Waiting for the owner|Block dependents): .*\(auto\)\s*$")
+# #6722: `later` alone frees the dependents (blocker_hygiene.never_blocks); a task with no merged code keeps blocking them
+BLOCK_LINE = "Block dependents: not built yet, it waits for its day (#6722) (auto)"
 OWNER_LABELS = {NL.OWNER_STEP, "ready-for-human", "needs-info", "owner-decision"}
 OWNER_KINDS = {"owner", "permission", "money", "privacy", "secrets"}
 COLORS = {"verifying": "1D76DB", "stuck": "B60205", "waiting-owner": "0E8A16"}
@@ -87,6 +89,9 @@ def _state(i, by, edges, active_prs):
     if "verifying" in L and not L & (OWNER_LABELS | {"blocked"}) and not held: return "verifying", ""
     if not L & NL.HELD: return None, ""
     kind = AW.held_kind(i)
+    # #6722: waits for its day. Merged or a reading = verifying; else `later` (put off to that day; stuck again when it passes)
+    if AW.waits_for_day(i) and AW.held_kind({**i, "body": _no_due(body)}) not in OWNER_KINDS:
+        return ("verifying" if "verifying" in L or i.get("reading_only") or BH.READING.search(body) else "later"), ""
     if L & OWNER_LABELS or kind in OWNER_KINDS:
         return "waiting-owner", AW.STEPS[kind if kind in OWNER_KINDS else "owner"]
     if kind == "guard": return "stuck", AW.STEPS["guard"]
@@ -95,15 +100,23 @@ def _state(i, by, edges, active_prs):
     if kind: return "stuck", AW.STEPS[kind]
     return "stuck", "the orchestrator reads it and releases, splits or closes it"
 
+def _no_due(body): return "\n".join(ln for ln in body.splitlines() if not due.DUE_RE.match(ln))
+
+def _blocking(i, body):
+    """The body of a task put on `later` by this module: an unbuilt one says it still blocks."""
+    if "last_merge" in i or "later" in BH.names(i) or BH.KEEP_BLOCKING.search(body): return body
+    return (body.rstrip() + "\n\n" + BLOCK_LINE).lstrip("\n")
+
 def plan(i, by, edges, active_prs=frozenset()):
     """-> (add, remove, new body or None) for one open issue."""
     L, old = BH.names(i), i.get("body") or ""
     if AW.MARK in L: return [], [], None
-    if "in-progress" in L or ("ready-for-agent" in L and "blocked" not in L and L & set(NL.WAIT_STATES)):
+    stale = BLOCK_LINE in old and "later" not in L      # released: the line must not outlive the script's `later`
+    if "in-progress" in L or ("ready-for-agent" in L and "blocked" not in L and (L & set(NL.WAIT_STATES) or stale)):
         want, step = None, ""      # it runs, or somebody released it
         remove = L & set(NL.WAIT_STATES)
         add = set()
-        if not remove: return [], [], None
+        if not (remove or BLOCK_LINE in old): return [], [], None
     else:
         want, step = _state(i, by, edges, active_prs)
         if want is None: return [], [], None
@@ -117,6 +130,7 @@ def plan(i, by, edges, active_prs=frozenset()):
         body = (body.rstrip() + f"\n\n{head}: {step.replace(chr(10), ' ')} (auto)").lstrip("\n")
         kept = [ln for ln in old.splitlines() if STATE_LINE.match(ln)]
         if not add and kept and kept[0].startswith(head + ":"): body = old      # written once
+    elif want == "later": body = _blocking(i, body)
     return sorted(add), sorted(remove), None if body == old else body
 
 def tick(open_issues, read, edit, active_prs=frozenset(), skip=frozenset(), limit=EDITS_MAX, log=lambda t: None, record=lambda row: None):
@@ -135,6 +149,159 @@ def tick(open_issues, read, edit, active_prs=frozenset(), skip=frozenset(), limi
         record({"n": n, "added": add, "removed": remove, "old": cur["body"], "new": body})
         done.append(n); log(f"wait labels: #{n} +{add} -{remove}")
     return done
+
+# ---------- #6722: every stuck task gets a day, and the orchestrator one list when the days pass ----------
+STUCK = "stuck_decide.json"
+DAY_S, LIST_EVERY_S = 86400, 3 * 3600
+ANY_STEP = "release, name a blocker, owner card, or close with the reason"
+
+def stuck_old(runs, now):
+    """How many tasks are stuck for more than 24 hours (the daily board line; target 0)."""
+    return sum(now - r.get("since", now) >= DAY_S for r in _load(runs).get("tasks", {}).values())
+
+def _load(runs):
+    try: d = json.loads((Path(runs) / STUCK).read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    return d if isinstance(d, dict) else {}
+
+def _retire(body):
+    """Every `Due:` line kept as history: the script's new line is the only one, so it is never taken for a second, newer date."""
+    return "\n".join(re.sub(r"(?i)\bDue\b:?[*_]*:?", "Earlier date:", ln, count=1) if due.DUE_RE.match(ln) else ln for ln in body.split("\n"))
+
+def _with_line(body, line, first=False):
+    """The body whose first `Due:` line (the one every reader takes) is `line`. first: there is none left, add it."""
+    old = "" if first else due.due_line(body)
+    return body.replace(old, line, 1) if old else (body.rstrip() + "\n\n" + line).lstrip("\n")
+
+def _has_line(body):
+    """Who, which step, until when: a `Due:` line with `(who: step)`, or a Due with a `Next step: <who>: <what>` line."""
+    dated = due.due_of(body)
+    if not dated: return False
+    return bool(re.search(r"\w[^:()]*:\s*\w", due.due_line(body).split(dated[0][-5:], 1)[-1]) or AW.NEXT_STEP.search(body))
+
+def _script_line(i, now):
+    body, kind = i.get("body") or "", AW.refusal(i)
+    steps = AW.NEXT_STEP.findall(body)
+    step = AW.STEPS[kind] if kind else re.sub(r"(?i)^.*?next step:\s*", "", steps[-1].strip()) if steps else ANY_STEP
+    at = (now + DAY_S) // 3600 * 3600      # whole hours: days written together pass together
+    dated = due.due_of(body)
+    if dated and now < dated[1] < at: at = dated[1]
+    return f"Due: {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))} (orchestrator: {step}; {due.SET_BY})"
+
+def _signature(i, by):
+    """What the orchestrator can write as a decision: -> [its own Due or '', the open blockers, released]."""
+    body, L = i.get("body") or "", BH.names(i)
+    dated = due.due_of(body)
+    own = dated[0] if dated and due.SET_BY not in due.due_line(body) else ""
+    return [own, sorted(b for b in BH.in_line(body) if b in by and b != i["number"]), "ready-for-agent" in L and not L & NL.HELD]
+
+def _decided(i, seen, sig, now):
+    ahead = bool(sig[0]) and due.due_of(i.get("body"))[1] > now
+    if seen is None: return ahead or bool(sig[1]) or sig[2]      # the first pass: a standing decision
+    return (ahead and sig[0] != seen[0]) or bool(set(sig[1]) - set(seen[1])) or (sig[2] and not seen[2])
+
+def stuck_pass(open_issues, read, edit, send, card, runs, prs=(), now=None, log=lambda t: None, limit=EDITS_MAX, skip=frozenset()):
+    """watchdog.auto_wait_pass, after the labels. send(text) = one message to the orchestrator (raises when it fails); card(n, title) = one owner card.
+    open_issues = the FULL open list; skip = tasks another pass just changed: not edited now."""
+    import task_state as TS
+    now = time.time() if now is None else now
+    by = {i["number"]: {**i, "labels": sorted(BH.names(i))} for i in open_issues}
+    saved = _load(runs)
+    first_run = "orch" not in saved
+    orch, tasks, edits = saved.get("orch", {}), saved.get("tasks", {}), 0
+
+    def live(n):
+        cur = read(n)
+        if not cur or not BH.comments_read(cur): return None
+        return {**by.get(n, {"number": n}), **cur, "labels": sorted(BH.names(cur)), "body": cur.get("body") or ""}
+
+    def change(n, add, remove, body):
+        nonlocal edits
+        if n in skip or edits >= limit or not edit(n, add, remove, body): return False
+        edits += 1; log(f"stuck: #{n} +{add} -{remove}" + ("" if body is None else " (line)"))
+        by[n] = {**by[n], "labels": sorted((set(by[n]["labels"]) - set(remove)) | set(add)), "body": by[n].get("body") if body is None else body}
+        return True
+
+    # the script's day goes when somebody wrote a date of their own, or released the task
+    for n, i in sorted(by.items()):
+        lines = (i.get("body") or "").split("\n")
+        ours = [ln for ln in lines if due.SET_BY in ln]
+        if not ours or not trust.ok(i): continue
+        released = "ready-for-agent" in i["labels"] and not set(i["labels"]) & NL.HELD
+        if not released and not any(due.DUE_RE.match(ln) for ln in lines if ln not in ours): continue
+        if cur := live(n): change(n, [], [], "\n".join(ln for ln in cur["body"].split("\n") if due.SET_BY not in ln).rstrip())
+
+    # needs-orchestrator goes once a decision was written after the label (the first pass: a standing one counts)
+    for key in [k for k in orch if int(k) not in by]:      # left the open list: a close is a decision
+        cur = read(int(key))
+        if not cur: continue
+        if cur.get("state") == "CLOSED" and "needs-orchestrator" in BH.names(cur) and not edit(int(key), [], ["needs-orchestrator"], None): continue
+        del orch[key]
+    for n, i in sorted(by.items()):
+        key = str(n)
+        if "needs-orchestrator" not in i["labels"] or not trust.ok(i) or "in-progress" in i["labels"]:
+            if "needs-orchestrator" not in i["labels"]: orch.pop(key, None)
+            continue
+        seen, sig = orch.get(key), _signature(i, by)
+        fresh = seen is None and not first_run
+        if not fresh and _decided(i, seen, sig, now) and (cur := live(n)) and "needs-orchestrator" in cur["labels"]:
+            L, by[n] = set(cur["labels"]), cur
+            add = []
+            if not L & (NL.HELD | {"later", "ready-for-agent"}):      # keep it out of the lanes under a label that says why
+                add = ["stuck" if AW.refusal(cur) else "blocked" if _signature(cur, by)[1] else "verifying" if cur.get("reading_only") else "later"]
+            body = _blocking(cur, cur["body"]) if add == ["later"] else cur["body"]
+            if change(n, add, ["needs-orchestrator"], None if body == cur["body"] else body): orch.pop(key, None); continue
+        orch[key] = sig if seen is None else seen
+
+    facts = TS.facts(list(by.values()), prs=prs, now=now)
+    passed, held_labels = [], NL.HELD | {"needs-orchestrator", "later"}
+    for n, i in sorted(by.items()):
+        key, L = str(n), set(i["labels"])
+        if not trust.ok(i) or not NL.is_task(i) or "in-progress" in L or ("ready-for-agent" in L and not L & held_labels):
+            tasks.pop(key, None); continue
+        r = tasks.get(key)
+        # one new date after the list is taken; a second one is refused (the rule of #6605)
+        if r and r.get("line"):
+            dated = due.due_of(i.get("body"))
+            if dated and dated[0] != r["due"] and due.SET_BY not in due.due_line(i["body"]):
+                if not r["moves"]: r.update(due=dated[0], line=due.due_line(i["body"]), moves=1)
+                elif (cur := live(n)) and change(n, [], [], _with_line(cur["body"], r["line"])):
+                    r["refused"] = True; r.pop("told", None); i = by[n]
+        state = TS.of(i, facts)[0]
+        refused_permission = "waiting-owner" in L and AW.refusal(i) == "permission"
+        if state != "stuck" and not refused_permission:
+            if r: r.pop("since", None)
+            if r and not L & (held_labels | {"verifying"}): del tasks[key]
+            continue
+        r = tasks.setdefault(key, {"moves": 0})
+        if state == "stuck": r.setdefault("since", now)
+        if not _has_line(i.get("body") or ""):
+            if not (cur := live(n)) or _has_line(cur["body"]): continue
+            if not change(n, [], [], _with_line(_retire(cur["body"]), _script_line(cur, now), first=True)): continue
+            i = by[n]
+        if refused_permission:
+            if not r.get("carded"):
+                try: card(n, i.get("title") or ""); r["carded"] = True
+                except Exception as e: log(f"stuck: #{n} owner card failed: {e!r:.120}")
+            continue
+        dated = due.due_of(i["body"])
+        if dated and dated[1] <= now: passed.append((n, dated[0], due.due_line(i["body"]), r))
+
+    new = [p for p in passed if p[3].get("told") != p[1]]
+    if new and now - saved.get("sent_at", 0) >= LIST_EVERY_S:
+        rows = "; ".join(f"#{n}" + (" (second new date refused)" if r.get("refused") else "") for n, _, _, r in passed)
+        try:
+            send(f"STUCK DECIDE (#6722): the day of {len(passed)} stuck tasks passed: {rows}. End each one today: release "
+                 "(python3 tools/runner/unblock.py <n>; remove `later` first), name a blocker (`Blocked by: #n`), owner card, or close with the reason. "
+                 "One new date is taken, a second is refused.")
+        except OSError as e: log(f"stuck: the list was not sent: {e!r:.120}")
+        else:
+            saved["sent_at"] = now
+            for n, text, line, r in passed: r.update(told=text, due=text, line=line)
+    for key in [k for k in tasks if int(k) not in by]: del tasks[key]
+    saved.update(orch=orch, tasks=tasks)
+    Path(runs).mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(Path(runs) / STUCK, json.dumps(saved, ensure_ascii=False))
 
 def counts(issues):
     return {s: sum(s in BH.names(i) for i in issues) for s in ("blocked", *NL.WAIT_STATES)}
@@ -198,7 +365,6 @@ def main(argv):
     if not c or not c.get("open_complete"):
         print("the open list is not complete in the GitHub cache: try again after the next watchdog tick"); return 1
     import ready_hold
-    import time
     found, unknown = recall(c, R.RUNS, lambda n: merge_time(R, n), time.time(), limit=len(c.get("open", [])))
     issues, _ = BH.with_readings(c, found, unknown)
     once(issues, read, edit, R.RUNS, ready_hold.open_pr_issues(c.get("prs")) | ready_hold.open_pr_issues(ready_hold.game_prs(c)), check=argv == ["--check"])
