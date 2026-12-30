@@ -183,7 +183,7 @@ assert d.main(["plan"], attempted=always) == 0 and "sha=\n" in open(outp).read()
 print("ok plan")
 
 # The workflow's production deploy job (including both live walks) runs only with a nonempty plan SHA.
-def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False, main_sha="", previous="a" * 40, run_attempt="1"):
+def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False, main_sha="", previous="a" * 40, run_attempt="1", retry_status=None):
     candidate, routes = "b" * 40, []
     os.environ.update(EVENT=event, MAIN_SHA=main_sha or candidate, GREEN_SHA=candidate, GITHUB_RUN_ATTEMPT=run_attempt)
     open(outp, "w").close()
@@ -194,23 +194,30 @@ def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_f
         assert route not in routes, f"asked GitHub twice: {route}"                  # #6561: one lookup of the last deploy, shared
         routes.append(route)
         if "key=tour-last-" in route:
-            data = {"actions_caches": [{"key": "tour-last-123-1"}]}
+            tour_attempt = 2 if retry_status is not None else 1
+            data = {"actions_caches": [{"key": f"tour-last-123-{tour_attempt}"}]}
         elif "/actions/caches?" in route and "sort=created_at" in route:
             created = "2026-12-26T15:00:00Z" if last_attempt_failed else "2026-12-26T14:01:00Z"
             data = {"actions_caches": [{"key": f"deploy-attempt-{previous}", "created_at": created}]}
         elif "/actions/caches?" in route:
             key = route.rsplit("key=", 1)[1]
             data = [f"deploy-attempt-{previous}"] if key == f"deploy-attempt-{previous}" else []
+        elif route.endswith(f"/commits/{previous}/statuses?per_page=100"):
+            data = retry_status
         elif "/actions/runs/" in route:
+            if retry_status is not None:
+                assert route.endswith("/runs/123/attempts/2/jobs"), route
+            hour = 15 if retry_status is not None else 14
             data = {"jobs": [{"name": "deploy", "conclusion": "success",
-                              "started_at": "2026-12-26T14:00:00Z", "completed_at": "2026-12-26T14:10:00Z"}]}
+                              "started_at": f"2026-12-26T{hour}:00:00Z", "completed_at": f"2026-12-26T{hour}:10:00Z"}]}
         else:
             assert route.endswith(f"/compare/{previous}...{candidate}"), route
             data = {"status": status, "files": files}
         return subprocess.CompletedProcess(args, 0, json.dumps(data), "")
 
-    with patch.object(d.subprocess, "run", side_effect=api):
-        assert d.main(["plan"]) == 0
+    with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="example/repo"):
+        with patch.object(d.subprocess, "run", side_effect=api):
+            assert d.main(["plan"]) == 0
     os.environ["GITHUB_RUN_ATTEMPT"] = "1"
     return open(outp).read().strip().split("=", 1)[1]
 
@@ -239,6 +246,27 @@ for ev in ("workflow_run", "schedule"):
     for failed, want in ((True, "b" * 40), (False, "")):
         assert plan_for_changes([], ev, status="identical", previous="b" * 40, last_attempt_failed=failed, run_attempt="2") == want, (ev, failed)
         assert plan_for_changes([], ev, status="identical", previous="b" * 40, last_attempt_failed=failed) == ""
+
+# A successful retry keeps the original marker, but posts a fresh deploy status on the planned SHA.
+retry_deploy = {"context": "deploy", "state": "success",
+                "target_url": "https://github.com/example/repo/actions/runs/123",
+                "created_at": "2026-12-26T15:09:00Z"}
+for statuses, want in (
+    ([retry_deploy], ""),
+    ([], "b" * 40),
+    ([dict(retry_deploy, state="failure")], "b" * 40),
+    ([dict(retry_deploy, target_url=retry_deploy["target_url"] + "4")], "b" * 40),
+    ([dict(retry_deploy, created_at="2026-12-26T14:09:00Z")], "b" * 40),
+):
+    assert plan_for_changes([], status="identical", previous="b" * 40,
+                            run_attempt="3", retry_status=statuses) == want
+
+# Fixed-name sound updates need a service worker update so installed clients refresh the shell.
+sfx_generator = os.path.join(os.path.dirname(__file__), "..", "cf", "tools", "make_sfx.py")
+with open(sfx_generator, encoding="utf-8") as source:
+    assert any(line.startswith("#") and "bump" in line and "public/sw.js" in line for line in source), (
+        "make_sfx.py must say to bump the service worker cache when regenerating sounds"
+    )
 
 # guard (deploy job, before the marker/deploy): an older planned sha never overwrites a newer one, and two runs never deploy the same one twice
 assert d.guard("workflow_run", "b", "b", never, never)[0] is True                   # #6376: also when main moved on, "b" is still the newest green

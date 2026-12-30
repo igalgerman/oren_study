@@ -435,9 +435,26 @@ def shipped_changed_since_deploy(sha, api=repo_api):
         run_id, run_attempt = tour.groups()
         jobs = api(f"actions/runs/{run_id}/attempts/{run_attempt}/jobs")["jobs"]
         created = datetime.fromisoformat(attempt["created_at"])
-        if not any(job["name"] == "deploy" and job["conclusion"] == "success"
-                   and datetime.fromisoformat(job["started_at"]) <= created < datetime.fromisoformat(job["completed_at"])
-                   for job in jobs):
+        for job in jobs:
+            if job["name"] != "deploy" or job["conclusion"] != "success":
+                continue
+            started = datetime.fromisoformat(job["started_at"])
+            completed = datetime.fromisoformat(job["completed_at"])
+            if started <= created < completed:
+                break
+            if int(run_attempt) > 1 and created < started:
+                # The per-SHA cache is immutable. A fresh deploy status ties the
+                # successful retry to this SHA even when its marker predates the job.
+                server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+                repo = os.environ.get("GITHUB_REPOSITORY", "")
+                run_url = f"{server}/{repo}/actions/runs/{run_id}"
+                statuses = api(f"commits/{previous}/statuses?per_page=100")
+                if any(status["context"] == STATUS_DEPLOY and status["state"] == "success"
+                       and status["target_url"] == run_url
+                       and started <= datetime.fromisoformat(status["created_at"]) <= completed
+                       for status in statuses):
+                    break
+        else:
             return True
         comparison = api(f"compare/{previous}...{sha}")
         files = comparison.get("files")
