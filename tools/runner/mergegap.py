@@ -17,6 +17,7 @@ import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
 import auto_wait
+import no_lane as NL
 import pc_down as PD
 
 MERGE_AFTER_MIN = 15   # #3874: not longer than the canary merge deadline (canary.STEPS, 20 min)
@@ -99,7 +100,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
         passed, since = _ready_since(p, info)
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
         needs_test = _needs_test(p, info, state)
-        held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
+        held = "tier-r" if L & OWNER_ONLY else "blocked" if NL.held(L) else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "express": "express" in L, "held": held, "since": since,
                     "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
                     "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
@@ -129,7 +130,7 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None, ca
         elif p["number"] in capped: why, who = R.APPROVER_CAP, "inspector"
         elif L & OWNER_ONLY and (declined or {}).get(k) == (p.get("headRefOid") or "x"): why, who = "held by owner: not now", "owner (said not now; a new head asks again)"      # #3451
         elif L & OWNER_ONLY: why, who = "owner merge OK", "owner"
-        elif "blocked" in L: why, who = "blocked label", "orchestrator"
+        elif NL.held(L): why, who = "blocked label", "orchestrator"
         elif needs_test and not passed: why, who = "waits for tester", "tester"
         elif p.get("autoMergeRequest") is not None: why, who = "auto-merge armed", "GitHub (orchestrator if it stays)"
         elif (refused or {}).get(k): why, who = "merge refused: " + " ".join(str(refused[k]).split())[:200], "orchestrator"

@@ -230,7 +230,7 @@ def blocked(issues, runner=None):
     out = {}
     for i in sorted(issues, key=lambda i: i["number"]):
         L = set(i["labels"])
-        if "ready-for-agent" not in L or ({"in-progress", "blocked", "later"} | NL.NO_LANE) & L: continue
+        if "ready-for-agent" not in L or ({"in-progress", "later"} | NL.HELD | NL.NO_LANE) & L: continue
         bl = [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]
         if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
     return out
@@ -247,7 +247,7 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         L, n = set(i["labels"]), i["number"]
         if "ready-for-agent" not in L: continue
         if "in-progress" in L: out[n] = "running now (in-progress)"
-        elif "blocked" in L: out[n] = "blocked label (a worker or reviewer parked it)"
+        elif NL.held(L): out[n] = "blocked label (a worker or reviewer parked it)"
         elif NL.is_owner_step(L): out[n] = "manual label (a step only the owner can do: it has an owner card)"
         elif NL.is_hand_work(L): out[n] = "hand label (an agent outside the lanes works on it)"
         elif "later" in L: out[n] = "later label (waits for a live check)"

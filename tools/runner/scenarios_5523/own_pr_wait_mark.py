@@ -30,7 +30,7 @@ def scenario():
             CLOCK[0] += 60
             W.auto_wait_pass({"open": [json.loads(json.dumps(task))], "prs": [{**pr, "comments_cut": True}]}, lambda k: task, lambda t: None)      # GitHub refused the comments of the cached list
             W.mergegap_tick()
-    held = {"blocked", "auto-wait"}
+    held = {"auto-wait"}      # #6594: its own PR is no other task: no `blocked`
     R.tests_wait(n, "pack", R.TestsPending("pending", 9), None)
     go(9); assert held <= set(task["labels"]) and "its open PR" in task["body"], task
     pr["statusCheckRollup"] = checks("COMPLETED", "SUCCESS"); passed = CLOCK[0]
