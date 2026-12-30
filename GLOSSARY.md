@@ -48,7 +48,7 @@ Every open task has exactly ONE state: the first line that fits, from the top.
 |---|---|---|---|
 | **רצה** | Running | An agent works on it right now. | a live run (`in-progress`, or `hand` with a live session) |
 | **מחכה לך** | Waiting for you | An open card asks the owner for an answer or a step, or a step only he can do has a set day (the day is shown). | `ready-for-human` or `manual`, only with an open card or that day; `waiting-owner` (#6594) |
-| **תקועה** | Stuck | Something stopped it, or a decision is due. The orchestrator must end it, by a decision and not by a new date. | `needs-orchestrator`, a guard refusal, a run that failed or was stopped, a `Hold:` line; `stuck` (#6594) |
+| **תקועה** | Stuck | Something stopped it, or a decision is due. The orchestrator must end it, by a decision and not by a new date. | `needs-orchestrator` (not while a `verifying` task waits for its reading day), a guard refusal, a run that failed or was stopped, a `Hold:` line; `stuck` (#6594) |
 | **באימות** | Verifying | The code is merged; only the check that it works for real is left. The date says when to check. | merged PR + `Due:` line, or `later` with merged code; `verifying` (#6594) |
 | **במיזוג** | Merging | Built, but not in `main` yet: its PR is in review, tests or merge. | open PR, no live run |
 | **חסומה** | Blocked | Waits for another OPEN task, named by its number. No date. It ends by itself when that task closes. | `Blocked by: #n`, `Waits for #n ... (auto)` |
