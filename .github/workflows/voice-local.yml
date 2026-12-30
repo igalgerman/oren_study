@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   local:
+    if: vars.DEPLOY_ENABLED == '1'   # #6495: it writes to the production database, so only the repo that deploys runs it
     # game-tree-ok (#1378): every step that needs the game is skipped where there is no game tree
     runs-on: ubuntu-latest
     timeout-minutes: 150      # a deploy's voice check waits in the same queue: about 15 min to set up and measure, the collect, then MAX_MIN; a cut run still saves its state
