@@ -247,7 +247,7 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
    The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
 const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
-let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+let likeEl=null;const likeOff=ev=>{if(likeEl){const x=likeEl;likeEl=null;x.remove();if(x._undo)x._undo(ev!==undefined);}};
 O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
   const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
@@ -255,12 +255,16 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
-       The big play button that was in view stays in view: home scrolls up by the few pixels it needs */
-    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return (r.top+r.bottom)/2+(go.offsetHeight/2+8)*__uz/* its middle stands still, its edge moves (the breathing) */-sc.getBoundingClientRect().top-sc.clientHeight*__uz;},was=under();
-      $('#app').insertBefore(el,$('.ground'));const keep=()=>{const d=under();if(d>0)sc.scrollTop+=Math.ceil(d/__uz);};
-      if(was<=8*__uz){keep();const ro=new ResizeObserver(()=>el.isConnected?keep():ro.disconnect());ro.observe(hm);/* home can still grow: the greeting's read button comes late */}}
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
+      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
+      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+      const fits=under()<=0;$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
+      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
-O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
+O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap

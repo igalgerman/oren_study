@@ -990,15 +990,18 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
       ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
       ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
-    // #6571 a small phone and a two-line greeting (a story chapter): the big play button is in view when home opens, and the strip does not push it out
-    await p6.setViewportSize({ width: 360, height: 640 });
-    const play = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
-      T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
-      document.querySelector('#sHome .hbub2').textContent = 'בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל! בּוֹא נַמְשִׁיךְ'; await w(300);
-      document.querySelector('#sHome .hbub2').style.paddingBottom = '40px'; await w(100); // home can still grow while the strip is up (the greeting's read button comes late)
-      const el = document.querySelector('.lkq'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), r = go.getBoundingClientRect(), end = sc.getBoundingClientRect().top + sc.clientHeight;
-      return { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]'), bottom: Math.round(r.bottom), end, moved: sc.scrollTop, tap: go.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
-    ok('#6571 the strip leaves the whole big play button in view at 360×640 with a two-line greeting', play.strip && play.moved > 0 && play.bottom <= play.end && play.tap, JSON.stringify(play));
+    // #6571 the big play button that is in view when home opens stays whole with the strip up, also when the kid scrolls back to the very top; one, two or three greeting lines
+    let play; for (const [width, height, lines] of [[360, 640, 1], [360, 640, 2], [360, 640, 3], [375, 667, 3], [899, 700, 2]]) { await p6.setViewportSize({ width, height });
+      play = await p6.evaluate(async lines => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        const g = document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), mid = () => { const r = go.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        await w(60); const late = document.createElement('div'); late.style.height = (lines - 1) * 28 + 'px'; g.appendChild(late); // home still grows a moment after it is drawn (the greeting's read button comes late)
+        await w(300); const el = document.querySelector('.lkq'), out = { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]') };
+        const see = () => { const r = go.getBoundingClientRect(), s = sc.getBoundingClientRect(), x = r.left + r.width / 2; return r.top >= s.top && r.bottom <= s.top + sc.clientHeight + 1 && [r.top + 4, r.top + r.height / 2, r.bottom - 4].every(y => go.contains(document.elementFromPoint(x, y))); };
+        out.land = see(); sc.scrollTop = 0; await w(60); out.top = see(); const m = mid(); el.querySelector('button').click(); await w(60);
+        return Object.assign(out, { moved: Math.round(Math.abs(mid() - m)), after: see(), left: document.querySelector('#sHome').style.marginTop }); }, lines);
+      ok('#6571 the strip leaves the whole big play button in view at ' + width + '×' + height + ' with ' + lines + ' greeting line(s), also scrolled to the very top; nothing jumps when it goes',
+        play.strip && play.land && play.top && play.after && play.moved <= 1 && !play.left, JSON.stringify(play)); }
     ok('#6571 the strip is not inside a part hidden from screen readers', play.spoken);
     // #6571 small windows: the strip is in view at any scroll place, and no button is under it (a button counts where it is really drawn: inside the scrolling part)
     for (const [width, height] of [[360, 640], [844, 390], [899, 700]]) { await p6.setViewportSize({ width, height });
