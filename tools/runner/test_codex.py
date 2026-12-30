@@ -418,7 +418,7 @@ class Env(T.Env):
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return self._points
-    tester = ""; merge_state = "MERGEABLE"; going = False
+    tester = ""; merge_state = "MERGEABLE"; going = False; issue_body = ""
     def ci_going(self, n, pr): return self.going
     def tester_points(self, n): return self.tester
     held = ""
@@ -441,14 +441,14 @@ class Env(T.Env):
                 self.events.append({"id": len(self.events) + 1, "event": event,
                                     "actor": {"id": 1, "type": "Bot"}, "label": {"name": "hand"}})
                 return 0, ""
-            if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels]})
+            if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels], "body": self.issue_body})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]:
                 self.body = Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8")
                 return 0, "https://github.com/o/r/pull/77\nCreating pull request\n"
             if cmd[1:3] == ["auth", "token"]: return 0, "gho_dummyOwnerToken0123456789\n"
             return 0, ""
-        if cmd[0] == sys.executable: return (0, "started https://example.invalid/review\n") if "--cloud-review" in cmd else (0, "issue text")
+        if cmd[0] == sys.executable: return (0, "started https://example.invalid/review\n") if "--cloud-review" in cmd else (0, self.issue_body or "issue text")
         return sh_real(cmd, cwd)
 
 def go(env, n, mode="run", quote="run it with codex"):
@@ -846,9 +846,9 @@ def fixed(env): return (T.rounds(env, 1), bool(T.fix_mark(env, 1)))
 def said(env): return next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"]).split("\n")[0]
 env = Env(Codex({"a.txt": "half\n"}, "RESULT: FAILED Zorblat at C:\\Users\\x"), pr=77)
 check(go(env, 1, "fix", quote="run it with codex") == 1 and fixed(env) == (0, True), f"a FAILED run: no round, marked: {fixed(env)} {env.said}")
-check(said(env) == "RESULT: FAILED Codex reported FAILED", f"no word of Codex's: {said(env)}")
+check(said(env).startswith("RESULT: FAILED Codex reported FAILED. Next: ") and "Zorblat" not in said(env), f"no word of Codex's: {said(env)}")
 env = Env(Codex({"CLAUDE.md": "mine\n"}), pr=77)
-check(go(env, 1, "fix") == 1 and fixed(env) == (0, True) and said(env) == "RESULT: FAILED push check", f"a push-check refusal: no round, marked: {fixed(env)} {said(env)}")
+check(go(env, 1, "fix") == 1 and fixed(env) == (0, True) and said(env).startswith("RESULT: FAILED push check. Next: "),f"a push-check refusal: no round, marked: {fixed(env)} {said(env)}")
 env = Env(Codex({"b.txt": "pushed\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and fixed(env) == (1, False), f"a pushed fix adds 1 and leaves no mark: {fixed(env)} {env.said}")
 env = Env(Codex({"b.txt": "x\n"}), pr=77, busy=True)
@@ -882,6 +882,108 @@ try:
 finally:
     if keep: sys.modules["runner"] = keep
     else: del sys.modules["runner"]
+
+# ---------------------------------------------------------------- #6755: every run without a result says why and what next; the limit hour; reading points
+import providers as Pr
+def comments(env): return [c[c.index("--body") + 1] for c in env.gh if c[1:3] == ["issue", "comment"]]
+def reasoned(env, word):
+    got = comments(env)
+    return len(got) == 1 and "\n" not in got[0] and got[0].startswith(word) and ". Next: " in got[0] and "Zorblat" not in got[0] and "C:\\" not in got[0] and str(TMP) not in got[0]
+def boom_back(*a, **k): raise OSError(f"cannot read {TMP} Zorblat")
+endings = (      # every ending of a run that pushed nothing: (its name, the Codex fake, the start of its one comment line)
+    ("FAILED", Codex({}, "RESULT: FAILED Zorblat at C:\\x"), "RESULT: FAILED Codex reported FAILED."),
+    ("a failed test", Codex({}, "RESULT: FAILED Zorblat: 2 tests fail"), "RESULT: FAILED a test or a build failed."),
+    ("a missing tool", Codex({}, "RESULT: FAILED Zorblat: node: command not found"), "RESULT: FAILED a tool program is missing."),
+    ("needs outside", Codex({}, "RESULT: FAILED Zorblat: needs the server log"), "RESULT: FAILED needs live data, GitHub, server logs or a browser."),
+    ("LIMIT", Codex({}, "", rc=1, done=False, extra=[{"type": "error", "message": "usage limit reached"}]), "RESULT: LIMIT plan limit."),
+    ("a question", Codex({}, "QUESTION: Zorblat? (recommend: a)"), "RESULT: FAILED question."),
+    ("stopped by a check", Codex({"CLAUDE.md": "Zorblat\n"}), "RESULT: FAILED push check."),
+    ("done with no change", Codex({}), "RESULT: FAILED nothing left to change."),
+    ("FAILED: nothing to do", Codex({}, "RESULT: FAILED Zorblat is already implemented"), "RESULT: FAILED nothing left to change."),
+    ("not about this change", Codex({}, "RESULT: FAILED Zorblat has nothing to do with this change"), "RESULT: FAILED Codex reported FAILED."),
+    ("done before, tests fail", Codex({}, "RESULT: FAILED Zorblat is already fixed on main but 2 tests fail"), "RESULT: FAILED a test or a build failed."),
+    ("no RESULT line", Codex({}, "Zorblat"),"RESULT: FAILED no RESULT line."),
+    ("an early end", Codex({}, "", rc=1, done=False), "RESULT: FAILED Codex ended early."),
+)
+for i, (name, codex, word) in enumerate(endings):
+    env = Env(codex); n = 600 + i
+    check(go(env, n) == 1 and reasoned(env, word), f"#6755 {name}: one comment line with a reason and the next step: {comments(env)}")
+    nochange = "nothing left" in word
+    check(any("needs-orchestrator" in c and "blocked" in c and "ready-for-agent" in c for c in env.gh if c[1:3] == ["issue", "edit"]) == nochange, f"#6755 {name}: only a run with nothing to change goes to a decision")
+    if nochange: check("close it with proof" in comments(env)[0] and "what is missing" in comments(env)[0], f"#6755 {name}: the decision is named: {comments(env)}")
+_back, T._copy_back = T._copy_back, boom_back      # a factory step that breaks after the start is an ending too
+env = Env(Codex({"a.txt": "y\n"}))
+try:
+    try: T.run_task(env, CFG, 640, "run", "some-model", "high", "run it with codex")
+    except OSError: pass
+finally: T._copy_back = _back
+check(reasoned(env, "RESULT: FAILED stopped by a factory check."), f"#6755 a broken factory step: {comments(env)}")
+env = Env(Codex({}), busy=True)
+check(go(env, 641) == 1 and not comments(env), "#6755: a refusal before the start is no run: no comment")
+env = Env(Codex({}, "RESULT: FAILED x"), pr=77); env.standing = True
+check(go(env, 642, "fix", quote=T.STANDING) == 1 and "Claude lane takes over" in comments(env)[0], f"#6755: a fix run's next step: {comments(env)}")
+env = Env(Codex({}), pr=77)
+check(go(env, 643, "fix") == 1 and T.handed(env, 643) and not T.fix_mark(env, 643), "#6755: a fix run with nothing to change is not passed to another run")
+check(T.parked_nothing(env, 643) and not T._hand_file(env.runs, 643).exists(), "#6755: it is parked, and no claim is left for reconcile_hands to release")
+T.note_handed(env, 643)
+check(T.handed(env, 643) and not T.parked_nothing(env, 643), "#6755: a task handed on after a delivered fix is not parked")
+# the next step per mode: only a start with no Claude lane behind it waits for the hour
+later = time.time() + 3600
+for mode, sampled, status, kind in (("fix", False, "limit", "limit"), ("run", True, "limit", "limit"), ("fix", False, "limit", "stopped"), ("run", True, "failed", "stopped")):
+    got = T.next_step(status, kind, mode, False, later if kind == "limit" else None, sampled)
+    check(got.startswith("a Claude ") and ", now" in got and ("no Codex run before" in got) == (kind == "limit"), f"#6755 {mode} {kind} sampled={sampled}: {got}")
+check(T.next_step("limit", "limit", "run", False, later).startswith("the runner, after "), "#6755: the extra slot waits for the hour")
+check(T.next_step("limit", "limit", "run", False).startswith("the runner, in about"), "#6755: the extra slot, no hour")
+import provider_run as PR
+for n, sampled in ((645, True), (646, False)):
+    env = Env(Codex({}, "RESULT: FAILED x")); env.standing = True      # the router's start
+    PR.begin_extra(n, TMP)
+    if sampled: PR._file(TMP, n, "claude_next").write_text("1", encoding="utf-8")
+    go(env, n, quote=T.STANDING)
+    check(("Claude worker, now" in comments(env)[0]) == sampled, f"#6755: a {'sampled' if sampled else 'extra'} start's next step: {comments(env)}")
+    PR.end_extra(n, TMP)
+    check(not PR.claude_next(n, TMP), "#6755: the mark goes with the run")
+os.environ["PRIVATE_PROJECT_NAMES"] = "Codex reported FAILED"; env = Env(Codex({}, "RESULT: FAILED x")); go(env, 644); del os.environ["PRIVATE_PROJECT_NAMES"]
+check("Codex reported FAILED" not in comments(env)[0], f"#6755: the comment passes the scrub: {comments(env)}")
+
+# the hour named in the limit message (#6676: sent again at 19:27 and 20:08, before the hour)
+def at(h, m, day=30): return time.mktime((2026, 12, day, h, m, 0, 0, 0, -1))
+said_at = at(19, 5)
+for text, want in (("You've hit your usage limit. Visit the usage page or try again at 8:49 PM.", at(20, 49)),
+                   ("You've hit your usage limit. Try again in 1 hour 44 minutes.", said_at + 6240),
+                   ("usage limit: try again at Jan 2nd, 2027 3:49 AM.", time.mktime((2027, 1, 2, 3, 49, 0, 0, 0, -1))),
+                   ("usage limit: try again in 2 days 3 hours", said_at + 2 * 86400 + 3 * 3600),
+                   ("usage limit: try again at 1:10 AM.", at(1, 10, 31)),
+                   ("usage limit reached", None), ("usage limit: try again later", None), ("try again in 900 days", None)):
+    got = T.limit_until(text, said_at, zone=None)
+    check(got == want, f"#6755: the hour of {text!r}: {got} != {want}")
+providers_file = TMP / "providers.json"
+env = Env(Codex({}, "", rc=1, done=False, extra=[{"type": "error", "message": "You've hit your usage limit. Try again in 3 hours."}]))
+go(env, 650)
+block = Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time())
+check(block and block.get("named") and 10500 < block["until"] - time.time() <= 10800, f"#6755: the limit holds until the named hour: {block}")
+check(comments(env)[0].startswith("RESULT: LIMIT plan limit. Next: the runner, after ") and "Israel time" in comments(env)[0], f"#6755: the hour is the next step: {comments(env)}")
+env = Env(Codex({}))
+Pr.clear_block("codex", "local", TMP)
+T.note_limit(env, {"kind": "limit", "why": "plan limit", "until": time.time() + 3 * 3600})      # a review, a test or one call
+check((Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time() + 2 * 3600) or {}).get("named"), "#6755: a judge's or a call's named hour holds too")
+env = Env(Codex({"a.txt": "soon\n"}))
+check(go(env, 651) == 1 and "plan limit holds until" in env.said[-1] and not env.codex.prompt and not env.codex.pings and not comments(env), f"#6755: no Codex run before the hour: {env.said}")
+Pr.note_block("codex", "local", "limit", "x", TMP)
+check(Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time() + 2 * 3600), "#6755: a later block with no hour does not shorten it")
+providers_file.unlink()
+env = Env(Codex({}, "", rc=1, done=False, extra=[{"type": "error", "message": "usage limit reached"}]))
+go(env, 652)
+check(not Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time()) and "in about 60 min" in comments(env)[0], f"#6755: no hour: the present block time holds (provider_run): {comments(env)}")
+
+# a task with code and a live reading: Codex does the code, the reading stays, and the merge does not close the task
+both = "## Acceptance\n- [ ] Tests: a second run makes fewer gh calls.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy.\n"
+env = Env(Codex({"a.txt": "code\n"})); env.issue_body = both
+check(go(env, 660) == 0, f"#6755: a task with both starts: {env.said}")
+check("NOT your job" in env.codex.prompt and "one full hour of the server watchdog.log" in env.codex.prompt.split("NOT your job", 1)[1].split("--- the issue", 1)[0], "#6755: Codex is told the reading is not its job")
+check("Refs #660" in env.body and "LIVE-PROOF:" in env.body and "Fixes" not in env.body, f"#6755: the merge leaves the task open for the reading: {env.body}")
+env = Env(Codex({"a.txt": "code2\n"}))
+check(go(env, 661) == 0 and "NOT your job" not in env.codex.prompt and "LIVE-PROOF" not in env.body, f"#6755: a plain code task is as before: {env.body}")
 
 shutil.rmtree(TMP, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)

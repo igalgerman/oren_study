@@ -138,7 +138,8 @@
       },
       "optional": {
         "why": "text",
-        "why_you": "text"
+        "why_you": "text",
+        "waits": "text"
       }
     },
     "ci_state": {

@@ -692,6 +692,59 @@ async function ui(variant) {
         result.broken.push(...checks.broken.map(entry => width + 'x' + height + ' ' + entry));
       }
       out.push(walkLine(V + (phone ? '#6438' : '#6624') + ' both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
+      if (!phone) {   // #6709 an 800x620 window: hint, help, skip and the keys are whole, above the ground and clickable with no scroll
+        await p.evaluate(() => { window.__low6709 = () => {
+          document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); });
+          const ground = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top;
+          const keys = [...document.querySelectorAll('#pad:not([hidden]) .key')], bad = keys.length === 12 ? [] : ['keys missing'];
+          const lesson = document.querySelector('#sPlay .hintrow .lsn');   // a boss level has no lesson button
+          for (const el of [...(lesson ? [lesson] : []), ...['.helpbtn', '.skipbtn'].map(s => document.querySelector('#sPlay ' + s) || s), ...keys]) {
+            if (typeof el === 'string') { bad.push(el + ' missing'); continue; }
+            const r = el.getBoundingClientRect(), at = (x, y) => el.contains(document.elementFromPoint(x, y)), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+            if (!(r.height && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= ground && at(cx, r.top + 3) && at(cx, r.bottom - 3) && at(r.left + 8, cy) && at(r.right - 8, cy)))
+              bad.push((el.dataset.k || el.className) + ' hidden at ' + Math.round(r.top) + '-' + Math.round(r.bottom));
+          }
+          // the clue lets the pointer through, so the hit tests above pass under it: compare the boxes too
+          const clue = [...document.querySelectorAll('.frc .frb, #sPlay #bubble')].find(x => x.getClientRects().length);
+          if (clue) {
+            const c = clue.getBoundingClientRect();
+            for (const el of [...keys, lesson, ...['#qa', '#sPlay .helpbtn', '#sPlay .skipbtn'].map(s => document.querySelector(s))]) {
+              const r = el?.getBoundingClientRect();
+              if (r && c.left < r.right && c.right > r.left && c.top < r.bottom && c.bottom > r.top) bad.push('clue covers ' + (el.dataset.k || el.id || el.className));
+            }
+          }
+          if (window.scrollY || document.getElementById('screens').scrollTop) bad.push('screen scrolled');
+          return bad.join(', ');
+        }; });
+        const start = questions => p.evaluate(questions => { document.getElementById('dlg').hidden = true; document.getElementById('ov').hidden = true;
+          window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === 'add-2-2'), questions); }, questions);
+        const tapLow = () => p.evaluate(() => { document.querySelector('#sPlay .helpbtn').click(); return window.__low6709(); });
+        const nine = [{ k: 'bin', l: 9, op: '+', r: 2, res: 11, miss: 'res', ans: 11 }];
+        // the tester's repro: the help was tapped in a big window, then the window got small
+        await p.setViewportSize({ width: 1366, height: 768 }); await start(nine); await sleep(100); await tapLow();
+        await p.setViewportSize({ width: 800, height: 620 }); await sleep(100);
+        let bad = await p.evaluate(() => window.__low6709());
+        ok(bad === '', V + '#6709 add-2-2 9+2: help tapped at 1366x768, then 800x620', bad);
+        ok(await p.evaluate(() => !!document.querySelector('#sPlay .hintrow .lsn')), V + '#6709 add-2-2 has the lesson button');
+        await start(nine); await sleep(100);
+        for (let tap = 1; tap <= 2; tap++) { bad = await tapLow(); ok(bad === '', V + '#6709 add-2-2 9+2 opened at 800x620, help tap ' + tap, bad); }
+        const low = await walkScreens(ids, () => {}, id => p.evaluate(async ({ id, questions }) => {
+          const problems = [];
+          for (const [index, q] of questions.entries()) {
+            document.getElementById('dlg').hidden = true; document.getElementById('ov').hidden = true;
+            for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true;
+            window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
+            await new Promise(r => setTimeout(r, 0));
+            for (let tap = 1; tap <= 2; tap++) {
+              document.querySelector('#sPlay .helpbtn').click();
+              const bad = window.__low6709();
+              if (bad) problems.push('question ' + (index + 1) + ', tap ' + tap + ' ' + bad);
+            }
+          }
+          return problems.length ? problems.join('; ') : true;
+        }, { id, questions: fixtures[id] }));
+        out.push(walkLine(V + '#6709 800x620: every keypad mission keeps hint, help, skip and the keys visible with the help clue open', low));
+      }
       await p.setViewportSize(before);
     }
     if (variant === 'phone') {
