@@ -476,11 +476,26 @@ class T(unittest.TestCase):
         insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [cq(1), cq(2)], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
         b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}, "c1": {"on": "x", "when": "y"}, "c2": {"on": "x", "when": "y"}}}}), NOW)
         mine = b["work"]["parts"]["waits_for_you"]
-        self.assertEqual((mine["n"], mine["asked"]), (2, 0), "labelled as his, but nothing asks him now")
-        wk = {"parts": {"waits_for_you": {}}}
-        self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
-        self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
+        self.assertEqual(mine["n"], 2); self.assertNotIn("waits_for_you", b["work"]["split"]["todo"], "labelled as his, but nothing asks him now")
+        self.assertEqual({k: v["n"] for k, v in b["work"]["split"]["todo"].items()}, {"parked": 2, "unsorted": 1})
+        self.assertEqual(B.yours_now({1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
         self.assertEqual(b["owner_q"], 1)
+
+    def test_open_tasks_split_built_is_never_to_do(self):   # #6728, the owner: "what is already built must not be part of it"
+        iss = lambda n, *l, body="": {"number": n, "title": f"t{n}", "labels": list(l), "body": body}
+        pr = lambda n, of, state: {"number": n, "title": "p", "state": state, "headRefName": f"lane/{of}", "body": "", "labels": [], "mergedAt": iso(3600) if state == "MERGED" else None}
+        gh = {"ts": NOW, "open_complete": True, "prs": [pr(91, 2, "MERGED"), pr(92, 3, "OPEN"), pr(93, 4, "MERGED")],
+              "open": [iss(1, "area:factory"), iss(2, "needs-orchestrator"), iss(3), iss(4, "ready-for-agent", "game", "area:game"), iss(5, body="Blocked by: #1"), iss(6, "in-progress"), iss(7, "in-progress")]}
+        reg = ({"default": "infra"}, {"infra": {}, "game": {"kind": "game"}})
+        wk, part = B._work(gh, {6, 7}, {4}, {}, reg, None, [{"n": 6}, {"n": 7, "waits": True}], None, NOW)
+        st = wk["stage"]; s = B._split(st, part, B._by_number(gh), "game")
+        self.assertEqual({n: x[0] for n, x in st.items()}, {1: "todo", 2: "built", 3: "built", 4: "todo", 5: "todo", 6: "now", 7: "built"}, "4 was opened again: ready, so to do; 7 only waits for its check")
+        self.assertEqual(sum(v["n"] for v in s["todo"].values()) + s["now"] + sum(s["built"].values()), wk["total"], "the three lines add up")
+        self.assertEqual((s["game"], s["built"]), (1, {"stuck": 1, "merging": 2}))
+        b = B.build(mk({"gh_cache.json": gh}), NOW)
+        self.assertNotIn("stage", b["work"], "the helper map is not written to board.json")
+        todo = sum(v["n"] for v in b["work"]["split"]["todo"].values())
+        if b["areas"]: self.assertEqual(sum(r["todo"] for r in b["areas"]["rows"]), todo, "the topics add up to the to-do line")
 
     def test_hebrew_title_line_replaces_the_title(self):   # #3954
         gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
