@@ -170,8 +170,8 @@ assert callable(watchdog.owner_order_tick) and '("owner_order_tick", owner_order
 # --- the prompts the runner gives: lane A is read-only in the local and the cloud worker, no PR; other lanes unchanged ---
 wp = r.worker_prompt(1860, "review", labels=[OO, "review"]); cp = r.remote_worker_prompt(1860, "review", labels=[OO, "review"])
 for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and "change NO files" in t and "open no PR" in t, t[-300:]
-assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
-assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
+assert "file.py pr" not in cp and "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
+assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "tools/file.py pr " in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
 REST = f"gh api repos/{r.REPO}/issues/1860/comments -f body="
 assert REST + "'<text>'" in cp and "`RESULT: DONE`" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST"
 assert O.RUN_TOKENS in cp and "two plain lines" in cp and "The very last line" in wp

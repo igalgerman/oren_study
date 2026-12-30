@@ -191,11 +191,30 @@ assert R.new_pr_of(False, {"line": "RESULT: DONE no PR needed (report)"}) is Fal
 assert R.new_pr_of(False, {"line": "RESULT: DONE https://github.com/o/r/pull/9"}) is True
 # the cause (#3836): the mp-pr / mp-tdd loads were asked far from the step that needs them; now each is asked AT its step, in the cloud and the local prompt
 for p_ in (R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pack")):
-    i_create = p_.index("gh pr create"); near = p_[max(0, i_create - 400):i_create + 600]
-    assert "mp-pr" in near or "skills:pr" in near, "the pr skill load is asked at the `gh pr create` step"
+    i_create = p_.index("tools/file.py pr "); near = p_[max(0, i_create - 400):i_create + 600]
+    assert "mp-pr" in near or "skills:pr" in near, "the pr skill load is asked at the PR step"
 for p_ in (R.remote_worker_prompt(1, "pack", bug=True), R.worker_prompt(1, "pack", bug=True)):
     assert "before the first edit" in p_.lower() and ("mp-tdd" in p_ or "skills:tdd" in p_), "the tdd load is asked before the first edit"
 print("OK skill usage #3836")
+# #6743: every prompt that opens a PR names the one fixed command, and a session that ran it counts as "opened a PR"
+import runner_projects as RP
+_cloud = [R.remote_worker_prompt(1, "pack"), R.remote_worker_prompt(1, "pack", bug=True), R.remote_worker_prompt(1, "core", retry=True)]
+_prompts = _cloud + [R.worker_prompt(1, "pack"), R.worker_prompt(1, "core", bug=True), R.worker_prompt(1, "pack", review_text="FIX: x"),
+                     RP.project_worker_prompt(1, "o/app", "game"), RP.project_worker_prompt(1, "o/app", "game", bug=True, retry=True)]
+for p_ in _prompts:
+    assert "tools/file.py pr " in p_ and "--body-file <file>" in p_ and "--wait" in p_ and "gh pr create" not in p_, p_
+for p_ in _cloud:
+    assert "tools/file.py pr --wait --draft --head lane/1 --title" in p_, p_
+assert "file.py pr --repo o/app --wait --head lane/1 " in _prompts[-1], _prompts[-1]
+# no prompt source and no instruction file tells an agent to use `gh pr create`
+_docs = [ROOT / "FLOW.md", ROOT / "HOWTO.md", ROOT / "CLAUDE.md", *(ROOT / "docs").rglob("*.md"), *(ROOT / ".claude").rglob("*.md")]
+_NOT_TOLD = {"skill_usage.py", "credit_jobs.py"}      # the detector of the old command and a deny rule: neither tells an agent to run it
+_code = [f for f in (ROOT / "tools" / "runner").glob("*.py") if not f.name.startswith("test_") and f.name not in _NOT_TOLD]
+_told = [f.relative_to(ROOT).as_posix() for f in _docs + _code if f.is_file() and re.search(r"gh pr create", f.read_text(encoding="utf-8", errors="replace"))]
+assert not _told, f"these still tell an agent to use `gh pr create`: {_told}"
+for cmd in ('python3 tools/file.py pr --wait --draft --head lane/1 --title "t" --body-file /tmp/b.md', "python3 /x/sw/tools/file.py pr --repo o/app --wait --head lane/1 --title t --body-file b"):
+    assert S.opened_pr([_b(cmd)]), cmd
+print("OK skill usage #6743")
 # #4630: legacy comment rows (no new_pr mark, written before #3836) never alarm for `pr`; a missing tdd still does; a row with new_pr True still does
 _n = 10**7
 _old = {"ts": _n, "role": "worker", "src": "comment", "used": ["tdd"], "missing": ["pr"]}
