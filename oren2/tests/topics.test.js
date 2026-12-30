@@ -97,6 +97,17 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   // on screen: a subject with many topics shows 3 big pictures
   if (multi.length) { const g = multi[0]; await p.evaluate(gid => { window.TAL.S().tl = {}; window.TAL.otherDay(window.TAL.GROUPS.find(x => x.id === gid)); }, g.id); await sleep(300);
     const n = await p.locator('#sTal .dall .dcard').count(); ok('the subject screen shows 3 big pictures and one "more" tile, not a long list', n === 4 && await p.locator('#sTal [data-act^="o:more:"]').count() === 1, String(n)); }
+  // #6571 a flag of two country letters shows as the bare letters (GB) on Windows: English has another icon, and no such flag is in the game sources
+  const eng = await p.evaluate(() => { document.querySelector('#ov').hidden = true;
+    window.TOPIC.grid(); const t = document.querySelector('#ov .tpt[data-id="eng"] .tpe'), grid = t && t.textContent;
+    const F = window.FRIEND, at = F.families().findIndex(x => x.k === 'eng'); document.querySelector('#ov').hidden = true;
+    const e = F.openChase(), i = e && e.querySelectorAll('.frmap i')[at], map = i && i.textContent; if (e) e.remove(); return { grid, map }; });
+  ok('#6571 the English icon is 🅰️ in the topic grid and in the friend\'s story map', eng.grid === '🅰️' && eng.map === '🅰️', JSON.stringify(eng));
+  { const fs = require('fs'), path = require('path'), one = '(?:[\\u{1F1E6}-\\u{1F1FF}]|\\\\u\\{1f1(?:e[6-9a-f]|f[0-9a-f])\\}|\\\\ud83c\\\\udd(?:e[6-9a-f]|f[0-9a-f])|&#x1f1(?:e[6-9a-f]|f[0-9a-f]);)', FLAG = new RegExp(one + one, 'iu');
+    const files = fs.readdirSync(L.ROOT).filter(f => /\.(js|css|html|json)$/.test(f)).map(f => path.join(L.ROOT, f)).concat(path.join(L.ROOT, 'cf/public/index.html'));
+    const flags = files.filter(f => FLAG.test(fs.readFileSync(f, 'utf8'))).map(f => path.relative(L.ROOT, f));
+    ok('#6571 the flag check knows a flag, written out or as codes', ['\u{1F1EC}\u{1F1E7}', '\\u{1F1EC}\\u{1F1E7}', '\\uD83C\\uDDEC\\uD83C\\uDDE7'].every(x => FLAG.test(x)) && !FLAG.test('🚩'));
+    ok('#6571 no flag made of two country letters in the game sources', files.length > 50 && !flags.length, flags.join()); }
   ok('no page errors', errs.length === 0, errs.join(';'));
   res.forEach(r => console.log(r)); const f = res.filter(r => r.startsWith('FAIL')).length; console.log(`RESULT topics ${res.length - f} ${f}`); await b.close(); process.exit(f ? 1 : 0);
 })();
