@@ -168,6 +168,8 @@ def closed_at_merge():
             out.append({"number": n, "labels": labels, "closed": True, "closedAt": closed})
     return out
 
+CLOSE_EVENT_S = 5                # GitHub often stamps the close event 1 s after the issue's closedAt
+
 _CLOSE_EVENT = """query($owner:String!,$repo:String!,$number:Int!) {
   repository(owner:$owner,name:$repo) {
     issue(number:$number) {
@@ -222,7 +224,7 @@ def _confirmed_merge_close(n, closed_at):
     if issue["state"] != "CLOSED" or issue["closedAt"] != closed_at:
         return False
     events = issue["timelineItems"]["nodes"]
-    if not events or events[0]["createdAt"] != closed_at:
+    if not events or abs(R.iso_ts(events[0]["createdAt"]) - R.iso_ts(closed_at)) > CLOSE_EVENT_S:
         return False
     closer = events[0]["closer"] or {}
     merged_at = closer.get("mergedAt")

@@ -237,6 +237,12 @@ assert [i["number"] for i in r.after_pending([])] == [7], "the watchdog starts a
 r.after_merge_step([])
 assert ("issue", "reopen") == w.calls[[c[:2] for c in w.calls].index(("issue", "reopen"))][:2] and w.state == "OPEN" and "blocked" in w.labels, w.calls
 assert not r.starts.count(7) and r.after_pending([]) == [], "once, with no model start"
+# #6664: on real merge closes the close event is often 1 s after closedAt; an event far from closedAt is another closure
+for gap, state in ((1, "OPEN"), (60, "CLOSED")):
+    w = closed_case(); w.close_event["timelineItems"]["nodes"][0]["createdAt"] = iso(NOW - 600 + 2 + gap)
+    r.after_merge_step([])
+    assert w.state == state and bool(w.wrote()) is (state == "OPEN"), (gap, w.calls)
+w = closed_case(); r.after_merge_step([])
 # Q5: that reopen is the tool's own
 import health, stats
 ev = stats.read_events(r.RUNS / "stats.jsonl")
