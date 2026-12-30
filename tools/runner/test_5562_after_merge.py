@@ -49,8 +49,9 @@ class W:
         if self.down: return 1, "HTTP 503"
         self.calls.append(a)
         if a[:2] in self.refuse: return 1, "HTTP 502"
-        if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": l} for l in self.labels], "comments": self.comments, "state": self.state})
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": l} for l in self.labels], "comments": self.comments, "state": self.state, "body": self.issue["body"]})
         if a[:2] == ("issue", "close"): self.state = "CLOSED"
+        if a[:2] == ("issue", "reopen"): self.state = "OPEN"
         if a[0] == "api": return 0, self.state.lower()
         return 0, ""
     def step(self): r.after_merge_step([self.issue])
@@ -187,4 +188,65 @@ assert 7 in w.waits() and r.start_waits(w.issue).startswith("WAITING") and r.aft
 w.step(); assert not w.wrote()
 w.down = False
 w.step(); assert w.closed(), "read again: the step runs"
+# ---- #6659: a game task with an open live point, or a merged PR with a LIVE-PROOF line, is not closed by the general smoke check (the #5763 texts)
+SMOKE = (True, "LIVE: production smoke ok on https://oren-game.pages.dev (2026-12-30): page loads, save round trip, D1 bound, voice status")
+TASK_5763 = ("## Acceptance\n- [ ] A new clip goes live only after a passed check or the parent's approval; until then the old clip still plays. Test: `oren2/tests/voice-publish.test.js`.\n"
+             "- [ ] After merge, the voice check run on the live site is read and the result is one comment here: counts only.\n")
+NO_POINT = "## Acceptance\n- [ ] A new clip goes live only after a passed check. Test: `oren2/tests/voice-publish.test.js`.\n"
+for body, pr_body in ((TASK_5763, ""), (NO_POINT, "LIVE-PROOF: which words were corrected on the site.\n"),
+                      ("## Acceptance\n- [ ] LIVE: the clips play.\n", ""), ("## Acceptance\n- [ ] The live voice check run is read.\n", "")):
+    w = W(game=True, live=SMOKE, body=body); w.merged["body"] = pr_body
+    w.step()
+    assert not w.closed() and "blocked" in w.labels and "ready-for-agent" not in w.labels, (body, pr_body, w.calls, w.labels)
+    said = "\n".join(c[-1] for c in w.wrote())
+    assert "not yet proven live" in said and "LIVE: <what was read" in said and not r.has_live_line([said]), said
+    # the dated live check: its own LIVE line closes it
+    w = W(game=True, live=SMOKE, body=body); w.merged["body"] = pr_body
+    w.comments = [{"body": "LIVE: voice check summary read, counts posted (2026-12-30)", "author": {"login": r.trust.OWNER}}]
+    w.step(); assert w.closed(), (body, w.calls)
+# a game task with no live point (or a ticked one) closes on the smoke check as before
+for body in (NO_POINT, NO_POINT + "- [x] LIVE: read on 29 Dec.\n"):
+    w = W(game=True, live=SMOKE, body=body); w.step()
+    assert w.closed() and "production smoke ok" in w.closed()[0][-1], (body, w.calls)
+# a failed smoke check still sends it back to a worker
+w = W(game=True, live=(False, "LIVE check FAILED"), body=TASK_5763); w.step()
+assert not w.closed() and "ready-for-agent" in w.labels, (w.calls, w.labels)
+
+# ---- #6659: GitHub closed the task at the merge and the run stopped before the live check (#6565, 29 Dec): the pass picks it up, no model
+def closed_case(game=True, live=SMOKE, body=TASK_5763, closed_after=2, age=600, labels=("pack",), mark=None, refs=True):
+    w = W(game=game, live=live, body=body, labels=labels, verdict=""); w.state = "CLOSED"
+    at = NOW - age
+    w.merged = {"number": 88, "mergedAt": iso(at), "headRefName": "claude/some-other-name", "closingIssuesReferences": [{"number": 7}] if refs else []}
+    cache = {"open": [], "prs": [{**w.merged, "state": "MERGED"}],
+             "closed": [{"number": 7, "closedAt": iso(at + closed_after), "labels": [{"name": l} for l in labels], "title": "t"}]}
+    r.ghcache.view = lambda: cache
+    if mark: (r.RUNS / "7").mkdir(); (r.RUNS / "7" / "after_merge").write_text(mark)
+    return w
+w = closed_case()
+assert [i["number"] for i in r.after_pending([])] == [7], "the watchdog starts a pass for it"
+r.after_merge_step([])
+assert ("issue", "reopen") == w.calls[[c[:2] for c in w.calls].index(("issue", "reopen"))][:2] and w.state == "OPEN" and "blocked" in w.labels, w.calls
+assert not r.starts.count(7) and r.after_pending([]) == [], "once, with no model start"
+# Q5: that reopen is the tool's own
+import health, stats
+ev = stats.read_events(r.RUNS / "stats.jsonl")
+st = {}
+health.track(st, {"cache": {"open": [], "closed": [{"number": 7}]}, "events": []}, NOW - 300)
+ctx = {"cache": {"open": [{"number": 7, "title": "t", "labels": []}], "closed": []}, "events": ev}
+health.track(st, ctx, NOW + 60)
+assert ctx["reopened"] == [], (ev, ctx["reopened"])
+# no live point: the check is posted on the closed task; a failed one reopens it
+w = closed_case(body=NO_POINT); r.after_merge_step([])
+assert w.state == "CLOSED" and "production smoke ok" in w.wrote()[-1][-1], w.calls
+w = closed_case(game=False, live=(None, "LIVE-CHECK not run: no LIVE-CHECK line")); r.after_merge_step([])
+assert w.state == "OPEN" and "blocked" in w.labels, w.calls
+# not GitHub's close at a merge, an exempt task, an old close, or a step that already ran: left alone
+for kw in (dict(closed_after=3600, age=7200), dict(refs=False), dict(labels=("docs",)), dict(labels=("main-red",)), dict(age=3 * 86400), dict(mark=iso(NOW))):
+    w = closed_case(**kw)
+    assert r.after_pending([]) == [], kw
+    r.after_merge_step([]); assert not w.wrote(), (kw, w.calls)
+# a LIVE line already there: nothing is written
+w = closed_case(body=NO_POINT); w.comments = [{"body": "LIVE: read (2026-12-30)", "author": {"login": r.trust.OWNER}}]
+r.after_merge_step([]); assert not w.wrote(), w.calls
+r.ghcache.view = REAL_VIEW
 print("ok test_5562_after_merge")
