@@ -4087,7 +4087,7 @@ def mission_tick():
     c = ghcache.view()
     if not c: return
     now = time.time()
-    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
+    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep --waits), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
         issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})
