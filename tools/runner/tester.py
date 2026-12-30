@@ -221,7 +221,7 @@ def _read_claim(path):
     except FileNotFoundError: return {}
 
 
-def claim(runs, repo, pr, read, result, on_head, expected="", ttl=5400, clock=time.time):
+def claim(runs, repo, pr, read, result, on_head, expected="", ttl=5400, clock=time.time, *, head_unchanged=None):
     """Reserve a tester before starting either provider. Returns (state, snapshot, result, token)."""
     try:
         with _claim_file(runs, repo, pr) as path:
@@ -229,7 +229,8 @@ def claim(runs, repo, pr, read, result, on_head, expected="", ttl=5400, clock=ti
             if not pj: return "unreadable", {}, {}, ""
             if pj.get("state") != "OPEN" or pj.get("isDraft"): return "not ready", pj, {}, ""
             head = pj["headRefOid"]
-            if expected and head != expected: return "head moved", pj, {}, ""
+            if expected and head != expected and not (head_unchanged and head_unchanged(expected, head)):
+                return "head moved", pj, {}, ""
             now = clock()
             previous = _read_claim(path)
             if previous:
