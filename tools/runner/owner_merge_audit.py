@@ -36,7 +36,7 @@ def judge(pr, sha, body, merged_at=0):
     issues = R.pr_issues(body)
     rec = merge_ok.gate_record(pr, sha, issues, merged=True)      # the manager's own approval is a record too, with its own line
     if rec == "error": return None
-    if rec is None: return why
+    if rec is None: return "" if __import__("manager_answer").stopped_after(pr, sha, merged_at) else why
     if rec["how"] == "manager" and merged_at and rec["at"] > merged_at: return why + " (the manager approved it only after the merge)"
     R.OWNER_GATE_NOTE(pr, sha, issues)
     return ""

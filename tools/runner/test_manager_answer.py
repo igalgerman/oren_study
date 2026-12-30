@@ -178,6 +178,12 @@ import owner_merge_audit as AU
 R.OWNER_GATE_NOTE = lambda *a: True; at = (D / f"7-{H1}.json").stat().st_ctime; R.pr_issues = lambda b: [5]
 assert AU.judge(7, H1, "", at + 60) == "" and "only after the merge" in AU.judge(7, H1, "", at - 60), "an approval written after the merge explains nothing"
 (D / f"7-{H1}.json").unlink(); assert AU.judge(7, H1, "", at + 60), "merged with no record = the alarm"; put()
+# a stop just after the merge: the file says ask + taken_back, the approval was real: no alarm; every other order of things = the alarm
+mark = Path(R.RUNS) / "manager_approved" / f"7-{H1}"; AK = {**GOOD, "decision": "ask", "taken_back": True}
+at = put(AK).stat().st_ctime; os.utime(mark, (at - 100, at - 100))
+assert AU.judge(7, H1, "", at - 50) == "" and AU.judge(7, H1, "", at + 50) and AU.judge(7, H1, "", at - 150) and AU.judge(7, H1, ""), "only: approved, merged, then stopped"
+put({**GOOD, "decision": "ask"}); assert AU.judge(7, H1, "", at - 50), "a plain ask"
+put(AK); mark.rename(T / "mark"); assert AU.judge(7, H1, "", at - 50), "never approved here"; (T / "mark").rename(mark); put()
 # the last look, inside the merge call: an approval taken back after the gate was read never merges
 import merge as MG
 calls, g, stale = [], R.gh, MG.pr_stale_ci; MG.pr_stale_ci = lambda *a: ""

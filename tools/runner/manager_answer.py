@@ -213,6 +213,17 @@ def taken_back(pr, head):
     except Exception: pass
     return f"PR #{pr} head {head[:7]}: the manager's approval was taken back before the merge"
 
+def stopped_after(pr, head, merged_at, folder=None):
+    """True when the manager approved this head, it merged, and only then a stop turned the file into "ask" with "taken_back": true: the daily check raises no alarm. Our own mark must be from before the merge,
+    the manager's file from after it. Anything unreadable = False (the alarm)."""
+    try:
+        import runner as R
+        sw = switch(was=True)
+        d, at = _json(Path(folder or DIR) / f"{int(pr)}-{head}.json", sw["uid"]) if sw else (None, 0)
+        if not d or d.get("pr") != int(pr) or d.get("head") != head or d.get("decision") != "ask" or d.get("taken_back") is not True: return False
+        return 0 < merged_at <= at and (Path(R.RUNS) / "manager_approved" / f"{int(pr)}-{head}").stat().st_mtime <= merged_at
+    except (OSError, ValueError, TypeError): return False
+
 def card_waits(pr, head, issues, now=None):
     """What the owner's card of this head does: False = it goes up, "" = never (the manager approved: the gate is open), None = not now. It waits for a kind the switch names with no decision file yet,
     at most WAIT_S from the first look (then it goes up, also when the manager is down) and for at most MAX_WAITS heads of a PR. RUNS/manager_ask.json is the list the manager reads. Never raises."""
