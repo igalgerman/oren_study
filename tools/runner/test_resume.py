@@ -263,6 +263,16 @@ for nn, lv, ev in ((640, "T0", "test_skip"), (641, "T1", "test_skip"), (642, "T2
     assert res.startswith("DONE") and ev in c["stat"] and ("test_pass" in c["stat"]) == (lv == "T2"), (lv, c["stat"], "auto-resume")
 print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
 
+# #6645: a merge resume still uses the stored PASS when main alone advanced the head.
+from unittest.mock import patch
+before_head, after_head = "a" * 40, "b" * 40
+prview = {"number": 99, "headRefOid": after_head, "mergeable": "MERGEABLE", "comments": []}
+with patch.object(r, "tester_head_unchanged", side_effect=lambda old, new: (old, new) == (before_head, after_head)):
+    res, c = e2e(6645, "merge", [], [(0, "")], stored="VERDICT: PASS", sha=before_head, prview=prview)
+assert res.startswith("DONE") and c["test"] == ["T2"] and c["review"] == 0, (res, c)
+assert not any("blocked" in add for add, _ in c["labels"]) and r._count(6645, "resumes") == 0, c
+
+
 # #6529: a PURPLE hold on a task that gates its PR on the owner's answer goes on to the tester and the merge step (where the merge card waits for him); any other task parks before the tester
 _il, _post, _diff = r.ISSUE_LABELS, __import__("owner_q").post, r.pr_diff
 __import__("owner_q").post, r.pr_diff = (lambda *a, **k: "url"), (lambda *a, **k: "diff --git a/oren2/talents.js b/oren2/talents.js\n")
