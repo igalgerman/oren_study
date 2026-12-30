@@ -35,8 +35,7 @@ const PROBES = {
   ],
   tmpl: [P('save template', mk, tap(btn('שמירת התבנית')), 's => Array.isArray(s.set.plan)')],
   know: [P('know answer', `s => { s.set.zz = 7; }`, `document.querySelector('#sPar details[open] .knq button[data-yes="1"]').click()`, `s => Object.values((s.kn || {}).pl || {}).includes(1)`)],
-  /* the pace button does not save by itself (with or without a sync): the next save carries it, so one is made here */
-  learn: [P('pace', mk, `${tap(btn('מהיר'))}; window.OREN.persist()`, 's => s.lrn.pf.pace === 2')],
+  learn: [P('pace', mk, tap(btn('מהיר')), 's => s.lrn.pf.pace === 2')],
   voice: [P('voice ok', mk, tap(btn('הקול טוב')), 's => !!s.set.voiceOk')],
   parts: [
     P('gradual opening (shown off)', `s => { s.set.grad = Object.assign({}, s.set.grad, { on: 1, base: 4, extra: 1 }); s.set.zz = 7; }`, tap(rowChip('מצב:')), 's => s.set.grad.on === 1', 's => s.set.zz === 7 && s.set.grad.extra === 1 && s.set.grad.base === 4'),
