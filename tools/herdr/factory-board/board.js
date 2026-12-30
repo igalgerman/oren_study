@@ -451,7 +451,8 @@ function healthFold(b) {
   })
   // #6734: the red metrics of the factory's own health check; not read = said so, never "all fine"
   const check = b.health_check && Array.isArray(b.health_check.reds) ? b.health_check.reds : null
-  for (const x of check || []) rows.push({ pill: { text: 'אדום', tone: 'bad' }, name: x.name, detail: '', failing: true, handler: '', taken: x.state === 'מתקן' || x.state === 'נפתחה משימה', chips: [{ t: x.state === 'מתקן' ? 'הסוכנים מתקנים' : x.state === 'נפתחה משימה' ? 'נפתחה משימה לתיקון' : 'אין מטפל רשום', tone: 'mute' }] })
+  // #6750: `task` = the open task of a check that never files its own (null = none): it beats the ladder's state
+  for (const x of check || []) rows.push({ pill: { text: 'אדום', tone: 'bad' }, name: x.name, detail: '', failing: true, handler: '', taken: x.task !== undefined ? !!x.task : x.state === 'מתקן' || x.state === 'נפתחה משימה', chips: [{ t: x.task ? `משימה #${x.task}` : x.task === null ? 'אין משימה פתוחה' : x.state === 'מתקן' ? 'הסוכנים מתקנים' : x.state === 'נפתחה משימה' ? 'נפתחה משימה לתיקון' : 'אין מטפל רשום', tone: 'mute' }] })
   if (!check) rows.push({ pill: { text: 'אין נתון', tone: 'quiet' }, name: 'בדיקות המפעל', detail: 'לא נקראו', chips: [] })
   const unread = rows.filter(r => r.pill.text === 'אין נתון').map(r => r.name), unknown = unread.length   // before the voice row: it does not make the tile unread (#6749)
   const voice = b.voice_health
