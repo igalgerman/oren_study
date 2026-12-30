@@ -148,7 +148,7 @@ def after_pending(issues):
     """The ready issues whose after-merge step is due now (a future `Due:` holds it; an unreadable GitHub answer is not 'due')."""
     R = _R()
     import due
-    ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "later"} & set(i["labels"])
+    ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner", "later"} & set(i["labels"])
              and not R.NL.no_lane(i["labels"]) and not ((d := due.due_of(i.get("body"))) and d[1] > _clock())]
     if not ready: return []
     return [i for i in ready if R.after_hold(i["number"], body=i.get("body")).startswith(DUE.split("#%s")[0])]
