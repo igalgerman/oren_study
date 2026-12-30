@@ -430,7 +430,10 @@ def view(c=None, runs=None, now=None, usage=None):
     why = {k: board_why(c, st, k, now, runs) for k, p in (c.get("providers") or {}).items() if p.get("enabled") and modes(p)}
     for k in why:
         if k in NEEDS_READING and (usage.get(k) or {}).get("pct") is None: why[k] = why[k] or "השימוש לא ידוע"
-    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
+    def note(k, p):      # #6186: a plan with a weekly window only: the row says the five-hour line has nothing to act on
+        u = usage.get(k) or {}
+        return "אין מגבלת 5 שעות" if k in NEEDS_READING and p.get("five_hour_limit") and u.get("pct") is not None and u.get("five") is None else ""
+    rows = [{"note": note(k, p), "name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
              "stop": pct(p.get("stop_pct")) or (pct(c.get("governor_week_stop")) if k == "claude" else None), "limit": pct(p.get("limit_pct"))}      # owner 21 Dec: the week's stop (no new task) and end (every run ends) lines; Claude's stop = the governor's week stop
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

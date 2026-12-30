@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import projects as P
 PER_PASS = 5               # filings of one pass (a pass every 5 min): the watchdog step stays short
-HELD_LABELS = {"blocked", "hold", "later", "needs-info", "ready-for-human", "wontfix", "money", "privacy", "security", "secret"}
+HELD_LABELS = {"blocked", "verifying", "stuck", "waiting-owner", "hold", "later", "needs-info", "ready-for-human", "wontfix", "money", "privacy", "security", "secret"}
 # #6534: never promoted: held / blocked / guard-refused work; money, privacy and secrets are value_gate's hands-off, permissions and deletes are added here
 NEVER = re.compile(r"^[ \t>*-]*(?:hold|due|waits? for)\**\s*:|\bblocked by\b\s*:?\**\s*#\d|guard[^.\n]{0,40}(?:refus|block)|(?:refus|block)\w*[^.\n]{0,40}guard"
                    r"|\bpermissions?\b|\bdelet(?:e|es|ed|ing|ion|ions)\b|\berase|\bwipe|\bpurge|\bforce[- ]?push|\brm -r", re.I | re.M)
