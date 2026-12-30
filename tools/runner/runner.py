@@ -3854,7 +3854,7 @@ def process_locked(issue, where="local"):
             kind, text, extra = parse_verdict(verdict); rmodel = ran["model"] if ran.get("provider") == "codex" else plan["model"]      # #6174
             no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
-            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], {**ran, "joined": tk[0] == "held" and since_of == join}, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
             if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578: the verdict is logged (or none came): the claim is free
             if ran and not (rnd == 1 and step == "fix"): __import__("review_effort").check_guard(RUNS)      # #4339: the quality guard: fix verdicts down > 5 points over 50 reviews or escapes up = the previous rule returns
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
@@ -3989,12 +3989,12 @@ def process_locked(issue, where="local"):
                 stat(n, lane, "rereview")
                 plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
-                rv, verdict, _ = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
+                rv, verdict, since_of = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
                                               lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().rereview_prompt(n, pr, base, new, plan),
-                                              join=__import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else "", ended=over)
+                                              join=(join := __import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else ""), ended=over)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
-                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
+                record_review(pr, new, {**plan, "joined": since_of == join}, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
                 if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578
                 if kind_ == "notes":
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
