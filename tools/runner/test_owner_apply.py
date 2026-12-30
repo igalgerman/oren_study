@@ -111,4 +111,30 @@ assert tomllib.loads(loc.read_text(encoding="utf-8"))["game_checkout"] == (top /
 assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 0      # already done
 top, root = world("https://github.com/o/other.git")                          # a folder of that name that is another repo: nothing changes
 assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 1 and not (root / S.LOCAL).exists()
+# #6495 (30 Dec): the setting is top level, where the runner reads it; a line inside a section is moved; a file that would not parse is never written
+import contextlib, io, localcfg
+def run(before, **kw):
+    top, root = world("https://github.com/o/the-game.git"); loc = root / S.LOCAL; want = (top / "the-game").as_posix()
+    text = before.replace("WANT", want); loc.write_text(text, encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): rc = S.main(root=root, backup_dir=top / "bak", clone=no_clone, **kw)
+    return rc, out.getvalue(), loc, text, want, root
+def read_by_runner(root): return localcfg.load_file(root / "tools/runner/config.toml")
+SECTION = 'max_core = 2\n\n[some_section]\nworker = "sonnet"\n'
+LINE = 'game_checkout = "WANT"\n'
+for before, says in ((SECTION, "would write"), (SECTION + LINE, "would move"), (SECTION + LINE + LINE, "would move")):
+    rc, out, loc, text, want, root = run(before, check=True)
+    assert rc == 0 and says in out and "Already done" not in out and loc.read_text(encoding="utf-8") == text, (before, out)
+    rc, out, loc, text, want, root = run(before)
+    got = read_by_runner(root)
+    assert rc == 0 and got["game_checkout"] == want and got["max_core"] == 2 and got["some_section"] == {"worker": "sonnet"}, (before, out, got)
+    after = loc.read_text(encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()) as again: assert S.main(root=root, backup_dir=root.parent / "bak", clone=no_clone) == 0
+    assert "Already done" in again.getvalue() and loc.read_text(encoding="utf-8") == after
+rc, out, loc, text, want, root = run(LINE + SECTION)                           # already correct
+assert rc == 0 and "Already done" in out and loc.read_text(encoding="utf-8") == text
+rc, out, loc, text, want, root = run(SECTION + 'broken = \n')                  # it would not parse: nothing changes
+assert rc == 1 and "does not parse" in out and loc.read_text(encoding="utf-8") == text
+rc, out, loc, text, want, root = run(SECTION + 'game_checkout = "/elsewhere"\n')   # another folder, also inside a section: nothing changes
+assert rc == 1 and "another folder" in out and loc.read_text(encoding="utf-8") == text
 print("owner_apply tick ok")
