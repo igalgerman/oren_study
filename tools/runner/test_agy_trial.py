@@ -12,7 +12,8 @@ if os.name == "nt":
     raise SystemExit(0)
 
 root = Path(tempfile.mkdtemp(prefix="agy-trial-"))
-os.environ.update(OREN_TEST="1", OREN_HOME=str(root), AGY_SETTINGS=str(root / "agy.json"))
+os.environ["OREN_TEST"] = "1"
+os.environ.update(OREN_HOME=str(root), AGY_SETTINGS=str(root / "agy.json"))
 import agy_launch as A
 import agy_safety as S
 import agy_task as G
