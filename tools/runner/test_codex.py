@@ -900,7 +900,9 @@ endings = (      # every ending of a run that pushed nothing: (its name, the Cod
     ("stopped by a check", Codex({"CLAUDE.md": "Zorblat\n"}), "RESULT: FAILED push check."),
     ("done with no change", Codex({}), "RESULT: FAILED nothing left to change."),
     ("FAILED: nothing to do", Codex({}, "RESULT: FAILED Zorblat is already implemented"), "RESULT: FAILED nothing left to change."),
-    ("no RESULT line", Codex({}, "Zorblat"), "RESULT: FAILED no RESULT line."),
+    ("not about this change", Codex({}, "RESULT: FAILED Zorblat has nothing to do with this change"), "RESULT: FAILED Codex reported FAILED."),
+    ("done before, tests fail", Codex({}, "RESULT: FAILED Zorblat is already fixed on main but 2 tests fail"), "RESULT: FAILED a test or a build failed."),
+    ("no RESULT line", Codex({}, "Zorblat"),"RESULT: FAILED no RESULT line."),
     ("an early end", Codex({}, "", rc=1, done=False), "RESULT: FAILED Codex ended early."),
 )
 for i, (name, codex, word) in enumerate(endings):
@@ -922,6 +924,25 @@ env = Env(Codex({}, "RESULT: FAILED x"), pr=77); env.standing = True
 check(go(env, 642, "fix", quote=T.STANDING) == 1 and "Claude lane takes over" in comments(env)[0], f"#6755: a fix run's next step: {comments(env)}")
 env = Env(Codex({}), pr=77)
 check(go(env, 643, "fix") == 1 and T.handed(env, 643) and not T.fix_mark(env, 643), "#6755: a fix run with nothing to change is not passed to another run")
+check(T.parked_nothing(env, 643) and not T._hand_file(env.runs, 643).exists(), "#6755: it is parked, and no claim is left for reconcile_hands to release")
+T.note_handed(env, 643)
+check(T.handed(env, 643) and not T.parked_nothing(env, 643), "#6755: a task handed on after a delivered fix is not parked")
+# the next step per mode: only a start with no Claude lane behind it waits for the hour
+later = time.time() + 3600
+for mode, sampled, status, kind in (("fix", False, "limit", "limit"), ("run", True, "limit", "limit"), ("fix", False, "limit", "stopped"), ("run", True, "failed", "stopped")):
+    got = T.next_step(status, kind, mode, False, later if kind == "limit" else None, sampled)
+    check(got.startswith("a Claude ") and ", now" in got and ("no Codex run before" in got) == (kind == "limit"), f"#6755 {mode} {kind} sampled={sampled}: {got}")
+check(T.next_step("limit", "limit", "run", False, later).startswith("the runner, after "), "#6755: the extra slot waits for the hour")
+check(T.next_step("limit", "limit", "run", False).startswith("the runner, in about"), "#6755: the extra slot, no hour")
+import provider_run as PR
+for n, sampled in ((645, True), (646, False)):
+    env = Env(Codex({}, "RESULT: FAILED x")); env.standing = True      # the router's start
+    PR.begin_extra(n, TMP)
+    if sampled: PR._file(TMP, n, "claude_next").write_text("1", encoding="utf-8")
+    go(env, n, quote=T.STANDING)
+    check(("Claude worker, now" in comments(env)[0]) == sampled, f"#6755: a {'sampled' if sampled else 'extra'} start's next step: {comments(env)}")
+    PR.end_extra(n, TMP)
+    check(not PR.claude_next(n, TMP), "#6755: the mark goes with the run")
 os.environ["PRIVATE_PROJECT_NAMES"] = "Codex reported FAILED"; env = Env(Codex({}, "RESULT: FAILED x")); go(env, 644); del os.environ["PRIVATE_PROJECT_NAMES"]
 check("Codex reported FAILED" not in comments(env)[0], f"#6755: the comment passes the scrub: {comments(env)}")
 
@@ -942,6 +963,10 @@ go(env, 650)
 block = Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time())
 check(block and block.get("named") and 10500 < block["until"] - time.time() <= 10800, f"#6755: the limit holds until the named hour: {block}")
 check(comments(env)[0].startswith("RESULT: LIMIT plan limit. Next: the runner, after ") and "Israel time" in comments(env)[0], f"#6755: the hour is the next step: {comments(env)}")
+env = Env(Codex({}))
+Pr.clear_block("codex", "local", TMP)
+T.note_limit(env, {"kind": "limit", "why": "plan limit", "until": time.time() + 3 * 3600})      # a review, a test or one call
+check((Pr.blocked(Pr.state(TMP), "codex", "local", "", time.time() + 2 * 3600) or {}).get("named"), "#6755: a judge's or a call's named hour holds too")
 env = Env(Codex({"a.txt": "soon\n"}))
 check(go(env, 651) == 1 and "plan limit holds until" in env.said[-1] and not env.codex.prompt and not env.codex.pings and not comments(env), f"#6755: no Codex run before the hour: {env.said}")
 Pr.note_block("codex", "local", "limit", "x", TMP)

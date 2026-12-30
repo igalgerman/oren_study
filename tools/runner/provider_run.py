@@ -81,9 +81,14 @@ def claim_label(n, runs=None): return NL.HAND if is_extra(n, runs) else "in-prog
 
 def begin_extra(n, runs=None):
     f = _file(runs, n, "extra_lane"); f.parent.mkdir(parents=True, exist_ok=True); f.write_text("1", encoding="utf-8")
+    _file(runs, n, "claude_next").unlink(missing_ok=True)
+
+def claude_next(n, runs=None):
+    """#6755: True for a sampled normal start: its worker slot is held, so Claude takes the task at once when the other provider does not do it."""
+    return _file(runs, n, "claude_next").exists()
 
 def end_extra(n, runs=None, skip_until=None):
-    _file(runs, n, "extra_lane").unlink(missing_ok=True)
+    _file(runs, n, "extra_lane").unlink(missing_ok=True); _file(runs, n, "claude_next").unlink(missing_ok=True)
     if skip_until: f = _file(runs, n, "extra_skip"); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(str(skip_until), encoding="utf-8")
 
 def skipped(n, runs, now):
@@ -216,7 +221,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
         log(f"{P.label(e)} did not finish ({kind}): {why[:200]}")
-        if silent and e["provider"] == "codex" and not isinstance(answer[0], str) and not _last(answer[1]) and "(the task was told why)" not in (answer[1] or ""): silent(n)      # #6755: it was ended before it could say why
+        if silent and e["provider"] == "codex" and not isinstance(answer[0], str) and not _last(answer[1]) and __import__("codex_task").TOLD not in (answer[1] or ""): silent(n)      # #6755: it was ended before it could say why
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
         if kind == "task": end_extra(n, runs, now() + SKIP_S)      # this task is not for it: the extra slot leaves it to Claude
         if kind == "task" and NOTHING_LEFT.search(why):      # #6755: it goes to a decision (codex_task labelled it), not to another run
@@ -350,6 +355,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         def begin(k):
             if not extra:
                 begin_extra(k, R.RUNS)
+                if only == "claude": _file(R.RUNS, k, "claude_next").write_text("1", encoding="utf-8")
                 R.set_labels(k, add=[NL.HAND], remove=[] if only == "claude" else ["in-progress"])
         def unlabel(k):
             if not extra: end_extra(k, R.RUNS); R.set_labels(k, add=["in-progress"], remove=[NL.HAND])

@@ -307,36 +307,53 @@ def fix_mark(env, n):
     except FileNotFoundError: return None
     except (OSError, ValueError): return {"issue": n, "pid": 0, "at": 0}      # half written: its run died
 
-def note_handed(env, n):
-    handed_file(env.runs, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+def note_handed(env, n, why=""):
+    handed_file(env.runs, n).write_text(json.dumps({"issue": n, "at": time.time(), "why": why}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+
+def parked_nothing(env, n):
+    """#6755: True when the task left Codex because a fix run found nothing left to change (a delivered fix is `handed` too)."""
+    try: return json.loads(handed_file(env.runs, n).read_text(encoding="utf-8")).get("why") == NOTHING
+    except (OSError, ValueError, AttributeError): return False
 
 def handed(env, n): return handed_file(env.runs, n).exists()
 
 NOTHING = "nothing left to change"
 # #6755: what Codex's own FAILED words are about. Its words only CHOOSE from this fixed list, the first that fits; none of them is ever posted
-REASONS = ((NOTHING, re.compile(r"nothing (?:left )?to (?:change|do)|already (?:done|implemented|fixed|in place|on main)|no changes? (?:are |is )?(?:needed|required)", re.I)),
+REASONS = ((NOTHING, re.compile(r"nothing (?:left )?to (?:change|do)\b(?!\s+with\b)|already (?:done|implemented|fixed|in place|on main)|no changes? (?:are |is )?(?:needed|required)", re.I)),
            ("a tool program is missing", re.compile(r"no module named|command not found|is not recognized|not installed|missing (?:tool|program|command)|\bENOENT\b", re.I)),
            ("needs live data, GitHub, server logs or a browser", re.compile(r"server logs?|\bGitHub\b|\bgh\b|browser|network|internet|live (?:data|site|server|reading)", re.I)),
            ("a test or a build failed", re.compile(r"\btests?\b|\bbuild\b|assert", re.I)))
+# a text that also names a failure or a missing tool is no statement of nothing to change: in doubt the task goes on to Claude
+FAILED_TOO = re.compile(r"\bfail|\berrors?\b|\bbroken\b|\bcrash|\bmissing\b|\bnot (?:found|installed|recognized|available)\b|no module named|\bENOENT\b|\bcannot\b|\bcan't\b|\bcould not\b|\bunable\b|\bbut\b|\bhowever\b", re.I)
 
 def public_line(status, kind, why=""):
     """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: chosen by parse's kind from a fixed list, never a word of Codex's, a figure or a path."""
     if status == "limit" or kind == "stopped": return "RESULT: LIMIT plan limit"
     if kind == "nochange": return "RESULT: FAILED " + NOTHING
-    said = next((w for w, rx in REASONS if rx.search(why)), "") if kind == "reported" and status == "failed" else ""
+    said = next((w for w, rx in REASONS if rx.search(why) and not (w == NOTHING and FAILED_TOO.search(why))), "") if kind == "reported" and status == "failed" else ""
     word = said or {"question": "question", "refused": "push check"}.get(status) or {"timeout": "timed out", "no_host": "tool host missing", "missing_result": "no RESULT line",
                                                                              "exit": "Codex ended early", "kept": "Codex ended early", "factory": "stopped by a factory check"}.get(kind, "Codex reported FAILED")
     return "RESULT: FAILED " + word
 
-def next_step(status, kind, mode, by_hand, until=None):
-    """Pure (#6755): who goes on with a task whose run pushed nothing, and when."""
+def next_step(status, kind, mode, by_hand, until=None, claude_now=False):
+    """Pure (#6755): who goes on with a task whose run pushed nothing, and when. A fix run and a sampled start (claude_now) go to Claude at
+    once, whatever ended them: the hour of a limit message then only holds back Codex."""
     if kind == "nochange": return "the orchestrator, today: close it with proof, or write what is missing"
-    if until: return f"the runner, after {israel_time.fmt(until)} Israel time (the hour in the limit message)"
+    asked = "; the question is in the run record on the server" if status == "question" else ""
+    hour = f"{israel_time.fmt(until)} Israel time" if until else ""
+    if mode == "fix" or (claude_now and not by_hand):
+        who = "a Claude lane takes over this PR, now" if mode == "fix" else "a Claude worker, now"
+        return who + (f"; no Codex run before {hour} (the hour in the limit message)" if hour else "") + asked
+    if hour: return f"the runner, after {hour} (the hour in the limit message)"
     if status == "limit": return f"the runner, in about {P.BLOCK_MIN['limit']} min"
     if kind == "stopped": return "the runner, when the Codex plan has room again"
     if by_hand: return "whoever started this run by hand, now"
-    who = "a Claude lane takes over this PR, at the next Codex pass" if mode == "fix" else "a Claude worker, at the next runner pass"
-    return who + ("; the question is in the run record on the server" if status == "question" else "")
+    return "a Claude worker, at the next runner pass" + asked
+
+def note_limit(env, res):
+    """#6755: a limit message that names an hour: no Codex run of any kind (worker, review, test, one call) starts before it."""
+    if res["kind"] == "limit" and res.get("until"):
+        P.note_block("codex", "local", "limit", res["why"], Path(env.runs).parent, until=res["until"], named=True)
 
 def tell(env, n, line, nxt, model, effort):
     """The ONE comment of a run that pushed nothing: fixed words, through the scrub."""
@@ -756,7 +773,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     try: return _run(env, cfg, n, mode, model, effort, quote, minutes)
     except Exception:      # #6755: a factory step broke after Codex started: the task still says so
         if env.running:
-            tell(env, n, public_line("failed", "factory"), next_step("failed", "factory", mode, quote not in ("", STANDING)), model, effort)
+            import provider_run
+            tell(env, n, public_line("failed", "factory"), next_step("failed", "factory", mode, quote not in ("", STANDING), claude_now=provider_run.claude_next(n, Path(env.runs).parent)), model, effort)
             env.say(TOLD)      # provider_run writes no second line when the process then dies
         raise
 
@@ -858,8 +876,8 @@ def _run(env, cfg, n, mode, model, effort, quote, minutes):
         except Refused as e: status, why = "refused", str(e)
     if status == "failed" and res["kind"] == "reported" and public_line(status, "reported", why) == public_line(status, "nochange"):
         res, why = {**res, "kind": "nochange"}, f"{NOTHING}: {why}"
-    if res["kind"] == "limit" and res.get("until"):      # #6755: no Codex run before the hour the message names
-        P.note_block("codex", "local", "limit", why, Path(env.runs).parent, until=res["until"], named=True)
+    elif res["kind"] != "nochange" and why.lower().startswith(NOTHING): why = "Codex: " + why      # these first words are the factory's: provider_run parks on them
+    note_limit(env, res)
     saved = save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files) if status == "limit" else ""
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "session": session, "final": res["final"]}), encoding="utf-8")
     if status == "ok":
@@ -879,10 +897,12 @@ def _run(env, cfg, n, mode, model, effort, quote, minutes):
             _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{line}\nCodex run: model {model}, effort {effort}."])
     else:
         if res["kind"] == "nochange":      # #6755: a decision, not another run
-            if mode == "fix": note_handed(env, n)
+            if mode == "fix": note_handed(env, n, NOTHING)
             with contextlib.suppress(Refused):
                 _sh(env.sh, ["gh", "issue", "edit", str(n), "--repo", env.repo, "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "ready-for-agent"])
-        tell(env, n, public_line(status, res["kind"], why), next_step(status, res["kind"], mode, quote not in ("", STANDING), res.get("until") if status == "limit" else None), model, effort)
+                # the claim is forgotten once the task is parked: `hand` stays, so neither reconcile_hands nor auto_resume starts another run
+                if mode == "fix": _hand_file(env.runs, n).unlink(missing_ok=True)
+        tell(env, n, public_line(status, res["kind"], why), next_step(status, res["kind"], mode, quote not in ("", STANDING), res.get("until") if status == "limit" else None, provider_run.claude_next(n, Path(env.runs).parent)), model, effort)
     env.say(line)
     return 0 if status == "ok" else 1
 
