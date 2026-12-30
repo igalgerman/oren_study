@@ -156,7 +156,7 @@ async function fix({ t, v, r }, words, only, repair) {
   for (const k of Object.keys(S.local || {})) if (S.local[k].t === t) delete S.local[k];   // #5761 a clip made again is heard again
   for (let i = 0; i < 4; i++) {
     const { status, j } = await call('/api/tts/fix', { t, v, r, words, only, repair });
-    if (repair && (['monthly cap', 'daily budget'].includes(j?.why) || j?.why === 'google 429')) {
+    if (repair && ['monthly cap', 'daily budget', 'google 429', 'voice store full', 'counter'].includes(j?.why)) {   // every clip would meet it
       log('choice recordings stopped at a voice limit; remaining clips resume on a later run');
       return null;
     }
@@ -164,9 +164,9 @@ async function fix({ t, v, r }, words, only, repair) {
     if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); const o = S.items[id(item({ t, v, r }))]; if (o) { o.at = 0; o.st = 'err'; } save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
     log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
-    return null;
+    return false;   // this clip only (null = a limit)
   }
-  return null;
+  return false;
 }
 
 /* ---- words known to be risky (homographs in a 1st-2nd grade game): the parent chooses, not Gemini ---- */
@@ -243,7 +243,13 @@ async function applyVotes() {
         const used = new Set([...Object.keys(votes), ...S.queue.map(c => c.id)]);
         let n = 100;
         while (used.has(w + '#' + n)) n++;
-        const vars = [...new Set([...(vo.half || []), ...variants(w, q.want || w), ...(q.vars || [])])].slice(0, 4);
+        const tried = new Set(S.queue.filter(c => c.w === w && c.s === q.s).flatMap(c => c.vars || []).concat(q.vars || []));
+        let res = null;   // new respellings that follow the note
+        try { res = await gemini('/api/tts/respell', { w, s: q.s, want: q.want, tried: [...tried], half: vo.half, note: vo.note }); } catch (e) { if (!(e instanceof Stop)) throw e; }
+        const fresh = x => !tried.has(x) && /^[\u05D0-\u05EA'\-]{1,40}$/.test(x);
+        const own = tokens(vo.note || '').map(plain).filter(x => x !== w && x[0] === w[0] && Math.abs(x.length - w.length) <= 2 && fresh(x));   // a spelling he wrote himself comes first
+        const vars = [...new Set([...own, ...(vo.half || []), ...(Array.isArray(res) ? res : []).map(x => String(x).trim()).filter(fresh),
+          ...variants(w, q.want || w).filter(x => !tried.has(x))])].slice(0, 4);
         if (n <= 199 && vars.length) S.queue.push({ ...q, id: w + '#' + n, from: k, vars, hint: vo.note || q.hint });
       }
       if (t && SAID.some(x => x.t === t)) {
@@ -282,7 +288,8 @@ async function applyVotes() {
       break;
     }
     const result = await fix(plan.x, words, plan.only, plan.repair);
-    if (!result) break;
+    if (result === null) break;
+    if (!result) continue;   // one clip that fails must not stop the later ones
     if (!result.ok) { plan.missing = true; continue; }
     for (const [w, v] of Object.entries(words)) DICT[w] = v;
     plan.cached = true;
