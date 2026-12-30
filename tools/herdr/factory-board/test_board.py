@@ -27,6 +27,7 @@ def iso(s): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - s))
 
 def mk(files):
     d = Path(tempfile.mkdtemp())
+    files = {"health/card.json": {"at": NOW - 60, "reds": []}, **files}; (d / "health").mkdir()      # #6734: the factory's own health check, all fine unless a test says else
     for k, v in files.items(): (d / k).write_text(json.dumps(v), encoding="utf-8")
     return d
 
@@ -481,6 +482,17 @@ class T(unittest.TestCase):
         self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
         self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
         self.assertEqual(b["owner_q"], 1)
+
+    def test_the_factorys_own_red_checks_are_in_the_health_number(self):   # #6734, the owner: what is written there must be true
+        fixed = lambda *bad: [{"key": k, "label": k, "text": "t", "state": "failing" if k in bad else "ok"} for k in B.HEALTH_SHOWN]
+        card = lambda *ids, at=NOW - 60: mk({"health/card.json": {"at": at, "reds": [{"id": i, "label": "x", "v": 1, "state": "נפתחה משימה"} for i in ids]}})
+        self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed("main_tests"))["reds"]], ["S2"], "a red main branch is the fixed row's fault: counted once")
+        self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed())["reds"]], ["Q3", "S2"])
+        self.assertIsNone(B._health_check(card("S2", at=NOW - 7200), NOW, fixed()), "an old check is not read")
+        import health as H
+        self.assertEqual(sorted(k for k in H.SPECS if k not in B.CHECK_HE), ["Q1"], "every check that can be red has a Hebrew name (Q1 is shown only)")
+        tile = lambda d: next(x for x in B.build(d, NOW)["tiles"] if x["key"] == "health")
+        n = tile(card("S2", "F3")); self.assertGreaterEqual(n["value"], 2); self.assertIn(B.CHECK_HE["S2"], n["why"])
 
     def test_hebrew_title_line_replaces_the_title(self):   # #3954
         gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
@@ -1318,7 +1330,7 @@ class Pace2786(unittest.TestCase):
         d = mk({"gh_cache.json": gh})
         ev = lambda n, t: json.dumps({"ts": t, "issue": n, "event": "merged"})
         (d / "stats.jsonl").write_text("\n".join([ev(5, day + 130), ev(6, day + 200), ev(6, day + 210), ev(7, day - 50)]), encoding="utf-8")
-        self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, 1])
+        self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, None])      # #6734: the list does not reach all of yesterday: not known, never too low
         gh["prs_complete"] = True; (d / "gh_cache.json").write_text(json.dumps(gh), encoding="utf-8")
         self.assertEqual(B.build(d, NOW)["today"]["merged"], [1, 0])   # the list has every PR: the unnumbered events add nothing
 

@@ -473,6 +473,7 @@ def _today(ev, gh_merged, now, gh_issues=(), floor=None):
             at = _epoch(e.get("merged_at")) if e.get("event") == "merged" and isinstance(e.get("pr"), int) else None
             if at: every.setdefault(e["pr"], at)
         merged = pair(list(every.values()) + _runner_only(ev or [], gh_issues, floor))
+        if floor is not None and floor > y0: merged[1] = None      # #6734: the list does not reach back to all of yesterday: not known, never a number that is too low
     out = {"merged": merged, "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
     return out if any(v is not None for v in out.values()) else None
 
@@ -1215,6 +1216,21 @@ LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than 
 LIVE_WAIT_S = 1200       # #3956: a new deploy is checked on the watchdog's next pass; still not checked after this long is a fault
 USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
 
+# #6734: the factory's own health check (.runs/health/card.json, health_act.build_card): its red metrics in the owner's words
+CHECK_HE = {"F1": "משימה מוכנה מחכה הרבה זמן", "F2": "הרבה זמן עד שהקוד נכתב", "F3": "הרבה זמן מסיום הקוד עד המיזוג", "F4": "הרבה זמן ממשימה עד מיזוג", "F5": "משימה חסומה הרבה זמן", "F6": "הרבה תיקונים אחרי ביקורת",
+    "F7": "הבדיקות ארוכות", "F8": "עובד אחד איטי", "T1": "מעט מיזוגים", "T2": "נפתחות יותר משימות משנסגרות", "T3": "רשימת המשימות גדלה", "Q2": "הרבה בדיקות נכשלות", "Q3": "הענף הראשי שבור", "Q4": "שינויים שבוטלו השבוע",
+    "Q5": "משימות שנסגרו ונפתחו שוב השבוע", "Q6": "בדיקות שעוברות רק בניסיון שני", "Q7": "בדיקת הניסיון של המפעל נכשלת", "Q8": "ההעלאה לאוויר נכשלה", "O1": "שאלה שמחכה לך הרבה זמן", "O2": "הרבה זמן עד תשובה ממך", "G1": "אתר המשחק לא עונה",
+    "G2": "שינוי במשחק שעוד לא עלה", "G3": "חסרות הקלטות במשחק", "C1": "עובדים פנויים ויש עבודה", "C2": "הרבה זמן בלי עבודה היום", "C3": "נעילה תפוסה הרבה זמן", "C4": "מכסת הקריאות כמעט נגמרה", "C5": "התראה פעילה על השימוש", "C6": "שימוש גבוה לכל מיזוג",
+    "S1": "עובד ששותק", "S2": "בקשת מיזוג פתוחה הרבה זמן", "S3": "בקשת מיזוג עם התנגשות", "S4": "משימה חסומה שלא מטופלת", "I1": "המשגיח לא פועם", "I2": "אין סבב הפעלה", "I3": "תפקיד ניהול לא פעיל", "I4": "המחשב עמוס", "I5": "בדיקת הבריאות לא רצה"}
+CHECK_ROW = {"Q3": "main_tests", "Q8": "deploy", "G1": "game_site", "I1": "this_pc"}      # the same fault as a fixed row: counted once
+
+def _health_check(runs, now, rows):
+    """#6734: -> {"reds": [{id, name, state}]}: the red metrics of the factory's health check that no failing fixed row already says. None = not read, or older than its own limit: never "all fine"."""
+    card = _src(runs, "health/card.json", now, "at", 1800)
+    if card is None or not isinstance(card.get("reds"), list): return None
+    said = {r["key"] for r in rows if r["state"] == "failing"}
+    return {"reds": [{"id": x["id"], "name": CHECK_HE.get(x["id"], "בדיקה בלי שם בעברית"), "state": str(x.get("state") or "")} for x in card["reds"] if isinstance(x, dict) and isinstance(x.get("id"), str) and CHECK_ROW.get(x["id"]) not in said]}
+
 FOR_OWNER, FOR_AGENTS = "בשבילך: ", "לא בשבילך: "      # #5068: a health row that is not ok starts with whom it is for
 HEALTH_FOR_OWNER = ("this_pc",)      # only he can switch his PC on; everything else the agents repair
 
@@ -1326,15 +1342,16 @@ def _tiles(runs, now, c):
         dep = c["dep"]
         live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_when(dep['ts'], now)}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
                f"הפריסה האחרונה ב-{_when(dep['ts'], now)} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_when(dep['ts'], now)} ישנה מהמיזוג האחרון)"
-        out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
+        out.append(_known("done_today", mt[0], ("" if mt[1] is None else f"אתמול {mt[1]}; ") + "מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
     # 5 health (#3401: the fixed list of six rows, never the alarms)
     rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the tile counts the five rows the panel and the console list; no_worker is the strip's red mark
     bad = [r for r in rows if r["state"] == "failing"]; unk = [r for r in rows if r["state"] == "unknown"]
     at_h = c["health_at"]
-    if not bad and unk: out.append(_unknown("health", "מקורות הבריאות: " + ", ".join(r["label"] for r in unk[:3]), None if c["health_at"] is None else c["health_at"]))
+    check = c["health_check"]; reds = (check or {}).get("reds") or []      # #6734: the number is every red check, the fixed rows and the factory's own
+    if not bad and not reds and (unk or check is None): out.append(_unknown("health", "מקורות הבריאות: " + ", ".join([r["label"] for r in unk[:3]] + ["בדיקות המפעל"] * (check is None)), None if c["health_at"] is None else c["health_at"]))
     else:
-        why = "; ".join(f"{r['label']}: {r['text']}" for r in bad) + (f"; {len(unk)} לא ידועים" if bad and unk else "") if bad else "כל ששת הבדיקות תקינות"
-        out.append(_known("health", len(bad) or "תקין", why, at_h))
+        why = "; ".join([f"{r['label']}: {r['text']}" for r in bad] + [x["name"] for x in reds]) + (f"; {len(unk)} לא ידועים" if unk else "") if bad or reds else "כל הבדיקות תקינות"
+        out.append(_known("health", len(bad) + len(reds) or "תקין", why, at_h))
     # 6 week
     u = c["usage"]
     if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "קובץ השימוש", _last_at(runs, "usage.json")))
@@ -1516,10 +1533,11 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
     why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
     health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u, "reg": reg}, prev_health)
+    check = _health_check(runs, now, [x for x in health if x["key"] in HEALTH_SHOWN])
     tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "waiting": waiting, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts", gh_raw),
-                               "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
+                               "health": health, "health_check": check, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []:
         by_rec = _by(runs, r["n"])
@@ -1539,7 +1557,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "owner_q_by_project": _owner_q_by_project(ny, gh, reg, oq),   # #3734 the same items per project (they add up to owner_q)
             "owner_later": _later(runs, now, not_yet, _by_number(gh), _console_base()), "providers": _providers(runs, now),   # #3954 folded, not counted (main's data: owner_todo's last tick); #5061
             "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
-            "health": health, "voice_health": voice_health.latest(Path(runs) / voice_health.FILE, now), "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
+            "health": health, "health_check": check, "voice_health": voice_health.latest(Path(runs) / voice_health.FILE, now), "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u, "limits": _limits(runs, now),
