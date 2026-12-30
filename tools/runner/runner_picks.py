@@ -138,7 +138,7 @@ def ready_issues(issues, open_nums=None, due=None, nice=None):
     the fix / resolve run of an existing PR must not wait for the blocker's merge. #5720: a nice-to-have task (nice_only; `nice` = that set from the FULL list) is never one of them."""
     open_nums, nice = pending_nums(issues) if open_nums is None else open_nums, _R().nice_only(issues) if nice is None else nice
     return [i for i in issues if "ready-for-agent" in i["labels"] and (i["number"] not in nice or (due is not None and due(i["number"])))
-            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
+            and "in-progress" not in i["labels"] and not NL.held(i["labels"]) and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):

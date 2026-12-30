@@ -32,13 +32,13 @@ gh = {"open": NOT + TASKS, "open_complete": True, "prs": []}
 work, part_of = B._work(gh, {16}, {10, 17}, {})
 P = work["parts"]
 check("total = tasks only", work["total"] == len(TASKS), work["total"])
-check("five groups add up to the task total", len(P) == 5 and sum(p["n"] for p in P.values()) == len(TASKS), {k: p["n"] for k, p in P.items()})
+check("the nine states add up to the task total (#6596)", len(P) == 9 and sum(p["n"] for p in P.values()) == len(TASKS), {k: p["n"] for k, p in P.items()})
 check("non-tasks are in no group", not set(part_of) & {i["number"] for i in NOT}, sorted(part_of))
 check("a batch member waits for another task", part_of.get(14) == "blocked", part_of.get(14))
 check("the blocked task names what it waits for", any(x["n"] == 11 and "#10" in x["why"] for x in P["blocked"]["items"]), P["blocked"]["items"])
 check("every waiting task has a why line", all(x["why"].strip() for k in ("blocked", "waits_for_you", "parked") for x in P[k]["items"]))
 _, core = B._work({"open": [iss(30, "core one", ["ready-for-agent", "core"])], "open_complete": True, "prs": []}, set(), set(), {"core": [30]})
-check("held by the core limit = waits for another task", core.get(30) == "blocked", core)
+check("held by the core limit = ready, with the limit as the reason (#6596)", core.get(30) == "can_start", core)
 q = B._queue(Path(tempfile.mkdtemp()), gh, 0)      # no queue file: unknown
 check("no queue file stays unknown", q is None, q)
 runs = Path(tempfile.mkdtemp()); (runs / "queue.json").write_text(json.dumps({"at": 100, "order": [10]}), encoding="utf-8")
@@ -76,7 +76,7 @@ w, part = B._work({"open": both, "open_complete": True, "prs": []}, set(), set(g
 check("can start count equals the queue", w["parts"]["can_start"]["n"] == len(got), w["parts"]["can_start"]["n"])
 _, _ = w, part
 w, _ = B._work({"open": [both[1]], "open_complete": True, "prs": []}, set(), set(), {"same_file": [51]})
-why = w["parts"]["parked"]["items"][0]["why"]
+why = w["parts"]["can_start"]["items"][0]["why"]      # #6596: a limit leaves it ready, with the limit as the reason
 check("a held task names the rule", B.HOLD_HE["same_file"] in why, why)
 
 import startup as S, pace as PC

@@ -271,12 +271,18 @@ def _head(byn, i):
         if not nxt: return i
         seen.add(nxt[0]); i = byn[nxt[0]]
 
+def _due(i):
+    from due import due_of
+    return due_of(i.get("body"))
+
 def _state(cache, i, now, after_s, allowed=None, asked=None):
     """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
-    if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
+    if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs):
+        due = _due(i)
+        if due is None or now < due[1]: return "merged", True
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     if asked and any(p.get("state") == "OPEN" and asked(p.get("number"), p.get("headRefOid")) for p in prs): return "owner card", True      # #5369: its merge-OK card is asked for this head
     byn = {x["number"]: x for x in cache.get("open") or []}
@@ -302,7 +308,14 @@ def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
         w, quiet = _state(cache, i, now, after_s, allowed, asked)
-        if not quiet: out[i["number"]] = w
+        if quiet: continue
+        due = _due(i)
+        if due and now < due[1]:
+            # The cache only holds recent PRs. Confirm the merge before alarming on an open live-check wait.
+            import ghcache, runner
+            with ghcache.live_prs():
+                if runner.find_pr_merged(i["number"]): continue
+        out[i["number"]] = w
     return out
 
 def alarm_batch(items):

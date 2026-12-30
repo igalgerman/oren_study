@@ -252,14 +252,20 @@ t('5768: the voice health line shows all four counts, including zero', () => {
   assert.equal(voice.length, 1)
   assert.equal(voice[0].detail, 'חסרות 0 · טרם נבדקו 2 · נכשלו בבדיקה 3 · ממתינות לאדם 4')
 })
+t('6596: all tasks: a state with its own name has its own count and its own reasons; a state with nothing in it is not drawn', () => {
+  const parts = { ...full.work.parts, stuck: { n: 2, reasons: [{ why: 'השומר סירב', n: 2 }] }, verifying: { n: 0, reasons: [] }, merging: { n: 1, reasons: [{ why: 'PR פתוח', n: 1 }] } }
+  const f = fold(L({ ...full, work: { total: 24, parts } }), 'tasks')
+  assert.deepEqual(f.legend.map(x => x.t), ['רצות 2', 'מוכנות 7', 'מחכות לך 3', 'תקועות 2', 'במיזוג 1', 'חסומות 5', 'בצד 4'])
+  assert.deepEqual(f.reasons.map(r => r.title), ['למה 2 תקועות', 'למה 1 במיזוג', 'למה 5 חסומות', 'למה 4 בצד'])
+})
 t('3954 / 3404: all tasks: one bar in five parts, the legend with every count, the next ready ones, and why the others wait', () => {
   const f = fold(L(), 'tasks')
   assert.equal(sum(f), '21 פתוחות · 7 אפשר להתחיל')
   assert.deepEqual(f.bar, [{ n: 2, tone: 'run' }, { n: 7, tone: 'done' }, { n: 3, tone: 'need' }, { n: 5, tone: 'bad' }, { n: 4, tone: 'dim' }])
-  assert.deepEqual(f.legend.map(x => x.t), ['רצות 2', 'אפשר להתחיל 7', 'מחכות לך 3', 'מחכות למשימה אחרת 5', 'אחר כך 4'])
+  assert.deepEqual(f.legend.map(x => x.t), ['רצות 2', 'מוכנות 7', 'מחכות לך 3', 'חסומות 5', 'בצד 4'])
   assert.deepEqual(f.next.rows.map(r => [r.title, r.ref, r.chip, r.url]), [['First ready', '(#21)', 'עדיפות 1', 'https://github.com/o/r/issues/21'], ['Second ready', '(#22)', '', 'https://github.com/o/r/issues/22']])
   assert.equal(f.next.more, 'ועוד 5 מוכנות'); assert.equal(f.next.link.url, 'https://github.com/o/r/issues')
-  assert.deepEqual(f.reasons, [{ title: 'למה 5 מחכות למשימה אחרת', chips: ['מחכה ל-#9 משהו 3', 'נכשלה פעמיים 2'] }, { title: 'למה 4 אחר כך', chips: ['נדחתה בכוונה (later) 4'] }])
+  assert.deepEqual(f.reasons, [{ title: 'למה 5 חסומות', chips: ['מחכה ל-#9 משהו 3', 'נכשלה פעמיים 2'] }, { title: 'למה 4 בצד', chips: ['נדחתה בכוונה (later) 4'] }])
   const g = fold(L({ ...full, work: { total: 4, parts: { ...full.work.parts, parked: { ...full.work.parts.parked, groups: [{ why: 'סומנו לאחר כך', n: 4 }] } } } }), 'tasks'); assert.deepEqual(g.reasons[1].chips, ['סומנו לאחר כך 4'], 'the groups win over the top reasons')
   const idle = fold(L({ ...full, running: [full.running[0], { ...full.running[1], state: 'ci', waits: true }] }), 'tasks')   // #5260: the bar agrees with the workers number: a row that only waits is not running
   assert.deepEqual(idle.legend.slice(0, 2).map(x => x.t), ['רצות 1', 'ממתינות, בלי עובד 1']); assert.equal(idle.bar.reduce((a, x) => a + x.n, 0), f.bar.reduce((a, x) => a + x.n, 0), 'the bar still adds up to all open tasks')
@@ -346,7 +352,7 @@ t('3957: one row per sub-project at the end, the sums, an untagged row, a tap op
   assert.deepEqual(tb.rows[0].bar, { width: 1, work: 1, you: 2, blocked: 3, rest: 11 })
   const o = table({ area: 'dot' }).rows[0]
   assert.deepEqual(o.items.map(x => [x.ref, x.st.t, x.url]), [['(#101)', 'רצה', 'https://github.com/o/r/issues/101'], ['(#32)', 'מחכה לך', 'https://github.com/o/r/issues/32']]); assert.equal(o.items[0].note, 'בונה')
-  assert.equal(o.more, 'ועוד 15 פתוחות, אפשר להתחיל או אחר כך'); assert.ok(o.link.url.endsWith('label%3Aarea%3Adot'), o.link.url); assert.deepEqual([o.status.status, o.status.url], ['ok now', 'https://github.com/o/r/dot'])
+  assert.equal(o.more, 'ועוד 15 פתוחות במצבים אחרים'); assert.ok(o.link.url.endsWith('label%3Aarea%3Adot'), o.link.url); assert.deepEqual([o.status.status, o.status.url], ['ok now', 'https://github.com/o/r/dot'])
   const f = table({ area: 'factory', sub: 'factory/tests' }).rows[1]; assert.equal(f.subs[0].open, true); assert.deepEqual(f.subs[0].items.map(x => x.ref), ['(#55)']); assert.ok(f.subs[0].link.url.endsWith('label%3Asub%3Atests'))
   assert.ok(table({ area: 'none' }).rows[2].note.startsWith('משימות שעוד לא קיבלו תג. מטפל: לא רשום.')); assert.equal(L({ ...full, areas: null }).panel.table.note, 'אין נתוני תת-פרויקטים')
 })
@@ -994,6 +1000,9 @@ t('5061 (owner 21 Dec): one row per enabled provider in the BUDGET fold (icon, n
   assert.ok(lim[1].hover.includes('מ-50% לא מתחילה משימה חדשה') && lim[1].hover.includes('ב-60% כל ריצה נגמרת'), lim[1].hover)
   assert.ok(sum.includes('Codex 4%'), 'the closed budget line names the other provider\'s week: ' + sum)
   assert.equal(l.tiles.length, 6, 'no new tile'); assert.equal(l.workers.num, '2', 'the count is the running rows')
+  const [noFive] = L({ ...full, providers: { ...PROV, rows: [{ name: 'agy', title: 'Agy', mode: 'local', week: 5, state: 'working', stop: 50, limit: 60, note: 'אין מגבלת 5 שעות' }] } }).panel.folds.find(f => f.id === 'budget').prov
+  assert.equal(noFive.limits, 'עצירה 50% · סוף 60% · אין מגבלת 5 שעות', 'a plan with no five-hour window says so on its row (#6186)')
+  assert.ok(noFive.hover.includes('אין מגבלת 5 שעות'), noFive.hover)
 })
 t('6177: the budget fold says which tool runs every step, and where Claude stands in; no rows = nothing invented', () => {
   const row = (role, tool = 'claude', model = '', effort = '', why = '') => ({ role, tool, model, effort, why })

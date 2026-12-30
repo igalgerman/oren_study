@@ -4,11 +4,12 @@ a later pass starts the review when the checks finished; after a long limit one 
 #6245: the same kind of wait (hold file `tester_hold`) for a reviewed PR whose tester may not start (tester.hold). Tests: test_6245_tester_hold.py."""
 import json, sys
 import hygiene_flags
+import prio_ladder
 
 def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
-           'ci_queue_why', 'queue_holds', 'queue_start_wait', 'queue_holds_update', 'queue_merge_hold',
+           'ci_queue_why', 'ci_urgent', 'urgent_kw', 'queue_holds', 'queue_refuse', 'queue_start_wait', 'queue_holds_update', 'queue_merge_hold',
            'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
@@ -18,15 +19,32 @@ def ci_queue_why():
     """#5915: '' or why new starts and main-into-PR merges are paused (ci_queue.why)."""
     return __import__("ci_queue").why(_R())
 
-def queue_holds(n):
-    """#5915: True = the CI queue is long and n would be a new start (no PR yet)."""
-    R = _R()
-    return bool(R.ci_queue_why()) and not R.find_pr(n)
+def ci_urgent(n, labels=None):
+    """#6427: True = task n has a label in prio_ladder.STOPPERS: the CI queue holds do not apply to it. labels None = read them; unreadable = False (held)."""
+    if labels is None: labels = _R().issue_labels(n)
+    return any((l.get("name") if isinstance(l, dict) else l) in prio_ladder.STOPPERS for l in labels or ())
 
-def queue_start_wait(n):
+def urgent_kw(n):
+    """#6427: the extra argument of mech_update / early_update for task n: {"urgent": True} while the CI queue is long and n is urgent, else {} (no label read)."""
+    R = _R()
+    return {"urgent": True} if n and R.ci_queue_why() and R.ci_urgent(n) else {}
+
+def queue_holds(n, labels=None):
+    """#5915: True = the CI queue is long and n would be a new start (no PR yet). #6427: never for an urgent task."""
+    R = _R()
+    return bool(R.ci_queue_why()) and not R.ci_urgent(n, labels) and not R.find_pr(n)
+
+def queue_refuse(issues, refuse):
+    """#5915, #6427 (stall counts): `refuse`, plus every task that is not urgent while the CI queue is long."""
+    R = _R()
+    if not R.ci_queue_why(): return refuse
+    labels = {i["number"]: i["labels"] for i in issues}
+    return lambda n: not R.ci_urgent(n, labels.get(n)) or bool(refuse and refuse(n))
+
+def queue_start_wait(n, labels=None):
     """#5915 (start_waits): '' or the WAITING result of a held new start. No refusal memory: the next pass starts it once the queue is short."""
     R = _R()
-    if not R.queue_holds(n): return ""
+    if not R.queue_holds(n, labels): return ""
     why = R.ci_queue_why()
     R.set_labels(n, remove=["in-progress"]); R.log_line(f"{R.now()} #{n} not started: {why}")
     return "WAITING: " + why
@@ -39,11 +57,12 @@ def queue_holds_update(pr, log=None):
     R.log_to(log, f"[runner] #5915 #{pr}: main not merged in. {why}")
     return 0, "held: " + why, ""
 
-def queue_merge_hold(pr, sha):
-    """#5915: while the CI queue is long a PR behind main (or unreadable) waits for the next pass: main is not merged in and it is never merged without main."""
+def queue_merge_hold(pr, sha, n=None):
+    """#5915: while the CI queue is long a PR behind main (or unreadable) waits for the next pass: main is not merged in and it is never merged without main.
+    #6427: n = the task: an urgent one does not wait here (main is merged in); with no n it is held whatever the task is."""
     R = _R()
     why = R.ci_queue_why()
-    if why and R.BEHIND_BY(pr, sha) != 0: raise R.GateUnreadable(f"PR #{pr} waits, it is behind main. {why}")
+    if why and not (n and R.ci_urgent(n)) and R.BEHIND_BY(pr, sha) != 0: raise R.GateUnreadable(f"PR #{pr} waits, it is behind main. {why}")
 
 def tests_wait(n, lane, e, log):
     """A run that ends on still-pending tests (TestsPending) holds the issue for its head and releases the lane."""

@@ -148,8 +148,9 @@ class Tester:
     def gate(self, *a, **k): tested.append(1); raise R.Blocked("stop at the tester")
 R.fresh_tester = lambda: Tester()
 for resume in ("review", "merge"):          # a resume at merge on a moved head falls back to the review start
-    R.take_resume = lambda n, s=resume: s; R.take_resume_verdict = lambda n: "VERDICT: PASS"; R.take_resume_sha = lambda n: H4
-    run = lambda: R.process_locked({"number": N, "labels": ["pack"]}, "remote")
+    def run(s=resume):
+        R.set_resume(N, s, "VERDICT: PASS", H4)      # #6612: only a stored resume file is taken
+        return R.process_locked({"number": N, "labels": ["pack"]}, "remote")
     d = fresh(); reviews.clear(); tested.clear()
     run(); assert [r["url"] for r in reviews] == ["real"], (resume, reviews, blocked)
     d = fresh(); reviews.clear(); C.take(d, PR, H2, D1, "gap")

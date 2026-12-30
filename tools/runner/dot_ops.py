@@ -31,7 +31,7 @@ DENY = {
     "external_send": r"(?i)(send (an )?e-?mail|\bsmtp\b|\bwebhook\b|tweet|post to (twitter|facebook|reddit)|\bsms\b)",
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
-GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", *NL.HELD, *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
 # #5925 the same stops in Hebrew (with the one-letter prefixes), and the short merge forms
 _HE = r"(?<![א-ת])[ובלהשכמ]{0,3}"
 for _kind, _more in (("money", _HE + r"(?:תשלום|לשלם|חשבונית|רכישה|לקנות|כרטיס אשראי)"), ("secret", _HE + r"(?:סיסמ|טוקן|מפתח ?api|מפתח סודי)"),

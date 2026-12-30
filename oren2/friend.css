@@ -14,6 +14,7 @@ body.pplay .frc{bottom:62px}
 .frb[hidden]{display:none}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
+.frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -97,6 +98,12 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
-/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
-#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
-@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
+/* #6206 #6571 on home: a row of no height between the scrolling part and the ground, in view at any scroll place. The scrolling part ends above the strip (a clear border) and #sHome gives up the same 66px of its 72px bottom padding,
+   so no button is ever under it and nothing moves when it comes or goes; on a wide window it is in the empty bottom corner */
+#app>.lkq{position:relative;z-index:2;flex:none;left:auto;bottom:auto;transform:none;align-self:center;box-sizing:border-box;height:62px;margin:-65px 0 3px}
+@media (max-width:899.98px){#app:has(>.lkq) .screens{border-bottom:66px solid transparent}#app:has(>.lkq) #sHome{padding-bottom:6px}}
+/* a lower window: a 44px bar over the ground (28px high, 12px on a small screen: core.html), so the big play button above it stays free */
+@media (max-width:899.98px) and (max-height:760px){#app{--gr:28px}#app>.lkq{height:44px;padding:0 10px;border:0;box-shadow:inset 0 0 0 2px #e0d3a8;margin:calc(var(--gr) - 45px) 0 calc(1px - var(--gr))}#app>.lkq .lkb{min-height:44px}
+#app:has(>.lkq) .screens{border-bottom-width:calc(46px - var(--gr))}#app:has(>.lkq) #sHome{padding-bottom:calc(26px + var(--gr))}}
+@media (max-width:780px) and (max-height:760px),(max-width:899.98px) and (max-height:560px){#app{--gr:12px}}
+@media (min-width:900px){#app>.lkq{margin:-72px 16px 10px auto}}

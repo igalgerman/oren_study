@@ -14,7 +14,7 @@ Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. 
 the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
-import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib, zlib
+import argparse, base64, contextlib, gzip, hashlib, hmac, io, os, re, secrets, shutil, subprocess, sys, tarfile, time, tomllib, zlib
 from collections import Counter
 from pathlib import Path
 
@@ -59,7 +59,11 @@ def runner_config(pack):
 
 def _openssl(*args, data=b"", env=None):
     """-> stdout, or None when openssl says no."""
-    try: p = subprocess.run([ghauth._openssl(), *map(str, args)], input=data, capture_output=True, env={**os.environ, **(env or {})},
+    program = ghauth._openssl()
+    if os.name == "nt" and program == "openssl" and (git := shutil.which("git.exe")):
+        root = Path(git).resolve().parents[1]
+        program = next((p for subdir in ("usr", "mingw64") if (p := root / subdir / "bin" / "openssl.exe").is_file()), program)
+    try: p = subprocess.run([program, *map(str, args)], input=data, capture_output=True, env={**os.environ, **(env or {})},
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError: raise Refused("the openssl program is missing (it comes with Git for Windows and with Linux)")
     return None if p.returncode else p.stdout
@@ -399,6 +403,27 @@ def make(out, pack, public):
 
 
 # ---------- restore ----------
+def test_counts(private, blob):
+    """Open a sealed backup and count its file payloads without extracting them."""
+    plain_tar = io.BytesIO(unseal(private, blob))
+    files = size = 0
+    try:
+        with gzip.GzipFile(fileobj=plain_tar) as tar_stream:
+            with tarfile.open(fileobj=tar_stream, mode="r|") as archive:
+                for item in archive:
+                    if not item.isfile():
+                        raise tarfile.ReadError("expected a regular file")
+                    with archive.extractfile(item) as data:
+                        while chunk := data.read(1024 * 1024):
+                            size += len(chunk)
+                    files += 1
+            while tar_stream.read(1024 * 1024):
+                pass  # Check the gzip trailer, also when the final tar block was already read.
+    except (tarfile.TarError, OSError, EOFError, zlib.error):
+        raise Refused("damaged backup contents: nothing was written") from None
+    return files, size
+
+
 def holds_files(top, mine=()):
     """True when there is a file at or under top, apart from `mine`. Folders without files are an empty tree."""
     return top.is_file() or any(Path(d) / f not in mine for d, _, fs in os.walk(top) for f in fs)

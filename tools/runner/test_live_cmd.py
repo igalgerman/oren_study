@@ -110,8 +110,9 @@ repo = tempfile.mkdtemp(prefix="main-livecmd-"); git(repo, "init", "-q")
 def commit(text):
     pathlib.Path(repo, "a.txt").write_text(text); git(repo, "add", "a.txt"); git(repo, "commit", "-qm", text); return git(repo, "rev-parse", "HEAD")
 old_head = commit("old"); merge_sha = commit("fixed"); git(repo, "reset", "-q", "--hard", old_head)
-sv = (r.remote.find_pr, r.run, r.MAIN_CHECKOUT, dict(r.CFG))
+sv = (r.remote.find_pr, r.run, r.MAIN_CHECKOUT, dict(r.CFG), r.gh)
 real_run = r.run
+r.gh = lambda *a, **k: (0, '{"body": ""}')      # #6628: a passing grep also reads the task text
 try:
     checks, naps, head_reads = [], [], []
     def run_spy(a, cwd=None, timeout=None, **k):
@@ -168,7 +169,7 @@ try:
         r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; r.tell_orchestrator = lambda t: None; r.set_labels = lambda *a, **k: None
         def g(*a, **k):
             posted.append(a)
-            return (0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN"})) if a[:2] == ("issue", "view") else (0, "")
+            return (0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN", "body": ""})) if a[:2] == ("issue", "view") else (0, "")
         r.gh = g
         assert r.finish_issue(7, "Merged.") is False and not checks
         said = [a[-1] for a in posted if a[:2] == ("issue", "comment")]
@@ -186,7 +187,7 @@ try:
     finally:
         for k, v in keep.items(): setattr(r, k, v)
 finally:
-    r.remote.find_pr, r.run, r.MAIN_CHECKOUT = sv[:3]; r.CFG.clear(); r.CFG.update(sv[3])
+    r.remote.find_pr, r.run, r.MAIN_CHECKOUT, r.gh = *sv[:3], sv[4]; r.CFG.clear(); r.CFG.update(sv[3])
 
 # ---- #5376: the shipped defaults wait at least one watchdog sync; the REST PR reader answers mergeCommit
 assert int(r.CFG["live_merge_tries"]) >= 2 and (int(r.CFG["live_merge_tries"]) - 1) * int(r.CFG["live_merge_wait_s"]) >= int(r.CFG.get("watchdog_seconds", 60)) * int(r.CFG.get("sync_minutes", 1))
@@ -213,6 +214,55 @@ with patch.object(budget, "graphql_room", return_value=True), patch.object(ghcac
     rc, out = pr_rest.view("5", "o/r", ["mergeCommit"], gql)
 assert rc == 0 and json.loads(out) == {"mergeCommit": {"oid": "c" * 40}}, out
 
+# ---- #6628: a check that only reads repo files is no live proof while a live point is open (the #6441 texts)
+PR_6441 = ("LIVE-PROOF: point 1 on the real server (`ss` is not installed in the cloud container): the three alarms stay gone after a tailscaled restart.\n"
+           "LIVE-PROOF: the next failed play-data run (if any) names its reason in `journalctl -u play-data-digest.service`.\n\n"
+           "Refs #6441\n\nLIVE-CHECK: grep -n TAILSCALED tools/move/selfcheck.py\n")
+TASK_6441 = "## Acceptance\n1. A socket bound to the loopback interface raises no alarm (test).\n2. A failed play-data job's journal line names a fixed reason (test).\n"
+GREP = "LIVE-CHECK: grep -n TAILSCALED tools/move/selfcheck.py\n"
+keep = {k: getattr(r, k) for k in ("gh", "run", "tell_orchestrator", "merged_is_game", "reopened_at", "set_labels")}
+sv_find = r.remote.find_pr
+try:
+    def finish(pr_body, task_body, body_rc=0):
+        posted, labelled = [], []
+        def g(*a, **k):
+            posted.append(a)
+            if a[:2] != ("issue", "view"): return 0, ""
+            if a[-1] == "body": return body_rc, json.dumps({"body": task_body})
+            return 0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN"})
+        def run(a, cwd=None, timeout=None, input=None, **k):
+            if a[:2] == ["git", "rev-parse"]: return 0, "a" * 40
+            if a[:2] == ["git", "cat-file"]: return 0, input.strip() + " commit"
+            return 0, ""
+        r.gh, r.run = g, run
+        r.set_labels = lambda n, add=(), remove=(): labelled.append(list(add))
+        r.remote.find_pr = lambda *a, **k: {"number": 6446, "body": pr_body, "author": {"login": r.trust.OWNER}, "mergeCommit": {"oid": "c" * 40}}
+        closed = r.finish_issue(6441, "Merged.")
+        assert closed == any(a[:2] == ("issue", "close") for a in posted), posted
+        return closed, "\n".join(a[-1] for a in posted if a[:2] in (("issue", "comment"), ("issue", "close"))), labelled
+    r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; r.tell_orchestrator = lambda t: None
+
+    open_point = TASK_6441 + "- [ ] LIVE: the job passes on the server.\n"
+    for pr_body, task_body, rc in ((PR_6441, TASK_6441, 0),
+                                   ("6. Says Refs. LIVE-PROOF: `the reading`\n" + GREP, TASK_6441, 0),
+                                   (GREP, open_point, 0), (GREP, TASK_6441, 1)):      # the last: the task text cannot be read
+        closed, said, labelled = finish(pr_body, task_body, rc)
+        assert not closed and "on main, not yet proven live" in said and "LIVE: <what was read" in said and labelled, (pr_body, task_body, said)
+        assert not r.has_live_line([said]), said
+    # a check that reads something live closes as today, and so does a task with no live point
+    for cmd in ("curl -sf https://oren-game.pages.dev/", "python3 tools/owner_scripts/a.py --check"):
+        closed, said, _ = finish(PR_6441.replace("grep -n TAILSCALED tools/move/selfcheck.py", cmd), open_point)
+        assert closed and "\nLIVE: LIVE-CHECK ok" in said, (cmd, said)
+    for pr_body, task_body in ((GREP, TASK_6441), (GREP, TASK_6441 + "- [x] LIVE: read on 29 Dec.\n"),
+                               ("The task has no `LIVE-PROOF:` line.\n```\nLIVE-PROOF: an example\n```\n" + GREP, TASK_6441)):
+        closed, said, _ = finish(pr_body, task_body)
+        assert closed and "\nLIVE: LIVE-CHECK ok" in said, (pr_body, task_body, said)
+finally:
+    for k, v in keep.items(): setattr(r, k, v)
+    r.remote.find_pr = sv_find
+
 # ---- the instructions name it (worker and reviewer prompts share LIVE_NOTE)
+for text in (r.LIVE_NOTE, pathlib.Path(__file__).parents[2].joinpath("docs/agents/worker-sheet.md").read_text(encoding="utf-8")):
+    assert "A `grep` check does not close a task with a live point" in text
 assert "LIVE-CHECK:" in r.LIVE_NOTE and "LIVE-CHECK:" in r.ACCEPT and "LIVE-CHECK:" in r.REVIEW_REPORT
 print("test_live_cmd ok")
