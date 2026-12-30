@@ -140,6 +140,18 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
     ok('#6576 voices: no list: the button can be tapped again', await p.evaluate(() => !document.querySelector('#dlAll').disabled));
     voices = upTo(5); const retry = await tap(/✓/);
     ok('#6576 voices: tapping again after a failure finishes with ✓', shown.length > 0 && /^✓ \d+ קולות שמורים במכשיר$/.test(retry), JSON.stringify(shown));
+    // #6602 the server answers with an empty list: the same result as a list that cannot be loaded, with an empty cache and with saved clips
+    const held = () => p.evaluate(async () => (await (await caches.open('oren-audio-v2')).keys()).map(r => r.url).sort().join(' '));
+    for (const [name, clips] of [['empty cache', []], ['saved clips', upTo(3)]]) {
+      await p.evaluate(async us => { const c = await caches.open('oren-audio-v2'); for (const k of await c.keys()) await c.delete(k); await Promise.all(us.map(u => c.put(u, new Response('x')))); }, clips);
+      const before = await held();
+      voices = { urls: [] }; const none = await press(/נכשלה|שמורים/);
+      ok('#6602 voices: empty list, ' + name + ': the panel says the download failed, no ✓, no "saved" count', none === 'ההורדה נכשלה, נסו שוב' && !shown.some(t => /✓|שמורים/.test(t)), JSON.stringify(shown));
+      ok('#6602 voices: empty list, ' + name + ': the button can be tapped again', await p.evaluate(() => !document.querySelector('#dlAll').disabled));
+      ok('#6602 voices: empty list, ' + name + ': the saved clips stay as they were', await held() === before && before.split(' ').filter(Boolean).length === clips.length, before);
+      voices = upTo(5); const then = await tap(/✓/);
+      ok('#6602 voices: empty list, ' + name + ': once the list has sentences the next tap ends with ✓', then === '✓ 5 קולות שמורים במכשיר', JSON.stringify(shown));
+    }
     await ctx.close(); }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close();

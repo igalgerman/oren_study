@@ -52,8 +52,9 @@ def test_all_writers_fit_the_daily_write_limit():                     # #5818
     total = sum(v["times"] * v["rows"] for v in P.values())
     assert W["limit"] == 100_000 and W["family_room"] >= 15_000 and total <= W["limit"] - W["family_room"], total
     purge = int(re.search(r"CON_EVT_PURGE=(\d+)", (root / "tools/console/console_part.js").read_text(encoding="utf-8"))[1])
-    assert P["console_diary"]["times"] == JV.EVENTS_DAY + purge and P["console_diary"]["rows"] == 7
-    assert purge > JV.EVENTS_DAY, "the purge drops more than a full day adds, so the uncapped days from before #5818 shrink also when every day is full"
+    # #6167 a push is a row (+1 index entry with a problem): at most one row per event of the day in, and as many out; the old one-per-event rows go on being dropped
+    assert P["console_diary"] ["times"] == 2 * JV.EVENTS_DAY and P["console_diary"]["rows"] == 2
+    assert P["console_diary_old"]["times"] == purge and P["console_diary_old"]["rows"] == 7
     gap = int(re.search(r"GH_GAP_MS=(\d+)", (root / "tools/console/ghhook_part.js").read_text(encoding="utf-8"))[1])
     assert P["console_gh_webhook"]["times"] == 86_400_000 // gap
     assert 86400 // OT.WAITS_WHEN_S <= P["console_waits"]["times"]

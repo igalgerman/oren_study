@@ -1,0 +1,10 @@
+{
+ "id": "796c",
+ "file": "796_game_checkout.py",
+ "status": "pending",
+ "added": "2026-12-30T08:05:00Z",
+ "kind": "owner-only",
+ "note": "was 796b: its run of 29 Dec put the setting inside a section (#6495); a new id so that run's done mark does not close the new card",
+ "reason": "gate",
+ "gate_reason": "never: a secret shown or sent"
+}

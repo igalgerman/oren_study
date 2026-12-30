@@ -6,7 +6,7 @@
    - /api/save and everything else: never cached
    - postMessage({type:'prefetch', urls?:[...]}) saves a list of sentences (default: the server's list of all game
      sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}, the last one with over
-     (only that one is the end); a list that cannot be loaded posts error: 'list' instead.
+     (only that one is the end); a list that cannot be loaded, or is empty, posts error: 'list' instead.
    - push (#1727, #6122): the parent's lock request, else one neutral line that opens the game (the owner console has its own site and worker, tools/console/console_sw.js);
      the worker needs the Pages secrets VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (owner script: tools/vapid_secrets.py). */
 const PAGE = 'oren-page-v1', AUDIO = 'oren-audio-v2', MAX = 1500;
@@ -73,7 +73,7 @@ self.addEventListener('message', e => {
   e.waitUntil((async () => {
     let urls = d.urls;
     if (!Array.isArray(urls)) try { const j = await (await fetch('/api/tts/list', { cache: 'no-store' })).json(); urls = Array.isArray(j) ? j : j.urls; } catch (er) { urls = null; }
-    if (!Array.isArray(urls)) return tell({ left: 0, ok: 0, fail: 1, error: 'list' });
+    if (!Array.isArray(urls) || !urls.length) return tell({ left: 0, ok: 0, fail: 1, error: 'list' });   // #6602 an empty list downloads nothing: never a success
     if (d.k != null) urls = urls.map(x => /[?&]k=/.test(x) ? x : x + '&k=' + d.k); /* the game's audio URLs carry the voice-fix version */
     const c = await caches.open(AUDIO); const saved = (await c.keys()).map(r => r.url), have = new Set(saved);
     const list = new Set(urls.map(x => new URL(x, location.origin).href)), old = saved.filter(x => !list.has(x));
