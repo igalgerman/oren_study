@@ -44,8 +44,8 @@ As root on the server: `python3 -B <checkout>/tools/owner_scripts/6183_agy_serve
 - Google prohibits using the Antigravity login or tokens in other software, sharing accounts and using Antigravity as a raw model proxy. The pages do not name scheduled runs. [Google terms](https://antigravity.google/terms/) · [Google FAQ](https://antigravity.google/docs/faq.md)
 
 ## Usage and limit lines (#6186)
-`agy usage --json` (no model call) gives, under `command.data.groups[].buckets[]`, a `window`, a `remaining_fraction` and a `reset_time`. The fullest bucket of the weekly and of the five-hour window counts, over all groups (`agy_launch.limits`).
-- **No reading, no start.** Missing, unreadable, older than 30 minutes or with a passed reset time = the router does not pick agy, `agy_task.py` refuses, and the board says blocked, usage unknown. The `window` values are not published: one that is not recognised counts as unreadable.
+`agy usage --json` (no model call) gives, under `command.data.groups[].buckets[]`, a `window`, a `remaining_fraction` and a `reset_time`. The fullest bucket of the weekly and of the five-hour window counts, over all groups (`agy_launch.limits`). The weekly window is required. A plan may have no five-hour window (the plan of 30 Dec has `weekly` only): then the five-hour line does not apply, the weekly reading counts, and `agy_launch.py usage` and the board say there is no five-hour limit.
+- **No reading, no start.** No weekly window, a bucket of either window that is unreadable or has a passed reset time, or a reading older than 30 minutes = the router does not pick agy, `agy_task.py` refuses, and the board says blocked, usage unknown. The `window` values are not published: one that is not recognised is not counted (so an unknown name for the weekly window refuses a start).
 - **Lines** in `[providers.agy]`: `stop_pct` (week: no new task), `limit_pct` (week: blocked), `five_hour_limit` (five hours: no new task). They act at a start only: a running task is not cut, because reading the usage then would be a second `agy` at once, which can lose the login. agy's own quota error still ends it (`limit`).
 - **Alarm** (`provider_run.agy_watch`, the watchdog): agy enabled and its usage unknown for 2 hours, or unused for 3 days while under its lines; one per episode.
 
@@ -59,7 +59,7 @@ On the server, as the factory user, run `python3 -B tools/runner/agy_launch.py r
 | Hard stops | The installed rules and hook are current and locked, the hook answers correctly, agy's program is closed to its own user and AI credit overages are off. |
 | Sandbox proof | A saved PASS matches the installed version, rules, kernel settings and boot. If the proof is missing, `agy_safety.py check` is the command that can establish it. |
 | Model names | `agy models` lists every `<id>-<effort>` from the effective `[providers.agy]`. A task preflight also refuses a missing name. |
-| Usage reading | The CLI returns readable weekly and five-hour limits. |
+| Usage reading | The CLI returns a readable weekly limit, and a readable five-hour limit when the plan has one ('Usage and limit lines'). |
 | Work folder | The factory and agy can access the configured folder outside agy's home. |
 
 After purchase, the one owner command is on card `agy-enable-6603`. On the server it runs `python3 -B <checkout>/tools/owner_scripts/6603_agy_enable.py` as the factory user. It signs in again when the login is invalid, runs readiness, and writes `enabled = true` in `tools/runner/config.local.toml` after every check passes. `--check` reports readiness without signing in. `--undo` restores the saved config while it still matches the enabled version. The worker role uses its existing provider routing.

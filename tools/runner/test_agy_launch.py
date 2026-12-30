@@ -178,7 +178,12 @@ got = A.limits(said([bucket("weekly", 0.75), bucket("5h", 1)]), NOW)
 assert got["pct"] == 25 and got["five"] == 0 and got["reset"] == 1925089445, got
 got = A.limits(said([bucket("weekly", 0.9), bucket("FIVE_HOUR", 0.5)], [bucket("WEEK", 0.4), bucket("five-hour", 0.8), bucket("daily", 0)]), NOW)
 assert got["pct"] == 60 and got["five"] == 50, f"the fullest group counts; a window we do not know is not one of the two: {got}"
-for bad in (None, [], {}, said(), said([bucket("weekly", 0.5)]), said([bucket("5h", 0.5)]), said([bucket("weekly", None), bucket("5h", 1)]), said([bucket("weekly", 1.5), bucket("5h", 1)]),
+# a plan with a weekly window only (the real reply, 30 Dec): the weekly reading counts, there is no five-hour number, and the output says so
+weekly = said([{**bucket("weekly", 0.75), "id": "gemini-weekly"}])
+got = A.limits(weekly, NOW); assert got["pct"] == 25 and got["five"] is None and got["reset"] == 1925089445 and not got.get("why"), got
+s = Sys(); setting(exe("1.6.0")); s.usage = json.dumps(weekly).encode()
+rc, out = go(s, "usage"); assert rc == 0 and "the weekly limit: read" in out and "no five-hour window" in out and "25" not in out, out
+for bad in (None, [], {}, said(), said([bucket("5h", 0.5)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z")]), said([bucket("weekly", 0.5), bucket("5h", None)]), said([bucket("weekly", 0.5), bucket("5h", 0.5, "2001-01-01T00:00:00Z")]),said([bucket("weekly", None), bucket("5h", 1)]), said([bucket("weekly", 1.5), bucket("5h", 1)]),
             said([bucket("weekly", True), bucket("5h", 1)]), said([{"window": "weekly"}, bucket("5h", 1)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z"), bucket("5h", 1)]),
             {"command": {"data": {"groups": [{"buckets": "x"}]}}}):
     got = A.limits(bad, NOW); assert got["pct"] is None and got["why"], (bad, got)

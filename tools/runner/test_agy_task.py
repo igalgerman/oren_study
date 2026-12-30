@@ -96,7 +96,7 @@ def usage_refuses(reading):
     check(rc == 1 and seen() is None and not on_origin(f"lane/{n}"), f"{reading}: {env.said}"); return kind[0]
 check(usage_refuses({"pct": None, "five": None, "at": 1, "why": "no limit groups in the answer"}) == "error", "unreadable")
 check(usage_refuses({"pct": 50, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 60, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 0, "five": 90, "at": 1}) == "limit", "the stop, end and five-hour lines")
-A.reading = lambda cfg, system: {"pct": 49, "five": 89, "at": 1}
+A.reading = lambda cfg, system: {"pct": 49, "five": None, "at": 1}      # a weekly window only (30 Dec): the runs below start
 
 # Trial rollout is exercised by test_agy_trial.py; this suite covers normal runs after it.
 (TMP / "private" / G.TRIAL_FILE).write_text(json.dumps({"status": "merged"}))
