@@ -301,6 +301,9 @@ queue(6, "undo", confirm=False); tick(NOW + 6500)
 assert ctl.sent == [], "undo without the double confirm never reaches a session"
 queue(7, "undo", confirm=True); tick(NOW + 6600)
 assert len(ctl.sent) == 1 and ctl.sent[0][0] == "send" and ctl.sent[0][1] == "orchestrator" and "/undo" in ctl.sent[0][2]
+for s in ("newest game change", "through an issue and a PR", "reopen the issue of that change", "no further yes is needed"):   # #5842: same as .claude/commands/undo.md
+    assert s in ctl.sent[0][2], s
+assert "push" not in ctl.sent[0][2], "the undo never pushes to main by hand (#5842)"
 queue(8, "release"); tick(NOW + 6700)
 assert len(ctl.sent) == 1 and ctl.freeze_started == 1, "there is no release command: an unknown command does nothing"
 assert all(c["status"] in ("done", "failed") for c in api.cmds) and api.cmds[-1]["status"] == "failed"
