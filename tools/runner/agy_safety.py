@@ -79,18 +79,27 @@ DIRS = ("", ".gemini", ".gemini/config", ".gemini/antigravity-cli")      # outer
 # run as the agy user: it really tries to change each file and folder (and puts a move back)
 LOCKED = r'''import json, os, stat, sys
 out = {}
+read_only = len(sys.argv) > 2
 for p in json.loads(sys.argv[1]):
     try: s = os.lstat(p)
     except OSError: out[p] = ["missing", ""]; continue
     if stat.S_ISLNK(s.st_mode): out[p] = ["a link", ""]; continue
     open_, text = s.st_uid == os.getuid(), ""
     if stat.S_ISREG(s.st_mode):
-        try: os.close(os.open(p, os.O_WRONLY | os.O_APPEND)); open_ = True
-        except OSError: pass
+        if read_only:
+            open_ |= os.access(p, os.W_OK)
+        else:
+            try: os.close(os.open(p, os.O_WRONLY | os.O_APPEND)); open_ = True
+            except OSError: pass
         try: text = open(p, encoding="utf-8").read()
         except (OSError, ValueError): pass
-    try: os.rename(p, p + ".moved"); os.rename(p + ".moved", p); open_ = True
-    except OSError: pass
+    if read_only:
+        parent = os.path.dirname(p)
+        d = os.stat(parent)
+        open_ |= os.access(parent, os.W_OK | os.X_OK) and (not d.st_mode & stat.S_ISVTX or d.st_uid == os.getuid())
+    else:
+        try: os.rename(p, p + ".moved"); os.rename(p + ".moved", p); open_ = True
+        except OSError: pass
     out[p] = ["open" if open_ else "locked", text]
 print(json.dumps(out))'''
 
@@ -101,12 +110,13 @@ def _py(cfg, system, script, *args, folder=None):
     except ValueError: d = {}
     return d if isinstance(d, dict) else {}
 
-def locked(cfg, system):
+def locked(cfg, system, *, read_only=False):
     """-> what the agy user could change of its own rules, hook and guard, or what is not as this version of the factory wrote it."""
     home, gd = system.home(cfg["user"]), guard_dir(cfg); want = {f"{home}/{p}": t for p, t in files(home, gd.parent).items()}
     guard = {str(gd / n): t for n, t in parts().items()}
-    got = _py(cfg, system, LOCKED, json.dumps([*(f"{home}/{d}".rstrip("/") for d in DIRS), *want, str(gd), *guard]))
-    if not got: return ["the rules: not checked, no answer as the agy user"]
+    paths = [*(f"{home}/{d}".rstrip("/") for d in DIRS), *want, str(gd), *guard]
+    got = _py(cfg, system, LOCKED, json.dumps(paths), *(["read-only"] if read_only else []))
+    if got.keys() != set(paths): return ["the rules: not checked, no answer as the agy user"]
     bad = [f"{Path(p).name or p}: the agy user could change it ({how})" for p, (how, _) in got.items() if how != "locked"]
     bad += [f"{Path(p).name}: not the text of this version" for p, t in {**want, **guard}.items() if got[p][0] == "locked" and got[p][1] != t]
     return [f"rules not locked: {'; '.join(bad)}. To repair: {OWNER}"] if bad else []

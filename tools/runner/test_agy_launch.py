@@ -16,6 +16,7 @@ home.mkdir()
 class Sys(A.System):
     """The real lock and the real scripts of the check (on a temp home); agy itself is a fake that refuses a start without the fixed environment."""
     signed, broken, uid = True, (), 4242
+    models = b"gemini-4-neon-medium gemini-4-neon-high gemini-4-hydrogen-medium gemini-4-hydrogen-high"
     usage_rc, usage = 0, json.dumps({"account": "someone@example.com", "weekly": {"usedPct": 73, "resetsAt": "2031-01-02T03:04:05Z"}, "models": [{"name": "m-secret", "left": 0.5}, {"name": "m2", "left": None, "off": True}],
                                      "by": {"other@example.com": 9}}).encode()
     def __init__(self): self.ran = []
@@ -34,6 +35,7 @@ class Sys(A.System):
         if rest[1:] == ["login", "--status"]:
             if v in self.broken: return 1, b"", b"", False
             return (0 if self.signed else 1), b"Signed in as someone@example.com\n", b"", False
+        if rest[1:] == ["models"]: return 0, self.models, b"", False
         if rest[1:] == ["usage", "--help"]: return 0, b"Usage: agy usage [--json]\n", b"", False
         if rest[1:] == ["usage", "--json"]: return self.usage_rc, self.usage, b"boom someone@example.com\n" if self.usage_rc else b"", False
         raise AssertionError(f"unknown agy call {rest}")
@@ -81,6 +83,68 @@ rc, _ = go(s, "login"); assert rc == 0 and s.ran[-1][0] == "terminal" and s.ran[
 assert "AGY_CLI_DISABLE_AUTO_UPDATE=true" in s.ran[-1][1] and s.ran[-1][1][:5] == ["/usr/bin/sudo", "-n", "-u", "agy", "--"]
 rc, out = go(s, "check"); assert rc == 0 and "no restart since the login" in out, out
 s.boot_id = "boot-2"; rc, out = go(s, "check"); assert rc == 0 and "kept over a restart" in out, out
+
+# #6603 exact non-model command and a missing configured model.
+assert A.run(A.load_settings(), s, ["models"])[0] == 0
+for args in (["models", "--help"], ["models", "-p", "hi"], ["--models"]):
+    calls = len(s.ran)
+    try: A.run(A.load_settings(), s, args)
+    except A.Refused: assert len(s.ran) == calls
+    else: raise AssertionError(args)
+assert go(s, "models") == (0, "model names: ready (all configured names listed)")
+s.models = s.models.replace(b"gemini-4-neon-high", b"gemini-4-neon-high-extra")
+assert go(s, "models") == (1, "model names: missing (agy models did not list gemini-4-neon-high)")
+del s.models
+
+# #6603 report all prerequisites even when setup is missing, with no repair writes.
+import agy_safety as S
+ready_cfg = A.load_settings()
+work = box / "work"
+work.mkdir()
+cfgp.write_text(json.dumps({**ready_cfg, "work": str(work)}))
+cfg = A.load_settings()
+s.usage = json.dumps({"command": {"data": {"groups": [{"buckets": [
+    {"window": "weekly", "remaining_fraction": 0.9},
+    {"window": "5h", "remaining_fraction": 0.8},
+]}]}}}).encode()
+
+class ReadinessSys(Sys):
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        if S.LOCKED in line:
+            assert line[-1] == "read-only"
+            gd = S.guard_dir(cfg)
+            texts = {str(home / p): t for p, t in S.files(str(home), gd.parent).items()}
+            texts.update({str(gd / p): t for p, t in S.parts().items()})
+            return 0, json.dumps({p: ["locked", texts.get(p, "")] for p in json.loads(line[-2])}).encode(), b"", False
+        if S.ASK in line:
+            asked = json.loads(line[-1])
+            return 0, json.dumps({"got": ["deny"] * (len(asked) - 1) + ["allow"]}).encode(), b"", False
+        if "/usr/bin/test" in line:
+            return 0, b"", b"", False
+        return super().run_as(user, password, line, app, cwd, stdin, timeout, echo)
+
+rs = ReadinessSys()
+rs.usage = s.usage
+proof_file = A.scrub.HOME / S.PROOF
+proof_file.write_text(json.dumps({"key": S._key(cfg, rs), "at": "2026-12-29"}))
+before = {p: p.read_bytes() for p in A.scrub.HOME.iterdir()}
+rc, out = go(rs, "readiness")
+assert rc == 0 and [line.split(":")[0] for line in out.splitlines()] == list(A.READY_ITEMS), out
+assert out.count(": ready (") == 6 and "@" not in out, out
+assert {p: p.read_bytes() for p in A.scrub.HOME.iterdir()} == before
+assert not S.guard_dir(cfg).exists()
+rs.boot_id = "another boot"
+rs.signed = False
+rs.usage = b"unreadable"
+rc, out = go(rs, "readiness")
+assert rc == 1 and all(f"{name}: missing (" in out for name in ("login", "sandbox proof", "usage reading")), out
+assert "model names: ready" in out and "work folder: ready" in out
+os.environ["AGY_SETTINGS"] = str(box / "absent.json")
+rc, out = go(rs, "readiness")
+assert rc == 1 and out.count(": missing (") == 6, out
+os.environ["AGY_SETTINGS"] = str(cfgp)
+cfgp.write_text(json.dumps(ready_cfg))
+del s.usage
 
 # #6186 the usage reading: exactly `usage --help` and `usage --json` run without a model gate; the output is kept private, only key paths and types are printed
 for args in (["usage", "--help"], ["usage", "--json"]): assert A.run(A.load_settings(), s, args)[0] == 0 and s.ran[-1][1][-2:] == args
