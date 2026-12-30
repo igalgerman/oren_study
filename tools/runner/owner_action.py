@@ -95,11 +95,21 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None,
     seen = {key: stamp} (mutated): a PR whose issue and PR updated_at did not change since the last scan is skipped without comment calls."""
     now = time.time() if now is None else now
     day = time.strftime("%Y-%m-%d", time.gmtime(now - since_days * 86400))
-    rc, d = ctx_gh(f"search/issues?q=repo:{repo}+is:pr+is:merged+merged:>={day}&per_page=100")
+    query = f"search/issues?q=repo:{repo}+is:pr+is:merged+merged:>={day}&per_page=100"
+    prs, page = [], 1
+    while True:
+        rc, data = ctx_gh(f"{query}&page={page}")
+        items = data.get("items") if isinstance(data, dict) else None
+        if rc or not isinstance(items, list):
+            CM.log(f"owner_action: merged PR search for {repo} failed on page {page} (rc={rc})")
+            break
+        prs.extend(items)
+        if len(items) < 100:
+            break
+        page += 1
     n = {"added": 0, "exists": 0, "none": 0}
-    if rc or not isinstance(d, dict): return n
-    listed = issues_since(repo, ctx_gh, now - (since_days + 1) * 86400) if d.get("items") else {}   # #4724: ONE list read for all linked issues (a merge updates its issue), not one read per merged PR
-    for pr in d.get("items", []):
+    listed = issues_since(repo, ctx_gh, now - (since_days + 1) * 86400) if prs else {}   # #4724: ONE list read for all linked issues (a merge updates its issue), not one read per merged PR
+    for pr in prs:
         issues = {int(x) for x in REF.findall(pr.get("body") or "")}
         texts = [pr.get("body") or ""] if trust.ok(pr) else []   # only a trusted author's PR body counts
         labels, title, issue, stamp = [l.get("name") for l in pr.get("labels") or []], pr.get("title") or "", None, str(pr.get("updated_at") or "")
