@@ -204,9 +204,12 @@ def accept(copy, state):
         held = _load(state).get("held")
         if not held: raise Refused("there is no hold to accept")
         auth = access(); found = checked_copies(auth)
-        if not found or found[0]["name"] != copy or found[0]["appProperties"].get("held") != "1":
+        mark = found[0]["appProperties"].get("held") if found else None
+        if not found or found[0]["name"] != copy or mark not in ("0", "1"):
             raise Refused(f"only the newest held copy can be accepted: {found[0]['name'] if found else 'there is none'}")
-        _call("mark the backup as good", "PATCH", f"{API}/{found[0]['id']}", auth, json.dumps({"appProperties": {"held": "0"}}).encode())
+        # A previous accept may have marked the copy before the local state was saved.
+        if mark == "1":
+            _call("mark the backup as good", "PATCH", f"{API}/{found[0]['id']}", auth, json.dumps({"appProperties": {"held": "0"}}).encode())
         def good(st):
             st["counts"] = held; at = _created(found[0])
             if at is not None: st["restore_at"] = at
