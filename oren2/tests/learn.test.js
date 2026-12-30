@@ -704,6 +704,15 @@ async function ui(variant) {
             if (!(r.height && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= ground && at(cx, r.top + 3) && at(cx, r.bottom - 3) && at(r.left + 8, cy) && at(r.right - 8, cy)))
               bad.push((el.dataset.k || el.className) + ' hidden at ' + Math.round(r.top) + '-' + Math.round(r.bottom));
           }
+          // the clue lets the pointer through, so the hit tests above pass under it: compare the boxes too
+          const clue = [...document.querySelectorAll('.frc .frb, #sPlay #bubble')].find(x => x.getClientRects().length);
+          if (clue) {
+            const c = clue.getBoundingClientRect();
+            for (const el of [...keys, lesson, ...['#qa', '#sPlay .helpbtn', '#sPlay .skipbtn'].map(s => document.querySelector(s))]) {
+              const r = el?.getBoundingClientRect();
+              if (r && c.left < r.right && c.right > r.left && c.top < r.bottom && c.bottom > r.top) bad.push('clue covers ' + (el.dataset.k || el.id || el.className));
+            }
+          }
           if (window.scrollY || document.getElementById('screens').scrollTop) bad.push('screen scrolled');
           return bad.join(', ');
         }; });
