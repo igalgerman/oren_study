@@ -108,7 +108,8 @@ async function checkRevealedAnswers(p, ids, open) {
       const via = auto ? 'with automatic reveals' : 'after three help taps';
       const runs = [];
       for (const taps of [0, 1, 3]) {
-        await p.evaluate(() => { delete window.TAL.S().tl['chess-board']; });
+        // Gems are paid once a day (#3190): every run starts as the first finish, so the runs can be compared.
+        await p.evaluate(() => { const s = window.TAL.S(); delete s.tl['chess-board']; s.bd.ids = s.bd.ids.filter(x => x !== 'chess-board'); });
         await open('chess-board');
         runs.push(await revealedAnswers(p, { focused: true, auto, taps }));
       }
@@ -117,8 +118,9 @@ async function checkRevealedAnswers(p, ids, open) {
         runs.every(r => r.checked > 0 && !r.broken.length), runs.flatMap(r => r.broken || []).join(', '));
       const outcome = ({ delays, questions, wrong, gems, stars }) => JSON.stringify({ delays, questions, wrong, gems, stars });
       ok(mode + ' keeps the question timing, gems, stars and wrong-answer record ' + via,
-        baseline.questions?.join() === '0,1,2,3,4,5' && baseline.delays[1] === revealDelay && Number.isInteger(baseline.stars) &&
-        baseline.wrong.some(([q, n]) => q === 1 && n === 2) && runs.every(r => outcome(r) === outcome(baseline)));
+        baseline.questions?.join() === '0,1,2,3,4,5' && baseline.delays[1] === revealDelay && Number.isInteger(baseline.stars) && baseline.gems > 0 &&
+        baseline.wrong.some(([q, n]) => q === 1 && n === 2) && runs.every(r => outcome(r) === outcome(baseline)),
+        runs.map(outcome).join(' | '));
     }
   }
 }
