@@ -47,7 +47,7 @@ function circle(n,d){const R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Mat
   for(let k=0;k<d;k++){const a0=-Math.PI/2+k*2*Math.PI/d,a1=-Math.PI/2+(k+1)*2*Math.PI/d;
     s+=`<path class="frpart${k<n?' on':''}" d="M50 50L${P(a0)}A${R} ${R} 0 0 1 ${P(a1)}Z"/>`;}
   return `<svg class="frsvg frcircle" viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;}
-function bar(n,d){const W=200,w=W/d;let s='';
+function bar(n,d){const W=200;let s='';
   for(let k=0;k<d;k++)s+=`<rect class="frpart${k<n?' on':''}" x="${(2+k*(W-4)/d).toFixed(1)}" y="4" width="${((W-4)/d).toFixed(1)}" height="32"/>`;
   return `<svg class="frsvg frbar" viewBox="0 0 200 40" aria-hidden="true">${s}</svg>`;}
 function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill" x1="${X(0)}" y1="30" x2="${X(n)}" y2="30"/><line class="frrule" x1="${X(0)}" y1="30" x2="${X(d)}" y2="30"/>`;

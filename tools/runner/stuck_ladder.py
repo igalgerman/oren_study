@@ -103,7 +103,7 @@ def on_purpose(issue, open_nums, now):
     if labs & HOLD_LABELS: return "label " + ", ".join(sorted(labs & HOLD_LABELS))
     if HOLD_LINE.search(body): return "a hold line in the issue"
     if label_rules.held_on_purpose(body, open_nums, now): return "a future Due or an open blocker"
-    if "blocked" in labs and any(BH.COMMENT_HOLD.search((c or {}).get("body") or "") for c in issue.get("comments") or []): return "a hold comment"
+    if {"blocked", "stuck", "waiting-owner"} & set(labs) and any(BH.COMMENT_HOLD.search((c or {}).get("body") or "") for c in issue.get("comments") or []): return "a hold comment"
     return ""
 
 def command_of(rule, item, kw):

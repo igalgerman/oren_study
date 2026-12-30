@@ -7,7 +7,7 @@ import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import causes, ghcache, eta as E, owner_q as OQ, slack_bridge as B
+import causes, ghcache, eta as E, no_lane, owner_q as OQ, slack_bridge as B
 
 def _kid_names():
     import dot_request                                 # the one place that reads the kid names (private file + KID_NAME secret)
@@ -77,7 +77,7 @@ def task_card(c, number, now=None):
     l = _names(i); n = i["number"]
     bl = [b for b in E.blockers(i) if E._open(iss.get(b))]
     if not E._open(i): st = "done"
-    elif bl or "blocked" in l or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
+    elif bl or no_lane.held(l) or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
     elif "in-progress" in l: st = "active"
     else: st = "queued"
     blocker = ", ".join(nameref(b, iss.get(b)) for b in bl) or ("owner step" if {"owner-merge", "ready-for-human"} & set(l) else "none")

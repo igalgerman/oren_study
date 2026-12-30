@@ -1,5 +1,6 @@
 """#5915: while the repo's queued workflow runs are over `ci_queue_limit` (config.toml, 0 = off) the runner starts no new task and merges no main into a PR
 (each such start or merge only queues one more run and the queue holds back PR tests). Said once per pause (orchestrator, at most once per TELL_S) and logged.
+#6427: urgent tasks (runner_tests_hold.ci_urgent) go on.
 The count is read once per TTL_S and kept in .runs/ci_queue.json; a failed read keeps a count for STALE_S, after that nothing is held."""
 import json, os, time
 
@@ -32,7 +33,7 @@ def why(R, now=None, read=None):
         if n is not None: st.update(count=n, count_at=now)
     n = st.get("count") if now - st.get("count_at", 0) <= STALE_S else None
     over, was = n is not None and n > limit, st.get("paused", False)
-    text = f"CI queue: {n} queued runs (limit {limit}): no new start and no main into a PR until it is shorter"
+    text = f"CI queue: {n} queued runs (limit {limit}): no new start and no main into a PR until it is shorter (urgent tasks go on)"
     if over and not was:
         R.log_line(text)
         if not R.DRY and now - st.get("told_at", 0) >= TELL_S:

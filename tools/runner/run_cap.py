@@ -188,7 +188,7 @@ def out_for_rereview(n, head, runs=None):
 def refused(n, labels, runs=None, lim=None):
     """'' (may start) or why the dispatcher must not start a run for task n. #5279: the run cap and the token ceiling never stop the run of
     a task with an open PR (its merge, review, resolve and test steps); a worker or fix start inside it is still refused by starts.take."""
-    if "blocked" in (labels or ()): return "blocked"
+    if NL.held(labels): return "blocked"
     d = starts._read(n, runs)
     hold_rules.note_labels(n, labels, d, runs)
     if d.get("rereview_out") and not NL.no_lane(labels): return ""   # out of a limit hold for a PR step
@@ -294,7 +294,7 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
 
 def _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr, labels=None):
     """The first-time at-cap steps (#3674), resumable (#4411): every step saves its result, so a rerun after a kill skips the done ones."""
-    if labels is not None and d.get("planner") is True and "blocked" not in labels: landed = True   # #4870: the label landed before the planner started, and the planner freed the task since: no re-add
+    if labels is not None and d.get("planner") is True and not NL.held(labels): landed = True   # #4870: the label landed before the planner started, and the planner freed the task since: no re-add
     else: landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
     diag = d.get("diag")                                                                    # #4411: filed before a kill: never a second one
     if not diag:
@@ -374,7 +374,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         if d.get("cap_pending"):                                                           # #4411: an on_cap killed mid-flow: finish it now (never left as a silent hold)
             on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status, labels=labels)
             done.append(n); continue
-        held = bool(labels & ({"blocked"} | NL.NO_LANE))
+        held = bool(labels & (NL.HELD | NL.NO_LANE))
         if stage in ("replanned", "parked-final") and str(d.get("why", "")).startswith("token ceiling") and held and release_token(n, runs, lim):   # #3753
             set_labels(n, add=["ready-for-agent"], remove=["blocked", *sorted(NL.NO_LANE), "parked-final", "in-progress"])
             comment(n, "Runner (#3753): it was held only by the token ceiling and is now under the new one; released.")
@@ -387,10 +387,10 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
             continue
         if stage == "parked-final":
-            if "blocked" in labels and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d.get("why", ""), now, runs, late=True)
-            if "blocked" not in labels and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
+            if NL.held(labels) and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d.get("why", ""), now, runs, late=True)
+            if not NL.held(labels) and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
-        if ("blocked" in labels and "auto-wait" not in labels) or labels & SKIP: continue      # #5830: a wait mark is no hold: a task at the cap is still parked
+        if (NL.held(labels) and "auto-wait" not in labels) or labels & SKIP: continue      # #5830: a wait mark is no hold: a task at the cap is still parked
         if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"

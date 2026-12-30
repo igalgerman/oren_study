@@ -148,7 +148,7 @@ def _queue(runs, gh, now, base=""):
                     "rung": PL.rung_name(labels, PL.rung_of(labels, raised=1), hebrew=True), "url": _url(issue, base, "issues", n)})
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
-        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
+        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress"} | NL.HELD | NL.NO_LANE) and i.get("number") not in order)
     return {"ready": len(order), "held": held, "next": nxt, "open": len(tasks) if gh and gh.get("open_complete") else None}
 
 MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original
@@ -549,17 +549,24 @@ def _projects(gh, r=None, running=None):
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
 
+def _mentions_game_path(issue, names):
+    text = f"{issue.get('title') or ''} {issue.get('body') or ''}"
+    if any(name.startswith("area:") and name != "area:game" for name in names):
+        # A non-game task can mention the folder in a rule that spans projects.
+        return bool(re.search(r"oren2/(?:[\w.-]+/)*[\w.-]+\.[\w-]+(?![\w/-]|\.[\w.-])", text))  # game-tree-ok: text only
+    return "oren2/" in text  # game-tree-ok: text only
+
 def _split_check(gh, rows):
     """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
-    mismatch = open issues with no game label whose title or body names a game path (the game folder): filed on the wrong side. alarm = the game row
+    mismatch = open issues with no game label whose title or body names a game path (a file is required for non-game areas). alarm = the game row
     shows fewer issues than the open game-labelled ones (counted again here straight from the labels). The real wrong-side case is `mismatch`
     (game text, no game label): any such issue raises the alarm, except a rolling mixed list and a health regression (#2857)."""
     if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
     op = [i for i in gh["open"] if isinstance(i, dict) and NL.is_task(i)]
     lab = [i for i in op if _names(i) & GAME_LABELS]
-    mis = sorted(i["number"] for i in op if isinstance(i.get("number"), int) and not _names(i) & GAME_LABELS
+    mis = sorted(i["number"] for i in op if isinstance(i.get("number"), int) and not (names := _names(i)) & GAME_LABELS
                  and not BH.rolling(i) and not str(i.get("title") or "").startswith("Health regression:")   # #2857: a rolling mixed list has no right side; the health template only names the folder
-                 and "oren2/" in f"{i.get('title') or ''} {i.get('body') or ''}")   # game-tree-ok: only text matching, reads no file
+                 and _mentions_game_path(i, names))
     g = next((x for x in rows or [] if x.get("kind") == "game"), None)
     shown = g.get("issues") if g else None
     return {"mismatch": mis, "game_labelled": len(lab), "alarm": bool(mis) or (isinstance(shown, int) and shown < len(lab))}

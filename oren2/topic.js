@@ -11,7 +11,7 @@ const TOPICS=[
  {id:'add',e:'➕',n:'חִבּוּר',dm:'math',w:'add'},{id:'sub',e:'➖',n:'חִסּוּר',dm:'math',w:'sub'},
  {id:'mul',e:'✖️',n:'כֶּפֶל',dm:'math',w:'mul'},{id:'div',e:'➗',n:'חִלּוּק',dm:'math',w:'div'},
  {id:'time',e:'🕐',n:'שָׁעוֹן',dm:'math',w:'time'},{id:'read',e:'📖',n:'קְרִיאָה',dm:'read',b:['read','stories']},
- {id:'eng',e:'🇬🇧',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
+ {id:'eng',e:'🅰️',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
 TP.TOPICS=TOPICS;
 const worldOff=w=>!!((T.S().set||{}).offW||{})[w];
 /* the activities of a topic that the kid can play now */

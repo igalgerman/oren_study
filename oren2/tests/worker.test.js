@@ -234,7 +234,9 @@ const path = require('path');
     ok('fix: first new sentence bumps the counter to 1', ok1.status === 200 && kv.get(DK) === '1', ok1.status + ' ' + kv.get(DK));
     env.SAVES.put = rp; kv.set(DK, '0'); }
   // a KV write that fails (daily write limit) must give readable JSON, not Cloudflare's HTML error 1101 (#22)
-  const realPut = env.SAVES.put; env.SAVES.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
+  const realPut = env.SAVES.put; env.SAVES.put = async (k, ...a) => {
+    if (k.startsWith('ttsuse:')) return realPut.call(env.SAVES, k, ...a);   // the Google counter still works: the save after it fails
+    throw new Error('KV put() limit exceeded for the day.'); };
   const fl = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹתא' } }) }); const flj = await fl.json().catch(() => null);
   ok('fix: a failing KV write gives JSON 503 with the reason', fl.status === 503 && flj && flj.ok === false && /limit/.test(flj.why), fl.status + ' ' + JSON.stringify(flj));
   const vl = await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } }); const vlj = await vl.json().catch(() => null);
@@ -485,7 +487,7 @@ const path = require('path');
     const votes = { 'רבע': { v: 'רעבע', at: 7 }, 'ספר#1': 'סֵפֶר', 'שמה': { v: '', half: [], note: 'x', at: 9 } };
     const said = ['שלום', 'יש 3 עפרונות', 'רבע', 'חדש 5'].map(t => ({ t, v: K, r: 0.9 })), st = { items: {}, applied: {}, queue: [] };
     vc.seed(st, { votes, choose: [{ id: 'רבע', w: 'רבע' }], review: back }, said, { 'שלום': 1, 'יש 3 עפרונות': 1, 'רבע': 1 });
-    ok('voicecheck #815: every choice already on the site counts as applied (none made again)', Object.keys(votes).every(k => st.applied[k] === vc.sigOf(votes[k])) && st.applied['ספר#1'] === 'סֵפֶר' && st.applied['רבע'] === '7', JSON.stringify(st.applied));
+    ok('voicecheck: seeding the review does not mark unproven choices as applied', Object.keys(st.applied).length === 0);
     const q = vc.todo(said, st.items, false).map(x => x.t);
     ok('voicecheck #815: checked sentences are not listened to again; a bad one and a new one are', q.length === 2 && q.includes('רבע') && q.includes('חדש 5'), JSON.stringify(q));
     ok('voicecheck #815: the stored sentences are not made again (regen) and the site\'s listening queue is kept', st.regen['יש 3 עפרונות'] === 'num2' && !st.regen['חדש 5'] && st.queue.length === 1); }
