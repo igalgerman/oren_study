@@ -104,6 +104,7 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await p.evaluate(()=>window.GAPS.nikMenu(()=>window.OREN.showMap()));await shot('nik-menu');
  ok('ladder menu: only the current vowel and one button',await p.evaluate(()=>document.querySelectorAll('#sTal .gp-cur').length===1&&document.querySelectorAll('#sTal .bigbtn').length===1&&/קָמָץ/.test(document.querySelector('#sTal .gp-cur').textContent)));
  await p.click('#sTal .btnrow .bigbtn');await sleep(300);ok('first time on a step shows the new vowel',await p.locator('#sTal .gp-intro').count()===1);await shot('nik-intro');
+ const replay=await p.evaluate(()=>window.OREN.sayNow);ok('#6700 the replay text of the nikud intro has nikud',replay.includes('כְּמוֹ בַּמִּלִּים: ')&&!replay.split(/[\s,.:!?־-]+/).some(w=>/^[א-ת]{2,}$/.test(w)),replay);
  await p.click('#sTal .btnrow .bigbtn');await sleep(400);await shot('nik-q-hear');
  let done=await quizLoop(80,async k=>{if(k===4)await shot('nik-q-see');if(k===10)await shot('nik-q-word');});
  ok('ladder round finishes and records nik-1 + read-nik',done&&((await tl('nik-1'))||{}).s===3&&(!EMIT||((await tl('read-nik'))||{}).s===3),JSON.stringify([await tl('nik-1'),await tl('read-nik')]));
