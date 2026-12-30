@@ -617,6 +617,27 @@ class WatchdogWiring(unittest.TestCase):
             groom.inbox_waits(now, [task], state, sent.append, lambda _: None)
         self.assertEqual([msg for msg in sent if "#6501" in msg], [])
 
+    def test_review_older_than_updated_at_is_recognised(self):
+        import watchdog as W
+
+        author = {"login": W.R.trust.OWNER}
+        task = issue(1, "Blocked by: #9", author=author, updatedAt="2026-12-30T05:33:00Z", comments=[
+            {"author": author, "createdAt": "2026-12-30T04:33:00Z", "body": "Hold review: the hold stays."},
+        ])
+        state, sent = {"comment_review": {"1": AW.hold_review(task)}}, []
+        groom.inbox_waits(1800000000, [task], state, sent.append, lambda _: None)
+        self.assertEqual([msg for msg in sent if "#6501" in msg], [])
+
+    def test_dated_hold_review_form_is_recognised(self):
+        import watchdog as W
+
+        author = {"login": W.R.trust.OWNER}
+        task = issue(1, "Blocked by: #9", author=author, updatedAt="2026-12-30T02:33:00Z", comments=[
+            {"author": author, "createdAt": "2026-12-30T02:33:00Z",
+             "body": "Hold review (#6501), 2026-12-30 04:33 Israel time: the hold stays."},
+        ])
+        self.assertIsNotNone(AW.hold_review(task)["reviewed_at"])
+
     def test_changed_review_evidence_requests_one_more_review(self):
         from unittest.mock import patch
         import watchdog as W

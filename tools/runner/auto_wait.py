@@ -210,7 +210,8 @@ def protected(issue):
         for line in (issue.get("body") or "").splitlines())
 
 
-HOLD_REVIEW = re.compile(r"^[ \t*-]*Hold review(?:ed)?(?: \(#6501\))?:", re.I)
+HOLD_REVIEW = re.compile(r"^[ \t*-]*Hold review(?:ed)?(?: \(#6501\))?"
+                         r"(?:, \d{4}-\d{2}-\d{2} \d{1,2}:\d{2} Israel time)?:", re.I)
 
 
 def hold_review(issue):
@@ -222,11 +223,10 @@ def hold_review(issue):
     release, merge = issue.get("last_release", 0), issue.get("last_merge", 0)
     evidence = [issue.get("body") or "", sorted(BH.names(issue)), comments, release, merge]
     signature = hashlib.sha256(json.dumps(evidence).encode()).hexdigest()
-    updated = BH.event_time(issue.get("updatedAt"))
     at, _, body = comments[-1] if comments else ("", "", "")
     reviewed_at = BH.event_time(at)
-    recorded = (reviewed_at is not None and updated is not None and release is not None and merge is not None
-                and reviewed_at >= max(updated, release, merge) and bool(HOLD_REVIEW.match(body)))
+    recorded = (reviewed_at is not None and release is not None and merge is not None
+                and reviewed_at >= max(release, merge) and bool(HOLD_REVIEW.match(body)))
     return {"signature": signature, "reviewed_at": reviewed_at if recorded else None}
 
 
