@@ -27,6 +27,7 @@ def iso(s): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - s))
 
 def mk(files):
     d = Path(tempfile.mkdtemp())
+    files = {"health/card.json": {"at": NOW - 60, "reds": []}, **files}; (d / "health").mkdir()      # #6734: the factory's own health check, all fine unless a test says else
     for k, v in files.items(): (d / k).write_text(json.dumps(v), encoding="utf-8")
     return d
 
@@ -481,6 +482,16 @@ class T(unittest.TestCase):
         self.assertEqual(B.yours_now({1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
         self.assertEqual(b["owner_q"], 1)
 
+    def test_the_factorys_own_red_checks_are_in_the_health_number(self):   # #6734, the owner: what is written there must be true
+        fixed = lambda *bad: [{"key": k, "label": k, "text": "t", "state": "failing" if k in bad else "ok"} for k in B.HEALTH_SHOWN]
+        card = lambda *ids, at=NOW - 60: mk({"health/card.json": {"at": at, "reds": [{"id": i, "label": "x", "v": 1, "state": "נפתחה משימה"} for i in ids]}})
+        self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed("main_tests"))["reds"]], ["S2"], "a red main branch is the fixed row's fault: counted once")
+        self.assertEqual([x["id"] for x in B._health_check(card("Q3", "S2"), NOW, fixed())["reds"]], ["Q3", "S2"])
+        self.assertIsNone(B._health_check(card("S2", at=NOW - 7200), NOW, fixed()), "an old check is not read")
+        import health as H
+        self.assertEqual(sorted(k for k in H.SPECS if k not in B.CHECK_HE), ["Q1"], "every check that can be red has a Hebrew name (Q1 is shown only)")
+        tile = lambda d: next(x for x in B.build(d, NOW)["tiles"] if x["key"] == "health")
+        n = tile(card("S2", "F3")); self.assertGreaterEqual(n["value"], 2); self.assertIn(B.CHECK_HE["S2"], n["why"])
     def test_open_tasks_split_built_is_never_to_do(self):   # #6728, the owner: "what is already built must not be part of it"
         iss = lambda n, *l, body="": {"number": n, "title": f"t{n}", "labels": list(l), "body": body}
         pr = lambda n, of, state: {"number": n, "title": "p", "state": state, "headRefName": f"lane/{of}", "body": "", "labels": [], "mergedAt": iso(3600) if state == "MERGED" else None}
@@ -492,6 +503,8 @@ class T(unittest.TestCase):
         self.assertEqual({n: x[0] for n, x in st.items()}, {1: "todo", 2: "built", 3: "built", 4: "todo", 5: "todo", 6: "now", 7: "built"}, "4 was opened again: ready, so to do; 7 only waits for its check")
         self.assertEqual(sum(v["n"] for v in s["todo"].values()) + s["now"] + sum(s["built"].values()), wk["total"], "the three lines add up")
         self.assertEqual((s["game"], s["built"]), (1, {"stuck": 1, "merging": 2}))
+        wk, part = B._work({**gh, "open": [iss(8, "in-progress")]}, set(), set(), {}, reg, None, [], None, NOW)
+        self.assertEqual(B._split(wk["stage"], part, {}, "game")["todo"]["unsorted"]["n"], 1, "#6734: a run that ended with no PR is not built")
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertNotIn("stage", b["work"], "the helper map is not written to board.json")
         todo = sum(v["n"] for v in b["work"]["split"]["todo"].values())
@@ -504,6 +517,7 @@ class T(unittest.TestCase):
         out = B._hebrew_titles(gh)
         self.assertEqual([i["title"] for i in out["open"]], ["לתקן את הדלת", "No line", "Empty"])
         self.assertEqual([i["title"] for i in out["prs"]], ["בקשת מיזוג", "None"])
+        self.assertEqual(B._hebrew_titles({"open": [{"title": "Health: F3 PR to merge, median 24 h (min)", "body": "x"}]})["open"][0]["title"], "בדיקה אדומה: " + B.CHECK_HE["F3"])
         self.assertIsNone(B._hebrew_titles(None))
 
     def test_a_new_preview_writer_replaces_the_old_one(self):   # #3954: 25 writers once ran side by side
@@ -1333,7 +1347,7 @@ class Pace2786(unittest.TestCase):
         d = mk({"gh_cache.json": gh})
         ev = lambda n, t: json.dumps({"ts": t, "issue": n, "event": "merged"})
         (d / "stats.jsonl").write_text("\n".join([ev(5, day + 130), ev(6, day + 200), ev(6, day + 210), ev(7, day - 50)]), encoding="utf-8")
-        self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, 1])
+        self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, None])      # #6734: the list does not reach all of yesterday: not known, never too low
         gh["prs_complete"] = True; (d / "gh_cache.json").write_text(json.dumps(gh), encoding="utf-8")
         self.assertEqual(B.build(d, NOW)["today"]["merged"], [1, 0])   # the list has every PR: the unnumbered events add nothing
 
