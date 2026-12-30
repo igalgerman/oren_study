@@ -302,13 +302,14 @@ def done_ledger(prev, cache, now, known):
     else: since = oldest
     return {"since": since, "at": at, "closed": closed}
 
-def area_rows(cache, part_of, ledger, now, known, goals=None, subs=None):
+def area_rows(cache, part_of, ledger, now, known, goals=None, subs=None, todo=()):
     """One row per project tag in list order, then the untagged row when an open issue has no tag: open, in work, waiting for the owner, blocked, done
     24 h / 7 d, and the first open issues (working first). `subs` of a row = the same per sub-project of that project (+ "no sub-project" when an open
-    issue has none); [] for a project without sub-projects. part_of = {issue: 'working' | 'waits_for_you' | 'blocked' | ...} (board.py's one work breakdown)."""
+    issue has none); [] for a project without sub-projects. part_of = {issue: 'working' | 'waits_for_you' | 'blocked' | ...} (board.py's one work breakdown).
+    todo = the issues still to do, nothing built yet (board.py `_split`)."""
     subs = sub_list() if subs is None else subs
     order = {"working": 0, "waits_for_you": 1, "blocked": 2}
-    new = lambda k, v: {"key": k, "name": v, "open": 0, "working": 0, "waits": 0, "blocked": 0, "done_24h": 0, "done_7d": 0, "items": []}
+    new = lambda k, v: {"key": k, "name": v, "open": 0, "working": 0, "waits": 0, "blocked": 0, "todo": 0, "done_24h": 0, "done_7d": 0, "items": []}
     rows = {k: {**new(k, v), "goal": (goals or {}).get(k)} for k, v in [*known.items(), (UNTAGGED, "בלי תגית")]}
     under = {k: {s: new(s, e["name"]) for s, e in subs[k].items()} | {UNTAGGED: new(UNTAGGED, "בלי תת-פרויקט")} for k in known if subs.get(k)}
     def both(key, sub):                                   # the project row and, when it has sub-projects, the sub row
@@ -322,6 +323,7 @@ def area_rows(cache, part_of, ledger, now, known, goals=None, subs=None):
             r["open"] += 1
             for field, name in (("working", "working"), ("waits", "waits_for_you"), ("blocked", "blocked")):
                 if part == name: r[field] += 1
+            r["todo"] += i.get("number") in todo
             r["items"].append(item)
     for t, key, *sub in ledger["closed"].values():
         for r in both(key if key in rows else UNTAGGED, sub[0] if sub else ""):

@@ -12,7 +12,7 @@ def scenario():
     import inspect, startup      # the shared cache holds the held task's open PR
     startup._cache = lambda: {"prs": [{"number": 9, "headRefName": f"lane/{held}", "headRefOid": pushed[0], "updatedAt": stamp[0], "isDraft": False, "body": ""}]}
     def waits(n, *a, **k):      # count the start check's reads only (it goes through watchdog.reused): other steps and the runner pass read on their own
-        if n == held and any(f.function == "reused" for f in inspect.stack()): asked.append(n)
+        if n == held and {"reused", "check_lanes"} <= {f.function for f in inspect.stack()}: asked.append(n)
         return n == held
     R.pr_waits = waits
     minutes(20)

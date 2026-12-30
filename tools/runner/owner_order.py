@@ -301,7 +301,12 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
+def merged_live(n):
+    """True when a merged PR of issue n is on GitHub (live: the cache only holds recent PRs)."""
+    import ghcache, runner
+    with ghcache.live_prs(): return bool(runner.find_pr_merged(n))
+
+def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None, merged=None):
     """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before.
     #5369: asked(pr, head) = True when a merge-OK card was asked for that PR head (merge_ok.recorded): a normal wait."""
     out = {}
@@ -311,10 +316,8 @@ def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
         if quiet: continue
         due = _due(i)
         if due and now < due[1]:
-            # The cache only holds recent PRs. Confirm the merge before alarming on an open live-check wait.
-            import ghcache, runner
-            with ghcache.live_prs():
-                if runner.find_pr_merged(i["number"]): continue
+            # Confirm the merge before alarming on an open live-check wait (#6691: the watchdog passes its kept read).
+            if (merged or merged_live)(i["number"]): continue
         out[i["number"]] = w
     return out
 
