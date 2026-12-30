@@ -104,7 +104,7 @@ def posted(pr, verdict):
     HR.note(pr, A, pr, "opus", "medium", "gap", since="2026-12-29T04:50:00Z", runs=R.RUNS)
     G("checkout", "-q", "main"); put("other.txt", f"{pr}\n"); commit("main moves", "main"); G("checkout", "-q", br)
     B = R.update_lane(str(dev), br, None)[2]
-    COMMENTS[pr] = [{"author": {"login": "igalgerman"}, "createdAt": "2026-12-29T05:04:50Z", "body": f"Review of PR #{pr}, head {A[:7]}. Read-only.\n{verdict}"}] if verdict else []
+    COMMENTS[pr] = [{"author": {"login": "igalgerman"}, "createdAt": "2026-12-29T05:04:50Z", "body": f"Review of PR #{pr}, head {A}. Read-only.\n{verdict}"}] if verdict else []
     HEAD[pr] = B; return A, B
 COMMENTS, HEAD, reads = {}, {}, []
 def live_view(pr, repo, fields, call, **k): reads.append(pr); return 0, json.dumps({"comments": COMMENTS[pr], "headRefOid": HEAD[pr]})
