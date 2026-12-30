@@ -73,8 +73,10 @@ MERGED["plan"] = True
 (RUNS / "gh_cache.json").write_text(json.dumps({"ts": NOW, "open": [], "open_complete": True, "closed": [{"number": 7}], "prs": []}), encoding="utf-8")
 tick(NOW + 200)
 assert counted() == ["merge", "purchase"], counted()
-tick(NOW + 5 * 86400)
-assert counted() == ["january", "merge", "purchase"], counted()
+tick(NOW + 2 * 86400)
+assert counted() == ["merge", "purchase"], f"the day before the named day: {counted()}"
+tick(NOW + 3 * 86400)
+assert counted() == ["january", "merge", "purchase"], f"on the named day: {counted()}"
 
 # ---- optional (two of the six): 'only if you want' is not his; an open card that says so is retired ----
 for steps in (["להריץ רק אם אתה רוצה"], ["להדביק את הפקודה (אם תרצה)"], ["run it only if you want"]):
@@ -105,7 +107,8 @@ e = OA.script_in(CLOCK); assert OA.ran_after(e, iso(NOW - 3600)) and not OA.ran_
 
 # ---- 4. one number: the tile, the console and the phone ring ----
 fk.rows.clear(); T._save({}); (RUNS / "owner_waits.json").unlink(missing_ok=True)
-T.add(C, card("one", slug="one"), ctx(NOW)); tick(NOW + 10 * 86400)
+T.add(C, card("one", slug="one"), ctx(NOW)); T.add(C, card("moved", slug="moved", check="secret:Z"), ctx(NOW)); tick(NOW + 10 * 86400)
+fk.rows[T.make_key("infra", REPO, "moved")]["later_until"] = int((NOW + 30 * 86400) * 1000)      # he moved it to later on the console: in no count
 T.add(C, card("two", slug="two", check="secret:Y"), ctx(NOW)); T.add(C, card("waiting", waits="", slug="w"), ctx(NOW))
 sent.clear(); at = NOW + 10 * 86400 + 100; tick(at)
 ring = [int(m[1]) for s in sent for m in [re.search(r"מחכה לך \((\d+)\)", s)] if m]
@@ -113,7 +116,7 @@ modcache.write(RUNS / "inspector_mod.json", at, 1, [], todos=modcache.todos_of(T
 tile = next(t for t in B.build(RUNS, at)["tiles"] if t["key"] == "needs_you")["value"]
 src = (ROOT / "tools/console/console_part.js").read_text(encoding="utf-8")
 waiting = {(w["repo"], w["key"]) for w in fk.waits}
-qs = [{"repo": r["repo"], "key": r["key"], "project": "infra", "asked_at": 1, "answered_at": None, "text_he": "t", "gates": [], **({"later": 9e15} if (r["repo"], r["key"]) in waiting else {})}
+qs = [{"repo": r["repo"], "key": r["key"], "project": "infra", "asked_at": 1, "answered_at": None, "text_he": "t", "gates": [], **({"later": 9e15} if (r["repo"], r["key"]) in waiting else {"later": r["later_until"]} if r.get("later_until") else {})}
       for r in [*[x for x in fk.rows.values() if x["status"] == "open"], *CARDS]]
 assert shutil.which("node"), "node is needed to read the console's count"
 start = src.index("function conSortCollapse("); end = src.index("\n", src.index("return {count:open.length", start))      # the console's own counting function, run as it is

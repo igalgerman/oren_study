@@ -58,8 +58,9 @@ def open_pr(cache, n):
     """(#5060) the open PR n of the GitHub cache, or None (a merged or closed one is not waited for)."""
     return next((p for p in (cache or {}).get("prs") or [] if isinstance(p, dict) and p.get("number") == n and str(p.get("state", "")).upper() == "OPEN"), None)
 
-def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", lookup=None, now=None, check=""):
+def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", lookup=None, now=None, check="", on_day=False):
     """Store an explicit wait. Exactly one "when": an open issue (estimated), a date from today on, or why no date is known; the last two need `on`.
+    A date is waited for through that whole day; `on_day` (#6733, a card for a named date) ends the wait when that day starts.
     `issue` is a number of the main repo unless `issue_repo` names another. A number that is not an open issue is refused: it would hide the item."""
     if sum(bool(x) for x in (issue, until, unknown.strip(), check)) != 1: raise ValueError("give exactly one of: an issue, a date, a check, or why no date is known")
     if until:
@@ -74,6 +75,7 @@ def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", 
         elif not i or str(i.get("state", "")).lower() != "open": raise ValueError(f"#{issue} was not found as an open issue or PR")
     d = _read(Path(runs) / FILE)
     d[key] = {k: v for k, v in (("on", on.strip()), ("issue", issue), ("pr", pr), ("repo", issue_repo), ("until", until), ("unknown", unknown.strip()), ("check", check)) if v}
+    if until and on_day: d[key]["on_day"] = True
     d[key]["at"] = int(time.time() if now is None else now)      # when it was saved: an unchecked wait lives MAX_LIFE from here
     _write(Path(runs) / FILE, d)
 
@@ -122,8 +124,9 @@ def ended(w, issues, complete, today, lookup=None, now=None, cache=None, check=N
     old = lambda t: now is not None and isinstance(t, (int, float)) and now - t > MAX_LIFE
     if w.get("check"): return bool(check and check(w["check"], w.get("repo")))      # (#6733) no age rule: the moment is the check
     if w.get("until"):
-        try: return time.strftime("%Y-%m-%d", time.strptime(w["until"], "%Y-%m-%d")) < today
+        try: d = time.strftime("%Y-%m-%d", time.strptime(w["until"], "%Y-%m-%d"))
         except ValueError: return True
+        return d <= today if w.get("on_day") else d < today
     if w.get("pr"): return not open_pr(cache, w["pr"]) if cache and cache.get("prs") is not None else old(w.get("at"))      # (#5060) merged or closed = over
     n = w.get("issue")
     if not n: return old(w.get("at"))

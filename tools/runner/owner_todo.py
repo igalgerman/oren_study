@@ -685,7 +685,7 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
 def set_later(key, later, ctx):
     """#6733: a card for a later moment waits in owner_wait's explicit list until it comes. A moment that already passed (the date, a closed issue) sets no wait."""
     import owner_wait as OW
-    try: OW.set_wait(CM.R.RUNS, key, later["on"], later.get("issue"), later.get("until", ""), check=later.get("check", ""), lookup=_issue_of(ctx))
+    try: OW.set_wait(CM.R.RUNS, key, later["on"], later.get("issue"), later.get("until", ""), check=later.get("check", ""), lookup=_issue_of(ctx), on_day=True)
     except ValueError as e: log(f"no wait for {key}: {e}")
 
 CLOSED_MAX = 2000
@@ -863,7 +863,7 @@ def _open_of(items, now):
 def needs_count(act, waits, now):
     """#6733: THE needs-you number = the to-do steps he can do now + the open question and merge cards that do not wait: the same list as the board's tile and the console's count."""
     listed = CM.listed_snapshot(now) or []
-    return len(act) + sum(1 for q in listed if isinstance(q, dict) and q.get("key") not in waits)
+    return len(_open_of(act, now)) + sum(1 for q in listed if isinstance(q, dict) and q.get("key") not in waits)
 
 def daily_text(items, now, min_age=DAY):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over `min_age` s (#5654: 0 = every open item)."""
