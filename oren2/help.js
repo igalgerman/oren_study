@@ -32,10 +32,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
-function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
-     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,'$1 חֶלְקֵי ')
-     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
+function speech(html){let t=strip(html).replace(EMO,' ');const S=window.__num.OPS;/* #6700 the sign words of numbers.js */
+  t=t.replace(/\?\s+:\s+(?=\d)/g,`כַּמָּה ${S[':']} `).replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,` ${S['+']} `).replace(/\s*−\s*/g,` ${S['−']} `).replace(/\s*×\s*/g,` ${S['×']} `).replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,`$1 ${S[':']} `)
+     .replace(/\s*=\s*\?/g,` ${S['=']} כַּמָּה?`).replace(/\s*=\s*/g,` ${S['=']} `).replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
