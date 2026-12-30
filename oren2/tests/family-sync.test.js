@@ -226,13 +226,16 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   const back=async()=>{await sleep(2500);return shown();};
   // time runs out on the kid's device, the parent gives 5 more minutes from a panel that has not pulled since before the answer
   const timeUp=async()=>{await K.evaluate(()=>{const O=window.OREN,s=window.TAL.S();document.querySelector('#hud').hidden=false;s.time=s.time||{};s.time[O.today()]=(s.time[O.today()]|0)+(window.TAL.limLeft().min+10)*60;O.persist();window.TAL.limCheck();});return till(()=>K.evaluate(()=>!!document.querySelector('.tlock')));};
-  const grant=async()=>{const at=await P.evaluate(()=>(window.TAL.S().set.lim.today||{}).at||0);await advanceParentClock();await panel('time','.bigbtn','יש לו עוד');const g=await P.evaluate(()=>window.TAL.S().set.lim.today.at);return g!==at&&await till(()=>((kv().set.lim.today)||{}).at===g)&&g;};
+  // The parent's page can learn the answer only by reading the family copy, and several of its timers read it. So its reads are
+  // cut from before the kid answers until the parent presses the grant: then no pause, however long, lets it see the answer early.
+  const noRead=r=>r.request().method()==='GET'?r.abort():r.continue();
+  const grant=async()=>{const at=await P.evaluate(()=>(window.TAL.S().set.lim.today||{}).at||0);await advanceParentClock();await P.unroute('**/api/save/*',noRead);await panel('time','.bigbtn','יש לו עוד');const g=await P.evaluate(()=>window.TAL.S().set.lim.today.at);return g!==at&&await till(()=>((kv().set.lim.today)||{}).at===g)&&g;};
   const unlocked=g=>till(()=>K.evaluate(at=>
     (window.TAL.S().set.lim.today||{}).at===at&&!document.querySelector('.tlock'),g));
   const remOf=pg=>pg.evaluate(()=>window.TAL.S().set.rem||{});
   // order 1: the answer is in the family copy, then the parent's device (no pull) uploads the grant over it
   for(const [name,sel,re,btn,face] of [['ready message','.hready','.','.hmsg .hface >> nth=1','😊'],['water reminder','.bigbtn','לשתות מים','.hrem .hback',undefined]]){
-   await send(sel,re);const up=await answer(btn);await till(()=>!!kvRem().ok);await quiet();const locked=await timeUp();await quiet();
+   await send(sel,re);await P.route('**/api/save/*',noRead);const up=await answer(btn);await till(()=>!!kvRem().ok);await quiet();const locked=await timeUp();await quiet();
    const had=!!kvRem().ok,pOk=!!(await remOf(P)).ok;const g=await grant();await quiet();await K.evaluate(()=>window.OREN.famPull());
    const free=await unlocked(g),ret=await back(),r=[kvRem(),await remOf(P),await remOf(K)];
    ok('#6647 '+name+': parent uploads a grant over a family copy that has the answer: it arrives, unlocks, and the answer does not come back',up&&locked&&had&&!pOk&&!!g&&free&&!ret,JSON.stringify({up,locked,had,pOk,g,free,ret}));
