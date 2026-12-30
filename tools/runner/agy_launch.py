@@ -2,12 +2,14 @@
 """#6183 the Antigravity CLI (`agy`) on the server runs as its own Linux user: the launcher (docs/agents/antigravity.md). Every start of agy goes
 through run(): `sudo -n -u <user>` with a fixed, empty environment (codex_launch.LinuxSystem) and one run at a time, because two token refreshes
 at once can break the login. Off (nothing looks at it) until the owner script 6183_agy_server.py wrote the settings file.
-Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off | usage
+Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off | usage | models | readiness
   check        one line, PASS or FAIL + why: the version, `agy login --status`, the login is on disk and (after a restart) still good, its own user in
                no admin group, the program closed to that user (so it cannot update itself), AI credit overages off. No model call.
   status       `agy login --status` says yes and the login is on disk (exit 0 = both)
   login        shows the address, reads the code (the owner, in a terminal);   logout  removes that login
   credits-off  sets the two AI credit settings of the agy user to false
+  models       compare the CLI listing with the configured model IDs and efforts
+  readiness    report each enablement prerequisite, without repairs or a model call
   usage        #6186 `agy usage --help` and `--json`: the output is kept in the private home (agy_usage_help.txt, agy_usage.json); only key paths and value types are printed
 Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
 Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy), work (#6185: the folder of its runs, outside its home)}. Test: test_agy_launch.py"""
@@ -16,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import safety_box, scrub
+import localcfg, safety_box, scrub
 import codex_launch as L
 
 SETTINGS, LOCK, LOGIN = "agy.json", "agy.lock", "agy_login.json"
@@ -29,12 +31,14 @@ ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64
 CHECK_S, LOGIN_S = 120, 900
 LOGIN_CALLS = (["login", "--status"], ["logout"])
 USAGE_CALLS = (["usage", "--help"], ["usage", "--json"])      # #6186 they read the plan's limits: no model runs
+MODELS_CALL = ["models"]
 USAGE_FILES = ("agy_usage_help.txt", "agy_usage.json")        # in the private home, one per call
 KERNEL = ("kernel/apparmor_restrict_unprivileged_userns", "kernel/unprivileged_userns_clone", "user/max_user_namespaces")      # these switch agy's sandbox off, silently
 
 OWNER = "run the owner script tools/owner_scripts/6183_agy_server.py"
 
 Refused = L.Refused
+class ModelRefused(Refused): pass
 class Busy(safety_box.Busy): pass      # so harness.unsafe() sees a busy check as busy, not as unsafe
 
 # run as the agy user: what the factory's user cannot read itself. Prints no token and no account name.
@@ -118,10 +122,28 @@ def work_folder(cfg, system):
 
 _held = 0
 @contextlib.contextmanager
-def one_at_a_time(system):
+def one_at_a_time(system, *, read_only=False):
     """The one lock of every agy start. A start inside a turn this process already holds goes on (the update checks between its steps)."""
     global _held
-    h = None if _held else system.lock(scrub.HOME / LOCK)
+    h = None
+    if not _held:
+        path = scrub.HOME / LOCK
+        if read_only:
+            import fcntl
+            try:
+                h = path.open("rb")
+            except FileNotFoundError:
+                raise Refused("the agy lock is missing (run the owner setup first)") from None
+            try:
+                fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                h.close()
+                h = None
+            except OSError:
+                h.close()
+                raise
+        else:
+            h = system.lock(path)
     if not _held and h is None: raise Busy("another agy run is going: one at a time")
     _held += 1
     try: yield
@@ -135,11 +157,16 @@ def _start(cfg, system, line, stdin="", timeout=CHECK_S, cwd="/", echo=None, fol
     rc, out, err, late = system.run_as(cfg["user"], None, line, line[0], cwd, stdin.encode("utf-8"), timeout, echo)
     return rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), late
 
-def run(cfg, system, args, proving=False, **how):
+def run(cfg, system, args, proving=False, *, row=None, **how):
     """THE way to start agy: as its own user, one at a time -> (rc, out, err, timed_out). Refused (Busy) while another one runs. #6184: anything but the login
-    and the two usage readings (#6186) is a model start, and that is refused unless its hard stops and its sandbox are proven (agy_safety.gate)."""
+    and the usage and model listings is a model start, and that is refused unless its hard stops and its sandbox are proven (agy_safety.gate)."""
     with one_at_a_time(system):
-        if list(args) not in (*LOGIN_CALLS, *USAGE_CALLS): import agy_safety; agy_safety.gate(cfg, system, args, proving)
+        if list(args) not in (*LOGIN_CALLS, *USAGE_CALLS, MODELS_CALL):
+            import agy_safety
+            agy_safety.gate(cfg, system, args, proving)
+            if not proving:
+                flags = dict(zip(args[1::2], args[2::2]))
+                check_model(cfg, system, row if row is not None else localcfg.load()["providers"]["agy"], flags.get("--model"))
         return _start(cfg, system, [cfg["agy"], *args], **how)
 
 def version(cfg, system, exe=None):
@@ -152,8 +179,9 @@ def signed_in(cfg, system):
 
 def probe(cfg, system):
     rc, out, _, _ = _start(cfg, system, ["/usr/bin/python3", "-I", "-c", PROBE, cfg["agy"]])
-    try: return json.loads(out) if rc == 0 else {}
+    try: data = json.loads(out) if rc == 0 else {}
     except ValueError: return {}
+    return data if isinstance(data, dict) else {}
 
 def checks(cfg, system):
     """-> (version, [(check, ok, why not)])."""
@@ -175,6 +203,113 @@ def restart_said(system):
     try: at = json.loads((scrub.HOME / LOGIN).read_text(encoding="utf-8"))["boot"]
     except (OSError, ValueError, KeyError, TypeError): return "restart since the login: unknown"
     return "kept over a restart" if at != system.boot() else "no restart since the login yet"
+
+def model_names(row):
+    """The CLI IDs for every configured model and effort."""
+    ids, models = row.get("ids"), row.get("models")
+    if not isinstance(ids, dict) or not isinstance(models, dict) or not models:
+        raise Refused("no model IDs and efforts configured in [providers.agy]")
+    names = set()
+    for model, efforts in models.items():
+        ident = ids.get(model)
+        if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", ident) or not isinstance(efforts, list) or not efforts:
+            raise Refused("invalid model IDs or efforts in [providers.agy]")
+        for effort in efforts:
+            if not isinstance(effort, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", effort):
+                raise Refused("invalid model effort in [providers.agy]")
+            names.add(f"{ident}-{effort}")
+    return names
+
+def check_models(cfg, system, row):
+    expected = model_names(row)
+    rc, out, _, late = run(cfg, system, MODELS_CALL)
+    if rc or late:
+        raise Refused("agy models did not return a listing")
+    # Match complete identifiers in the CLI listing, never print its raw output.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    missing = expected - set(re.findall(r"[A-Za-z0-9._-]+", plain))
+    if missing:
+        raise Refused("agy models did not list " + ", ".join(sorted(missing)))
+    return expected
+
+def check_model(cfg, system, row, name):
+    try:
+        names = check_models(cfg, system, row)
+    except Refused as e:
+        if isinstance(e, Busy):
+            raise
+        raise ModelRefused(str(e)) from e
+    if name not in names:
+        raise ModelRefused(f"{name or 'an explicit model'} is not configured in [providers.agy]")
+
+
+READY_ITEMS = ("login", "hard stops", "sandbox proof", "model names", "usage reading", "work folder")
+
+def readiness(system, say, row=None):
+    """Report each prerequisite independently, with no model call or repair."""
+    import agy_safety as S
+
+    def report(name, check):
+        try:
+            reason = check()
+        except Refused as e:
+            reason = str(e)
+            if "could not start the program:" in reason:
+                reason = "the agy user could not start the check"
+            say(f"{name}: missing ({reason})")
+            return False
+        except (OSError, ValueError, TypeError) as e:
+            say(f"{name}: missing (check could not finish: {type(e).__name__})")
+            return False
+        say(f"{name}: ready ({reason})")
+        return True
+
+    def require(ok, missing, ready):
+        if not ok:
+            raise Refused(missing)
+        return ready
+
+    def login():
+        return require(signed_in(cfg, system) and probe(cfg, system).get("kept") is True,
+                       "agy is signed out or its login is absent from disk", "signed in with login kept on disk")
+
+    def stops():
+        bad = [f"{name}: {why}" for name, ok, why in checks(cfg, system)[1]
+               if not ok and name not in ("login", "login kept")]
+        bad += S.locked(cfg, system, read_only=True)
+        if not bad:
+            bad = S.hook_answers(cfg, system)
+        return require(not bad, "; ".join(bad), "rules and hook locked, AI credit overages off")
+
+    def proof():
+        return require(S.proven(cfg, system), "run tools/runner/agy_safety.py check for a current proof",
+                       "proof matches this version, rules, kernel settings and boot")
+
+    def models():
+        check_models(cfg, system, row if row is not None else localcfg.load()["providers"]["agy"])
+        return "all configured names listed"
+
+    def usage():
+        why = reading(cfg, system).get("why")
+        return require(not why, why, "weekly and five-hour limits read")
+
+    def work():
+        folder = work_folder(cfg, system)
+        rc, _, _, late = _start(cfg, system, ["/usr/bin/test", "-r", folder, "-a", "-w", folder, "-a", "-x", folder])
+        return require(not rc and not late and os.access(folder, os.R_OK | os.W_OK | os.X_OK),
+                       "the factory and agy must both be able to use the work folder", "accessible outside agy's home")
+
+    try:
+        cfg = load_settings()
+        with one_at_a_time(system, read_only=True):
+            results = [report(name, check) for name, check in zip(
+                READY_ITEMS, (login, stops, proof, models, usage, work))]
+        return 0 if all(results) else 1
+    except (Busy, Refused, OSError) as e:
+        why = str(e) if isinstance(e, (Busy, Refused)) else type(e).__name__
+        for name in READY_ITEMS:
+            say(f"{name}: missing ({why})")
+        return 3 if isinstance(e, Busy) else 1
 
 # ---------------------------------------------------------------- #6186 the usage reading
 def shape(value, path=""):
@@ -263,16 +398,27 @@ def save(program, root, v):
 
 def main(argv=None, system=None, say=print):
     ap = argparse.ArgumentParser(prog="agy_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
-    ap.add_argument("mode", choices=("check", "status", "login", "logout", "credits-off", "usage"))
+    ap.add_argument("mode", choices=("check", "status", "login", "logout", "credits-off", "usage", "models", "readiness"))
     mode = ap.parse_args(argv).mode
-    if os.name == "nt": say("agy: it runs on the Linux server only"); return 1
+    if os.name == "nt":
+        for name in READY_ITEMS if mode == "readiness" else ("agy",):
+            say(f"{name}: missing (requires the Linux server)")
+        return 1
     system = system or System()
+    if mode == "readiness": return readiness(system, say)
     try:
         cfg = load_settings()
         with one_at_a_time(system):
+            if mode == "models":
+                try: check_models(cfg, system, localcfg.load()["providers"]["agy"])
+                except Refused as e: say(f"model names: missing ({e})"); return 1
+                say("model names: ready (all configured names listed)"); return 0
             if mode == "status":
-                yes = signed_in(cfg, system); ok = yes and probe(cfg, system).get("kept") is True
-                say("signed in" if ok else "the login is not on disk" if yes else "signed out"); return 0 if ok else 1
+                rc, _, _, late = run(cfg, system, ["login", "--status"])
+                if late or rc not in (0, 1):
+                    say("agy login status could not be read"); return 2
+                ok = rc == 0 and probe(cfg, system).get("kept") is True
+                say("signed in" if ok else "the login is not on disk" if rc == 0 else "signed out"); return 0 if ok else 1
             if mode == "usage": return 0 if usage(cfg, system, say) else 1
             if mode == "logout": return 0 if run(cfg, system, ["logout"])[0] == 0 else 1
             if mode == "credits-off":
