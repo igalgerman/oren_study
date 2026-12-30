@@ -1870,8 +1870,8 @@ assert W.reap_runs(_rt, {1: 1000.0}, 1000.0 + 599, None) == []                  
 assert W.lock_holder_issue((7, "#3 CI merge", 0)) == 3 and W.lock_holder_issue(None) is None
 _calls, _said = [], []
 _hc = lambda *a, **k: _calls.append(("hc",) + a) or (0, "")
-_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps([{"number": 1, "state": "CLOSED"}, {"number": 4, "state": "OPEN"}]))
-W.closed_seen.clear()
+_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps({"state": "CLOSED" if a[2] == "1" else "OPEN"} if a[:2] == ("issue", "view") else [{"number": 4}]))
+W.closed_seen.clear(); W._reuse.clear()
 assert W.reap_tick(_rt, now=5000.0, gh=_gh, hc=_hc, say=_said.append, holder=None) == []          # first sight: grace starts
 assert W.reap_tick(_rt, now=5000.0 + 601, gh=_gh, hc=_hc, say=_said.append, holder=None) == [("a1", 1)]
 assert ("hc", "kill", "a1") in [c[:3] for c in _calls] and ("gh", "issue", "edit", "1", "--remove-label", "in-progress") in _calls and len(_said) == 1

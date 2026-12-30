@@ -183,6 +183,147 @@ class WatchdogReuse(unittest.TestCase):
             W.blockers_tick()
             self.assertEqual(len(self.gh.views("issue")), 3)
 
+    # ---------- #6691: the second round ----------
+    def test_reap_reads_no_full_issue_history_and_reads_live_before_the_kill(self):
+        self.gh.issues = {10: {}, 9: {"state": "CLOSED"}}
+        rows = [dict(name=f"run-{n}", address=f"tab-{n}", state="live") for n in (10, 9)]
+        killed = []
+        def reap(now): return W.reap_tick(rows, now=now, hc=lambda *a, **k: killed.append(a) or (0, ""), say=lambda t: None, holder=0)
+        W.closed_seen.clear()
+        with patch.object(W, "log"):
+            self.assertEqual(reap(1000.0), [])
+            self.assertEqual(reap(1060.0), [])
+            self.assertEqual(len(self.gh.views("issue")), 1)      # the closed task is read once; the open one comes from the list
+            self.assertFalse([a for a in self.gh.calls if "all" in a])
+            self.assertEqual(reap(5000.0), [("tab-9", 9)])
+        self.assertEqual(len(self.gh.views("issue")), 2)      # read live again right before the kill
+        self.assertEqual(killed, [("kill", "tab-9")])
+
+    def test_check_lanes_asks_once_about_an_unchanged_task_with_no_wait(self):      # the common case: a ready task with no PR
+        self.gh.issues = {10: {}}
+        self.gh.prs = {5: {"headRefName": "lane/99", "headRefOid": "aaa", "updatedAt": "t1", "body": ""}}
+        asked = []
+        def pick(issues, refuse=None, **kw):
+            return [(i, None) for i in issues if not refuse(i["number"])]
+        with patch.object(freeze, "is_frozen", return_value=False), patch.object(W.R.ghcache, "answer", return_value=None), \
+             patch.object(startup, "_cache", side_effect=lambda: {"prs": [{"number": n, **p} for n, p in self.gh.prs.items()]}), \
+             patch.object(provider_run, "refusal_watch"), patch.object(provider_run, "extra_ready", return_value=[]), \
+             patch.object(W, "refresh_governor"), patch.object(W, "zero_lanes_tick"), patch.object(W, "note_all_refused"), \
+             patch.object(W, "pass_decision", return_value=(False, "a pass is running")), \
+             patch.object(W.R, "guard_refused", return_value=False), patch.object(W.R, "queue_holds", return_value=False), \
+             patch.object(W.R, "pr_waits", side_effect=lambda n: asked.append(n) or False), \
+             patch.object(W.R, "pass_now", side_effect=pick), patch.object(W.R, "after_pending", return_value=[]):
+            W.check_lanes([])
+            W.check_lanes([])
+            self.assertEqual(asked, [10])
+            self.gh.issues[10]["updatedAt"] = "t2"
+            W.check_lanes([])
+        self.assertEqual(asked, [10, 10])
+
+    def test_reap_keeps_a_reopened_task(self):
+        self.gh.issues = {9: {"state": "CLOSED"}}
+        rows = [dict(name="run-9", address="tab-9", state="live")]
+        killed = []
+        def reap(now): return W.reap_tick(rows, now=now, hc=lambda *a, **k: killed.append(a) or (0, ""), say=lambda t: None, holder=0)
+        W.closed_seen.clear()
+        with patch.object(W, "log"):
+            reap(1000.0)
+            self.gh.issues[9]["state"] = "OPEN"
+            self.assertEqual(reap(5000.0), [])
+            self.assertEqual(reap(9000.0), [])
+        self.assertEqual(killed, [])
+
+    def test_reap_with_no_run_window_reads_nothing(self):
+        W.reap_tick([dict(name="issue-3", address="tab-3", state="live")], now=1000.0, holder=0)
+        self.assertEqual(self.gh.calls, [])
+
+    def test_owner_order_asks_about_an_unchanged_card_once(self):
+        import ghcache, merge_ok, owner_order, owner_q
+        def cache(head): return {"open": [{"number": 7, "labels": [{"name": "owner-order"}], "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "t1", "body": ""}],
+                                 "prs": [{"number": 5, "state": "OPEN", "headRefName": "lane/7", "headRefOid": head, "body": "", "updatedAt": "t1"}]}
+        asked, box = [], {"head": "a" * 40}
+        with patch.object(ghcache, "view", side_effect=lambda: cache(box["head"])), patch.object(owner_q, "_state", return_value={"merge_ok": {f"5:{'a' * 40}": 1, f"5:{'b' * 40}": 1}}), \
+             patch.object(merge_ok, "recorded", side_effect=lambda pr, head, cs=None: asked.append(head) or True), patch.object(W, "_allowed_or_none", return_value=2), patch.object(W, "_send_to"):
+            W.owner_order_tick(); W.owner_order_tick()
+            self.assertEqual(len(asked), 1)
+            box["head"] = "b" * 40
+            W.owner_order_tick()
+        self.assertEqual(len(asked), 2)
+
+    def test_owner_order_asks_about_an_unchanged_merge_once(self):
+        import ghcache, owner_order
+        stamp = {"at": "t1"}
+        def cache(): return {"open": [{"number": 7, "labels": [{"name": "owner-order"}], "createdAt": "2026-01-01T00:00:00Z", "updatedAt": stamp["at"],
+                                       "body": "Due: 2099-01-02 10:00"}], "prs": []}
+        asked = []
+        with patch.object(ghcache, "view", side_effect=cache), patch.object(W.R, "find_pr_merged", side_effect=lambda n, since=None: asked.append(n) or True), \
+             patch.object(W, "_allowed_or_none", return_value=2), patch.object(W, "_send_to") as send:
+            W.owner_order_tick(); W.owner_order_tick()
+            self.assertEqual(asked, [7])
+            stamp["at"] = "t2"
+            W.owner_order_tick()
+        self.assertEqual(asked, [7, 7])
+        send.assert_not_called()
+
+    def test_hand_send_sweep_reads_an_unchanged_task_once(self):
+        import lane_count
+        self.gh.issues = {41: {}}
+        lane_count.note_send(W.R.RUNS, 41, 1000.0)
+        read = []
+        def comments(n): read.append(n); return []
+        W._hs["at"] = 0.0
+        W._hand_sweep(lane_count, now=1400.0, comments_of=comments)
+        W._hand_sweep(lane_count, now=1800.0, comments_of=comments)
+        self.assertEqual(read, [41])
+        self.gh.issues[41]["updatedAt"] = "t2"
+        W._hand_sweep(lane_count, now=2200.0, comments_of=comments)
+        self.assertEqual(read, [41, 41])
+
+    def test_fix_lock_sweep_reads_an_unchanged_task_once(self):
+        import lane_count
+        self.gh.issues = {42: {}}
+        lock = Path(W.R.RUNS) / "fixlock" / "42-abc.json"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(json.dumps({"at": 1000.0, "started": True}), encoding="utf-8")
+        self.addCleanup(lambda: lock.unlink(missing_ok=True))
+        read = []
+        def comments(n): read.append(n); return []
+        W._fs["at"] = 0.0
+        W._fix_lock_sweep(lane_count, now=1100.0, comments_of=comments)
+        W._fix_lock_sweep(lane_count, now=1200.0, comments_of=comments)
+        self.assertEqual(read, [42])
+        self.gh.issues[42]["updatedAt"] = "t2"
+        W._fix_lock_sweep(lane_count, now=1300.0, comments_of=comments)
+        self.assertEqual(read, [42, 42])
+
+    def test_lane_count_splits_unchanged_ready_work_once(self):
+        import ghcache, health, lane_count
+        box = {"at": "t1"}
+        def cache(): return {"open": [{"number": 10, "labels": [{"name": "ready-for-agent"}], "updatedAt": box["at"]}], "prs": []}
+        split, got = [], []
+        def tick(now, issues, runs, log, alarm, ready_split=None, **kw): got.append(ready_split(issues))
+        with patch.object(ghcache, "view", side_effect=cache), patch.object(ghcache, "freshness", return_value=("ok", 0)), patch.object(W.importlib, "reload", lambda m: m), \
+             patch.object(lane_count, "tick", tick), patch.object(health, "ready_split", side_effect=lambda c, R=None: split.append(1) or {"startable": [10]}), \
+             patch.object(W, "_hand_sweep"), patch.object(W, "_fix_lock_sweep"), patch.object(W.R, "core_held", return_value=0):
+            W.lane_count_tick(); W.lane_count_tick()
+            self.assertEqual(len(split), 1)
+            box["at"] = "t2"
+            W.lane_count_tick()
+        self.assertEqual(len(split), 2)
+        self.assertEqual(got, [{"startable": [10]}] * 3)
+
+    def test_review_gap_does_not_reread_a_start_of_a_closed_pr_every_pass(self):
+        self.gh.prs = {6: {"headRefOid": "ccc", "updatedAt": "t1", "isDraft": True}}      # PR 5 is closed: not in the open list
+        pending = [{"pr": 5, "head": "aaa", "n": 10, "how": "gap", "since": "2026-01-01T00:00:00Z", "id": "x"}]
+        def gh(*args, **kw):
+            if args[:3] == ("pr", "view", "5"): self.gh.calls.append(args); return 0, json.dumps({"comments": [], "headRefOid": "aaa"})
+            return self.gh(*args, **kw)
+        with patch.object(hand_review, "pending", return_value=pending), patch.object(hand_review, "_too_old", return_value=False), \
+             patch.object(W.R, "gh", gh), patch.object(W, "_pl_read", return_value=(0, "[]")), patch.object(W, "locked_issues", return_value=set()):
+            self.gh.issues = {10: {}}
+            for _ in range(2): W.review_gap_tick(ts=[], seen_path=Path(os.environ["RUNNER_RUNS"]) / "seen.json")
+        self.assertEqual(len(self.gh.views("pr")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
