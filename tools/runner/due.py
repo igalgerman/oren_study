@@ -47,9 +47,21 @@ def ignored_due(body, comments, now):
             if e and e > now and not (used and t == used[0]) and t not in warned and t not in out: out.append(t)
     return out
 
+SET_BY = "set by script #6722"      # the mark of a day the stuck pass wrote (wait_labels.stuck_pass): a deadline, not a wait
+
+def due_line(body):
+    """The whole line due_of reads, or ''."""
+    body = body or ""
+    m = DUE_RE.search(body)
+    if not m: return ""
+    end = body.find("\n", m.end())
+    return body[body.rfind("\n", 0, m.start(1)) + 1:len(body) if end < 0 else end]
+
 def candidates(issues, now):
-    """Open issues whose Due time has passed (whether already reminded is checked on their comments)."""
-    return [i for i in issues if i.get("state", "OPEN") == "OPEN" and (d := due_of(i.get("body"))) and d[1] <= now]
+    """Open issues whose Due time has passed (whether already reminded is checked on their comments). A day the stuck pass set
+    is not here: the orchestrator gets those as one list (#6722)."""
+    return [i for i in issues if i.get("state", "OPEN") == "OPEN" and (d := due_of(i.get("body"))) and d[1] <= now
+            and SET_BY not in due_line(i.get("body"))]
 
 def comment_text(due, missed=False):
     return f"Due reached ({due}). Reminder from the watchdog (#241)." + (" Fired at start: missed during PC off (#3564)." if missed else "")
