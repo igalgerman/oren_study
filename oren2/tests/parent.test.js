@@ -32,10 +32,27 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#1005 exit lands on home, and the home has NO parent button (the parent enters from the first screen)',await p.evaluate(()=>!document.querySelector('#sHome').hidden)&&await p.locator('#sHome .parbtn').count()===0);
  await p.evaluate(()=>window.OREN.showJourney());ok('the math world screen has no reset button (#1003: no journey screen)',await p.locator('#sWorld .reset').count()===0&&await p.locator('#sMap').count()===0);await p.evaluate(()=>window.OREN.showMap());
  await p.evaluate(()=>window.TAL_parentGate());await sleep(150);await p.fill('#pw1','nope');await p.keyboard.press('Enter');await sleep(150);ok('wrong password refused',(await p.textContent('#pgErr')).includes('שגויה')&&await p.evaluate(()=>document.querySelector('#sPar').hidden));
- // forgot
- await p.click('.plink');await sleep(100);await p.fill('#fq','100');await p.keyboard.press('Enter');ok('forgot: wrong answer refused',(await p.textContent('#pgErr')).includes('לא'));
- await p.fill('#fq','888');await p.keyboard.press('Enter');await sleep(100);ok('forgot: back to create password',(await p.textContent('#ov h2')).includes('יצירת'));
+ // forgot (#6142)
+ const ask=async()=>{const m=(await p.textContent('#ov .sub')).match(/(\d+) × (\d+)/);return {q:m[0],a:String(m[1]*m[2])};};
+ await p.click('.plink');await sleep(100);const q1=await ask();await p.fill('#fq',String(+q1.a+1));await p.keyboard.press('Enter');await sleep(100);
+ ok('forgot: wrong answer refused and a new question shown',(await p.textContent('#pgErr')).includes('לא')&&(await ask()).q!==q1.q);
+ await p.fill('#fq',(await ask()).a);await p.keyboard.press('Enter');await sleep(100);ok('forgot: on to a new password',(await p.textContent('#ov h2')).includes('יצירת'));
+ await p.locator('#ov .bigbtn',{hasText:'ביטול'}).click();await p.evaluate(()=>window.TAL_parentGate());await sleep(150);
+ ok('forgot: cancel keeps the old password',(await p.textContent('#ov h2')).includes('כניסת'));
+ await p.fill('#pw1','sod1234');await p.keyboard.press('Enter');await sleep(400);ok('old password still works',await p.evaluate(()=>!document.querySelector('#sPar').hidden&&!window.TAL.S().set.pwReset));
+ await p.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(300);await p.evaluate(()=>window.TAL_parentGate());await sleep(150);
+ await p.click('.plink');await sleep(100);await p.fill('#fq',(await ask()).a);await p.keyboard.press('Enter');await sleep(100);
  await p.fill('#pw1','new123');await p.fill('#pw2','new123');await p.keyboard.press('Enter');await sleep(300);ok('new password works',await p.evaluate(()=>!document.querySelector('#sPar').hidden));
+ ok('parent panel shows when the password was reset',await p.locator('#sPar .pwreset').count()===1);
+ // #6142: three wrong answers close the reset, also after a reload (same page state, so the block is read from storage)
+ await p.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(300);await p.evaluate(()=>window.TAL_parentGate());await sleep(150);await p.click('.plink');await sleep(100);
+ for(let k=0;k<3;k++){await p.fill('#fq','1');await p.keyboard.press('Enter');await sleep(100);}
+ ok('forgot: closed after three wrong answers',await p.locator('#fq').count()===0);
+ {const c2=await b.newContext(VP);const p2=await c2.newPage();await c2.addInitScript(()=>{window.__fast=true;});await p2.goto(URL);await L.noCoach(p2);await sleep(600);
+  await p2.evaluate(()=>{window.TAL.S().set.pw='x';localStorage.setItem('oren4-fg',JSON.stringify({until:Date.now()+600000}));});await p2.evaluate(()=>window.OREN.persist());await p2.reload();await sleep(600);
+  await p2.evaluate(()=>window.TAL_parentGate());await sleep(150);await p2.click('.plink');await sleep(100);ok('forgot: still closed after a reload',await p2.locator('#fq').count()===0&&(await p2.textContent('#ov .sub')).includes('שוב בעוד'));await c2.close();}
+ await p.locator('#ov .bigbtn',{hasText:'ביטול'}).click();await p.evaluate(()=>localStorage.removeItem('oren4-fg'));
+ await p.evaluate(()=>window.TAL.parentPanel('day'));await sleep(300);
  // parts: disable building, activity, world
  const r1=await p.evaluate(async()=>{const T=window.TAL,O=window.OREN,st=T.S().set;st.hide.lab=1;st.offA['read-first']=1;st.offW.add=1;T.S().prof=null;
    T.openHub();await new Promise(r=>setTimeout(r,200));const wiz=!!document.querySelector('.profg');
