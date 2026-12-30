@@ -35,6 +35,8 @@ def merged_record(events):
         elif kind in ("start", "resolve", "retry") or (kind == "reopen" and e["ts"] - at.get(n, e["ts"]) >= OWN_REOPEN_S): at.pop(n, None)
     return set(at)
 
+RUN_OVER = "הריצה שלה נגמרה, מחכה למיזוג"      # the label is still on, no PR was seen
+
 def facts(issues, prs=(), now=None, working=None, cards=None, held=None, ready=None, batch=None, record=()):
     """What `of` reads besides the task itself. issues = every open issue of the repo (blockers are looked up here); prs = its PRs, open and merged.
     working / ready = the lane line's sets (None = unknown: the labels say); cards = the issues with an open card to the owner (None = unknown);
@@ -93,7 +95,7 @@ def of(i, f):
     if has_pr: return "merging", "ה-PR שלה בבדיקה או במיזוג"
     if "Waits for: the merge OK of its open PR (auto)" in body: return "merging", PR_HELD_HE["owner"]
     if "Waits for: its open PR (auto)" in body: return "merging", PR_HELD_HE["pr_wait"]
-    if "in-progress" in L: return "merging", "הריצה שלה נגמרה, מחכה למיזוג"
+    if "in-progress" in L: return "merging", RUN_OVER
     # 6. blocked: an open task, by its number
     if open_blk := blockers(i, f):
         if n in f["batch"] and f["batch"][n] == open_blk[-1] and len(open_blk) == 1: return "blocked", f"מחכה לאצווה #{open_blk[0]}, שהיא חלק ממנה"
