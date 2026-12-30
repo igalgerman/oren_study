@@ -60,6 +60,7 @@ def board_line(board):
         parts.append(f"חדשות ב-24 שעות: {b['new']}" + (f" (מהן {b['machine']} מתוך {b['cap']} מותר למכונה)" if "machine" in b and "cap" in b else ""))
     if "closed" in b: parts.append(f"נסגרו {b['closed']}")
     if "merged" in b: parts.append(f"מוזגו {b['merged']}")
+    if "stuck_old" in b: parts.append(f"תקועות מעל 24 שעות: {b['stuck_old']} (היעד 0)")      # #6722
     return "לוח: " + ", ".join(parts) + "."
 
 def waste_line(waste):
@@ -79,8 +80,8 @@ def build(entries, board, waste, now=None, question=None, alarms=(), names=None,
     nums = number(entries); q = _question(question); al = [f"התראה: {_one(a)}" for a in (alarms or ()) if _one(a)]
     wk = [_one(weekly)] if _one(weekly) else []
     if not nums and not q and not al and not wk:
-        o = (board or {}).get("open")
-        return [clean("אין שינויים" + (f"; {o} פתוחות" if o is not None else "") + ".", names)]
+        o, s = (board or {}).get("open"), (board or {}).get("stuck_old")
+        return [clean("אין שינויים" + (f"; {o} פתוחות" if o is not None else "") + (f"; תקועות מעל 24 שעות: {s}" if s else "") + ".", names)]
     fac = [(n, e) for n, e in nums if not e.get("owner_task")]; own = [(n, e) for n, e in nums if e.get("owner_task")]
     head = [board_line(board), waste_line(waste)] + wk
     tail = ([q] if q else []) + al
@@ -135,6 +136,8 @@ def default_board(now):
         if rc == 0: b["open"] = int(out.strip())
     except Exception: pass
     try: b["merged"] = len({e["issue"] for e in stats.read_events() if e.get("event") == "merged" and e.get("ts", 0) >= now - 86400})
+    except Exception: pass
+    try: import wait_labels; b["stuck_old"] = wait_labels.stuck_old(R.RUNS, now)
     except Exception: pass
     return b
 
