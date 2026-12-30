@@ -17,7 +17,7 @@ import no_lane as NL
 import projects
 
 MIN_M, MAX_M = 3, 8
-SKIP = NL.NO_LANE | {"cloud", "in-progress", "blocked", "spec", "later", "P0", "P1", "effort:high", "effort:xhigh", "model:opus", "model:fable", "review"}   # #4917: big or review-lane = never batched
+SKIP = NL.NO_LANE | NL.HELD | {"cloud", "in-progress", "spec", "later", "P0", "P1", "effort:high", "effort:xhigh", "model:opus", "model:fable", "review"}   # #4917: big or review-lane = never batched
 
 def small(i, open_nums=None):
     """open_nums (#4917): the open issue numbers; a 'Blocked by' whose blockers are all closed no longer counts. None = any 'Blocked by' line skips (as before)."""

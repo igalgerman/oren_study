@@ -467,7 +467,7 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
 
     def test_both_dependency_and_due_date_must_end(self):
         for date, released in (("2020-01-01", True), ("2099-01-01", False)):
-            item = issue(1, f"Blocked by: #9\nDue: {date} 10:00")
+            item = {**issue(1, f"Blocked by: #9\nDue: {date} 10:00"), "last_merge": 1.0}      # #6594: only merged code waits for its date
             self.assertEqual(bool(self.release(item)), released)
             self.assertEqual(self.release(item, "OPEN"), [])
 
@@ -658,8 +658,9 @@ class WatchdogWiring(unittest.TestCase):
         state = json.loads((W.R.RUNS / "inbox_waits.json").read_text(encoding="utf-8"))
         self.assertEqual(set(state["releases"]), {"1"})
         self.assertIn("released 1 in 24h, re-held 0", state["report"])
-        self.assertNotIn("3", bodies)
-        self.assertFalse(any(c[:3] == ("issue", "edit", "3") and "--remove-label" in c for c in calls))
+        self.assertIn("Blocked by: #9", bodies["3"])      # #6594: still held, now `stuck` with its one line
+        self.assertIn("Stuck: ", bodies["3"])
+        self.assertFalse(any(c[:3] == ("issue", "edit", "3") and "ready-for-agent" in c and "--add-label" in c for c in calls))
         self.assertTrue(any(c.args[0] == "inbox" and "#6501" in c.args[1] and "#3" in c.args[1]
                             for c in send.call_args_list))
         self.assertTrue(any(c.args[0] == "inbox" and "#2" in c.args[1] for c in send.call_args_list))

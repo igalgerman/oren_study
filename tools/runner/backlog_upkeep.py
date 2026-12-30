@@ -55,7 +55,7 @@ def duplicates(issues, immune=()):
     return sorted(out)
 
 def ready_count(issues):
-    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"blocked", "in-progress"} | NL.NO_LANE))
+    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"in-progress"} | NL.HELD | NL.NO_LANE))
 
 def shortage(ready, lanes):
     need = lanes * PER_LANE
