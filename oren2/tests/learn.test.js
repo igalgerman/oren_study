@@ -436,8 +436,7 @@ async function ui(variant) {
   const shot = async (p, n) => { if (SH) await p.screenshot({ path: path.join(SH, `${variant}-${n}.png`) }); };
   const b = await chromium.launch(); const ctx = await b.newContext(VP);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) { } window.__fast = true; window.__noFamily = true; });
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.TAL.S); await L.noCoach(p);
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));  await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.TAL.S); await L.noCoach(p);
   if (!(await p.evaluate(() => !!window.LEARN))) { await p.addStyleTag({ path: path.join(ROOT, 'learn.css') }); await p.addScriptTag({ content: KN.fill(fs.readFileSync(path.join(ROOT, 'learn.js'), 'utf8'), KN.dummy()) }); }   // until it is built into the page
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const V = variant + ': ';
@@ -526,15 +525,17 @@ async function ui(variant) {
       return !l.length ? 'missing ' + sel : bad.length ? bad.map(k => k.dataset.k || k.className).join(' ') + ' hidden' : true; }, sel);
     // one tap on help, no scroll: the clue bubble lies over no key, no help/skip button and not over the question (it lets taps through, so compare the boxes)
     const clueClear = async (id, height) => {
-      await tapHelp(); await sleep(400);   // the bubble pops in (.25 s)
-      const clue = await p.evaluate(() => { const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
+      // #6637 tap and look in one turn of the page: the test clock closes the bubble after 467 ms (D(7000)), a loaded machine sleeps past that
+      const clue = await p.evaluate(() => { document.querySelector('#sPlay .helpbtn').click(); document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); });   // the bubble has popped in
+        const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
         const keys = [...document.querySelectorAll('#pad .key')].filter(shown); if (!c || !c.textContent.trim()) return { missing: 'no clue bubble' };
         const r = c.getBoundingClientRect(), hit = sel => { const l = [...document.querySelectorAll(sel)].filter(shown); return !l.length ? 'missing ' + sel : l.filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }).map(k => k.dataset.k || k.id || k.className).join(' '); };
-        return { pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
+        const size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; };        return { one: size('.ones .one'), rod: size('.rod i'), pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
       ok(!clue.missing && clue.onScreen && clue.pad, V + '#6411 390x' + height + ' ' + id + ': the help clue is shown and the number pad stays', JSON.stringify(clue));
       ok(clue.keys === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers no key', JSON.stringify(clue));
       ok(clue.buttons === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers neither help nor skip', JSON.stringify(clue));
       ok(clue.question === '', V + '#6411 390x' + height + ' ' + id + ': the help clue does not cover the question', JSON.stringify(clue));
+      return clue;
     };
     if (variant === 'phone') {
       await p.setViewportSize({ width: 360, height: 640 });
@@ -555,9 +556,8 @@ async function ui(variant) {
         await clueClear('mul-0-1', height);
         await shot(p, '4-mul-0-1-clue-390x' + height);
         await open('add-12-1', 'ones'); await sleep(400);   // #6411 a loose one is drawn as big as one unit of a ten rod
-        await clueClear('add-12-1', height);
-        const unit = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.getClientRects().length), size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; }; return { one: size('.ones .one'), rod: size('.rod i') }; });
-        ok(unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify(unit));
+        const unit = await clueClear('add-12-1', height);
+        ok(!!unit.one && unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify([unit.one, unit.rod]));
         await shot(p, '4-add-12-1-clue-390x' + height);
         await open('add-14-1', 'hund'); await sleep(400);
         await clueClear('add-14-1', height);
