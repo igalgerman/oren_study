@@ -318,16 +318,18 @@ def has_own_live_line(comments):
     """#4037 (pure): True when one comment has a `LIVE:` line that is NOT the game-site smoke line (a line measuring the issue's own Acceptance point)."""
     return any(LIVE_RE.match(l) and not SMOKE_LINE.match(l) for c in comments for l in (c or "").splitlines())
 
-def merged_is_game(n):
+def merged_is_game(n, *, strict=False):
     """#4037: True when issue n's merged PR changed a game-project file (projects.toml paths); the smoke of the game site proves only those.
     Unknown (no PR found, unreadable) = True: the old rule."""
     try:
         import projects
-        p = remote.find_pr(n, run=run, state="merged", fields="number,files")
+        p = merged_pr_for_gate(n, "number,files", strict=strict)
         paths = [f.get("path") or "" for f in (p or {}).get("files") or [] if isinstance(f, dict)]
         if not paths: return True
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
-    except Exception: return True
+    except Exception:
+        if strict: raise
+        return True
 
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
@@ -377,20 +379,11 @@ def merged_proof(n):
     except remote.ReadRefused as e: log_line(f"#{n}: merged_proof unreadable, no PR line (#4267): {e}"); return ""    # a refused read costs only this cosmetic line, never the after-merge step
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
-def issue_closed_live(n, cached):
-    """#4416: is issue n CLOSED, read fresh (one REST read of the INFRA issue repo REPO, never the PR repo; no tick memo; the shared snapshot never knows a close GitHub made at merge).
-    `cached` (the view's state) only when the live read fails."""
-    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
-    try: rc, out = gh("api", f"repos/{REPO}/issues/{n}", "--jq", ".state")
-    finally: ghcache._TICK.nomemo = prev
-    st = (out or "").strip().lower() if not rc else ""
-    return st == "closed" if st in ("open", "closed") else cached
-
 def reopen_note(n, closed):
     """#4416: reopen n when closed; '' when it is open now, else the note that replaces 'The issue stays open' (the failure is logged)."""
     if not closed: return ""
     rc, out = gh("issue", "reopen", str(n))
-    if not rc: return stats.mark_reopen(n, RUNS) or ""
+    if after_ok(n, rc == 0): return stats.mark_reopen(n, RUNS) or ""
     log_line(f"#{n}: reopen failed (rc {rc}): {str(out)[:200]}")
     return f"The runner's reopen failed (rc {rc}): this issue is CLOSED but is not done; reopen it. "
 
@@ -399,7 +392,7 @@ def stays(note, body):
     return note + body.replace("The issue stays open", "It must stay open") if note else body
 
 @after_step      # #5562: notes that the step ran, unless a write below failed (after_ok)
-def finish_issue(n, text, live=None):
+def finish_issue(n, text, live=None, *, expected_close=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
     No proof: the issue stays open. A failed check sends it back to a worker; one that could not run (ok None, after the retries, #1343) keeps it open
@@ -407,11 +400,17 @@ def finish_issue(n, text, live=None):
     The issue may already be closed by GitHub (`Fixes #n` in the PR body closes it at merge, #1343): with no proof it is reopened first;
     with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing). Returns True when closed."""
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state,body")
+    if rc: return after_ok(n, False)
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return after_ok(n, False)
-    closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
+    if expected_close and not {"comments", "body", "state"} <= d.keys(): return after_ok(n, False)
+    cached_closed = str(d.get("state", "")).upper() == "CLOSED"
+    closed = issue_closed_live(n, cached_closed, **({"expected_close": expected_close} if expected_close else {}))
+    if expected_close and (not closed or labels & {"canary", "main-red"}):
+        return after_ok(n, False)
     if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
-    again = "" if "canary" in labels else reopened_at(n)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
+    strict = {"strict": True} if expected_close else {}
+    again = "" if "canary" in labels else reopened_at(n, **strict)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
     if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
         note = reopen_note(n, closed)
         gh("issue", "comment", str(n), "--body", stays(note, ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
@@ -422,12 +421,12 @@ def finish_issue(n, text, live=None):
             after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
             tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
-    game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
-    why = smoke_why(n, d.get("body"), live) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
+    game = bool(labels & LIVE_EXEMPT) or merged_is_game(n, **strict)
+    why = smoke_why(n, d.get("body"), live, **strict) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game and not why else has_own_live_line(comments)):
         return True if closed else after_ok(n, gh("issue", "close", str(n), "--comment", text)[0] == 0)
     if not game or why:      # #4037, #6659: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
-        ok_c, line_c = (None, why) if why else pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
+        ok_c, line_c = (None, why) if why else pr_live_check(n, **strict)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
         log_line(f"#{n}: {line_c[:200]}")
         if ok_c is True:
             body_c = redact(text + "\n" + line_c)

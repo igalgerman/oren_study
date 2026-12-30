@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['LIVE_MERGE_NOT_RUN', 'LIVE_UNPROVEN', 'live_merge_wait', 'pr_live_check', 'smoke_why']
+__all__ = ['LIVE_MERGE_NOT_RUN', 'LIVE_UNPROVEN', 'live_merge_wait', 'pr_live_check', 'smoke_why', 'merged_pr_for_gate']
 
 LIVE_MERGE_NOT_RUN = "LIVE-CHECK not run: merge verification: "
 
@@ -53,31 +53,46 @@ def _open_point_why(pr_body, body, named):
     if any(named.search(p) for p in precheck.acceptance_points(unticked)): return "the task has an open `LIVE` Acceptance point"
     return ""
 
-def live_point_why(n, pr_body):
+def live_point_why(n, pr_body, *, strict=False):
     """#6628: why a check that only reads repo files is no proof for issue n, else ''. An unreadable task text is a reason too."""
     R = _R()
     rc, out = R.gh("issue", "view", str(n), "--json", "body")
     try: body = None if rc else json.loads(out)["body"]
     except (ValueError, KeyError, TypeError): body = None
+    if strict and body is None:
+        raise R.remote.ReadRefused("issue body unavailable")
     why = _open_point_why(pr_body, body or "", OWN_LIVE)
     return why or ("the task text is unreadable" if body is None else "")
 
-def smoke_why(n, body, live):
-    """#6659: why the game site smoke line does not prove game task n (`body` = its text), else ''. A failed check is not this: it goes back to a worker."""
+def merged_pr_for_gate(n, fields, *, strict=False):
+    """The recovery gate must distinguish an unreadable PR search from an empty result."""
     R = _R()
+    kwargs = dict(run=R.run, state="merged", fields=fields)
+    if strict:
+        return R.remote.find_pr_repo(n, **kwargs)[0]
+    return R.remote.find_pr(n, **kwargs)
+
+def smoke_why(n, body, live, *, strict=False):
+    """#6659: why the game site smoke line does not prove game task n (`body` = its text), else ''. A failed check is not this: it goes back to a worker."""
     if live and live[0] is False: return ""
-    try: why = _open_point_why((R.remote.find_pr(n, run=R.run, state="merged", fields="number,body") or {}).get("body") or "", body or "", NAMED_LIVE)
-    except Exception: why = "the merged PR is unreadable"
+    try: why = _open_point_why((merged_pr_for_gate(n, "number,body", strict=strict) or {}).get("body") or "", body or "", NAMED_LIVE)
+    except Exception:
+        if strict: raise
+        why = "the merged PR is unreadable"
     return f"{LIVE_UNPROVEN}: the game site smoke does not prove this task, because {why} (#6659)" if why else ""
 
-def pr_live_check(n, sleep=None):
+def pr_live_check(n, sleep=None, *, strict=False):
     """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
     True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, unreadable,
     or the merge is not in the checkout."""
     R = _R()
     try:
+        p = merged_pr_for_gate(n, "number,body,author,mergeCommit", strict=strict)
+    except Exception as e:
+        if strict: raise
+        return None, f"LIVE-CHECK not run: {str(e)[:120]}"
+    try:
         import live_cmd
-        p = R.remote.find_pr(n, run=R.run, state="merged", fields="number,body,author,mergeCommit")
         if not p or not R.trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
         cmd = live_cmd.line(p.get("body") or "")
         args, why = live_cmd.argv(cmd)
@@ -94,7 +109,9 @@ def pr_live_check(n, sleep=None):
             if why:
                 return None, LIVE_MERGE_NOT_RUN + why
             ok, text = live_cmd.run_check(cmd, R.run, cwd, sys.executable, day, timeout=int(R.CFG.get("live_check_s", 60)))
-        if ok and args[0] == "grep" and (why := live_point_why(n, p.get("body") or "")):   # #6628: text on main is not the job working
+        if ok and args[0] == "grep" and (why := live_point_why(n, p.get("body") or "", strict=strict)):   # #6628: text on main is not the job working
             return None, f"{LIVE_UNPROVEN}: `{cmd}` exit 0 ({day}) only reads repo files, and {why} (#6628)"
         return ok, text
-    except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
+    except Exception as e:
+        if strict and isinstance(e, R.remote.ReadRefused): raise
+        return None, f"LIVE-CHECK not run: {str(e)[:120]}"
