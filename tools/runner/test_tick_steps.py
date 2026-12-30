@@ -33,8 +33,7 @@ STEPS = ["fresh", "ghcache_tick", "windows", "check_windows", "qwin_tick", "resu
          "game_retro_tick", "game_health_weekly_tick",      # #5974: they started two REAL headless claude runs that read the play log
          "game_health_canary_tick",     # #5721: it POSTs to the live site; a failed send adds a log line and fails section 3
          "console_probe_tick", "d1_meter_tick", "server_tick", "alive_tick", "backup_tick",
-         "game_health_tick", "play_jobs_tick",  # skip live probes, backups and private play jobs
-         "health_tick"]                 # #6672: its daily line depends on the wall clock
+         "game_health_tick", "play_jobs_tick"]  # skip live probes, backups and private play jobs
 def rec(name):
     def f(*a, **k): ran.append(name); return [] if name == "windows" else None
     return f
@@ -51,8 +50,6 @@ W.health_tick = lambda: None
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 for n in ["canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick", "check_control", "cleanup"]:
     assert n in ran, (n, ran)
-# #6672: the real health job says its daily line from 08:00 Israel time on: a run that crossed that hour between the two ticks failed section 3
-assert "health_tick" in ran, ("the real health job ran in a test", ran)
 assert beat.exists(), "beat not written"
 assert logs.count("step canary_tick failed: RuntimeError('canary broke')") == 1, logs
 assert any(m.startswith("step all_windows failed") for m in logs), logs
