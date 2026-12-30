@@ -81,6 +81,7 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
             if refuse_wait(rec, info.get("sha"), now(), REFUSE_WAIT_S): continue
             before = T.rounds(env, n)
             rc = run_fix(n, a['model'], a['effort'])
+            if T.parked_nothing(env, n): out.append((n, "nothing left to change: waits for a decision")); continue      # #6755
             if (mark := T.fix_mark(env, n)) and mark.get("pid") == os.getpid(): give(n)      # #6272: it started and pushed nothing
             elif rc != 0 and T.rounds(env, n) == before:      # refused before it started: no round, so wait instead of retrying every pass
                 since = float((rec or {}).get("since") or now())

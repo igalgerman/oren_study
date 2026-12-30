@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
 import no_lane as NL, pr_rest, providers as P
-import codex_launch as L, gitid, run_facts, safety_box as B, scrub
+import codex_launch as L, gitid, israel_time, run_facts, safety_box as B, scrub
 from safety_box import NO_HOOKS, guarded as _sh, leaks, secret_values
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -84,8 +84,11 @@ def _copy_back(env, task, dest, manifest, made, files):
     return changed
 
 # ---------------------------------------------------------------- the run
-def prompt(n, issue_text, points="", who="Codex", temp=TEMP_DIR):
+def prompt(n, issue_text, points="", who="Codex", temp=TEMP_DIR, reading=()):
     fix = f"\n\nThis is a FIX run on the open pull request of this task. Fix exactly these review points:\n{points}\n" if points else ""
+    if reading:      # #6755: the reading stays with the role that can read
+        fix += ("\n\nThese Acceptance points need a live reading, GitHub, server logs or a browser. The reading itself is NOT your job and no reason for "
+                "`RESULT: FAILED`: do all code and tests they ask for, and leave the rest.\n" + "".join(f"- {p}\n" for p in reading))
     return (f"You are a worker ({who}) on issue #{n} of this repository. Read AGENTS.md first: it holds the rules of the repo, and they bind you. "
             "The skills are in .agents/skills (use mp-tdd for code, mp-diagnosing-bugs for a bug).\n"
             "How this run differs from those rules: this folder is a plain copy with no git, and you have no GitHub access or keys. Never run "
@@ -148,6 +151,7 @@ def parse(out, err, rc, late, judge=False):
     if late: return {**res, "status": "failed", "kind": "timeout", "why": "timed out"}
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
+        if hit: res["until"] = limit_until("\n".join(errors + [err]))      # #6755
         return {**res, "status": "limit" if hit else "failed", "kind": "limit" if hit else "exit",
                 "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
     if judge: return {**res, "status": "ok", "kind": "judge", "why": ""}
@@ -156,6 +160,38 @@ def parse(out, err, rc, late, judge=False):
     word, rest = said[-1]
     return {**res, "status": "ok" if word == "DONE" else "failed", "kind": "reported",
             "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
+
+# ---------------------------------------------------------------- the hour a limit message names (#6755)
+TRY_IN = re.compile(r"try again in((?:[\s,]*(?:and )?\d+ ?(?:days?|hours?|minutes?|mins?|seconds?)\b)+)", re.I)
+TRY_AT = re.compile(r"try again (?:at|after) (?:(?P<mon>[A-Z][a-z]{2})[a-z]* (?P<day>\d{1,2})(?:st|nd|rd|th)?,? (?P<year>\d{4}),? (?:at )?)?(?P<h>\d{1,2}):(?P<m>\d{2})(?: ?(?P<ap>[AaPp])[Mm])?")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+def machine_zone():
+    """The zone Codex writes its hours in: the machine's own (it runs with an empty environment), not the TZ the factory sets (#5688). None = the clock of this process."""
+    if os.name == "nt": return None
+    try:
+        from zoneinfo import ZoneInfo
+        with open("/etc/localtime", "rb") as f: return ZoneInfo.from_file(f)
+    except (OSError, ValueError): return None
+
+def limit_until(text, now=None, zone=...):
+    """-> the unix time named in a limit message, or None (no hour, or one that cannot be a plan window)."""
+    from datetime import datetime, timedelta
+    now = time.time() if now is None else now
+    until = None
+    if m := TRY_IN.search(text):
+        unit = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+        until = now + sum(int(v) * unit[u[0].lower()] for v, u in re.findall(r"(\d+) ?([A-Za-z]+)", m[1]))
+    elif m := TRY_AT.search(text):
+        here = datetime.fromtimestamp(now, machine_zone() if zone is ... else zone)
+        hour = int(m["h"]) % 12 + (12 if m["ap"].lower() == "p" else 0) if m["ap"] else int(m["h"])
+        try:
+            when = here.replace(hour=hour, minute=int(m["m"]), second=0, microsecond=0)
+            if m["mon"]: when = when.replace(year=int(m["year"]), month=MONTHS.index(m["mon"]) + 1, day=int(m["day"]))
+            elif when.timestamp() < now - 120: when += timedelta(days=1)      # the minute is cut off: just past is no tomorrow
+        except ValueError: return None
+        until = when.timestamp()
+    return until if until and now < until <= now + 8 * 86400 else None
 
 # ---------------------------------------------------------------- the session of an issue (#4151): a fix resumes the session that wrote the code
 def session_file(env, n): return Path(env.runs) / "sessions" / f"{n}.json"
@@ -271,17 +307,65 @@ def fix_mark(env, n):
     except FileNotFoundError: return None
     except (OSError, ValueError): return {"issue": n, "pid": 0, "at": 0}      # half written: its run died
 
-def note_handed(env, n):
-    handed_file(env.runs, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+def note_handed(env, n, why=""):
+    handed_file(env.runs, n).write_text(json.dumps({"issue": n, "at": time.time(), "why": why}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+
+def parked_nothing(env, n):
+    """#6755: True when the task left Codex because a fix run found nothing left to change (a delivered fix is `handed` too)."""
+    try: return json.loads(handed_file(env.runs, n).read_text(encoding="utf-8")).get("why") == NOTHING
+    except (OSError, ValueError, AttributeError): return False
 
 def handed(env, n): return handed_file(env.runs, n).exists()
 
-def public_line(status, kind):
+NOTHING = "nothing left to change"
+# #6755: what Codex's own FAILED words are about. Its words only CHOOSE from this fixed list, the first that fits; none of them is ever posted
+REASONS = ((NOTHING, re.compile(r"nothing (?:left )?to (?:change|do)\b(?!\s+with\b)|already (?:done|implemented|fixed|in place|on main)|no changes? (?:are |is )?(?:needed|required)", re.I)),
+           ("a tool program is missing", re.compile(r"no module named|command not found|is not recognized|not installed|missing (?:tool|program|command)|\bENOENT\b", re.I)),
+           ("needs live data, GitHub, server logs or a browser", re.compile(r"server logs?|\bGitHub\b|\bgh\b|browser|network|internet|live (?:data|site|server|reading)", re.I)),
+           ("a test or a build failed", re.compile(r"\btests?\b|\bbuild\b|assert", re.I)))
+# a text that also names a failure or a missing tool is no statement of nothing to change: in doubt the task goes on to Claude
+FAILED_TOO = re.compile(r"\bfail|\berrors?\b|\bbroken\b|\bcrash|\bmissing\b|\bnot (?:found|installed|recognized|available)\b|no module named|\bENOENT\b|\bcannot\b|\bcan't\b|\bcould not\b|\bunable\b|\bbut\b|\bhowever\b", re.I)
+
+def public_line(status, kind, why=""):
     """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: chosen by parse's kind from a fixed list, never a word of Codex's, a figure or a path."""
     if status == "limit" or kind == "stopped": return "RESULT: LIMIT plan limit"
-    word = {"question": "question", "refused": "push check"}.get(status) or {"timeout": "timed out", "no_host": "tool host missing", "missing_result": "no RESULT line",
-                                                                             "exit": "Codex ended early", "kept": "Codex ended early"}.get(kind, "Codex reported FAILED")
+    if kind == "nochange": return "RESULT: FAILED " + NOTHING
+    said = next((w for w, rx in REASONS if rx.search(why) and not (w == NOTHING and FAILED_TOO.search(why))), "") if kind == "reported" and status == "failed" else ""
+    word = said or {"question": "question", "refused": "push check"}.get(status) or {"timeout": "timed out", "no_host": "tool host missing", "missing_result": "no RESULT line",
+                                                                             "exit": "Codex ended early", "kept": "Codex ended early", "factory": "stopped by a factory check"}.get(kind, "Codex reported FAILED")
     return "RESULT: FAILED " + word
+
+def next_step(status, kind, mode, by_hand, until=None, claude_now=False):
+    """Pure (#6755): who goes on with a task whose run pushed nothing, and when. A fix run and a sampled start (claude_now) go to Claude at
+    once, whatever ended them: the hour of a limit message then only holds back Codex."""
+    if kind == "nochange": return "the orchestrator, today: close it with proof, or write what is missing"
+    asked = "; the question is in the run record on the server" if status == "question" else ""
+    hour = f"{israel_time.fmt(until)} Israel time" if until else ""
+    if mode == "fix" or (claude_now and not by_hand):
+        who = "a Claude lane takes over this PR, now" if mode == "fix" else "a Claude worker, now"
+        return who + (f"; no Codex run before {hour} (the hour in the limit message)" if hour else "") + asked
+    if hour: return f"the runner, after {hour} (the hour in the limit message)"
+    if status == "limit": return f"the runner, in about {P.BLOCK_MIN['limit']} min"
+    if kind == "stopped": return "the runner, when the Codex plan has room again"
+    if by_hand: return "whoever started this run by hand, now"
+    return "a Claude worker, at the next runner pass" + asked
+
+def note_limit(env, res):
+    """#6755: a limit message that names an hour: no Codex run of any kind (worker, review, test, one call) starts before it."""
+    if res["kind"] == "limit" and res.get("until"):
+        P.note_block("codex", "local", "limit", res["why"], Path(env.runs).parent, until=res["until"], named=True)
+
+def tell(env, n, line, nxt, model, effort):
+    """The ONE comment of a run that pushed nothing: fixed words, through the scrub."""
+    body = scrub.scrub_all(f"{line}. Next: {nxt}. (Codex run: model {model}, effort {effort}.)")
+    with contextlib.suppress(Refused): _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", body])
+
+# a run the factory itself had to end wrote no line of its own (provider_run)
+ENDED = "RESULT: FAILED Codex run did not end. Next: a Claude worker, at the next runner pass."
+TOLD = "(the task was told why)"
+
+class NoChange(Refused):
+    """#6755: Codex said DONE and there is nothing to commit."""
 
 def watch(env, cfg, n, run, lim):
     """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
@@ -328,14 +412,15 @@ def prepare(sh, main, n, mode, repo, who="Codex"):
     gitid.set_email(wt, sh)
     return wt, pr
 
-def closing(changed, n):
-    """A game change needs a live proof before its issue closes (#1343): Refs, else Fixes."""
+def closing(changed, n, reading=False):
+    """A game change needs a live proof before its issue closes (#1343): Refs, else Fixes. reading (#6755): points Codex could not read stay, so the merge closes nothing."""
+    if reading: return f"Refs #{n}\n\nLIVE-PROOF: the task's live-reading points are not done by this run; they stay with the role that can read."
     import projects
     reg = projects.load()
     game = any(reg["project"][projects.project_for_path(f, reg, warn=lambda m: None)[0]].get("kind") == "game" for f in changed)
     return f"{'Refs' if game else 'Fixes'} #{n}"
 
-def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False, who="Codex"):
+def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False, who="Codex", reading=False):
     """Commit, check, push (never forced), open the PR (run) -> the PR url or number.
     #4669 onto_main: the work was made on an older base: put it on the current main first (a rebase; a branch already pushed gets main merged
     instead, so no pushed commit is rewritten); a conflict refuses and leaves nothing half done.
@@ -343,7 +428,7 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
     already, a separate branch lane/<n>-saved, so half work never lands on a PR under review."""
     br = f"lane/{n}"
     _sh(sh, [*NO_HOOKS, "add", "-A"], wt)
-    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused(f"{who} reported DONE but changed nothing")
+    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise NoChange(f"{who} reported DONE but changed nothing")
     msg = Path(out_dir) / "commit.txt"
     msg.write_text(f"{title} (#{n})\n\n{who} run: model {model}, effort {effort}.\n" + ("Unfinished: the run was ended at the plan limit.\n" if save else ""), encoding="utf-8")
     _sh(sh, [*NO_HOOKS, "commit", "-q", "-F", msg], wt)
@@ -361,7 +446,7 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
     how = "by hand on the owner's word" if who == "Codex" else "by the provider router"
     body = Path(out_dir) / "pr.md"      # no word of Codex's goes to GitHub: it could carry what the push checks cannot see
     body.write_text(f"{who} run (model {model}, effort {effort}), started {how}. The diff is the description.\n\n"
-                    + (f"Unfinished: the run was ended at the plan limit; the next worker goes on from here.\n\nRefs #{n}\n" if save else f"{closing(changed, n)}\n"), encoding="utf-8")
+                    + (f"Unfinished: the run was ended at the plan limit; the next worker goes on from here.\n\nRefs #{n}\n" if save else f"{closing(changed, n, reading)}\n"), encoding="utf-8")
     made = _sh(sh, ["gh", "pr", "create", *(["--draft"] if save else []), "--repo", repo, "--head", br, "--base", "main", "--title", f"{title} (#{n})", "--body-file", body], wt)
     url = re.search(r"https://\S+/pull/\d+", made)
     return url.group(0) if url else made.strip()[-200:]
@@ -668,6 +753,8 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
 def may_start(env, cfg, n, mode, model):
     """Every check before a run, the same for a worker, a review, a test (#6174) and one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
+    held = P.blocked(P.state(Path(env.runs).parent), "codex", "local", "", time.time())      # #6755: before the ping too
+    if held and held.get("named"): raise Refused(f"the Codex plan limit holds until {israel_time.fmt(held['until'])} (named in the limit message): refused")
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
     now = time.time()
@@ -682,7 +769,17 @@ def may_start(env, cfg, n, mode, model):
 
 def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
-    import owner_task
+    env.running = False
+    try: return _run(env, cfg, n, mode, model, effort, quote, minutes)
+    except Exception:      # #6755: a factory step broke after Codex started: the task still says so
+        if env.running:
+            import provider_run
+            tell(env, n, public_line("failed", "factory"), next_step("failed", "factory", mode, quote not in ("", STANDING), claude_now=provider_run.claude_next(n, Path(env.runs).parent)), model, effort)
+            env.say(TOLD)      # provider_run writes no second line when the process then dies
+        raise
+
+def _run(env, cfg, n, mode, model, effort, quote, minutes):
+    import owner_task, provider_run
     title, _ = issue_of(env, n)
     if mode == "run" and (held := env.merged_hold(n)): raise Refused(held)      # #6583: no new build on a task whose PR is merged, also not by hand
     first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
@@ -715,7 +812,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     task.parent.mkdir(parents=True, exist_ok=True)
     _base_file(task).write_text(_sh(env.sh, ["git", "rev-parse", "HEAD"], wt).strip(), encoding="utf-8")      # #4669
     made = set(generated(wt, manifest))
-    ask = prompt(n, text, points)
+    reading = provider_run.reading_points(text.split("\n--- ", 1)[0])      # #6755: the body only, no comment
+    ask = prompt(n, text, points, reading=reading)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
     if first: record_approval(env, n, quote, model, effort)
     if mode == "fix": start_fix_mark(env, n)      # again: a new approval clears the mark
@@ -725,6 +823,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         try: return watch(env, cfg, n, lambda: L.launch(cfg, env.system, *L.codex_cmd(cfg, argv), cwd=task, stdin=ask, timeout=minutes * 60), lim)      # #4149: the Codex user's own Python is first on PATH
         finally: L.settle(cfg, env.system, task)
     session, stopped, kept = "new session", None, ""
+    env.running = True
     if thread:
         session = "resumed session"
         (rc, out, err, late), stopped = go(thread)
@@ -771,9 +870,14 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
             marked = [r for r in changed if (Path(wt) / r).is_file() and re.search(r"^(<{7}|>{7})( |$)", (Path(wt) / r).read_text(encoding="utf-8", errors="replace"), re.M)]
             if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
-            url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
+            url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir, reading=bool(reading))
             if mode == "fix": note_round(env, n); fix_file(env, n).unlink(missing_ok=True)      # #6272: the new head is on the PR branch
+        except NoChange as e: status, why, res = "refused", str(e), {**res, "kind": "nochange"}
         except Refused as e: status, why = "refused", str(e)
+    if status == "failed" and res["kind"] == "reported" and public_line(status, "reported", why) == public_line(status, "nochange"):
+        res, why = {**res, "kind": "nochange"}, f"{NOTHING}: {why}"
+    elif res["kind"] != "nochange" and why.lower().startswith(NOTHING): why = "Codex: " + why      # these first words are the factory's: provider_run parks on them
+    note_limit(env, res)
     saved = save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files) if status == "limit" else ""
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "session": session, "final": res["final"]}), encoding="utf-8")
     if status == "ok":
@@ -786,10 +890,19 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         said = (f"unfinished work saved: {saved}" if saved else "nothing pushed") + f"; Codex's files stay in {task}, the run record in {out_dir}"
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
+    env.running = False
     # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
-    public = line if status == "ok" else public_line(status, res["kind"])
-    with contextlib.suppress(Refused):
-        _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
+    if status == "ok":
+        with contextlib.suppress(Refused):
+            _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{line}\nCodex run: model {model}, effort {effort}."])
+    else:
+        if res["kind"] == "nochange":      # #6755: a decision, not another run
+            if mode == "fix": note_handed(env, n, NOTHING)
+            with contextlib.suppress(Refused):
+                _sh(env.sh, ["gh", "issue", "edit", str(n), "--repo", env.repo, "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "ready-for-agent"])
+                # the claim is forgotten once the task is parked: `hand` stays, so neither reconcile_hands nor auto_resume starts another run
+                if mode == "fix": _hand_file(env.runs, n).unlink(missing_ok=True)
+        tell(env, n, public_line(status, res["kind"], why), next_step(status, res["kind"], mode, quote not in ("", STANDING), res.get("until") if status == "limit" else None, provider_run.claude_next(n, Path(env.runs).parent)), model, effort)
     env.say(line)
     return 0 if status == "ok" else 1
 

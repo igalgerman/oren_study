@@ -109,8 +109,9 @@ off = []; X.setup_watch(types.SimpleNamespace(**{**vars(R), "RUNS": tmp()}), off
 def moved(r): return [(e["detail"]["from"], e["detail"]["to"], e["detail"].get("why")) for e in FJ.read(runs=r, event="provider_moved")]
 def go(answer, labels=OPUS, **k): r = tmp(); return X.worker(7, labels, ON, None, None, None, r, lambda: NOW, {"codex": lambda *a: answer}, USE, **k), moved(r)
 for out, why in (("RESULT: LIMIT x", "limit"), ("RESULT: FAILED the Codex user check fails: codex login", "login"), ("RESULT: FAILED another Codex run is going", "busy"),
-                 ("RESULT: FAILED Codex reported DONE but changed nothing", "task")):
+                 ("RESULT: FAILED Codex reported FAILED", "task")):
     got, m = go((1, out)); check(got["claude"]["provider"] == "claude" and m == [("codex", "claude", why)], f"{why}: Claude runs it, one line: {got} {m}")
+got, m = go((1, "RESULT: FAILED Codex reported DONE but changed nothing")); check("wait" in got and m == [], f"#6755: nothing to change: a decision, not another harness: {got} {m}")
 got, m = go((0, "RESULT: DONE x")); check("done" in got and m == [], "it ran: no line")
 got, m = go((1, "RESULT: LIMIT x"), only="extra"); check("wait" in got and m == [("codex", "claude", "limit")], f"the extra slot: back to Claude's queue, one line: {m}")
 r = tmp(); P.note_block("claude", "online", "governor", "stop", r, NOW); X.worker(7, OPUS, ON, None, None, None, r, lambda: NOW, {"codex": lambda *a: (1, "RESULT: LIMIT x")}, USE); check(moved(r) == [], "Claude may not start either: nothing moved")
