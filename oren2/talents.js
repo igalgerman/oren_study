@@ -1145,7 +1145,8 @@ function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם �
   open.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
   s.appendChild(grid);window.__gamesHub={tiles:open.map(g=>g.id)};}
 /* --- memory --- */
-function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
+function memory(back){const id='think-mem',mem=S().mem||{lv:plays(id)>0?1:0};
+  const lv=Math.max(0,Math.min(2,mem.lv|0));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
   const deck=shuffle([...pool,...pool]);let open=[],moves=0,found=0,lock=false;O.setScreen('sTal','city',back);T.hudT('זִכָּרוֹן');O.sayNow='מִצְאוּ זוּגוֹת';const s=$('#sTal');s.innerHTML='';
   const info=h('div','lcap','מִצְאוּ אֶת כָּל הַזּוּגוֹת');const g=h('div','memg c4');
   deck.forEach((k,i)=>{const c=h('button','mc',`<span class="fr">${ALLSPR(k)}</span><span class="bk2">?</span>`);c.dataset.k=k;c.setAttribute('aria-label','קלף '+(i+1));
@@ -1153,7 +1154,13 @@ function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8
       if(a.dataset.k===b.dataset.k){const card=++found===pairs?win():null;T.stay(g,()=>{a.classList.add('got');b.classList.add('got');sfx.ok(found-1);open=[];lock=false;info.textContent=`מָצָאתָ ${found} מִתּוֹךְ ${pairs}`;if(card)T.stay(g,card,D(600));},D(350));}
       else setTimeout(()=>{a.classList.remove('flip');b.classList.remove('flip');open=[];lock=false;},D(900));}};g.appendChild(c);});
   s.append(info,g);
-  T.evq('think-mem','p'+pairs,lv);function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;T.eva('think-mem',err===0,lv,Math.max(0,extra));return T.settleCard('think-mem',err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל בְּ-${moves} נִסְיוֹנוֹת!`);}
+  T.evq(id,'p'+pairs,lv);
+  function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;
+    // With ten questions, the existing 0 and 2 error tiers earn at least two stars.
+    if(err<5)S().mem={lv:Math.min(2,lv+1),weak:0};
+    else if(mem.weak)S().mem={lv:Math.max(0,lv-1),weak:0};
+    else S().mem={lv,weak:1};
+    T.eva(id,err===0,lv,Math.max(0,extra));return T.settleCard(id,err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל בְּ-${moves} נִסְיוֹנוֹת!`);}
   window.__mem={solve:()=>{const by={};[...g.children].forEach(c=>(by[c.dataset.k]=by[c.dataset.k]||[]).push(c));let t=0;Object.values(by).forEach(([a,b])=>{setTimeout(()=>{a.click();b.click();},t);t+=D(500);});}};}
 building({id:'think',name:'מִגְדַּל הַחֲשִׁיבָה',color:'#e8a33d',bg:'mount',icon:()=>X.puzzle,blurb:'חִידוֹת שֶׁמְּאַמְּנוֹת אֶת הַמֹּחַ.',acts:[
   {id:'think-sudoku',name:'סוּדוֹקוּ',icon:()=>X.puzzle,run:back=>window.LESSONS?window.LESSONS.first('think-sud',back,()=>sudoku(back)):sudoku(back)},

@@ -136,11 +136,18 @@ function run(back,screen,opt){opt=opt||{};
   function after(){
     hintUsed=false;clearHint();upd();setText(turnText());
     if(friend&&p.t==='m'){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
-  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; the friend gets one step stronger only after the kid wins */
+  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; adjust friend strength between games */
   function finish(who,delay=0,w=null){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
-    const up=kidWon&&LV()<2;if(kidWon){ST().lv=Math.min(2,LV()+1);}O.persist&&O.persist();
+    const lv=friend?LV():0,up=kidWon&&lv<2;
+    if(kidWon){ST().lv=Math.min(2,lv+1);ST().loss=0;}
+    else if(res==='lose'){
+      const state=ST();
+      if(state.loss){state.lv=Math.max(0,lv-1);state.loss=0;}
+      else state.loss=1;
+    }
+    O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
     if(who!=='d'&&(kidWon||!friend))sfx.build&&sfx.build();else sfx.pop&&sfx.pop(2);
