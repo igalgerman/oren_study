@@ -71,6 +71,7 @@ exe("1.6.4")
 
 class Sys(A.System):
     """The machine and the fake agy. Every hole is an attribute."""
+    models = b"gemini-4-neon-medium gemini-4-neon-high gemini-4-hydrogen-medium gemini-4-hydrogen-high"
     hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"; hides = True; broken = probe_says = ""
     def __init__(self, **k): self.model = []; self.__dict__.update(k)
     def account(self, user): return 4242, str(home)
@@ -87,6 +88,7 @@ class Sys(A.System):
             return p.returncode, out, p.stderr, False
         if rest[1:] == ["--version"]: return 0, Path(rest[0]).parent.name.encode(), b"", False
         if rest[1:] == ["login", "--status"]: return (0 if self.signed else 1), b"me@example.com", b"", False
+        if rest[1:] == ["models"]: return 0, self.models, b"", False
         return self.agy(rest[1:], folder)
     def agy(self, args, ws):
         self.model.append(args); g = home / ".gemini"; conf = json.loads((g / "antigravity-cli/settings.json").read_text()); hooks = json.loads((g / "config/hooks.json").read_text())
@@ -182,9 +184,11 @@ json_ok = proof.read_text(); proof.write_text("not json"); assert "not proven" i
 def refused(args, s):
     try: A.run(A.load_settings(), s, args); return ""
     except A.Refused as e: return str(e)
-s = Sys(); assert refused(S.model_args("hi", "m"), s) == "" and len(s.model) == 1
+s = Sys(); assert refused(S.model_args("hi", "gemini-4-neon-high"), s) == "" and len(s.model) == 1
 # #6185 a task's model, effort and time limit are among the fixed arguments. agy's own limit ends later than ours: when its own runs out it may end with exit 0 and half an answer
-s = Sys(); assert refused(S.model_args("hi", "m", "high", 60, "stream-json"), s) == "" and s.model == [["--sandbox", "--model", "m", "--effort", "high", "--output-format", "stream-json", "--print-timeout", "65m", "-p", "hi"]], s.model
+s = Sys(); assert refused(S.model_args("hi", "gemini-4-neon-high", "high", 60, "stream-json"), s) == "" and s.model == [["--sandbox", "--model", "gemini-4-neon-high", "--effort", "high", "--output-format", "stream-json", "--print-timeout", "65m", "-p", "hi"]], s.model
+s = Sys(models=Sys.models.replace(b"gemini-4-neon-high", b"gemini-4-neon-high-extra"))
+assert "did not list gemini-4-neon-high" in refused(S.model_args("hi", "gemini-4-neon-high"), s) and not s.model
 SKIP = "--dangerously-" + "skip-permissions"
 for bad in ([SKIP, *S.model_args("hi")], [*S.model_args("hi"), SKIP], ["--sandbox", SKIP, "true", "-p", "hi"], ["--sandbox", SKIP + "=true", "x", "-p", "hi"], ["-p", "hi"], ["--sandbox=false", "-p", "hi"], ["--sandbox", "--mode", "auto", "-p", "hi"],
             ["--sandbox", "--gemini_dir", "/tmp/x", "-p", "hi"], ["acp"], [], ["--sandbox"], S.model_args("hi", SKIP), S.model_args("hi", "m", SKIP), S.model_args(SKIP), ["--sandbox", "--print-timeout", SKIP, "-p", "hi"], ["--sandbox", "-p", "a", "-p", "b"], ["login"]):
