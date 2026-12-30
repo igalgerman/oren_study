@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 EVERY_S = 600
 MISSED_S = 2 * 3600
 HAND_GAP_S, HAND_HOLD_S = 1800, 12 * 3600      # #5068: one hand issue at a time: 30 min between two, and the next waits for the last to close (12 h at most)
-HAND_STOP = {"blocked", "in-progress", "needs-orchestrator", "ready-for-human", "needs-info", "owner-worker", "owner-now"}
+HAND_STOP = {*NL.HELD, "in-progress", "needs-orchestrator", "ready-for-human", "needs-info", "owner-worker", "owner-now"}
 DUE_ANY = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+\d{4}-\d{2}-\d{2}")      # any Due line (the due path owns it: before the time it waits, at the time it is sent)
 DUE_TASK_RE = re.compile(r"(?im)^[\s*_>-]*Due-task:?[*_]*:?\s+executor\b")
 REPORT_OWNER_RE = re.compile(r"(?im)^[\s*_>-]*Report-to:?[*_]*:?\s+owner\b")      # #5203: the owner asked for this issue's report

@@ -157,7 +157,8 @@ def idle(hist, rates, now):
     if not rates or israel_time.now_il(now).hour < LIVE_HOUR: return False
     pts, hours, busy = forecast.burned(hist, now, IDLE_WINDOW_S)
     if hours < 3: return False
-    own = (rates.get("by_cause") or {}).get("other", 0.0)
+    by = rates.get("by_cause") or {}
+    own = by.get("other", 0.0) + by.get("unknown", 0.0)      # #6592: unrecorded use (the owner's chats among it) is not factory use
     return pts - (max(0.0, rates["base_h"] - own) + rates["cost"] * busy) * hours < 1.0
 
 def holdable(hist, rates, now, reset, ceiling=24):

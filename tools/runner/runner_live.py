@@ -1,11 +1,11 @@
 """#4915, #5376: the merged PR's LIVE-CHECK (#4912 split: runner.py stays under its ceiling). runner.py re-exports every name here
 (`from runner_live import *`); runner names are read through _R() at call time, so a fake set on runner reaches this code."""
-import re, sys
+import json, re, sys
 from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['LIVE_MERGE_NOT_RUN', 'live_merge_wait', 'pr_live_check']
+__all__ = ['LIVE_MERGE_NOT_RUN', 'LIVE_UNPROVEN', 'live_merge_wait', 'pr_live_check', 'smoke_why']
 
 LIVE_MERGE_NOT_RUN = "LIVE-CHECK not run: merge verification: "
 
@@ -38,6 +38,38 @@ def live_merge_wait(sha, sleep, cwd, tries=None):
             sleep(wait_s)
     return f"checkout HEAD {head} does not contain merge commit {sha} after {tries} tries"
 
+LIVE_UNPROVEN = "on main, not yet proven live"
+CODE = re.compile(r"(?s)```.*?```|`[^`\n]*`")
+
+# #6659: how a game task's point names a live run or live reading ("a new clip goes live after ..." does not)
+NAMED_LIVE = re.compile(r"^[*_ \t]*LIVE\b|(?i:\b(?:the|a) live (?:[\w-]+ ){0,2}(?:site|server|system|run|reading|check)\b|\blive (?:run|reading)\b)")
+OWN_LIVE = re.compile(r"^[*_ \t]*LIVE")
+
+def _open_point_why(pr_body, body, named):
+    """Why the task still has a live point: a `LIVE-PROOF:` line in the merged PR, or an unticked Acceptance point that matches `named`; else ''."""
+    import precheck
+    if precheck.LIVE_PROOF.search(CODE.sub("x", pr_body)): return "the merged PR has a `LIVE-PROOF:` line"   # a quoted mention is no line
+    unticked = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[xX]\].*$", "", body)
+    if any(named.search(p) for p in precheck.acceptance_points(unticked)): return "the task has an open `LIVE` Acceptance point"
+    return ""
+
+def live_point_why(n, pr_body):
+    """#6628: why a check that only reads repo files is no proof for issue n, else ''. An unreadable task text is a reason too."""
+    R = _R()
+    rc, out = R.gh("issue", "view", str(n), "--json", "body")
+    try: body = None if rc else json.loads(out)["body"]
+    except (ValueError, KeyError, TypeError): body = None
+    why = _open_point_why(pr_body, body or "", OWN_LIVE)
+    return why or ("the task text is unreadable" if body is None else "")
+
+def smoke_why(n, body, live):
+    """#6659: why the game site smoke line does not prove game task n (`body` = its text), else ''. A failed check is not this: it goes back to a worker."""
+    R = _R()
+    if live and live[0] is False: return ""
+    try: why = _open_point_why((R.remote.find_pr(n, run=R.run, state="merged", fields="number,body") or {}).get("body") or "", body or "", NAMED_LIVE)
+    except Exception: why = "the merged PR is unreadable"
+    return f"{LIVE_UNPROVEN}: the game site smoke does not prove this task, because {why} (#6659)" if why else ""
+
 def pr_live_check(n, sleep=None):
     """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
     True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, unreadable,
@@ -61,5 +93,8 @@ def pr_live_check(n, sleep=None):
             why = live_merge_wait(sha.lower(), R.time.sleep if sleep is None else sleep, cwd, tries=once)
             if why:
                 return None, LIVE_MERGE_NOT_RUN + why
-            return live_cmd.run_check(cmd, R.run, cwd, sys.executable, day, timeout=int(R.CFG.get("live_check_s", 60)))
+            ok, text = live_cmd.run_check(cmd, R.run, cwd, sys.executable, day, timeout=int(R.CFG.get("live_check_s", 60)))
+        if ok and args[0] == "grep" and (why := live_point_why(n, p.get("body") or "")):   # #6628: text on main is not the job working
+            return None, f"{LIVE_UNPROVEN}: `{cmd}` exit 0 ({day}) only reads repo files, and {why} (#6628)"
+        return ok, text
     except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"

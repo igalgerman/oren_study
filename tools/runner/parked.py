@@ -42,7 +42,7 @@ def batch_safe(b):
 def batch_holds(b, open_nums=frozenset()):
     """#5435: the member waits with its batch: the batch is safe, or open and blocked (label, or an open blocker)."""
     if b is None or b["state"] != "OPEN": return False
-    return batch_safe(b) or "blocked" in b["labels"] or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
+    return batch_safe(b) or NL.held(b["labels"]) or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
 
 def kind(i, bm):
     """Dashboard bucket of a not-started issue: 'batch' (member of a safe or blocked batch), 'manual', 'later', or None."""
@@ -89,7 +89,7 @@ def unblockable(issues):
     out = []
     for i in _open(issues):
         L = set(i["labels"])
-        if "blocked" not in L or ({"ready-for-human", "later", "in-progress", "auto-wait"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
+        if not NL.held(L) or ({"ready-for-human", "later", "in-progress", "auto-wait", "verifying"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
         bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
         if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
     return out
@@ -157,7 +157,7 @@ def code_note(line):
 
 def polish_due(i, comments, now, last=None, done=()):
     """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week; #4495: never within 24 h)."""
-    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or "blocked" in i["labels"]: return False   # #4345: a list the groomer set aside as blocked waits (#3649)
+    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or NL.held(i["labels"]): return False   # #4345: a list the groomer set aside as blocked waits (#3649)
     if last and now - last < (WEEK_S if HF.on("polish") else POLISH_H * 3600): return False   # #4495: at most one list per lane per 24 h even with the flag off (the flag keeps the longer week rule, #4344)
     ts = polish_notes(i, comments, done)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600
@@ -230,7 +230,7 @@ def reason(i, issues, prs, qs, bm, now):
     if d and d >= time.strftime("%Y-%m-%d", time.gmtime(now)): return ("later until " if "later" in L else "due ") + d
     bl = [b for b in R.blockers(i.get("body")) if b in open_nums and b != n]
     if bl: return "waits for " + ", ".join(f"#{b}" for b in bl)
-    if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
+    if NL.held(L) and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
     if not NL.is_task(i): return "not a task"      # #5344

@@ -9,7 +9,7 @@ with no call. The reads below reach GitHub only when the cache cannot answer. He
 | `startup.py` closed_checker, `three_repos.read_issue` | one issue state + labels | REST `issues/<n>` (done, same `_gh`) |
 | `remote.find_pr_repo(state=merged)`, `runner` merged check (merged_since) | was lane/N merged | `git log --first-parent origin/main` subjects `(#n)` (`restread.merged_pr_numbers`, helper ready, not yet wired) |
 | `remote.lane_branches`, `runner` ls-remote | pushed lane/N heads | already git (`ls-remote`); `restread.lane_heads` is the shared form |
-| `watchdog` issue/pr list with number,labels,title,body,updatedAt | open issue list | cache; REST `issues` covers the list when the cache is stale (body/updatedAt need a REST field map, not yet wired) |
+| `watchdog.check_lanes` open issue list | number, labels, createdAt, updatedAt, title, body | Shared cache first. If it cannot answer, `_gh_read` tries REST `issues` before falling back to `R.gh`. |
 | `owner_q.py` question issue comments | comments + reactions | stays gh (reaction users are GraphQL-only) |
 | `watchdog` PR lists with statusCheckRollup, mergeable, comments, files | merge/CI state | stays gh/cache (checks are not in REST `pulls`) |
 | merge, label, comment, edit | writes | untouched |

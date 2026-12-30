@@ -28,6 +28,7 @@ assert "ORDER BY answered_at IS NOT NULL,asked_at DESC LIMIT 50" in route, "#526
 assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
 # #4989 the warn+ read is 4 indexed branches of 121 each and the questions read 2 of 50 (limits[1] and limits[3] bound EACH branch)
 per_get = 3 + 201 + 4 * 121 + 2 * 50 + 50 + 50      # 3 pushed rows + events + warn+ branches + questions + to-dos + at most one merge card per shown question
+per_get += 201 + 121               # #6167 the rows of the pushes: the newest events, then the rows with a problem (their partial index)
 assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one uncached read a minute", per_get)
 # the server-side cap (D1 is shared with the kid's saves): ONE answer cached 60 s for every query string, so a poller cannot multiply the reads
 assert "FACTORY_CACHE_S==null?60" in route and "caches.default" in route and "conFactoryMem" in route, "the 60 s answer cache"

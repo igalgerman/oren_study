@@ -36,6 +36,7 @@ jobs:
         timeout-minutes: 7
         env:
           SHARD: ${{ matrix.shard }}
+          NIGHTLY: '1'          # #5764: the action asks run.sh which suites this shard has
         uses: ./.github/actions/playwright
       - name: Run ALL suites (shard ${{ matrix.shard }}/6, phone twins included)
         if: hashFiles('oren2/tests/run.sh') != ''

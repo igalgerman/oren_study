@@ -119,7 +119,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, issues=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    parked = {i["number"] for i in issues or () if "blocked" in i["labels"]}      # #5145: a parked task runs nothing
+    parked = {i["number"] for i in issues or () if NL.held(i["labels"])}      # #5145: a parked task runs nothing
     return out | (set(hand_sends(runs, now)) - parked)             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def run_alive(runs, n):
@@ -159,7 +159,7 @@ def hand_started(issues, stale=()):
     """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them.
     #4860: `stale` = owner workers whose owner-task tab is gone (stale_owner): nothing runs, no lane held."""
     st = set(stale or ())
-    return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
+    return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and not NL.held(i["labels"])      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
                   and i["number"] not in st)
 
 def holders(issues, runs, now, off=None, canary_slot=False, fx=(), fin=None):
@@ -223,7 +223,7 @@ def owner_running(issues, runs, now, nums):
     stale, out = stale_owner(runs, now), []
     for i in issues or []:
         n, lab = i["number"], set(i["labels"])
-        if n in set(nums or []) or lab & {"blocked", "ready-for-human"}: continue
+        if n in set(nums or []) or lab & (NL.HELD | {"ready-for-human"}): continue
         if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") == "running"
         else: run = "in-progress" in lab and bool(lab & ({"owner-now"} | NL.NO_LANE))
         if run: out.append(n)
@@ -354,7 +354,7 @@ def express_held(issues, nums, express_limit, fast_limit):
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
     if sp is not None: return sorted(sp.get("startable", []))
-    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not ({"in-progress", "blocked"} | NL.NO_LANE) & set(i["labels"]))
+    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD | NL.NO_LANE) & set(i["labels"]))
 
 def ready(issues, sp=None):
     """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
@@ -436,6 +436,14 @@ def _journal(runs, now, nums, cloud):
 
 SAMPLE_S = 300                    # #3402: one `sample` journal event per 5-minute slot
 
+def _open_blocked(runs, now, issues, nums):
+    """#6596: how many tasks are in the state 'Blocked' (an open blocker, never the label `blocked`): the board's own answer where it is fresh. None = unknown."""
+    try:
+        import ghcache, stats, task_state as TS
+        f = TS.facts(issues, (ghcache.load() or {}).get("prs"), now=now, working=set(nums), record=TS.merged_record(stats.read_events(Path(runs) / "stats.jsonl")))
+        return TS.count([i for i in issues if NL.is_task(i)], f, TS.board_states(runs, now))["blocked"]
+    except Exception: return None
+
 def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
     """#3402: the ONE state record of the factory every 5 minutes, from the numbers this tick already has (no new poll). Unknown (poller down, no governor file, no PR
     count, no ready split) is written as unknown. `merged` = PRs merged since the previous sample, unknown when there is no sample within 15 min. Never raises."""
@@ -454,7 +462,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         ow = len(owner_running(issues, runs, now, nums)) if known else None   # the owner's own running work OUTSIDE `workers`: counted apart, never a cause of "over"
         JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
-                         blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
+                         open_blocked=_open_blocked(runs, now, issues, nums) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
         S["sample_slot"], S["sample_at"] = slot, now
     except Exception: pass
 

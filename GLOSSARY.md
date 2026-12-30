@@ -48,15 +48,15 @@ Every open task has exactly ONE state: the first line that fits, from the top.
 |---|---|---|---|
 | **רצה** | Running | An agent works on it right now. | a live run (`in-progress`, or `hand` with a live session) |
 | **מחכה לך** | Waiting for you | An open card asks the owner for an answer or a step, or a step only he can do has a set day (the day is shown). | `ready-for-human` or `manual`, only with an open card or that day; `waiting-owner` (#6594) |
-| **תקועה** | Stuck | Something stopped it, or a decision is due. The orchestrator must end it, by a decision and not by a new date. | `needs-orchestrator`, a guard refusal, a run that failed or was stopped, a `Hold:` line; `stuck` (#6594) |
-| **באימות** | Verifying | The code is merged; only the check that it works for real is left. The date says when to check. | merged PR + `Due:` line; `verifying` (#6594) |
+| **תקועה** | Stuck | Something stopped it, or a decision is due. The orchestrator must end it, by a decision and not by a new date. | `needs-orchestrator` (not while a `verifying` task waits for its reading day), a guard refusal, a run that failed or was stopped, a `Hold:` line; `stuck` (#6594) |
+| **באימות** | Verifying | The code is merged; only the check that it works for real is left. The date says when to check. | merged PR + `Due:` line, or `later` with merged code; `verifying` (#6594) |
 | **במיזוג** | Merging | Built, but not in `main` yet: its PR is in review, tests or merge. | open PR, no live run |
 | **חסומה** | Blocked | Waits for another OPEN task, named by its number. No date. It ends by itself when that task closes. | `Blocked by: #n`, `Waits for #n ... (auto)` |
 | **מוכנה** | Ready | Only a free worker is missing. A limit that holds it (core limit, run cap) is shown as the reason. | `ready-for-agent`; `auto-wait` for a limit |
-| **לא מוינה** | Unsorted | Not clear yet what to do, or how urgent it is. | `needs-triage`, `needs-info` |
-| **בצד** | Set aside | Put away on purpose; nobody starts it now. | `later`, `P3` |
+| **לא מוינה** | Unsorted | Not clear yet what to do, or how urgent it is. A task that fits none of the nine is here too, so the states add up to the open count. | `needs-triage`, `needs-info`, or no line above fits |
+| **בצד** | Set aside | Put away on purpose; nobody starts it now. | `later` (with no merged code), `P3` |
 
-The label `blocked` is NOT the state "Blocked": until #6594 is merged it only keeps workers away, and stands on stuck, verifying and merging tasks too. Never show the owner a count of the label as "חסומות".
+The label `blocked` is never a state by itself: only an open blocker is. Code may still set it for any hold; within a minute the watchdog (#6594, `wait_labels.py`) gives a task that names no open task `stuck`, `verifying` or `waiting-owner` instead. Never show the owner a count of the label as "חסומות".
 
 ### How far the work got
 - **נרשמה** (Filed): a task exists. Nothing is done yet.
@@ -71,7 +71,9 @@ The label `blocked` is NOT the state "Blocked": until #6594 is merged it only ke
 - **מתזמן** (Scheduler): scripts, not an agent. `governor.py` sets how many workers may run; `runner.py` gives a free worker the next ready task.
 - **עובד** (Worker): builds one task. **בודק** (Reviewer): checks another agent's work.
 - **קולט הבקשות** (Inbox, `inbox`): turns the owner's requests into tasks. **המפקח** (Inspector, `inspector`): looks for faults in the factory itself.
-- **השומר** (Command guard): a script that refuses dangerous commands. Say "השומר סירב", never "חסום".
+- **המבצע** (`executor`): the agent that does the non-code tasks the orchestrator or the inspector sends it.
+- **המשגיח** (Watchdog): a script that checks the factory every minute and restarts what stopped.
+- **השומר** (Command guard): a script that refuses dangerous commands. Say "השומר סירב", never "חסום". Only the command guard is "השומר"; the watchdog is "המשגיח".
 
 ### Places and limits
 - **מקום לעובד** (Running lane): one worker can run in it. **מסלול מהיר** (Express lane, `express`): places kept for small urgent tasks. Do not say a bare "נתיב".

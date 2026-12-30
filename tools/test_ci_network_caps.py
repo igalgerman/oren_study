@@ -6,7 +6,7 @@ import re, unittest
 from pathlib import Path
 
 ACTION = Path(__file__).resolve().parents[1] / ".github/actions/playwright/action.yml"
-NETWORK = re.compile(r"\b(npm\s+(i|install|ci)|npx\s+playwright\s+install|pip3?\s+install|curl|wget|apt(-get)?\s+install)\b")
+NETWORK = re.compile(r"\b(npm\s+(i|install|ci)|npx\s+playwright\s+install|pip3?\s+install|curl|wget|apt(-get)?\s+(install|update))\b")
 
 
 class NetworkCaps(unittest.TestCase):

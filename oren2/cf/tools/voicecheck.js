@@ -5,8 +5,7 @@
    1. Gemini vocalizes every sentence by its meaning (text only, /api/tts/nikud, 25 a call) = the intended reading.
    2. Gemini transcribes the stored audio BLIND, with nikud (/api/tts/verify blind). Each word is compared by sound
       with the intended reading; a word that differs in two blind listens is a suspect.
-   3. A suspect word that already has a chosen spelling in the dictionary is fixed at once (/api/tts/fix: the
-      sentence made again under its original URL). Otherwise respelling variants go to the parent's page
+   3. Respelling variants for suspect words go to the parent's page
       https://oren-game.pages.dev/api/tts/listen ("which one sounds right") — never applied on Gemini's word alone.
    4. The parent's choices (KV ttsvote) and the words he marked while listening (KV ttsmarks) are read on every run:
       choices are applied (word = dictionary + all its sentences made again; word#n = that sentence only),
@@ -51,7 +50,14 @@ const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the 
 const cachedMeasure = ({ pass, few, limit, by, sig }) => ({ pass, few, limit, by, sig });
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
 if (S.measure) S.measure = cachedMeasure(S.measure);
-const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
+const save = () => {
+  const { queue, retry, applied, voteProgress, ...state } = S;
+  // Listening data is fetched from the site. Never put it in the Actions cache.
+  fs.writeFileSync(STATE, JSON.stringify(state, (key, value) =>
+    key === 'note' && typeof value === 'string' &&
+    (value.startsWith('הערת ההורה:') || value.startsWith('מספר:') ||
+      value.includes(NONE_RIGHT_NOTE) || value.startsWith('תוקן:')) ? '' : value));
+};
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
 /* ---- Hebrew helpers ---- */
@@ -146,10 +152,15 @@ async function gemini(p, body, timeLeft) {      // paced; another model when one
   timeLeft?.();
   return null;
 }
-async function fix({ t, v, r }, words, only) {
+async function fix({ t, v, r }, words, only, repair) {
   for (const k of Object.keys(S.local || {})) if (S.local[k].t === t) delete S.local[k];   // #5761 a clip made again is heard again
   for (let i = 0; i < 4; i++) {
-    const { status, j, tx } = await call('/api/tts/fix', { t, v, r, words, only });
+    const { status, j } = await call('/api/tts/fix', { t, v, r, words, only, repair });
+    if (repair && (['monthly cap', 'daily budget'].includes(j?.why) || j?.why === 'google 429')) {
+      log('choice recordings stopped at a voice limit; remaining clips resume on a later run');
+      return null;
+    }
+    if ((j?.ok && j.reused) || (repair && j?.why === 'no recording')) return j;
     if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); const o = S.items[id(item({ t, v, r }))]; if (o) { o.at = 0; o.st = 'err'; } save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
     log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
@@ -197,8 +208,9 @@ function markFix(it, w, v) { const o = rec(it); o.note = (o.st === 'fix' && o.no
    of its word; it is never asked again from here. A 'none is right' that already has a follow-up is not asked again (#86). */
 function voteScope(k, vo, queue, risky, votes) {
   const w = k.split('#')[0], q = queue.find(x => x.id === k);
-  if (!q && /#1\d\d$/.test(k)) { const b = queue.find(x => x.id === w) || risky.find(r => r.w === w && !r.s && r.ctx !== true);
-    return { q: b ? { ...b, id: k } : null, w, global: !!b, ask: false }; }
+  if (!q && /#1\d\d$/.test(k)) { const b = queue.find(x => x.id === w && x.global !== false) || risky.find(r => r.w === w && !r.s && r.ctx !== true);
+    const contextual = queue.some(x => x.w === w && x.global === false) || risky.some(r => r.w === w && r.s && r.ctx !== false);
+    return { q: b && !contextual ? { ...b, id: k } : null, w, global: !!b && !contextual, ask: false }; }
   const followed = Object.keys(votes || {}).some(x => x.startsWith(w + '#1') && /#1\d\d$/.test(x) && ((votes[x] || {}).at || 0) >= (vo.at || 0) && x !== k);
   return { q, w, global: q && 'global' in q ? q.global : !k.includes('#'), ask: !!q && !followed && ((vo.half || []).length > 0 || !!vo.note) };
 }
@@ -206,78 +218,106 @@ function voteScope(k, vo, queue, risky, votes) {
 /* the parent's choices: word → that spelling in the dictionary, for every prefixed form, all its sentences made again;
    word#n → that sentence only; '' → none of the variants is right */
 const NONE_RIGHT_NOTE = ': אף גרסה לא נשמעה נכון — צריך לבדוק';
+const voteValue = raw => typeof raw === 'string' ? raw : raw?.v;
+const { text: speakNumbers } = require('../../numbers.js');
+const speechWords = text => new Set(tokens(speakNumbers(text)).map(plain));
+let choicePlan = new Map(), chosenWords = [], clipsMadeAgain = 0;
 async function applyVotes() {
-  const { j } = await call('/api/tts/listen/data?marks'); if (!j) return { marks: [], votes: {} };
-  for (const [k, raw] of Object.entries(j.votes || {})) {
-    const vo = typeof raw === 'string' ? { v: raw, half: [], note: '' } : raw, v = vo.v, sig = sigOf(raw);
-    if (k in S.applied && S.applied[k] === sig) continue;
-    const { q, w, global, ask } = voteScope(k, vo, [...(S.queue || []), ...(j.choose || [])], RISKY, j.votes);
-    if (!v && ask) {          // half right / a comment: new respellings that follow it
-      const r = await gemini('/api/tts/respell', { w, s: q.s, want: q.want, tried: q.vars, half: vo.half, note: vo.note });
-      const fresh = (Array.isArray(r) ? r : []).map(x => String(x).trim()).filter(x => /^[\u05D0-\u05EA'\-]{1,40}$/.test(x) && !q.vars.includes(x));
-      const own = tokens(vo.note || '').map(plain).filter(x => x !== w && x[0] === w[0] && Math.abs(x.length - w.length) <= 2);   // a spelling he wrote himself comes first
-      const vars = [...new Set([...own, ...(vo.half || []), ...fresh])].slice(0, 4);
-      S.retry = S.retry || []; const nid = w + '#' + (100 + S.retry.length);
-      if (vars.length) S.retry.push({ id: nid, w, s: q.s, want: q.want, vars, global, t: q.t, forms: q.forms, hint: vo.note || 'חצי נכון: ' + vo.half.join(', ') });
-      S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
-    if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
-    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + NONE_RIGHT_NOTE; } log(`choice ${sid(k)}: none is right`); save(); continue; }
-    const t = q && (q.t || q.s);
-    if (!global && !t) continue;
-    const forms = global ? { [w]: v, ...((q && q.forms) || {}) } : {};
-    const only = global ? {} : { [w]: v };
-    // A contextual choice applies to every recorded version of that text.
-    let L = SAID.filter(x => global
-      ? x.v.startsWith('he-') && (x.t === t || tokens(x.t).some(word => word in forms))
-      : x.t === t);
-    if (!global && !L.length) L = [item(t)];
-    if (!L.length) continue;
-    S.voteProgress = S.voteProgress || {};
-    const prev = S.voteProgress[k];
-    const progress = prev && prev.sig === sig ? prev : { sig, done: {} };
-    S.voteProgress[k] = progress;
-    log(`choice ${sid(k)}: ${Object.keys(forms).length} forms in ${L.length} sentences`);
-    let words = Object.keys(progress.done).length ? {} : forms;
-    for (const x of L) {
-      const key = id(x);
-      if (progress.done[key]) continue;
-      if (S.writes + 1 + (Object.keys(words).length ? 1 : 0) > WRITES) {
-        log('write budget for today used up; the other choices are applied next run');
-        return { marks: j.marks || [], votes: j.votes || {} };
+  const { j } = await call('/api/tts/listen/data?marks');
+  if (!j) throw new Stop('listening data unavailable');
+  const votes = j.votes || {}, marks = j.marks || [];
+  const listed = new Set(SAID.map(id));
+  // The site owns the scope and the variants. Keep the cached queue as a fallback for older entries.
+  const queue = [...(j.choose || []), ...(S.queue || [])].map(q => q.id ? q : { ...q, id: q.w });
+  S.queue = queue.filter((q, i) => queue.findIndex(x => x.id === q.id) === i);
+  choicePlan = new Map();
+  chosenWords = [];
+  const clips = SAID.filter(x => x.v.startsWith('he-')).map(x => ({ ...x, tokens: speechWords(x.t) }));
+  for (const [k, raw] of Object.entries(votes).sort((a, b) => (a[1]?.at || 0) - (b[1]?.at || 0))) {
+    const vo = typeof raw === 'string' ? { v: raw } : raw, v = voteValue(raw);
+    const { q, w, global, ask } = voteScope(k, vo, S.queue, RISKY, votes);
+    // Cached notes are not kept, so a word missing from the queue still finds its sentence.
+    const t = q?.t || q?.s || (!v && !k.includes('#') ? SAID.find(x => speechWords(x.t).has(k))?.t : undefined);
+    if (!v) {
+      if (ask && !S.queue.some(c => c.from === k)) {
+        const used = new Set([...Object.keys(votes), ...S.queue.map(c => c.id)]);
+        let n = 100;
+        while (used.has(w + '#' + n)) n++;
+        const vars = [...new Set([...(vo.half || []), ...variants(w, q.want || w), ...(q.vars || [])])].slice(0, 4);
+        if (n <= 199 && vars.length) S.queue.push({ ...q, id: w + '#' + n, from: k, vars, hint: vo.note || q.hint });
       }
-      if (!await fix(x, words, only)) break;
-      progress.done[key] = 1;
-      words = {};
-      markFix(x, w, v);
-      save();
+      if (t && SAID.some(x => x.t === t)) {
+        const o = rec(t);
+        o.st = 'bad';
+        o.note = w + NONE_RIGHT_NOTE;
+      }
+      continue;
     }
-    if (L.every(x => progress.done[id(x)])) {
-      S.applied[k] = sig;
-      delete S.voteProgress[k];
-      save();
+    const forms = global ? { ...q?.forms, [w]: v } : {};
+    const keys = Object.keys(global ? forms : { [w]: v });
+    const targets = clips.filter(x => keys.some(word => x.tokens.has(word)) && (global || x.t === t));
+    const choice = { w, targets, global };
+    chosenWords.push(choice);
+    for (const x of targets) {
+      const key = id(x);
+      if (!choicePlan.has(key)) choicePlan.set(key, { x, words: {}, only: {} });
+      const plan = choicePlan.get(key);
+      if (global) Object.assign(plan.words, forms);
+      else plan.only[w] = v;
     }
   }
-  return { marks: j.marks || [], votes: j.votes || {} };
+  S.choiceClips ||= {};
+  // One operation per affected clip, combining all global and contextual choices.
+  // Its stable id also lets the site recognize a retry after the runner loses its cache.
+  for (const [key, plan] of choicePlan) {
+    const { only } = plan;
+    plan.repair = healthKey(JSON.stringify([key, Object.entries(plan.words).sort(), Object.entries(only).sort()]));
+    plan.cached = S.choiceClips[healthKey(key)]?.repair === plan.repair;
+  }
+  for (const [key, plan] of choicePlan) {
+    if (plan.cached) continue;
+    const words = Object.fromEntries(Object.entries(plan.words).filter(([w, v]) => DICT[w] !== v));
+    if (S.writes + 1 + (Object.keys(words).length ? 1 : 0) > WRITES) {
+      log('write budget for today used up; the other choices are applied next run');
+      break;
+    }
+    const result = await fix(plan.x, words, plan.only, plan.repair);
+    if (!result) break;
+    if (!result.ok) { plan.missing = true; continue; }
+    for (const [w, v] of Object.entries(words)) DICT[w] = v;
+    plan.cached = true;
+    S.choiceClips[healthKey(key)] = { repair: plan.repair, candidate: result.candidate };
+    if (!result.reused) clipsMadeAgain++;
+    // A cached review of the previous audio cannot verify this candidate.
+    Object.assign(rec(plan.x), { st: 'err', at: 0, note: '', pend: [] });
+    save();
+  }
+  return { marks: marks.filter(m => listed.has(id(item(m)))), votes };
 }
 
 /* the listening page: words to choose a spelling for, then sentences to spot-check (risky first) */
 async function pages(votes, marks) {
   const old = S.queue || [], choose = [], seen = new Set();
   const add = (w, s, want, vars, ctx, hint, x) => { const key = ctx ? w + '|' + s : w; if (seen.has(key)) return; seen.add(key);
-    if (!ctx && DICT[w]) return;                                          // already in the dictionary
+    if (!ctx && voteValue(votes[w])) return;                                          // already in the dictionary
     const C = old.filter(x => x.w === w && (!ctx || x.s === s) && !/#1\d\d$/.test(x.id) && !!x.id.includes('#') === ctx), o = C[0];
-    if (C.some(x => x.id in S.applied)) return;                          // already chosen (a follow-up with new variants may be queued)
+    if (C.some(x => voteValue(votes[x.id]))) return;                          // already chosen (a follow-up with new variants may be queued)
     choose.push({ id: o ? o.id : (ctx ? w + '#' : w), w, s, want, vars, global: !ctx, hint: hint || undefined, ...(x || {}) }); };
   // the intended reading of the sentences the parent flagged (one Gemini call), so their variants make sense
   const flagged = [...new Set((marks || []).filter(m => !m.ok && (m.w || []).length && !S.nik[m.t]).map(m => m.t))].slice(0, 25);
   if (flagged.length && !arg('--local')) { try { const r = await gemini('/api/tts/nikud', { texts: flagged }); if (Array.isArray(r) && r.length === flagged.length) flagged.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); } catch (e) { if (!(e instanceof Stop)) throw e; } }
   for (const r of RISKY) { const s = r.s || (SAID.find(x => has(x.t, r.w)) || {}).t; if (s) add(r.w, s, r.want, r.vars, r.ctx != null ? r.ctx : !!r.s, r.hint, r.t ? { t: r.t, forms: r.forms } : r.forms ? { forms: r.forms } : null); }
-  for (const x of Object.values(S.items)) for (const p of (x.pend || []).filter(p => !isNum(p.word))) add(p.word, x.t, p.want, variants(p.word, p.want), false);
+  const oldNikud = require('../../voice-marked.json').nikud;
   for (const m of marks || []) { if (m.ok) continue;
-    if (!(m.w || []).length && m.note) { const o = rec(m.t); o.st = 'bad'; o.note = 'הערת ההורה: ' + m.note; }
-    for (const w0 of m.w || []) { const w = plain(w0); if (isNum(w)) { const o = rec(m.t); o.st = 'bad'; o.note = 'מספר: ' + w + (m.note ? ' — ' + m.note : ''); continue; }
-      const want = (tokens(S.nik[m.t] || '').find(t => plain(t) === w)) || w; add(w, m.t, want, variants(w, want), false, m.note); } }
-  for (const r of S.retry || []) if (!(r.id in S.applied)) choose.push(r);
+    if (!(m.w || []).length && m.note) { const o = rec(m); o.st = 'bad'; o.note = 'הערת ההורה: ' + m.note; }
+    for (const w0 of m.w || []) { const w = plain(w0); if (!w) continue;
+      const previous = old.find(c => c.w === w && c.global);
+      const want = tokens(S.nik[m.t] || oldNikud[m.t] || '').find(t => plain(t) === w) || previous?.want || w;
+      const options = previous?.vars || variants(w, want);
+      const choices = options.length > 1 ? options : variants(w, w[0] + 'ָ' + w.slice(1));
+      add(w, m.t, want, choices, false, m.note); } }
+  for (const x of Object.values(S.items)) for (const p of (x.pend || []).filter(p => !isNum(p.word))) add(p.word, x.t, p.want, variants(p.word, p.want), false);
+  for (const r of old.filter(x => /#1\d\d$/.test(x.id))) if (!choose.some(c => c.id === r.id)) choose.push(r);
   for (const o of old) if (!choose.some(c => c.id === o.id) && o.id in (votes || {})) choose.push(o);   // keep answered ones findable
   const ids = new Set(choose.filter(c => !c.id.endsWith('#')).map(c => c.id)); let n = 1;
   for (const c of choose) if (c.id.endsWith('#')) { while (ids.has(c.w + '#' + n)) n++; c.id = c.w + '#' + n; ids.add(c.id); }
@@ -288,7 +328,9 @@ async function pages(votes, marks) {
   const score = x => (/\d/.test(x.t) ? 6 : 0) + (x.st === 'bad' ? 9 : 0) + (x.st === 'fix' ? 5 : 0) + (RISK.test(x.t) ? 3 : 0) + (/\d/.test(x.t) ? 1 : 0) + (tokens(x.t).length <= 2 ? 2 : 0) + (/[A-Za-z]/.test(x.t) ? 2 : 0);
   const pool = SAID.map(x => ({ x, s: score({ ...x, ...(S.items[id(x)] || {}) }) + Math.random() })).sort((a, b) => b.s - a.s);
   const risky = pool.filter(p => p.s >= 3).slice(0, 30).map(p => p.x), rest = pool.filter(p => p.s < 3).sort(() => Math.random() - .5).slice(0, 40 - risky.length).map(p => p.x);
-  const sample = [...risky, ...rest].map(x => ({ t: x.t, v: x.v, r: x.r }));
+  const awaiting = [...choicePlan.values()].filter(p => p.awaitingApproval).map(p => p.x);
+  const sample = [...new Map([...awaiting, ...risky, ...rest].map(x => [id(x), x])).values()]
+    .slice(0, 40).map(x => ({ t: x.t, v: x.v, r: x.r }));
   const { j } = await call('/api/tts/listen/q', { choose, sample }); S.writes++; save();
   log(`listening page: ${choose.filter(c => !(c.id in (votes || {}))).length} words to choose, ${sample.length} sentences → ${SITE}/api/tts/listen ${j && j.ok ? '' : '(failed)'}`);
 }
@@ -343,7 +385,7 @@ function voiceHealth() {
     else if (!verified && (made || heard || since !== undefined)) unchecked[ageKey] = since ?? now;
   }
   for (const q of S.queue) {
-    if (q.id in votesForHealth || q.id in S.applied) continue;
+    if (q.id in votesForHealth) continue;
     const k = healthKey(q.global ? q.id : JSON.stringify([q.id, q.t || q.s]));
     waiting[k] = prev.waiting?.[k] ?? now;
   }
@@ -359,6 +401,35 @@ function voiceHealth() {
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
+async function choiceStatus() {
+  for (const [key, plan] of choicePlan) {
+    const candidate = S.choiceClips[healthKey(key)]?.candidate;
+    if (!plan.cached || !candidate) continue;
+    const r = await fetch(candidateUrl(plan.x), { method: 'HEAD', headers: KEY() }).catch(() => null);
+    if (r?.status === 401) throw new NoKey('/api/tts/candidate');
+    const matches = id => id === candidate || id?.startsWith(plan.repair + '.');
+    plan.live = matches(r?.headers.get('x-voice-live'));
+    plan.awaitingApproval = !plan.live && matches(r?.headers.get('x-voice-candidate'));
+  }
+}
+function choiceSummary(note, marks) {
+  const plans = [...choicePlan.values()];
+  const applied = chosenWords.filter(c => {
+    const targets = c.targets.map(x => choicePlan.get(id(x))).filter(p => !p.missing);
+    return targets.length && targets.every(p => p.live);
+  }).length;
+  const waiting = plans.filter(p => p.awaitingApproval).length;
+  const remaining = chosenWords.filter(c => !c.targets.length ||
+    c.targets.some(x => { const p = choicePlan.get(id(x)); return !p.cached && !p.missing; })).length;
+  const unchosen = new Set(marks.filter(m => !m.ok).flatMap(m => (m.w || []).map(plain)
+    .filter(w => w && !chosenWords.some(c => c.w === w && (c.global || c.targets.some(x => x.t === m.t))))));
+  for (const r of RISKY.filter(r => r.hint && SAID.some(x => x.t === (r.t || r.s)))) {
+    if (!chosenWords.some(c => c.w === r.w && (c.global || c.targets.some(x => x.t === (r.t || r.s))))) unchosen.add(r.w);
+  }
+  const unconfirmed = plans.filter(p => p.cached && !p.live && !p.awaitingApproval).length;
+  note(`Voice choices — ${applied} words applied · ${clipsMadeAgain} clips made again · ${waiting} clips still waiting for approval · ${unchosen.size} marked words with no chosen reading · ${remaining} choices still to record · ${unconfirmed} clips without a confirmed publication status`);
+}
+
 const candidateUrl = it => SITE + '/api/tts/candidate?' + new URLSearchParams({ t: it.t, v: it.v, r: it.r });
 async function candidateOf(it, method = 'GET') {
   const r = await fetch(candidateUrl(it), { method, headers: KEY() });
@@ -394,21 +465,13 @@ async function check(it, timeLeft) {
   const d2 = diff(want, h2.heard); d = d.filter(x => d2.some(y => y.word === x.word && phon(y.heard) === phon(x.heard)));
   if (!d.length) return pass({ st: 'ok', n: want });                         // the two listens disagree: transcription noise
   const note = d.map(x => `${x.word}: נשמע ${x.heard} במקום ${x.want}`).join('; ');
-  if (d.every(x => DICT[x.word]) && S.writes + 1 <= WRITES) {          // the dictionary already knows them: make it again
-    const staged = await fix(it, {}, {});
-    if (staged?.candidate) { candidate = staged.candidate; const h3 = await listen();
-      if (h3 && h3.heard && !diff(want, h3.heard).length) return pass({ st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }); }
-  }
   return { st: 'bad', n: want, note: note + ' — לבחירה בדף ההאזנה', pend: d.map(x => ({ word: x.word, want: x.want })) };
 }
 
 /* #815 an empty cache = the first run in a new repo (the Actions cache does not move): start from what the site already has,
-   so nothing is done twice and no daily limit is burst. The parent's choices count as applied, the sentences on the review page
-   as checked (a 'bad' one is listened to again, so its words come back to the listening page), the stored ones as made again. */
-const sigOf = raw => String(typeof raw === 'string' ? raw : raw.at || raw.v);
+   The review is a record of checks, not evidence that any choice was recorded. */
 const reviewData = html => { const m = /const D=(\[[\s\S]*?\]);let a,/.exec(html || ''); try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } };
-function seed(st, { votes, choose, review }, said, made) {
-  for (const [k, raw] of Object.entries(votes || {})) st.applied[k] = sigOf(raw);
+function seed(st, { choose, review }, said, made) {
   for (const x of review || []) if (x && x.t && checked(x)) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: x.st === 'bad' ? 0 : 1 }; }
   st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[pregenKey(x)]) st.regen[pregenKey(x)] = 'num2';
   return st; }
@@ -469,6 +532,7 @@ async function local() {
       let candidate;
       io.clip = async () => {
         candidate = await candidateOf(x);
+        if (/^[a-f0-9]{64}\./.test(candidate?.id || '')) io.make = null;
         return candidate ? candidate.bytes : clipOf(x);
       };
       let r;
@@ -495,6 +559,19 @@ async function local() {
       if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
     log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
     const { j } = await call('/api/tts/listen/data?marks');
+    if (j) {
+      S.queue = j.choose || S.queue;
+      for (const [k, raw] of Object.entries(j.votes || {})) {
+        if (voteValue(raw) !== '') continue;
+        const q = S.queue.find(x => x.id === k);
+        const t = q?.t || q?.s || (!k.includes('#') && SAID.find(x => speechWords(x.t).has(k))?.t);
+        if (t && SAID.some(x => x.t === t)) {
+          const o = rec(t);
+          o.st = 'bad';
+          o.note = k.split('#')[0] + NONE_RIGHT_NOTE;
+        }
+      }
+    }
     const flagged = new Set((j?.marks || []).filter(m => !m.ok).map(m => id(item(m))));
     if (j) for (const x of passedBad) {
       S.local[id(x)].st = 'ok';
@@ -502,7 +579,7 @@ async function local() {
       // Applied votes are not replayed. Keep the verdict recorded by applyVotes, including older cached entries.
       if (!flagged.has(id(x)) && !o.note?.includes(NONE_RIGHT_NOTE)) Object.assign(o, { st: 'ok', n: nik(x.t), note: '', pend: [], at: Date.now() });
     }
-    if (j) await pages(j.votes || {}, j.marks || []);
+    if (j) await pages(j.votes || {}, (j.marks || []).filter(m => SAID.some(x => id(x) === id(item(m)))));
     await review();
   } finally { ear.close(); }
 }
@@ -523,7 +600,7 @@ async function measureLocal(nik, ear) {
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
   return cachedMeasure({ ...m, by: checker(), sig });
 }
-if (!MAIN) module.exports = { checker, clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
+if (!MAIN) module.exports = { checker, clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, reviewData, seed, bump, S };
 else (async () => {
   if (arg('--local') && arg('--measure')) return local();   // reads the site only, so a dummy-name build may run it
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
@@ -541,23 +618,17 @@ else (async () => {
     if (!j || rv.status !== 200) { log('first run with an empty cache: the site did not answer, nothing done'); return; }
     seed(S, { ...j, review: reviewData(rv.tx) }, SAID, made); S.swept = qday(); save(); }
   let { marks, votes } = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT;
-  await pages(votes, marks);
-  if (arg('--pages')) return review();
-  if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); await review(); return rep(); }   // #570 once a day; #815 not on the first run
+  await choiceStatus(); await pages(votes, marks);
+  if (arg('--pages')) { choiceSummary(note, marks); return review(); }
+  if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); choiceSummary(note, marks); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
-  // 0. make again the sentences made before synth() learned numbers in words and dropping emoji (one write each)
-  const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[pregenKey(x)] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[pregenKey(x)]) || (/[\u2190-\u21FF]/.test(x.t) && RG[pregenKey(x)] !== 'num2')));   // num2: arrows → a pause
-  S.regen = S.regen || {}; let rn = 0;
-  for (const x of R) { if (S.writes + 1 > WRITES) { log(`regen: write budget used up, ${R.length - rn} left for the next run`); break; }
-    const r = await fix(x, {}, {}); if (!r) { log('regen stopped (KV/Google refused)'); break; } S.regen[pregenKey(x)] = REGEN; rn++;
-    const o = S.items[id(x)]; if (o && o.at) o.at = 0; save(); }
-  if (R.length) log(`regen: ${rn}/${R.length} sentences with numbers/emoji made again`); await bump();
   let stopReason = sweepNote('complete');
   try {
     // 1. what to listen to: risky ones first (numbers, math words, what the parent flagged), made ones before not-yet-made
     const RISK = /עשרות|אחדות|מאות|ספר|עשר|שארית|כפול|חילוק|חיסור|חיבור|שווה|שוה|זוגי|חצי|רבע|שליש|ישן|פתח|שמה|אחר|שמונה/;
     const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[pregenKey(x)] ? 2 : 0);
-    const Q = todo(SAID, S.items, arg('--again')).sort((a, b) => pr(b) - pr(a));
+    const pending = x => Number(!!choicePlan.get(id(x))?.awaitingApproval);
+    const Q = todo(SAID, S.items, arg('--again')).sort((a, b) => pending(b) - pending(a) || pr(b) - pr(a));
     log(`voicecheck: ${Q.length} to check of ${SAID.length}; dictionary ${Object.keys(DICT).length} words; ${S.writes}/${WRITES} writes today`);
     const T0 = Date.now(), deadline = T0 + MAX_MIN * 60000;
     const timeLeft = MAX_MIN ? () => {
@@ -584,7 +655,8 @@ else (async () => {
     }
   } catch (e) { if (!(e instanceof Stop)) throw e; stopReason = 'sweep stopped: ' + e.message; }
   SWEEP = false; note(stopReason);
-  await bump(); await pages(votes, marks); await review();
+  await bump(); await choiceStatus(); choiceSummary(note, marks);
+  await pages(votes, marks); await review();
   const c = {}; for (const x of Object.values(S.items)) { const st = unverified(x) ? 'err' : x.st; c[st] = (c[st] || 0) + 1; }
   log('done: ' + JSON.stringify(c) + ` · dictionary: ${Object.keys(DICT).length} words`);
   rep();

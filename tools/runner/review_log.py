@@ -17,8 +17,8 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm=""):
-    """Append one line. #5615: arm = the half of the one-context trial (one | today; '' = in neither). #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm="", joined=False):
+    """Append one line. #5719: joined = this run waited for a review another start made (one review, two rows). #5615: arm = the half of the one-context trial (one | today; '' = in neither). #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
     #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
     try:
@@ -28,6 +28,7 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if level: row["level"] = str(level).upper()
         if why: row["why"] = str(why)[:200]
         if arm: row["arm"] = arm
+        if joined: row["joined"] = True
         if isinstance(tokens, dict):
             row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
             if tokens.get("model"): row["model_id"] = str(tokens["model"])      # #5110: `model` stays the short name the merge gate reads
@@ -38,15 +39,22 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         return True
     except (OSError, ValueError, TypeError): return False
 
+_ROWS = {}      # #6591: path -> ((inode, mtime, size), rows): watchdog steps ask per PR; an unchanged log is parsed once
+
 def rows(runs=None):
-    try: lines = (_runs(runs) / "review_log.jsonl").read_text(encoding="utf-8").splitlines()
+    path = _runs(runs) / "review_log.jsonl"
+    try:
+        st = os.stat(path); sign = (st.st_ino, st.st_mtime_ns, st.st_size)
+        kept = _ROWS.get(str(path))
+        if not kept or kept[0] != sign:
+            out = []
+            for l in path.read_text(encoding="utf-8").splitlines():
+                try: r = json.loads(l)
+                except ValueError: continue
+                if isinstance(r, dict): out.append(r)
+            kept = _ROWS[str(path)] = (sign, out)
     except OSError: return []
-    out = []
-    for l in lines:
-        try: r = json.loads(l)
-        except ValueError: continue
-        if isinstance(r, dict): out.append(r)
-    return out
+    return [dict(r) for r in kept[1]]      # the caller's own rows
 
 def _review_rows(pr, rs, head=None, passes=False):
     """#3902: the review / rereview rows of this PR in `rs` (only EXACTLY `head` when given; only PASS / PASS-NOTES rows when passes). The one filter."""

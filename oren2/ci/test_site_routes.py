@@ -9,7 +9,7 @@ G = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(G / "ci"))
 import deploy_ci
 # #5772 / #6334 every workflow job that runs a voice tool makes the key in an earlier step. pregen.js --collect alone calls no voice route.
-NEEDS_KEY = re.compile(r"\bnode\b[^\n]*?\b(?:pregen|voicecheck)\.js\b(?! +--collect\b)|\bdeploy_ci\.py +voicemove\b")
+NEEDS_KEY = re.compile(r"\bnode\b[^\n]*?\b(?:pregen|voicecheck|voicelevel)\.js\b(?! +--collect\b)|\bdeploy_ci\.py +voicemove\b")
 def keyless(yml):
     """(job, line) of every step that runs a voice tool with no voice-key step (node ...voicekey.js with the token) before it in its job"""
     bad, parts = [], re.split(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?$", yml.split("\njobs:", 1)[-1])
@@ -28,7 +28,7 @@ for tool in ("node oren2/cf/tools/voicecheck.js --local --measure", "node oren2/
     assert not keyless("on:\njobs:\n  a:\n    steps:\n" + key + step), tool
 assert not keyless("on:\njobs:\n  a:\n    steps:\n      - run: node oren2/cf/tools/pregen.js --collect   # then node voicecheck.js\n")
 # a new tool that reads VOICE_KEY has to be added to NEEDS_KEY
-assert {p.name for p in (G / "cf" / "tools").glob("*.js") if "process.env.VOICE_KEY" in p.read_text(encoding="utf-8")} == {"pregen.js", "voicecheck.js"}
+assert {p.name for p in (G / "cf" / "tools").glob("*.js") if "process.env.VOICE_KEY" in p.read_text(encoding="utf-8")} == {"pregen.js", "voicecheck.js", "voicelevel.js"}
 for wf in sorted((G.parent / ".github" / "workflows").glob("*.yml")):
     assert not keyless(wf.read_text(encoding="utf-8")), (wf.name, "a voice tool runs with no voice key step before it", keyless(wf.read_text(encoding="utf-8")))
 if not shutil.which("node"):

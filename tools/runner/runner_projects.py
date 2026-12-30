@@ -33,7 +33,7 @@ def project_worker_prompt(n, repo, name, bug=False, retry=False):
             + f"Work on branch lane/{n}, push it (never force-push, never push to {R.BRANCH}), and open a PR with "
             f"`gh pr create --repo {repo} --base {R.BRANCH} --head lane/{n}` whose body has the line `Fixes {R.REPO}#{n}`. Never merge it. "
             "Add a PR body line `LIVE-CHECK: <command>` that exits 0 only when the point holds after the merge: `grep <pattern> <file>` on a file of this project, or `curl -sf https://...`; "
-            f"the factory runs it on {R.BRANCH} of {repo} after the merge and closes the issue. "
+            f"the factory runs it on {R.BRANCH} of {repo} after the merge and closes the issue (with a `LIVE-PROOF:` line or an open `LIVE` Acceptance point a `grep` check does not close it, #6628). "
             f"Report ONLY as a comment `gh issue comment {n} --repo {R.REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`, or "
             "`QUESTION: <question, options>` and stop). " + R.TOKEN_NOTE)
 
