@@ -3,7 +3,7 @@ and the governor pass with its forecast / cost / credit / CI steps. Moved unchan
 Names the tests patch on runner (and runner's own state, config and helpers) are read through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
 import functools, json, threading, sys
 from datetime import datetime
-import budget_zero, fast_path, limits
+import budget_zero, fast_path, limits, no_lane as NL
 from runner_rungs import order_key, nice_only
 
 def _R(): return sys.modules["runner"]
@@ -123,7 +123,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     if not out and hand and k == 0 and any("ready-for-agent" in i["labels"] for i in pool):      # #4870: only when hand took every slot (a free slot left = the cause is elsewhere); #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
         _R().PICK_WHY.append(lane_count.hand_text(hand) + f": {len(hand)} of {slots} slot(s), the owner-worker issues are manual + in-progress")
     if not out:
-        ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)
+        ready_n = sum("ready-for-agent" in i["labels"] and not ({"in-progress"} | NL.HELD) & set(i["labels"]) for i in pool)
         if not dropped and _R().FACTORY_HELD: _R().PICK_WHY.append(f"factory cap holds {len(_R().FACTORY_HELD)} ready issue(s) ({', '.join('#' + str(n) for n in _R().FACTORY_HELD[:5])}), limit {_R().FACTORY_MAX:g}% factory starts (7 d): a game start frees them")      # #3873
         elif capped and not dropped and not ready_n: _R().PICK_REFUSED.update(__import__("reason").cap_refused(full, capped, sum(1 for b in busy if not off(b)) < max(slots, 1))); _R().PICK_WHY.append(f"run cap: {len(capped)} ready issue(s) parked or at the cap (" + ", ".join(f"#{n}" for n in sorted(capped)[:5]) + "): the planner's re-spec frees them")      # #4786
         elif dropped: _R().PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused: " + "; ".join(f"#{n} {_R().PICK_REFUSED.get(n, 'refused')}" for n in sorted(dropped)[:5]))      # #5056: the rule per pick, never the generic list

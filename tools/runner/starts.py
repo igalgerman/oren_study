@@ -319,7 +319,8 @@ def confirmed(n, runs=None):
 
 def releases_confirmed(n, add=(), remove=()):
     """True (and one line) when this label write would take the hold off a confirmed park: runner.set_labels then writes nothing."""
-    if "blocked" not in remove or "blocked" in add or not confirmed(n): return False
+    import no_lane as NL
+    if not NL.held(remove) or NL.held(add) or not confirmed(n): return False      # #6594: a relabel from one held label to another is no release
     print(f"#{n}: its park is confirmed (starts.py confirm): labels not released"); return True
 
 def unless_limit(s, line):

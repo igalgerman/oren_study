@@ -333,7 +333,7 @@ def workers_of(gh, runs=None):
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
-        st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
+        st = ("merged" if merged else "closed") if done else "parked" if ls & (NL.HELD | {"ready-for-human"}) else "running"
         step = None
         if st == "running" and merged:      # #3504: PR merged, issue open: finished, not running. #4176: it waits for the owner ONLY when a concrete owner step is recorded
             step = _owner_step(i, ls)
@@ -342,7 +342,7 @@ def workers_of(gh, runs=None):
         if st == "running" and pr is None and said_done: st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else worker_place.place(n, runs) or "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else worker_place.place(n, runs) or "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": NL.held(ls), "resumes": resumes(i),
                     "keep": KEEP_LABEL in ls, "due": _due(i.get("body")), "reported_done": said_done,"parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
