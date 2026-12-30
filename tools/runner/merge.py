@@ -852,10 +852,21 @@ def _pr_git(pr, log=None):
 def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     """#4611: the one question every path asks before it starts a model run for PR head `sha` (process() review, watchdog gap review, Opus approver): is this head only clean
     merges of main on an Opus-PASSed head? -> 'same-head' | 'main-merge' (the PASS row is carried, so the merge gate is satisfied) | '' (run it). git_factory = () -> git(args) -> (rc, out) (the process() review reuses its own checkout);
-    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises."""
+    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises.
+    #5719: before a review (not the approver: opus_only) the posted verdict of a review started elsewhere is logged first (_log_posted) and the question is asked once more."""
     factory = git_factory or (lambda: _R()._pr_git(pr, log))
-    try: return review_cut.skip_head(pr, sha, _R().RUNS, _R().CFG, factory, f"{_R().REMOTE}/{_R().BRANCH}", opus_only=opus_only)
+    ask = lambda: review_cut.skip_head(pr, sha, _R().RUNS, _R().CFG, factory, f"{_R().REMOTE}/{_R().BRANCH}", opus_only=opus_only)
+    try: return ask() or (ask() if not opus_only and _log_posted(pr, log) else "")
     except Exception: return ""
+
+def _log_posted(pr, log=None):
+    """#5719: a review started by hand or by the watchdog is logged by the watchdog's next pass only (hand_review). A script that merged main in between made a new head
+    with no logged PASS below it: a second review started (PR 6492, 23 s after the PASS). So a PR with such a start is read here, live. -> the number of verdicts logged now."""
+    import hand_review
+    if not any(s["pr"] == int(pr) for s in hand_review.pending(_R().RUNS)): return 0
+    rc, out = _R().pr_rest.view(pr, _R().cur_repo(), ["comments", "headRefOid"], lambda c: _R().gh(*c[1:], log=log))
+    d = {} if rc else json.loads(out)
+    return hand_review.settle(pr, d.get("comments") or [], head_now=d.get("headRefOid") or "", runs=_R().RUNS)
 
 APPROVER_CAP = "approver run cap reached (#6371): waiting for the inspector"
 
@@ -1031,7 +1042,7 @@ def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, revi
     #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     __import__("provider_run").note_review(_R(), n, plan)      # #5061
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""))      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):

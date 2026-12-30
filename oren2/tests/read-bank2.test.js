@@ -241,10 +241,27 @@ async function browser() {
       ok(after.dn === 1 && after.up === 0, '#3186 rung ' + r + ': a first-try miss is counted');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
     }
-    /* #3197 the detective in the page: a wrong guess shows the next clue, a right one finishes the question */
+    /* #3197 the detective shows the next clue after each wrong guess */
     { await p.evaluate(() => { window.TAL.ACT['read-detective'].run(() => { }); }); await sleep(250);
-      const g = await p.evaluate(() => { const q = window.__quiz, w = q.wrap; const n0 = w.querySelectorAll('.tqc .sent').length; const c = w.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); return { n0, n1: w.querySelectorAll('.tqc .sent').length, n3: w.querySelectorAll('.chs button').length }; });
-      ok(g.n0 === 1 && g.n1 === 2 && g.n3 === 3, '#3197 detective: one clue at first, a wrong guess adds the second (' + g.n0 + '->' + g.n1 + ')');
+      const { expected, shown, choices } = await p.evaluate(() => {
+        const q = window.__quiz, w = q.wrap;
+        const c = window.READBANK2.detective.cases.find(c => 'dt:' + c.id === q.keys[q.i]);
+        const expected = c.clues.map(clue => clue.t);
+        const readClues = () => [...w.querySelectorAll('.tqc .sent')].map(line => [...line.childNodes].filter(n => !(n.matches && n.matches('.rdb'))).map(n => n.textContent).join(''));
+        const buttons = [...w.querySelectorAll('.chs button')];
+        const shown = [readClues()];
+        buttons[(q.ans + 1) % 3].click();
+        shown.push(readClues());
+        buttons[(q.ans + 2) % 3].click();
+        shown.push(readClues());
+        return { expected, shown, choices: buttons.length };
+      });
+      ok(choices === 3, '#3197 detective: three answer options');
+      shown.forEach((lines, misses) => {
+        const want = expected.slice(0, misses + 1);
+        ok(lines.length === misses + 1 && lines.every((line, i) => line === want[i]),
+          '#3197 detective: shows exactly the first ' + (misses + 1) + ' clues in order after ' + misses + ' wrong guesses');
+      });
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); }
     /* #5961 one game = 3 different cases, also when the random draw gives the same case again and again and when cases were asked earlier today */
     { const g = await p.evaluate(() => { const D = window.READBANK2.detective, real = D.item, games = []; let n = 0;
@@ -457,8 +474,6 @@ async function browser() {
   const it = Dt.item(Dt.cases.indexOf(c0));
   ok(it.pr.includes(c0.clues[0].t) && !it.pr.includes(c0.clues[1].t), '#3197 only the first clue shows at the start');
   ok(it.opts[it.ans] === '@' + c0.opts[c0.ans], '#3197 the answer option is the right picture');
-  ok(Dt.clueAfter(it, 0) === c0.clues[0].t && Dt.clueAfter(it, 1) === c0.clues[1].t && Dt.clueAfter(it, 2) === c0.clues[2].t, '#3197 each wrong guess shows the next clue');
-  ok(Dt.clueAfter(it, 9) === c0.clues[2].t, '#3197 after the last clue it stays on the last');
   ok(it.say === R.UI.detQ && it.key === 'dt:' + c0.id, '#3197 only the question is said by itself');
   for (let k = 0; k < 30; k++) { const x = Dt.item(); chk(x.opts.length === 3 && x.opts[x.ans][0] === '@', 'random item shape'); }
   flush('#3197 random items');
