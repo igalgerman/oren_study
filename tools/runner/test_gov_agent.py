@@ -138,6 +138,26 @@ pg = A.brief(ok_s, "test", [])
 assert "daily cap reached" in pg and "STALLED" not in pg, pg
 assert "STALLED" in A.brief(bad_s, "test", [])
 
+# #6711: a credit lane paused on the API usage limit is paused by design: "paused until <time>", no stall
+PR = Path(tempfile.mkdtemp())
+(PR / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
+(PR / "credit_review.json").write_text(json.dumps({"limit_until": T + 30 * H}), encoding="utf-8")
+import credit_pace as CP
+keep = CP.compute; CP.compute = lambda cfg, runs, now: {"status": "ok", "balance": 60.0}
+try:
+    on = {"credit_review": {"enabled": True, "max_budget_usd": 3.0}}
+    s_ = A.snapshot(PR, on, T)
+    want = "paused until " + A._il(T + 30 * H)
+    assert s_["credit"]["paused"] == want and not s_["credit"]["stalled"] and A.h_credit_stalled(s_, {}, c) is None, s_["credit"]
+    pg = A.brief({**snap(), "credit": s_["credit"]}, "t", [])
+    assert want in pg and "STALLED" not in pg, pg
+    after = A.snapshot(PR, on, T + 30 * H + 1)["credit"]                  # the pause is over: no "paused"
+    assert not after["paused"], after
+    (PR / "credit_review.json").unlink()
+    free = A.snapshot(PR, on, T)["credit"]                                # no pause: the stall is still flagged
+    assert free["stalled"] and not free["paused"], free
+finally: CP.compute = keep
+
 # the one page: forecast, options, causes with reviews and control sessions, credit, rules, parameters
 page = A.brief(snap(stalled=True), "test", [])
 for want in ("Woken by: test", "target 96%", "TODAY allowance 15.0%", "control 0.20", "review 0.15", "orchestrator 4.00", "STALLED", "OPTIONS", "lanes ->", "orch_notes_minutes"):
