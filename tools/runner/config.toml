@@ -519,7 +519,7 @@ permissions = { local = "never/workspace-write" }      # asks nothing, sandbox o
 enabled = false
 local = true                    # the Linux server, its own user; off by itself where it is not set up
 online = false
-five_hour_limit = 90            # #6186: no new task from this use of the five-hour window (`agy usage --json`); no reading = no start
+five_hour_limit = 90            # #6186: no new task from this use of the five-hour window (`agy usage --json`), when the plan has one; no weekly reading = no start
 week_aim = 50
 stop_pct = 50
 limit_pct = 60

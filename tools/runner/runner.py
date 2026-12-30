@@ -3730,7 +3730,7 @@ def process_locked(issue, where="local"):
                 if why := merged_elsewhere(n, res, since=started): raise EndedMerged(why)            # #1841: merged or closed: done, not blocked
                 raise Blocked(f"auto-resume: no open PR for #{n}")
             reviewed["sha"] = head_oid(pr)
-            if not resume_sha_ok(sha0, reviewed["sha"]):   # review of #273: the head moved since the PASS was stored: review it again
+            if not resume_sha_ok(sha0, reviewed["sha"]) and (step != "merge" or not tester_head_unchanged(sha0, reviewed["sha"])):
                 step = "review"; gh("issue", "comment", str(n), "--body", "Runner: the PR head moved since the PASS; resuming at review instead of merge.")
         if step == "merge":
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
