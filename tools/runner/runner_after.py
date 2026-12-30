@@ -8,7 +8,7 @@ from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'closed_at_merge', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'issue_closed_live', 'closed_at_merge', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
@@ -148,8 +148,8 @@ CLOSED_WINDOW_S = 24 * 3600      # #6659: an older close is history
 AT_MERGE_S = 120                 # GitHub closes a `Fixes` task within seconds of the merge
 
 def closed_at_merge():
-    """#6659: the tasks GitHub closed at a merge whose after-merge step never ran (the run stopped before it). From the cached lists only: no GitHub read;
-    finish_issue then reads fresh, and writes nothing where a `LIVE:` line already proves the task."""
+    """Find recent merge-close candidates in the bounded cache. Timing is only a filter;
+    the closing event must be confirmed before running the gate."""
     R = _R()
     c = R.ghcache.view() or {}
     merged = [p for p in c.get("prs") or [] if p.get("mergedAt")]
@@ -164,8 +164,72 @@ def closed_at_merge():
         mine = [p for p in merged if _own_branch(n, p.get("headRefName")) or any(r.get("number") == n for r in p.get("closingIssuesReferences") or [])]
         mine += [p for p in games if _own_branch(n, p.get("headRefName"))]
         at = [p["mergedAt"] for p in mine if abs(R.iso_ts(closed) - R.iso_ts(p["mergedAt"])) <= AT_MERGE_S]
-        if at and _done_until(n) <= max(at): out.append({"number": n, "labels": labels, "closed": True})
+        if at and _done_until(n) < max(at):
+            out.append({"number": n, "labels": labels, "closed": True, "closedAt": closed})
     return out
+
+_CLOSE_EVENT = """query($owner:String!,$repo:String!,$number:Int!) {
+  repository(owner:$owner,name:$repo) {
+    issue(number:$number) {
+      state closedAt
+      timelineItems(last:1,itemTypes:[CLOSED_EVENT]) {
+        nodes { ... on ClosedEvent {
+          createdAt
+          closer { __typename ... on PullRequest { mergedAt } }
+        } }
+      }
+    }
+  }
+}"""
+
+def issue_closed_live(n, cached, *, expected_close=None):
+    """Read issue state fresh. Recovery also verifies that the confirmed closure is still current."""
+    R = _R()
+    tick = R.ghcache._TICK
+    previous = getattr(tick, "nomemo", False)
+    tick.nomemo = True
+    query = "[.state, .closed_at] | @tsv" if expected_close else ".state"
+    try:
+        rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", query)
+    finally:
+        tick.nomemo = previous
+    state, _, closed_at = (out or "").strip().partition("\t") if not rc else ("", "", "")
+    state = state.lower()
+    if expected_close:
+        if state not in ("open", "closed") or (state == "closed" and not closed_at):
+            raise R.remote.ReadRefused("issue state unavailable")
+        return state == "closed" and closed_at == expected_close
+    return state == "closed" if state in ("open", "closed") else cached
+
+def _confirmed_merge_close(n, closed_at):
+    """Confirm the current closure with one timeline event, read live under the issue lock."""
+    R = _R()
+    owner, repo = R.REPO.split("/", 1)
+    tick = R.ghcache._TICK
+    previous = getattr(tick, "nomemo", False)
+    tick.nomemo = True
+    try:
+        rc, raw = R.gh("api", "graphql", "-f", f"query={_CLOSE_EVENT}", "-f", f"owner={owner}",
+                       "-f", f"repo={repo}", "-F", f"number={n}")
+    finally:
+        tick.nomemo = previous
+    if rc:
+        raise R.remote.ReadRefused("closing event unavailable")
+    answer = json.loads(raw)
+    if answer.get("errors"):
+        raise R.remote.ReadRefused("closing event unavailable")
+    issue = answer["data"]["repository"]["issue"]
+    if issue["state"] != "CLOSED" or issue["closedAt"] != closed_at:
+        return False
+    events = issue["timelineItems"]["nodes"]
+    if not events or events[0]["createdAt"] != closed_at:
+        return False
+    closer = events[0]["closer"] or {}
+    merged_at = closer.get("mergedAt")
+    return (closer.get("__typename") == "PullRequest" and merged_at
+            and abs(R.iso_ts(closed_at) - R.iso_ts(merged_at)) <= AT_MERGE_S
+            and _done_until(n) < merged_at)
+
 
 def after_pending(issues):
     """The issues whose after-merge step is due now: the ready ones (a future `Due:` holds it; an unreadable GitHub answer is not 'due') and
@@ -184,10 +248,14 @@ def after_merge_step(issues):
         n = i["number"]
         try:
             with R.FileLock(f"issue-{n}"):
-                game = R.merged_is_game(n)
+                closed_at = i.get("closedAt")
+                if closed_at and not _confirmed_merge_close(n, closed_at):
+                    continue
+                game = R.merged_is_game(n, **({"strict": True} if closed_at else {}))
                 if game and __import__("d1_meter_tick").cf_tests_resume_at(): continue      # #6247: its live check waits for the reset; never sleep under the house lock
                 live = R.live_proof_retry() if game else None
-                closed = R.finish_issue(n, f"Merged outside a runner run; the after-merge step ran by itself (#5562).{R.merged_proof(n)}", live=live)
+                text = f"Merged outside a runner run; the after-merge step ran by itself (#5562).{R.merged_proof(n)}"
+                closed = R.finish_issue(n, text, live=live, **({"expected_close": closed_at} if closed_at else {}))
                 if closed: R.starts.end_run(n)
                 R.log_line(f"{R.now()} #{n}: after-merge step (merged outside a run): " + ("closed" if closed else "not closed, see the issue"))
         except R.Blocked: pass      # a run holds the issue: it runs the step itself
