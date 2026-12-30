@@ -1246,7 +1246,7 @@ def _health_check(runs, now, rows):
     card = _src(runs, "health/card.json", now, "at", 1800)
     if card is None or not isinstance(card.get("reds"), list): return None
     said = {r["key"] for r in rows if r["state"] == "failing"}
-    return {"reds": [{"id": x["id"], "name": CHECK_HE.get(x["id"], "בדיקה בלי שם בעברית"), "state": str(x.get("state") or "")} for x in card["reds"] if isinstance(x, dict) and isinstance(x.get("id"), str) and CHECK_ROW.get(x["id"]) not in said]}
+    return {"reds": [{"id": x["id"], "name": CHECK_HE.get(x["id"], "בדיקה בלי שם בעברית"), "state": str(x.get("state") or ""), **({"task": x["task"]} if "task" in x else {})} for x in card["reds"] if isinstance(x, dict) and isinstance(x.get("id"), str) and CHECK_ROW.get(x["id"]) not in said]}
 
 FOR_OWNER, FOR_AGENTS = "בשבילך: ", "לא בשבילך: "      # #5068: a health row that is not ok starts with whom it is for
 HEALTH_FOR_OWNER = ("this_pc",)      # only he can switch his PC on; everything else the agents repair
