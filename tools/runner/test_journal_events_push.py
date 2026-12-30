@@ -184,18 +184,18 @@ src = (ROOT / "tools/console/console_part.js").read_text(encoding="utf-8")
 cj = lambda n: int(re.search(n + r"=(\d+)", src).group(1))
 assert B["batch"] == JV.EVENTS_BATCH == cj("CON_EVT_BATCH") and B["page"] == cj("CON_EVT_PAGE") and B["keep_days"] == JV.EVENTS_KEEP_DAYS == cj("CON_EVT_KEEP_DAYS") and B["cache_s"] == cj("CON_EVT_CACHE_S"), (B, JV.EVENTS_BATCH)
 a, F = B["assume"], B["free_tier"]
-per_event = 1 + a["index_rows_per_event"]                                  # the row and its index entries all count as rows written
 assert a["events_per_day"] == JV.EVENTS_DAY and JV.EVENTS_DAY_INFO < JV.EVENTS_DAY, "#5818 the budget is the cap the push keeps, not a guess"
-import sqlite3; _db = sqlite3.connect(":memory:"); _db.executescript(mig)
-assert a["index_rows_per_event"] == _db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='events'").fetchone()[0], "#5818 every index counts, also the one SQLite makes for the TEXT key"
-# #6164 the measured rows written per event: the same one by one and in a batch (each row and each index entry counts), so only fewer rows or fewer indexes lower it
-M = B["measured_rows_per_event"]
-assert M["one_by_one"] == M["batch"] == per_event == 7, M
-assert M["proposal"]["minute_row"] < M["batch"] and M["says"].startswith("batching does not lower"), M
-writes = a["events_per_day"] * per_event * 2                               # written once, deleted once by the daily purge
-assert writes <= 0.7 * F["rows_written_per_day"], f"{writes} rows written a day is over 70% of the free tier (the rest of the console writes too)"
-assert a["events_per_day"] <= JV.EVENTS_BATCH * (86400 // JV.EVENTS_EVERY_S), "the batches can carry that many events a day"
-reads = (a["paged_reads_per_day"] + a["chip_reads_per_day"]) * B["page"] + a["text_scans_per_day"] * a["events_per_day"] * B["keep_days"]       # a word search reads the whole window: one row per kept event
+# #6167 one push is one row; only a row with a problem is in the one (partial) index
+pk = (ROOT / "tools/console/migrations/0025_event_packs.sql").read_text(encoding="utf-8")
+assert "event_packs(id INTEGER PRIMARY KEY," in pk and re.findall(r"CREATE INDEX[^;]*;", pk) == ["CREATE INDEX IF NOT EXISTS event_packs_bad ON event_packs(id) WHERE bad=1;"], pk
+M, R = B["measured_rows_per_push"], B["measured_rows_per_read"]
+assert M["written"] == 1 and M["written_with_problem"] == 2 and M["date"] and "miniflare" in M["method"], M
+assert a["pushes_per_day"] == 86400 // JV.EVENTS_EVERY_S == 1440, a
+assert R["stored_rows"] >= (86400 // JV.EVENTS_EVERY_S) * B["keep_days"] - 10, "the reads are measured on a full window: a row a minute for every kept day"
+assert max(R["rare_filter"], R["word_search"], R["issue_search"]) <= R["stored_rows"] + 10 and R["page"] <= 2 * B["page"], R
+writes = a["events_per_day"] * M["written_with_problem"] * 2              # worst case: every event its own push with a problem, written once and dropped once
+assert writes <= 0.2 * F["rows_written_per_day"], f"{writes} rows written a day"
+reads = a["paged_reads_per_day"] * R["page"] + a["full_reads_per_day"] * R["word_search"] + a["pushes_per_day"] * M["read"]
 assert reads <= 0.5 * F["rows_read_per_day"], f"{reads} rows read a day is over 50% of the free tier"
 assert B["page"] <= 100
 print("ok test_journal_events_push")
