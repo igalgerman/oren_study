@@ -60,6 +60,8 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 - A new step: call `model_call.ask` with its row, its default model and effort, `private` and `needs` (`text`, `repo` or `commands`), and add its line to the table in `test_model_call.py`.
 - Not here: a whole task run (worker, review, test) and the reviews on the paid credit (`credit_review.py`, the Agent SDK).
 
+Antigravity is the exception to "unknown usage = not over": with no fresh reading it takes no task (#6186, `antigravity.md`, "Usage and limit lines"). It also has a five-hour line (`five_hour_limit`).
+
 ## The PC gate and a refused Codex (#5346)
 - A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU and chrome-count causes refuse as before; the refusal names the cause. The claude process count does not refuse a local Codex run (owner 23 Dec, #5399; still one Codex task at a time).
 - One Codex run at a time (its lock, and one extra run at a time).
