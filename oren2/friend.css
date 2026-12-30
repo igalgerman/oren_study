@@ -19,8 +19,8 @@ body.pplay .frc{bottom:62px}
 @media (max-width:520px) and (min-height:780px){
   body.pplay:has(#sTal:not([hidden]) .czb.clr) .frc,body.pplay .frb.over.low{bottom:112px}
 }
-/* #6619 a medium-width window: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
-@media (760px < width < 900px){
+/* #6619 #6674 a window wider than 760 px: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
+@media (width > 760px){
   #sTal:has(.czb.clr){padding-left:200px}
   body:has(#sTal:not([hidden]) .czb.clr) .frb{box-sizing:border-box;max-width:180px}
 }
