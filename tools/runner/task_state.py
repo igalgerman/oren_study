@@ -77,7 +77,8 @@ def of(i, f):
     if (held("owner") or "Waits for: the merge OK of its open PR (auto)" in body) and f["cards"] is not None and n in f["cards"]:
         return "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
     # 3. stuck
-    if L & {"needs-orchestrator", "stuck"}: return "stuck", "מחכה להחלטה של מנהל המשמרת"
+    wait = "verifying" in L and due and due[1] > f["now"]      # merged code whose reading day is not here yet: nothing to decide, whoever takes the reading
+    if "stuck" in L or ("needs-orchestrator" in L and not wait): return "stuck", "מחכה להחלטה של מנהל המשמרת"
     for kind, why in REFUSED_HE.items():
         if held(kind): return "stuck", why
     if BH.BODY_HOLD.search(body): return "stuck", "מוחזקת, מחכה להחלטה"
