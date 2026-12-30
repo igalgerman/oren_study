@@ -8,7 +8,7 @@ from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'closed_at_merge', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
@@ -144,14 +144,38 @@ def after_hold(n, now=None, body=None):
         AFTER_SEEN[n] = (now, pr)
     return DUE % pr[0] if pr and not _fix_round_after(body, pr[1]) else ""
 
+CLOSED_WINDOW_S = 24 * 3600      # #6659: an older close is history
+AT_MERGE_S = 120                 # GitHub closes a `Fixes` task within seconds of the merge
+
+def closed_at_merge():
+    """#6659: the tasks GitHub closed at a merge whose after-merge step never ran (the run stopped before it). From the cached lists only: no GitHub read;
+    finish_issue then reads fresh, and writes nothing where a `LIVE:` line already proves the task."""
+    R = _R()
+    c = R.ghcache.view() or {}
+    merged = [p for p in c.get("prs") or [] if p.get("mergedAt")]
+    games = [p for p in (c.get("game") or {}).get("prs") or [] if p.get("mergedAt")]
+    exempt = R.LIVE_EXEMPT | {"main-red", "canary"}
+    out = []
+    for i in c.get("closed") or []:
+        n, closed = i.get("number"), i.get("closedAt")
+        labels = [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]
+        if not closed or exempt & set(labels) or _clock() - R.iso_ts(closed) > CLOSED_WINDOW_S: continue
+        # a game-repo PR counts by its branch only: its closing numbers are that repo's own issues
+        mine = [p for p in merged if _own_branch(n, p.get("headRefName")) or any(r.get("number") == n for r in p.get("closingIssuesReferences") or [])]
+        mine += [p for p in games if _own_branch(n, p.get("headRefName"))]
+        at = [p["mergedAt"] for p in mine if abs(R.iso_ts(closed) - R.iso_ts(p["mergedAt"])) <= AT_MERGE_S]
+        if at and _done_until(n) <= max(at): out.append({"number": n, "labels": labels, "closed": True})
+    return out
+
 def after_pending(issues):
-    """The ready issues whose after-merge step is due now (a future `Due:` holds it; an unreadable GitHub answer is not 'due')."""
+    """The issues whose after-merge step is due now: the ready ones (a future `Due:` holds it; an unreadable GitHub answer is not 'due') and
+    those GitHub closed at the merge (#6659)."""
     R = _R()
     import due
     ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner", "later"} & set(i["labels"])
              and not R.NL.no_lane(i["labels"]) and not ((d := due.due_of(i.get("body"))) and d[1] > _clock())]
-    if not ready: return []
-    return [i for i in ready if R.after_hold(i["number"], body=i.get("body")).startswith(DUE.split("#%s")[0])]
+    due_now = [i for i in ready if R.after_hold(i["number"], body=i.get("body")).startswith(DUE.split("#%s")[0])]
+    return due_now + [i for i in R.closed_at_merge() if i["number"] not in {d["number"] for d in due_now}]
 
 def after_merge_step(issues):
     """Run the closing gate for every due issue, as the runner's own merge does. The rules of finish_issue do not change."""
