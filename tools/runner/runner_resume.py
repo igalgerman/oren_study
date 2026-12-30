@@ -308,7 +308,7 @@ def tester_head_unchanged(reviewed, head):
 def tester_claim(pr, expected="", ttl=5400, clock=None):
     R = _R()
     return R.tester.claim(R.RUNS, R.cur_repo(), pr, lambda: R.live_tester_snapshot(pr), R.tester_result, R._on_head,
-                        expected=expected, ttl=ttl, clock=clock or R.time.time, head_unchanged=tester_head_unchanged)
+                        expected=expected, ttl=ttl, clock=clock or R.time.time, head_unchanged=R.tester_head_unchanged)
 
 
 def start_cloud_tester(n, pr, level, expected="", start=None):
