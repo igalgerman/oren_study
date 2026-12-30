@@ -3,14 +3,14 @@
 known defect (reverts, red main, later fixes), one third clean.
 Usage: python3 tools/runner/reviewer_eval.py run | accept | check   (anything else: exit 2)
   run    the current reviewer prompt, model and effort on every case (read-only local `claude -p` in a temporary worktree at the merged
-         commit, nothing posted) -> 'defects caught X/N, false alarms Y/M'. A paused or cut run continues where it stopped.
+         commit, nothing posted) -> 'defects caught X/N, false alarms Y/M'. A paused or cut run continues at the next `run`.
+         Every full reply is kept in .runs/reviewer_eval_replies.jsonl (case id, fingerprint), so a miss can be explained.
   accept the last finished run becomes the baseline (after a drop that is wanted).
   check  dry run: the case file rules and every commit is here; no model.
-When: the watchdog (nightly_tick -> tick) starts `run` by itself ONLY when the fingerprint (review prompts, review skill, model, effort rule)
-differs from the last finished run, and only inside the usage budget (budget_ok, asked again before every case). Never per PR.
+When: by hand only (#6629), inside the usage budget (budget_ok, asked before every case). The watchdog (nightly_tick -> tick) starts no run.
 A score below the saved baseline (.runs/reviewer_eval.json) = one REVIEWER-EVAL alarm to the orchestrator.
 A case catches its defect only when the verdict is FIX and the VERDICT line names one of its `where` words; a FIX on a clean case is a false alarm."""
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import hashlib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,7 +22,6 @@ import utf8run
 CASES = HERE / "reviewer_eval_cases.json"
 SKILL = ".claude/skills/mp-code-review"
 TOOLS, TIMEOUT_S, MAX_TRIES = "Read,Grep,Glob,Skill,Agent", 1800, 3
-PAUSED_S, RETRY_S = 3600, 6 * 3600
 KEYS = {"id", "kind", "issue", "pr", "commit", "where", "acceptance"}
 DIFF_SKIP = (":(exclude)oren2/index.html", ":(exclude)oren2/cf/public/index.html")   # game-tree-ok: built copies, only left out of a diff
 EVAL_NOTE = ("\n\nEVAL MODE (this replaces every reading and posting step above): the PR is already merged and you have no shell, gh or network. "
@@ -85,7 +84,7 @@ def model_effort(files=()):
     return R.floors("reviewer", None, None, ())[0], review_effort.pick([], list(files), R.CFG)[0]
 
 def fingerprint():
-    """What a change of starts a run: both review prompts (cloud and print-only), the review skill, the model id, the effort rule."""
+    """What a paused run must still match to go on, saved with the baseline: both review prompts (cloud and print-only), the review skill, the model id, the effort rule."""
     import credit_review, model_pins, review_effort
     model, effort = model_effort()
     skill = "".join(p.read_text(encoding="utf-8") for p in sorted((R.ROOT / SKILL).rglob("*.md")))
@@ -151,9 +150,14 @@ def save_state(st):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     AW.write_text(R.RUNS / "reviewer_eval.json", json.dumps(st))
 
-def run(review=review, budget=budget_ok, out=print, now=None):
-    """-> 0 finished, 1 paused or cut (continues next time)."""
-    clock = (lambda: now) if now is not None else time.time
+def keep_reply(case_id, fp, reply):
+    """#6629: the full reply stays on this machine (nothing is posted), so a miss can be explained."""
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    with open(R.RUNS / "reviewer_eval_replies.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": case_id, "fp": fp, "at": time.time(), "reply": reply}) + "\n")
+
+def run(review=review, budget=budget_ok, out=print):
+    """-> 0 finished, 1 paused or cut (the next `run` continues)."""
     cases = load_cases(); by_id = {c["id"]: c for c in cases}; fp = fingerprint()
     with R.FileLock("reviewer_eval"):
         st = load_state(); cur = st.get("run") or {}
@@ -163,9 +167,11 @@ def run(review=review, budget=budget_ok, out=print, now=None):
             i = c["id"]
             if i in cur["ok"]: continue
             if not budget():
-                cur["retry_after"] = clock() + PAUSED_S; save_state(st)
+                save_state(st)
                 out(f"paused: no usage budget ({len(cur['ok'])}/{len(cases)} cases done)"); return 1
-            ok = case_ok(c, review(c))
+            reply = review(c)
+            keep_reply(i, fp, reply)
+            ok = case_ok(c, reply)
             if ok is None: cur["tries"][i] = cur["tries"].get(i, 0) + 1
             else: cur["ok"][i] = ok
             save_state(st)
@@ -175,7 +181,6 @@ def run(review=review, budget=budget_ok, out=print, now=None):
             if max(cur["tries"].get(i, 0) for i in missing) >= MAX_TRIES:
                 cur["finished"] = True
                 st["alarm"] = f"reviewer eval could not finish: no verdict for {', '.join(missing)} after {MAX_TRIES} tries; run `python3 tools/runner/reviewer_eval.py check`, then `run`"
-            else: cur["retry_after"] = clock() + RETRY_S
             save_state(st); out(f"not finished: {len(missing)} case(s) without a verdict"); return 1
         cur["finished"] = True
         out(score_line(by_id, cur["ok"]))
@@ -190,29 +195,12 @@ def run(review=review, budget=budget_ok, out=print, now=None):
         save_state(st)
     return 0
 
-def _spawn():
-    R.RUNS.mkdir(parents=True, exist_ok=True)
-    with open(R.RUNS / "reviewer_eval.log", "a", encoding="utf-8") as f:
-        flags = R.no_window()
-        subprocess.Popen([sys.executable, str(HERE / "reviewer_eval.py"), "run"], stdin=subprocess.DEVNULL, stdout=f, stderr=f, cwd=str(R.ROOT),
-                         creationflags=flags, start_new_session=os.name != "nt")
-
-def tick(alarm, log, now=None, spawn=_spawn, budget=budget_ok):
-    """Watchdog hook: send the waiting alarm once; start a run when the reviewer changed (never twice at once, only inside the budget)."""
-    now = time.time() if now is None else now
+def tick(alarm):
+    """Watchdog hook: send the waiting alarm once. It starts no run (#6629)."""
     if R.FileLock("reviewer_eval").held_by_other(): return
     st = load_state()
     if st.get("alarm") and alarm("REVIEWER-EVAL", "", st["alarm"]) is not None:
         del st["alarm"]; save_state(st)
-    cur = st.get("run") or {}
-    fp = fingerprint()
-    if cur.get("fp") == fp and (cur.get("finished") or now < cur.get("retry_after", 0)): return
-    if now - st.get("spawned", 0) < PAUSED_S and st.get("spawned_fp") == fp: return     # a run that died is not restarted (and paid again) every pass
-    if spawn is _spawn and os.environ.get("OREN_TEST") == "1": return     # a test tick never starts a real run
-    if not budget(): return
-    st["spawned"], st["spawned_fp"] = now, fp; save_state(st)
-    log("#5905 reviewer eval: the reviewer prompt, model or effort changed: run started (.runs/reviewer_eval.log)")
-    spawn()
 
 def check():
     cases = load_cases(); problems = case_problems(cases)

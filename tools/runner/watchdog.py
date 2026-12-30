@@ -1231,7 +1231,7 @@ def nightly_tick():
     import owner_merge_audit; owner_merge_audit.tick(time.time(), alarm, log)   # #6493: once a day, merged PRs that were the owner's and have no answer of his
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
     import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
-    import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
+    import reviewer_eval; reviewer_eval.tick(alarm)   # #6629: only sends a waiting REVIEWER-EVAL alarm; a run is started by hand
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
