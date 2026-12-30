@@ -11,7 +11,7 @@ Usage: python3 tools/runner/agy_launch.py check | status | login | logout | cred
   usage        #6186 `agy usage --help` and `--json`: the output is kept in the private home (agy_usage_help.txt, agy_usage.json); only key paths and value types are printed
 Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
 Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy), work (#6185: the folder of its runs, outside its home)}. Test: test_agy_launch.py"""
-import argparse, contextlib, hashlib, io, json, os, re, subprocess, sys, tarfile
+import argparse, contextlib, datetime, hashlib, io, json, os, re, subprocess, sys, tarfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -196,7 +196,45 @@ def usage(cfg, system, say):
     try: d = json.loads(out) if rc == 0 and not late else None
     except ValueError: d = None
     if d is None: say(f"agy usage: {'no answer in time' if late else f'exit code {rc}' if rc else 'the answer is not JSON'}; kept privately in {f.name}"); return False
-    say("\n".join([f"agy usage: kept privately in {f.name}; its fields:", *shape(d)])); return True
+    got = limits(d, time.time())
+    said = (f"the weekly and five-hour limits: not read: {got['why']}" if got.get("why") else
+            "the weekly limit: read; no five-hour window in the reply, so the five-hour line does not apply" if got["five"] is None else "the weekly and five-hour limits: read")
+    say("\n".join([f"agy usage: kept privately in {f.name}; its fields:", *shape(d), said])); return True
+
+# the two windows of the plan, as `window` of a bucket may name them (the field names are from a real output; the values are not published)
+WINDOWS = {"week": r"week|(?<!\d)7[\W_]*d|604800|(?<!\d)168[\W_]*h", "five": r"five[\W_]*h|(?<!\d)5[\W_]*h|18000|(?<!\d)300[\W_]*m"}
+
+def _epoch(text):
+    try: return int(datetime.datetime.fromisoformat(text).timestamp())
+    except (TypeError, ValueError): return None
+
+def limits(data, now):
+    """Pure: the JSON of `usage --json` -> {pct (week used), five (five hours used), reset, at}; the fullest bucket of each window counts, over all groups.
+    The weekly window is required; a plan may have no five-hour window (five: None, so its line does not apply).
+    No weekly window, or a limit of either window that is unreadable or old (a reset time that has passed) -> {pct: None, five: None, at, why}: never a guessed number."""
+    def bad(why): return {"pct": None, "five": None, "at": now, "why": why}
+    try: buckets = [b for g in data["command"]["data"]["groups"] for b in g["buckets"]]
+    except (KeyError, TypeError): return bad("no limit groups in the answer")
+    found = {k: [] for k in WINDOWS}
+    for b in buckets:
+        if not isinstance(b, dict): return bad("a limit that is not readable")
+        name = next((k for k, p in WINDOWS.items() if re.search(p, str(b.get("window") or ""), re.I)), None)
+        if not name: continue
+        left, reset = b.get("remaining_fraction"), _epoch(b.get("reset_time"))
+        if isinstance(left, bool) or not isinstance(left, (int, float)) or not 0 <= left <= 1: return bad("a limit without a readable remaining_fraction")
+        if reset is not None and reset <= now: return bad("an old reading: a reset time in it has passed")
+        found[name].append((round((1 - left) * 100, 2), reset))
+    if not found["week"]: return bad("no weekly limit among its windows")
+    week, reset = max(found["week"], key=lambda x: x[0])
+    five = max((pct for pct, _ in found["five"]), default=None)
+    return {"pct": week, "five": five, "reset": reset, "at": now}
+
+def reading(cfg, system, now=None):
+    """The plan's use now, by `agy usage --json` (no model call) -> limits(). Raises Busy while another agy run goes on."""
+    rc, out, _, late = run(cfg, system, ["usage", "--json"])
+    try: data = json.loads(out) if rc == 0 and not late else None
+    except ValueError: data = None
+    return limits(data, time.time() if now is None else now)
 
 # ---------------------------------------------------------------- the maker's release
 def release(get, machine):

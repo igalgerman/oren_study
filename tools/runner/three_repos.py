@@ -49,7 +49,7 @@ def _one(issues):
     if not op: return "done", False, []
     owner = any(l in OWNER_LABELS for i in op for l in i["labels"])
     lb = set(l for i in op for l in i["labels"])
-    st = ("running" if "in-progress" in lb else "waits for the owner" if "ready-for-human" in lb else "blocked" if "blocked" in lb
+    st = ("running" if "in-progress" in lb else "waits for the owner" if "ready-for-human" in lb else "blocked" if NL.held(lb)
           else "ready" if "ready-for-agent" in lb else "open, not ready")
     return st, owner, [i["number"] for i in op]
 
@@ -105,7 +105,7 @@ def stalled(issues, now, seen, open_nums):
         if n not in MOVE_ISSUES: continue
         lb = set(i.get("labels") or [])
         chain = [int(x) for x in BLOCKED_BY.findall(i.get("body") or "")]
-        if "ready-for-agent" not in lb or lb & ({"in-progress", "blocked"} | NL.NO_LANE) or any(b in open_nums for b in chain): continue
+        if "ready-for-agent" not in lb or lb & ({"in-progress"} | NL.HELD | NL.NO_LANE) or any(b in open_nums for b in chain): continue
         t = seen.get(str(n), now); new[str(n)] = t
         if now - t >= STALL_MIN * 60:
             key = next((s["key"] for s in STEPS if n in s["issues"]), "?")

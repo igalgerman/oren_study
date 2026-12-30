@@ -44,11 +44,17 @@ As root on the server: `python3 -B <checkout>/tools/owner_scripts/6183_agy_serve
 - We start the maker's own program, as one user, one run at a time, on one plan, and copy its login nowhere. The hook is an official extension point.
 - What is left: people report closed accounts also with the official CLI started by another program ([one report](https://discuss.ai.google.dev/t/false-positive-suspension-on-paid-google-ai-ultra-family-plan-official-antigravity-cli-1-6-4-error-id-f051ef55-9d25-4d05-ba95-d389570df776-1/217782)). A closing is said to touch only Antigravity, not the Google account ([source](https://mlq.ai/news/googles-new-antigravity-terms-limit-bans-to-the-app-not-google-accounts/)). A closed account reads as `login`: agy stops and Claude does the work.
 
+## Usage and limit lines (#6186)
+`agy usage --json` (no model call) gives, under `command.data.groups[].buckets[]`, a `window`, a `remaining_fraction` and a `reset_time`. The fullest bucket of the weekly and of the five-hour window counts, over all groups (`agy_launch.limits`). The weekly window is required. A plan may have no five-hour window (the plan of 30 Dec has `weekly` only): then the five-hour line does not apply, the weekly reading counts, and `agy_launch.py usage` and the board say there is no five-hour limit.
+- **No reading, no start.** No weekly window, a bucket of either window that is unreadable or has a passed reset time, or a reading older than 30 minutes = the router does not pick agy, `agy_task.py` refuses, and the board says blocked, usage unknown. The `window` values are not published: one that is not recognised is not counted (so an unknown name for the weekly window refuses a start).
+- **Lines** in `[providers.agy]`: `stop_pct` (week: no new task), `limit_pct` (week: blocked), `five_hour_limit` (five hours: no new task). They act at a start only: a running task is not cut, because reading the usage then would be a second `agy` at once, which can lose the login. agy's own quota error still ends it (`limit`).
+- **Alarm** (`provider_run.agy_watch`, the watchdog): agy enabled and its usage unknown for 2 hours, or unused for 3 days while under its lines; one per episode.
+
 ## Before it is switched on
 1. The owner script ran again (card `agy-work-6185`), and `agy_safety.py check` says PASS on the server: it also proves that the sandbox cannot read the login.
 2. The terms page itself is read once on the server, against the section above.
 3. `agy models` on the server names the models of `[providers.agy]` (`<id>-<effort>`).
-4. Its usage is read and limited (#6186).
+4. Its usage reading is read on the server: `agy_launch.py usage` ends with `the weekly limit: read; no five-hour window ...` or `the weekly and five-hour limits: read`, never `not read` ("Usage and limit lines").
 5. The owner sets `enabled = true`.
 
 ## Where the facts come from (read 26 Dec 2026)

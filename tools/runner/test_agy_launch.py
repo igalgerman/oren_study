@@ -89,7 +89,7 @@ for args in (["usage"], ["usage", "-h"], ["usage", "--json", "--help"], ["usage"
     try: A.run(A.load_settings(), s, args); raise SystemExit(f"FAIL: agy started with {args}")
     except A.Refused: assert not s.ran, (args, s.ran)
 s.ran.clear(); rc, out = go(s, "usage"); assert rc == 0 and [line[-2:] for _, line in s.ran] == [["usage", "--help"], ["usage", "--json"]], (out, s.ran)
-assert out.splitlines()[1:] == ["account: string", "weekly: object", "weekly.usedPct: number", "weekly.resetsAt: string", "models: array", "models[]: object", "models[].name: string",
+assert out.splitlines()[1:-1] == ["account: string", "weekly: object", "weekly.usedPct: number", "weekly.resetsAt: string", "models: array", "models[]: object", "models[].name: string",
                                 "models[].left: number", "models[].left: null", "models[].off: boolean", "by: object", "by.<key>: number"], out
 assert not any(v in out for v in ("@", "73", "2031", "m-secret", "0.5")), out
 kept_help, kept_json = A.scrub.HOME / "agy_usage_help.txt", A.scrub.HOME / "agy_usage.json"
@@ -105,6 +105,30 @@ s.uid = 4242; keep = A.probe; A.probe = lambda c, y: {**keep(c, y), "groups": ["
 rc, out = go(s, "check"); assert rc == 1 and "docker" in out, out
 A.probe = lambda c, y: {**keep(c, y), "open": True}; rc, out = go(s, "check"); assert rc == 1 and "auto-update" in out, out
 A.probe = keep
+
+# ---- #6186 the plan limits, from the real field names (agy_launch.limits): a missing, old or unreadable reading is not a number
+NOW = 1_900_000_000.0
+def bucket(window, left, reset="2031-01-02T03:04:05Z"): return {"id": "x", "name": "x", "description": "", "window": window, "remaining_fraction": left, "reset_time": reset}
+def said(*groups): return {"status": "SUCCESS", "command": {"name": "usage", "data": {"description": "", "groups": [{"name": "g", "description": "", "buckets": list(b)} for b in groups]}}}
+got = A.limits(said([bucket("weekly", 0.75), bucket("5h", 1)]), NOW)
+assert got["pct"] == 25 and got["five"] == 0 and got["reset"] == 1925089445, got
+got = A.limits(said([bucket("weekly", 0.9), bucket("FIVE_HOUR", 0.5)], [bucket("WEEK", 0.4), bucket("five-hour", 0.8), bucket("daily", 0)]), NOW)
+assert got["pct"] == 60 and got["five"] == 50, f"the fullest group counts; a window we do not know is not one of the two: {got}"
+# a plan with a weekly window only (the real reply, 30 Dec): the weekly reading counts, there is no five-hour number, and the output says so
+weekly = said([{**bucket("weekly", 0.75), "id": "gemini-weekly"}])
+got = A.limits(weekly, NOW); assert got["pct"] == 25 and got["five"] is None and got["reset"] == 1925089445 and not got.get("why"), got
+s = Sys(); setting(exe("1.6.0")); s.usage = json.dumps(weekly).encode()
+rc, out = go(s, "usage"); assert rc == 0 and "the weekly limit: read" in out and "no five-hour window" in out and "25" not in out, out
+for bad in (None, [], {}, said(), said([bucket("5h", 0.5)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z")]), said([bucket("weekly", 0.5), bucket("5h", None)]), said([bucket("weekly", 0.5), bucket("5h", 0.5, "2001-01-01T00:00:00Z")]),said([bucket("weekly", None), bucket("5h", 1)]), said([bucket("weekly", 1.5), bucket("5h", 1)]),
+            said([bucket("weekly", True), bucket("5h", 1)]), said([{"window": "weekly"}, bucket("5h", 1)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z"), bucket("5h", 1)]),
+            {"command": {"data": {"groups": [{"buckets": "x"}]}}}):
+    got = A.limits(bad, NOW); assert got["pct"] is None and got["why"], (bad, got)
+s = Sys(); setting(exe("1.6.0")); s.usage = json.dumps(said([bucket("weekly", 0.75), bucket("5h", 1)])).encode()
+got = A.reading(A.load_settings(), s); assert got["pct"] == 25 and got["at"] and [l[-2:] for _, l in s.ran] == [["usage", "--json"]], got
+rc, out = go(s, "usage"); assert rc == 0 and "weekly and five-hour limits: read" in out and "25" not in out, out
+s.usage = b"nope"; assert A.reading(A.load_settings(), s)["pct"] is None
+s.usage = json.dumps(said()).encode(); rc, out = go(s, "usage"); assert rc == 0 and "not read" in out, out
+s.usage_rc = 2; assert A.reading(A.load_settings(), s)["pct"] is None; s.usage_rc = 0
 
 # one run at a time: another process holds the lock -> refused, nothing started (exit 3); a start inside the held turn goes on
 code = "import sys, time; sys.path.insert(0, sys.argv[1]); import agy_launch as A\nwith A.one_at_a_time(A.System()): print('held', flush=True); sys.stdin.read()"

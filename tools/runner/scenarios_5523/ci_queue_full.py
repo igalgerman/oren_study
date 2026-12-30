@@ -17,5 +17,11 @@ def scenario():
     assert sum("CI queue" in t for t in told) == 1, told
     assert any(r == "STARVE" and "CI-QUEUE" in m for r, _, m in WORLD.alarms), WORLD.alarms      # the idle alarm names the real reason
     assert not any(k.startswith(("ALL-PICKS", "WATCHDOG")) for k in alarm_keys()), alarm_keys()
+    # #6427: one urgent task and one ordinary task while the queue is still long: the urgent one starts, the ordinary one waits
+    urgent, ordinary = sorted(WORLD.issues)[-1], sorted(WORLD.issues)[0]
+    WORLD.issues[urgent]["labels"] = ["ready-for-agent", "pack", "main-red"]
+    minutes(15)
+    assert WORLD.workers() == [urgent] and "ready-for-agent" in WORLD.issues[ordinary]["labels"], (WORLD.workers(), urgent)
+    WORLD.finish(urgent)
     queued["n"] = 3
     minutes(15); working("the queue is short again")

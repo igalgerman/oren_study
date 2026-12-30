@@ -238,11 +238,13 @@ def merge_pr(pr, gh=None, block=None, sha=None):
         issues = _R().pr_issues(pv.get("body"))
     try:
         with main_lock(pr):
+            if not block:
+                _R().queue_merge_hold(pr, sha)
             if not block and (why := main_merge_hold(gh, issues, pr=pr, sha=sha)):
                 armed = False if "autoMergeRequest" in pv else None
                 return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed=armed)
             rc, out = checked_merge(pr, gh, sha=sha)
-    except StaleCI as e:
+    except (StaleCI, GateUnreadable) as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     if rc == 0:
         if not block: _R().OWNER_GATE_NOTE(pr, sha, issues)
@@ -863,10 +865,21 @@ def _pr_git(pr, log=None):
 def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     """#4611: the one question every path asks before it starts a model run for PR head `sha` (process() review, watchdog gap review, Opus approver): is this head only clean
     merges of main on an Opus-PASSed head? -> 'same-head' | 'main-merge' (the PASS row is carried, so the merge gate is satisfied) | '' (run it). git_factory = () -> git(args) -> (rc, out) (the process() review reuses its own checkout);
-    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises."""
+    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises.
+    #5719: before a review (not the approver: opus_only) the posted verdict of a review started elsewhere is logged first (_log_posted) and the question is asked once more."""
     factory = git_factory or (lambda: _R()._pr_git(pr, log))
-    try: return review_cut.skip_head(pr, sha, _R().RUNS, _R().CFG, factory, f"{_R().REMOTE}/{_R().BRANCH}", opus_only=opus_only)
+    ask = lambda: review_cut.skip_head(pr, sha, _R().RUNS, _R().CFG, factory, f"{_R().REMOTE}/{_R().BRANCH}", opus_only=opus_only)
+    try: return ask() or (ask() if not opus_only and _log_posted(pr, log) else "")
     except Exception: return ""
+
+def _log_posted(pr, log=None):
+    """#5719: a review started by hand or by the watchdog is logged by the watchdog's next pass only (hand_review). A script that merged main in between made a new head
+    with no logged PASS below it: a second review started (PR 6492, 23 s after the PASS). So a PR with such a start is read here, live. -> the number of verdicts logged now."""
+    import hand_review
+    if not any(s["pr"] == int(pr) for s in hand_review.pending(_R().RUNS)): return 0
+    rc, out = _R().pr_rest.view(pr, _R().cur_repo(), ["comments", "headRefOid"], lambda c: _R().gh(*c[1:], log=log))
+    d = {} if rc else json.loads(out)
+    return hand_review.settle(pr, d.get("comments") or [], head_now=d.get("headRefOid") or "", runs=_R().RUNS)
 
 APPROVER_CAP = "approver run cap reached (#6371): waiting for the inspector"
 
@@ -1042,7 +1055,7 @@ def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, revi
     #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     __import__("provider_run").note_review(_R(), n, plan)      # #5061
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""))      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -1367,7 +1380,7 @@ def main_moved_while_held(n, h):
     same head (a sync that changes nothing must not loop). Unreadable = stays held."""
     mark = _R()._resume_file(n, "behind_released")
     if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
-    if _R().ci_queue_why() or not (_R().BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False      # #5915: held: the one release per head is not spent
+    if (_R().ci_queue_why() and not _R().ci_urgent(n)) or not (_R().BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False      # #5915: held: the one release per head is not spent; #6427: urgent goes on
     mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
 
 def _mark_refused(f, h):
@@ -1477,11 +1490,11 @@ def disable_auto(pr, log=None):
     except Exception: pass
     return False
 
-def mech_update(pr, br, log=None):
+def mech_update(pr, br, log=None, urgent=False):
     """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
     One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver.
     #1376: for a GAME PR the worktree is made from the GAME checkout, so the rebuild (oren2/build_talents.py) runs inside the GAME tree."""
-    if held := _R().queue_holds_update(pr, log): return held        # #5915
+    if not urgent and (held := _R().queue_holds_update(pr, log)): return held        # #5915; #6427: urgent = the task is urgent (urgent_kw)
     root, err = _R().mech_root()
     if not root:
         _R().log_to(log, f"[runner] #1376 #{pr}: {err}; no mechanical update")
@@ -1570,7 +1583,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = _R().held_red(pr, log)
             if red: raise HeldRed(red)
-            _R().queue_merge_hold(pr, sha); return _R().mechsync.early_update(_R(), pr, br, log)      # #5915, #5547
+            _R().queue_merge_hold(pr, sha, n); return _R().mechsync.early_update(_R(), pr, br, log, **_R().urgent_kw(n))      # #5915, #5547, #6427
         try: _R().merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
         except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
             if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
@@ -1589,8 +1602,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     if not _R().disable_auto(pr, log):
         raise GateUnreadable(f"PR #{pr}: waiting for auto-merge to be disarmed")
-    _R().queue_merge_hold(pr, sha); rc, out, new = _R().mech_update(pr, br, log)      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
+    _R().queue_merge_hold(pr, sha, n); rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
+    if not new: _R().queue_merge_hold(pr, sha)                   # #6427: nothing pushed: while the queue is long even an urgent PR is never merged behind main
     if new:
         sha = new                                                # #185: the runner's own merge-main commit is the new head to match
         _R().time.sleep(20)                                           # let GitHub start the new run
@@ -1624,6 +1638,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def merge():                                                 # #5651: check main just before the direct merge
         if refused(): return False
         with main_lock(pr):
+            _R().queue_merge_hold(pr, sha)                       # #6427: main may have advanced while this head's CI ran
             if why_main := main_merge_hold(_R().gh, [n], pr=pr, sha=sha):
                 raise GateUnreadable(why_main)
             rc_, o_ = checked_merge(pr, pr_command, sha=sha)
@@ -1652,8 +1667,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             _R().log_to(log, f"[runner] #5451 PR #{pr}: {e}")
             if not _R().disable_auto(pr, log):
                 raise GateUnreadable(f"PR #{pr}: stale CI, waiting to disarm auto-merge") from e
-            _R().queue_merge_hold(pr, sha)
-            rc, out, new = _R().mech_update(pr, br, log)
+            _R().queue_merge_hold(pr, sha, n)
+            rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))
             if rc or not new:
                 raise GateUnreadable(f"PR #{pr}: stale CI, waiting for a branch update ({out})") from e
             sha = new

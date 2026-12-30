@@ -18,7 +18,7 @@ The command reads the state first and prints a yes/no line only for what is miss
 - File: `python3 tools/file.py issue --project <name> --title ... --body ...`. The issue goes to the factory backlog with `project:<name>`.
 - The worker runs in the cloud, in the project's repo, and opens its PR there with `Fixes <backlog repo>#<n>`.
 - The runner reviews and merges that PR in the project's repo, on that repo's checks. A repo with no checks waits and is not merged.
-- After the merge the issue closes like any non-game task: a `LIVE-CHECK:` line in the PR body (the worker writes it; it runs on the project's own fresh `main`) or a `LIVE:` comment.
+- After the merge the issue closes like any non-game task: a `LIVE-CHECK:` line in the PR body (the worker writes it; it runs on the project's own fresh `main`; with a live point open a `grep` one does not close it, #6628) or a `LIVE:` comment.
 
 ## Undo
 `python3 tools/add_project.py --undo <name>` (add `--check` to preview). Refused while the project has open tasks. It removes the block and the labels the command made that no issue uses. The checkout folder stays.

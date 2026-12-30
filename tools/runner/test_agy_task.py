@@ -67,6 +67,7 @@ class Env(G.Env):
         self.system, self.repo, self.main, self.busy, self.on = Sys(), "o/r", MAIN, (lambda: busy), on
         self.private, self.runs, self.gh_hosts, self.said, self.stats, self.gh = TMP / "private", TMP / "runs", None, [], [], []
         self.say = self.said.append
+        self.row = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))["providers"]["agy"]
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def sh(self, cmd, cwd=None):
         if cmd[0] == "gh":
@@ -84,6 +85,15 @@ def go(env=None, minutes="60", **mode):
     rc = G.main(["run", str(n), "--model", "gemini-4-neon", "--effort", "high", "--minutes", minutes], env=env)
     return n, rc, env, X.kind_of(rc, "\n".join(env.said), "agy")
 def seen(): f = EXE.parent / "seen.json"; return json.loads(f.read_text()) if f.exists() else None
+
+# ---- #6186 a missing, old or unreadable usage reading refuses the start, and so does a line of config.toml: agy gets no task
+def usage_refuses(reading):
+    A.reading = lambda cfg, system: reading
+    n, rc, env, kind = go()
+    check(rc == 1 and seen() is None and not on_origin(f"lane/{n}"), f"{reading}: {env.said}"); return kind[0]
+check(usage_refuses({"pct": None, "five": None, "at": 1, "why": "no limit groups in the answer"}) == "error", "unreadable")
+check(usage_refuses({"pct": 50, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 60, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 0, "five": 90, "at": 1}) == "limit", "the stop, end and five-hour lines")
+A.reading = lambda cfg, system: {"pct": 49, "five": None, "at": 1}      # a weekly window only (30 Dec): the runs below start
 
 # ---- a whole run: model, effort and time limit reach agy, the RESULT line is the one of every harness, tokens + model + effort are in the run log
 umask = os.umask(0o022); n, rc, env, kind = go()
@@ -150,7 +160,8 @@ check(P.allowed("agy", row, "local") and row["permissions"]["local"] == json.loa
 OPUS, SONNET = ["model:opus", "provider:agy"], ["model:sonnet", "provider:agy"]
 check(P.pick(C, "worker", SONNET, {}, {}, 0)["provider"] != "agy", "off: never picked, also with its label")
 ON = {**C, "providers": {**C["providers"], "agy": {**row, "enabled": True}}, "role_routing": {**C["role_routing"], "worker": "router"}}
-check(P.pick(ON, "worker", SONNET, {}, {}, 0)["provider"] == "agy" and P.pick(ON, "reviewer", SONNET, {}, {}, 0)["provider"] != "agy", "the owner turns the row on: a worker, nothing else")
+READ = {"agy": {"pct": 0, "five": 0, "at": 0}}      # #6186 agy needs a fresh usage reading
+check(P.pick(ON, "worker", SONNET, {}, READ, 0)["provider"] == "agy" and P.pick(ON, "reviewer", SONNET, {}, READ, 0)["provider"] != "agy", "the owner turns the row on: a worker, nothing else")
 check(P.for_machine(ON, "posix")["providers"]["agy"]["enabled"] is True, "set up on this machine: the row stays on")
 os.environ["AGY_SETTINGS"] = str(TMP / "none.json"); check(P.for_machine(ON, "posix")["providers"]["agy"]["enabled"] is False, "not set up on this machine: off"); os.environ["AGY_SETTINGS"] = str(SETTINGS)
 got = []

@@ -52,14 +52,14 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 [0-9]*/wait_checkpoint.json
 codex/approved-[0-9]*.json codex/toclaude-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
 mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json nightly_dated.json owner_merge_audit.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
-gate_unreadable.json actions_told.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json
-alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json inbox_waits.json cutover_stall.json startable_alarm.json free_lane_alarm.json gap_check.json sos.json sos_held.json
+gate_unreadable.json actions_told.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json wait_relabel_undo.json
+alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json inbox_waits.json wait_checks.json wait_merges.json cutover_stall.json startable_alarm.json free_lane_alarm.json gap_check.json sos.json sos_held.json
 usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
 gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
 console_mirror.json console_msgs.json console_now.json console_probe.json console_state.json console_fastclose.json owner_count.json report_registry.json logkey_check.json
 dot_request_seen.json roy_push.json slack_state.json slack_cutover.json spam_seen.json msg_line.json parked-at.json value_gate.json skill_usage_state.json privacy_scrub.json
 script_gate_pending.json world_map_fail.json topics_notified.json inspector_queue.alarmed health/act.json handsend/[0-9]*.json reports/*.read acceptance_ask.txt observer.last ai_observer.last garden.last
-reviewer_eval.json review_trial.json rule_trial.json rule_acts.jsonl auto_wait_pr.json""".split())
+reviewer_eval.json reviewer_eval_replies.jsonl review_trial.json rule_trial.json rule_acts.jsonl auto_wait_pr.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",

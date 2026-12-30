@@ -20,6 +20,8 @@ import prio_ladder as PL
 import projects as P
 import runner as R
 import scrub as SC
+import stats
+import task_state as TS
 import topics as T
 
 PUSH_EVERY_S = 600            # a project is pushed when it changed, and at least this often
@@ -50,8 +52,10 @@ def pr_class(p):
     st = str((r[0].get("state") or r[0].get("conclusion") or "") if r else "").upper()
     return "green" if st == "SUCCESS" else "red" if st in ("FAILURE", "ERROR") else "wait"
 
-def build(issues, prs, deploy=None, lanes=None, scrub=None):
-    """-> the dict the card reads (see conStateClean in console_part.js). issues/prs: only this project's; titles go through `scrub`."""
+def build(issues, prs, deploy=None, lanes=None, scrub=None, now=None, known=None, repo_issues=None, repo_prs=None, record=()):
+    """-> the dict the card reads (see conStateClean in console_part.js). issues/prs: only this project's; titles go through `scrub`.
+    #6596: `states` = how many open tasks are in each state of task_state.py (only the states that are not zero); `blocked` = the open-blocker state, never the label.
+    repo_issues / repo_prs = the whole repo (a blocker or a PR may belong to another project); known = the board's own states {number: state}."""
     scrub = scrub or SC.scrub
     opn = [i for i in issues if ETA._open(i) and NL.is_task(i)]      # #5344: tasks only
     o = dict.fromkeys(LEVELS + ("none",), 0)
@@ -67,7 +71,8 @@ def build(issues, prs, deploy=None, lanes=None, scrub=None):
         labels = ETA._labels(i)
         name = PL.rung_name(labels, PL.rung_of(labels), hebrew=True)
         titles.append({"n": i["number"], "t": cut(name + " · " + scrub(i.get("title") or ""), 120)})
-    return {"open": o, "blocked": sum(1 for i in opn if "blocked" in ETA._labels(i)), "human": len(waiting), "prs": prc,
+    st = TS.count(opn, TS.facts(repo_issues or issues, repo_prs or prs, now=now, record=record), known)
+    return {"open": o, "states": {k: n for k, n in st.items() if n}, "blocked": st["blocked"], "human": len(waiting), "prs": prc,
             "deploy": deploy, "lanes": cut(scrub(lanes), 300) if lanes else None,
             "titles": titles}
 
@@ -85,8 +90,8 @@ def deploy_of(commits, st, repo, now):
 
 # ---------- a repo with no cache: ONE batched read ----------
 _QUERY = ("query($o:String!,$r:String!){repository(owner:$o,name:$r){"
-          "issues(states:OPEN,first:100){totalCount nodes{number title state labels(first:20){nodes{name}}}}"
-          " pullRequests(states:OPEN,first:100){nodes{number state isDraft commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}"
+          "issues(states:OPEN,first:100){totalCount nodes{number title body state labels(first:20){nodes{name}}}}"
+          " pullRequests(states:OPEN,first:100){nodes{number state isDraft headRefName commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}"
           " defaultBranchRef{target{... on Commit{oid status{contexts{context state}}}}}}}")
 
 def parse_other(out):
@@ -94,13 +99,13 @@ def parse_other(out):
     try: r = json.loads(out)["data"]["repository"]
     except (ValueError, KeyError, TypeError): return None
     if not isinstance(r, dict): return None
-    issues = [{"number": n["number"], "title": n.get("title", ""), "state": n.get("state", "OPEN"),
+    issues = [{"number": n["number"], "title": n.get("title", ""), "body": n.get("body") or "", "state": n.get("state", "OPEN"),
                "labels": [{"name": l["name"]} for l in ((n.get("labels") or {}).get("nodes") or [])]} for n in ((r.get("issues") or {}).get("nodes") or [])]
     prs = []
     for n in ((r.get("pullRequests") or {}).get("nodes") or []):
         cm = (n.get("commits") or {}).get("nodes") or []
         s = (((cm[-1].get("commit") or {}).get("statusCheckRollup") or {}).get("state")) if cm else None
-        prs.append({"number": n["number"], "state": n.get("state", "OPEN"), "statusCheckRollup": [{"state": s, "conclusion": s}] if s else []})
+        prs.append({"number": n["number"], "state": n.get("state", "OPEN"), "headRefName": n.get("headRefName"), "statusCheckRollup": [{"state": s, "conclusion": s}] if s else []})
     t = ((r.get("defaultBranchRef") or {}).get("target")) or {}
     commits = [{"oid": t["oid"], "ctx": {x.get("context", ""): {"state": x.get("state", "")} for x in ((t.get("status") or {}).get("contexts") or [])}}] if t.get("oid") else []
     return {"issues": issues, "prs": prs, "commits": commits}
@@ -143,7 +148,11 @@ def states(c, st, reg, now, run, gov=None, own=None):
             d = read_other(repo, st, now, run)
             if d is None: continue            # nothing read yet: no card for it (never an empty-looking one)
             issues, prs, commits, lanes = d["issues"], d["prs"], d["commits"], None
-        out[name] = (repo, build(issues, prs, deploy_of(commits, st, repo, now), lanes))
+        mine = repo == ghcache.REPO and repo in own
+        out[name] = (repo, build(issues, prs, deploy_of(commits, st, repo, now), lanes, now=now,
+                                 known=TS.board_states(R.RUNS, now) if mine else None,      # #6596: the board's own states (it knows the cards and the holds)
+                                 record=TS.merged_record(stats.read_events(R.RUNS / "stats.jsonl")) if mine else (),
+                                 repo_issues=cache_issues if repo in own else None, repo_prs=cache_prs if mine else None))
     return out
 
 def _closing_labels(p, issues):

@@ -20,12 +20,12 @@ function fixture(said, pregenDone = {}, initialState = {}) {
   fs.writeFileSync(path.join(pregen, 'said.kind'), 'real');
   fs.writeFileSync(path.join(pregen, 'state.json'), JSON.stringify({ done: pregenDone }));
   const state = path.join(cache, 'state.json');
-  fs.writeFileSync(state, JSON.stringify(initialState));
+  if (initialState !== null) fs.writeFileSync(state, JSON.stringify(initialState));
 
   // Run the real CLI with a simulated clock and site. No live clips or keys are used.
   const preload = path.join(home, 'site.cjs');
   fs.writeFileSync(preload, `
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
 let now = Date.parse(process.env.FIXTURE_DAY + 'T20:00:00Z');
 const RealDate = Date;
 global.Date = class extends RealDate {
@@ -39,8 +39,26 @@ global.fetch = async (url, opts) => {
   const body = opts.body && JSON.parse(opts.body);
   appendFileSync(process.env.FIXTURE_REQUESTS, JSON.stringify({ route, body }) + '\\n');
   const json = (obj, status = 200) => Response.json(obj, { status });
-  if (route === '/api/tts/fix') return json(body ? { ok: true, changed: Object.keys(body.words).length > 0 } : {});
+  if (route === '/api/tts/fix') {
+    if (body && body.t === process.env.FIXTURE_STOP_TEXT) return json({ why: process.env.FIXTURE_LIMIT }, 429);
+    const file = process.env.HOME + '/dictionary.json';
+    let dict = {};
+    try { dict = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+    if (!body) return json(dict);
+    const changed = Object.keys(body.words).length > 0;
+    writeFileSync(file, JSON.stringify({ ...dict, ...body.words }));
+    writeFileSync(process.env.HOME + '/clip-' + encodeURIComponent(body.t), 'fixture-candidate');
+    return json({ ok: true, candidate: 'fixture-candidate', changed });
+  }
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
+  if (route === '/api/tts/candidate') {
+    const text = new URL(url).searchParams.get('t');
+    let candidate;
+    try { candidate = readFileSync(process.env.HOME + '/clip-' + encodeURIComponent(text), 'utf8'); } catch {}
+    if (candidate) return new Response(null, process.env.FIXTURE_APPROVED
+      ? { status: 404, headers: { 'x-voice-live': candidate } }
+      : { headers: { 'x-voice-candidate': candidate } });
+  }
   if (route === '/api/tts/candidate' && process.env.FIXTURE_WAITING && new URL(url).searchParams.get('t') === 'a blue cat' && !staged) return json({}, 404);
   if (route === '/api/tts/candidate') return new URL(url).searchParams.get('v').startsWith('en-')
     ? new Response(null, { headers: { 'x-voice-candidate': 'english-candidate' } })
@@ -77,7 +95,50 @@ global.fetch = async (url, opts) => {
   };
 }
 
+const fixes = result => result.calls.filter(x => x.route === '/api/tts/fix' && x.body).map(x => x.body);
+
 const cases = {
+  choices() {
+    const first = 'ספר על שלום', second = 'שָׁלוֹם בסוף', other = 'ספר על חתול', unrelated = 'יש 3 כלבים';
+    const run = fixture([first, second, other, unrelated], { [unrelated]: 1 }, null);
+    const choices = {
+      choose: [{ id: 'ספר#1', w: 'ספר', s: first, global: false }],
+      votes: { שלום: 'שאלום', 'ספר#1': { v: 'סאפר', at: 1 } },
+      marks: [{ t: other, ok: false, w: ['חתול'], note: 'fixture-private-note' }],
+    };
+    const result = run('2026-12-01', { choices });
+    const batch = fixes(result);
+    assert.deepEqual(batch.map(x => x.t), [first, second]);
+    assert.deepEqual(batch[0].words, { שלום: 'שאלום' });
+    assert.deepEqual(batch[0].only, { ספר: 'סאפר' });
+    assert.deepEqual(batch[1].only, {});
+    assert.match(result.output, /0 words applied.*2 clips made again.*2 clips still waiting for approval.*1 marked word/);
+    const page = result.calls.find(x => x.route === '/api/tts/listen/q').body;
+    assert.ok(page.choose.some(x => x.w === 'חתול' && x.vars.length > 1));
+    assert.ok(!JSON.stringify(result.state).includes('fixture-private-note'));
+    assert.ok(!result.log.includes('fixture-private-note'));
+    const next = run('2026-12-02', { choices, env: { FIXTURE_APPROVED: '1' } });
+    assert.deepEqual(fixes(next), []);
+    assert.match(next.output, /2 words applied.*0 clips made again.*0 clips still waiting for approval/);
+    const changed = { ...choices, votes: { ...choices.votes, 'ספר#1': { v: 'סעפר', at: 2 } } };
+    const scoped = run('2026-12-03', { choices: changed, args: ['--pages'] });
+    assert.deepEqual(fixes(scoped).map(x => [x.t, x.words, x.only]), [[first, {}, { ספר: 'סעפר' }]]);
+  },
+
+  quotaResume() {
+    const said = ['שלום חתול', 'שלום כלב', 'שלום ציפור'];
+    const choices = { votes: { שלום: 'שאלום' } };
+    for (const limit of ['monthly cap', 'daily budget']) {
+      const run = fixture(said);
+      const first = run('2026-12-01', { choices, args: ['--pages'], env: { FIXTURE_STOP_TEXT: said[1], FIXTURE_LIMIT: limit } });
+      assert.deepEqual(fixes(first).map(x => x.t), said.slice(0, 2));
+      assert.match(first.output, /0 words applied.*1 clips made again/);
+      const next = run('2026-12-02', { choices, args: ['--pages'] });
+      assert.deepEqual(fixes(next).map(x => x.t), said.slice(1));
+      assert.deepEqual(fixes(run('2026-12-03', { choices, args: ['--pages'] })), []);
+    }
+  },
+
   checkerInputs() {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'voicecheck-inputs-'));
     const homedir = os.homedir;
