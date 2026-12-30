@@ -1000,7 +1000,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const PORTRAIT = { width: 390, height: 844 }, LANDSCAPE = { width: 844, height: 390 };
     const turn = async size => { await p.setViewportSize(size); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
     const inWindow = (r, size) => !!r && r.top >= 0 && r.left >= 0 && r.right <= size.width && r.bottom <= size.height;
-    const spoken = () => p.evaluate(() => [window.FRIEND.log.length, window.FRIEND.said.length]);
+    // count the pushes: both lists are cut to 50 entries, so their lengths stop changing once they are full
+    const spoken = () => p.evaluate(() => {
+      const F = window.FRIEND;
+      if (!F.__n) { F.__n = [0, 0]; [F.log, F.said].forEach((l, i) => { const o = l.push; l.push = function (...x) { F.__n[i]++; return o.apply(this, x); }; }); }
+      return F.__n.slice();
+    });
     const covered = (m, names) => names.filter(n => [].concat(m[n] || []).some(r => !m.bubble || overlaps(m.bubble, r)));
     const QUESTION = ['lines', 'board', 'buttons', 'help', 'skip'];
     const twoTaps = async () => { await lightDark(); for (let tap = 1; tap <= 2; tap++) await p.locator('#sTal .helpbtn').tap(); };
