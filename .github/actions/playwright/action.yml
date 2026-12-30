@@ -22,7 +22,8 @@ runs:
         if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
           if ! command -v ffmpeg; then
             capped "apt update" 60 sudo apt-get update || true
-            capped "ffmpeg install" 100 sudo apt-get install -y ffmpeg || exit 1
+            # #6675: ~69 MB; a slow mirror needed more than 3 x 100 s. apt resumes partial files, so two 180 s tries fit the step.
+            capped "ffmpeg install" 180 sudo apt-get install -y ffmpeg || exit 1
           fi
           capped "playwright install webkit" 150 npx playwright install --with-deps webkit || exit 1
         fi

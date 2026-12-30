@@ -4150,8 +4150,8 @@ body.pplay .frc{bottom:62px}
 @media (max-width:520px) and (min-height:780px){
   body.pplay:has(#sTal:not([hidden]) .czb.clr) .frc,body.pplay .frb.over.low{bottom:112px}
 }
-/* #6619 #6674 a window wider than 760 px: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
-@media (width > 760px){
+/* #6619 #6674 #6675 a window wider than 520 px (below it placeChessBubble in friend.js places the bubble): the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
+@media (width > 520px){
   #sTal:has(.czb.clr){padding-left:200px}
   body:has(#sTal:not([hidden]) .czb.clr) .frb{box-sizing:border-box;max-width:180px}
 }
@@ -5138,6 +5138,16 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .play:has(>.pad:not([hidden])):not(:has(.helpq.sim)){grid-template-columns:minmax(0,1fr) auto}
  #sPlay .pad{grid-template-columns:repeat(3,62px);align-self:start;top:8px;bottom:auto}
 }
+/* Compact base-ten pictures for the corner clue and the mission's own clue on short phones. */
+@media (max-width:520px),(min-width:1280px) and (min-height:600px) and (max-height:960px){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{
+  & .flat{grid-template-columns:repeat(10,2px)}
+  & .flat i{width:2px;height:2px}
+  & .rod i,& .ones .one{width:6px;height:var(--clue-unit-height,2px)}
+  & .ones{grid-template-columns:repeat(var(--clue-ones-columns,2),6px);gap:var(--clue-ones-gap,1px)}
+  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
+ }
+}
 /* #6624 with the keypad beside the question it stands where the corner friend's bubble opens: the bubble moves to the free strip
    on the other side. The strip is 50vw - 487px wide next to the widest question, so from 1280 px up. Its pictures are small. */
 @media (min-width:1280px) and (min-height:600px) and (max-height:960px){
@@ -5148,11 +5158,7 @@ svg.tl{width:60px;height:60px;display:block}
   & .steps{font-size:20px;line-height:1.3}
   & .bt{gap:4px 8px}
   & .btn10{gap:3px}
-  & .flat{grid-template-columns:repeat(10,2px)}
-  & .flat i{width:2px;height:2px}
-  & .rod i,& .ones .one{width:6px;height:4px}
-  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
-  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
+  --clue-unit-height:4px;--clue-ones-columns:3;--clue-ones-gap:2px;
   & .mblk{min-height:0;flex-wrap:wrap;gap:6px;padding:5px 8px}
   & .mbt{flex-wrap:wrap;gap:3px}
   & .mbc:empty{display:none}
@@ -5174,12 +5180,6 @@ svg.tl{width:60px;height:60px;display:block}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb>b+.cap{display:inline}
  /* #6411 the hundreds picture (800 + ? = 900) is drawn small in the bubble, or it reaches down over the keys */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .bt{gap:4px 14px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat{grid-template-columns:repeat(10,2px)}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat i{width:2px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .rod i{width:6px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones{grid-template-columns:repeat(2,6px);gap:1px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones .one{width:6px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .btlbl{font-size:16px;margin-top:0;line-height:1.2}
  /* #6411 the ten frames (make 10, add-2-1 and sub-2-1) too: small cells, side by side */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh{padding:4px 6px}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .tf{gap:8px}
@@ -5216,17 +5216,22 @@ svg.tl{width:60px;height:60px;display:block}
   &>b+.cap{display:inline}
   & .bt{gap:4px 10px}
   & .btn10{gap:3px}
-  & .flat{grid-template-columns:repeat(10,2px)}
-  & .flat i{width:2px;height:2px}
-  & .rod i,& .ones .one{width:6px;height:4px}
-  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
   & .ones .one{box-shadow:inset -1px -1px 0 rgba(0,0,0,.2)}
-  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
   & .mblk{min-height:0;flex-wrap:wrap;gap:6px;padding:5px 8px}
   & .mbt{flex-wrap:wrap;gap:3px}
   & .mbc:empty{display:none}
   & .skip b{min-width:26px;height:24px;padding:0 3px}
   & .hlp-svg{height:auto;max-height:120px}
+ }
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{
+  --clue-unit-height:4px;--clue-ones-columns:3;--clue-ones-gap:2px;
+ }
+ #sPlay:has(#pad:not([hidden])) #bText{
+  & .flat{grid-template-columns:repeat(10,2px)}
+  & .flat i{width:2px;height:2px}
+  & .rod i,& .ones .one{width:6px;height:4px}
+  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
+  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
  }
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) #screens{overflow-anchor:none}
  #sPlay:has(#pad:not([hidden])) .talk>.bubble{max-width:calc(100% - 52px)}
