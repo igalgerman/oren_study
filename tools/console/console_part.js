@@ -1085,7 +1085,7 @@ function conNowClean(o){
  if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
   for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}
  /* #3410 the health screen: the fixed checks of #3401 (state word, one sentence, since) and the folded agent alarms (a number only); both optional, null = unknown */
- if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
+ if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>20)return null;/* #6749 5 fixed rows + at most 15 red factory checks (console_now.py MAX_RED_ROWS) */out.health=[];
   for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  /* #3735 the Projects screen: the open PRs (title, one word why, project), the total, the usage numbers with their reset times and age, the credit pace numbers and the owner's topic rows. All optional (an older push has none), null = unknown; an amount is a plain number, never a key or a free text. */

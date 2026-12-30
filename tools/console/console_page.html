@@ -998,6 +998,8 @@ function healthHead(){
 /* #5124 who handles a row that is not ok, read from the row's own sentence (board.py _health): his PC = he does; a fix task = that task, and when it is closed to work or missing nobody does; the watchdog when the sentence names it. Anything else is not recorded: said, never guessed */
 function handler(t){t=String(t||'');
  if(/^בשבילך:/.test(t))return 'מטפל: אתה';
+ if(t==='הסוכנים מתקנים')return 'מטפל: הסוכנים';      /* #6749 a red factory check (console_now.py RED_HE) */
+ if(t==='נפתחה משימה לתיקון')return 'מטפל: משימת תיקון';
  if(/אין משימת תיקון פתוחה/.test(t))return '!אף אחד לא מטפל: אין משימת תיקון';
  const st=cut(t,/משימת תיקון (?:#\d+ )?\(([^)]+)\)/);
  if(st&&st!=='מצב לא ידוע')return st==='רצה'?'מטפל: משימת תיקון, רצה':'!אף אחד לא מטפל כרגע: משימת התיקון '+({'מוכנה':'מוכנה ועוד לא התחילה','בצד':'שמה בצד'}[st]||st);
