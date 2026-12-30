@@ -122,7 +122,7 @@ ran = []
 assert T.gate("TEST: T3\nVERDICT: PASS", tester2, con)[:2] == ("merge", "T3") and ran == ["T3"], "tester started first for a T3 console PR"
 print("ok pack-only is T0")
 
-# after deploy: a tour fail opens a P0 bug with the repro; it undoes the last merge only when the tour passed on the previous deploy
+# after deploy: a tour fail opens a P0 bug with the repro; it undoes that change only when the tour passed on the previous deploy
 a = T.tour_fail_actions("parent-live: panel did not update", "abc1234def", "Fix the skip button (#614)", prev="pass")
 assert a["undo"] is True and set(a["labels"]) >= {"P0", "bug", "express", "ready-for-agent"}, a
 assert "parent-live: panel did not update" in a["body"] and "git revert" in a["body"] and "abc1234" in a["title"] + a["body"]
@@ -342,7 +342,12 @@ assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["or
 # the revert goes through an issue and a PR; the reverted change's issue is reopened
 for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
     assert s in UNDO, s
-assert "last merge" not in UNDO.lower()   # the old words in tester.py, flow-ci.md and console_now.py: #5842 Acceptance 4, waits for #5787
+# Acceptance 4: every place that describes /undo says the same as the command file (the newest game change, not "the last merge")
+for f in (".claude/commands/undo.md", "docs/agents/flow-ci.md", "tools/runner/tester.py", "tools/runner/console_now.py"):
+    assert "last merge" not in (ROOT / f).read_text(encoding="utf-8").lower(), f
+assert "revert that game change through a lane branch and PR, reopen its issue" in (ROOT / "docs/agents/flow-ci.md").read_text(encoding="utf-8")
+for s in ("so that change is undone (/undo)", "on a lane branch, PR to main", "reopen the issue of that change with a comment"):
+    assert s in a["body"], s
 print("ok undo command")
 
 # dashboard: bugs found by the tester vs bugs the owner reports from the live game
