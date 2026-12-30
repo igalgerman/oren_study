@@ -73,6 +73,12 @@ assert P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1) == ("wait", "the 
 _READY = _DRAFT + [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]
 assert not P.tests_pending({"statusCheckRollup": _READY}) and P.ci_green({"statusCheckRollup": _READY}), "the full run after `ready` ends the wait"
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
+# #5547: `tools` is a matrix job, so its checks are named "tools (1)" and "tools (2)": pending and green must still see them
+for _st in ("QUEUED", "IN_PROGRESS"):
+    assert P.tests_pending({"statusCheckRollup": [{"name": "tools (1)", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "tools (2)", "status": _st}]}), _st
+_PARTS = [{"name": f"tools ({i})", "status": "COMPLETED", "conclusion": "SUCCESS"} for i in (1, 2)]
+assert P.ci_green({"statusCheckRollup": _PARTS}) and not P.tests_pending({"statusCheckRollup": _PARTS})
+assert P.review_gate({**GOOD, "statusCheckRollup": [{"name": "tools (2)", "status": "QUEUED"}]}, 1) == ("wait", "a test check is still running: tools (2)")
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
 orig = R.gh
