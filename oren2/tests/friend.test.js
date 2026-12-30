@@ -1002,6 +1002,22 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
         return Object.assign(out, { moved: Math.round(Math.abs(mid() - m)), after: see(), left: document.querySelector('#sHome').style.marginTop }); }, lines);
       ok('#6571 the strip leaves the whole big play button in view at ' + width + '×' + height + ' with ' + lines + ' greeting line(s), also scrolled to the very top; nothing jumps when it goes',
         play.strip && play.land && play.top && play.after && play.moved <= 1 && !play.left, JSON.stringify(play)); }
+    // #6571 a four-line greeting that is there before the strip: the button's end is already a little below the window, but a tap on its middle works; the strip must not take that away
+    await p6.setViewportSize({ width: 360, height: 640 });
+    const long = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+      T.S().set.noDaily = 0; const g = () => document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = () => document.querySelector('#sHome .bigbtn.huge');
+      const tap = () => { const r = go().getBoundingClientRect(); return go().contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+      const whole = () => go().getBoundingClientRect().bottom <= sc.getBoundingClientRect().top + sc.clientHeight + 1;
+      // the greeting grows until the button is cut but its middle is not: what a long line of the friend does on a small phone
+      const add = px => { const x = document.createElement('div'); x.style.height = px + 'px'; g().appendChild(x); return x; };
+      if (DL.cur()) DL.end('b'); O.showMap(); await w(300); let px = 0; const x0 = add(0); sc.scrollTop = 0; // home at rest without the strip (its read button is there), so the size is the real one
+      while (px < 200 && whole()) x0.style.height = (px += 4) + 'px'; x0.style.height = (px += 8) + 'px'; await w(100);
+      const out = { px, cut: !whole(), before: tap() && !document.querySelector('.lkq') };
+      O.save.lk = null; DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); add(px); out.early = !document.querySelector('.lkq'); await w(300); // the same greeting, there before the strip
+      out.strip = !!document.querySelector('.lkq'); out.land = tap(); sc.scrollTop = 0; await w(60); out.top = tap(); out.whole = whole();
+      const x = document.querySelector('.lkq button'); if (x) x.click(); await w(60); sc.scrollTop = 0; return Object.assign(out, { after: tap(), left: document.querySelector('#sHome').style.marginTop }); });
+    ok('#6571 a long greeting that already cuts the big play button a little: with the strip up a tap on its middle still works at 360×640, also scrolled to the very top',
+      long.cut && long.before && long.early && long.strip && long.land && long.top && long.whole && long.after && !long.left, JSON.stringify(long));
     ok('#6571 the strip is not inside a part hidden from screen readers', play.spoken);
     // #6571 small windows: the strip is in view at any scroll place, and no button is under it (a button counts where it is really drawn: inside the scrolling part)
     for (const [width, height] of [[360, 640], [844, 390], [899, 700]]) { await p6.setViewportSize({ width, height });
