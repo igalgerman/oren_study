@@ -79,7 +79,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.has == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16      # #6495: a slow apt mirror made the install 4.5 min and all-green suites (7 min) were cut at 12; RUN_BUDGET still fails slow suites at 8
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +97,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install playwright
+        timeout-minutes: 7      # as in tests.yml (#1914): a hung install is cancelled as THIS step, not as a bare job timeout
         env:
           SHARD: ${{ matrix.shard }}
         uses: ./.github/actions/playwright
