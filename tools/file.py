@@ -1,5 +1,6 @@
 """#956: the one filing helper. #5283: issue, pr and comment are queued (`queued <id>`, the watchdog posts); `--wait` posts at once and prints the URL.
 `python3 tools/file.py comment --issue N --body B` = a plain comment. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
+A PR (#6743): write the text with the Edit or Write tool, then `python3 tools/file.py pr --wait --draft --head lane/<n> --title "..." --body-file <file>`; an open PR of the branch is printed, not opened twice.
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
 import time
 _STARTED = time.perf_counter()
@@ -57,10 +58,11 @@ def with_defaults(lab, paths, given=None):
 
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
-def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
+def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=(), draft=False, pr_repo=None):
     """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
-    cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
+    cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args). pr_repo (#6743, PR only): that repo, without the project's labels."""
     pr = P.get(project, reg); repo = pr["repo"] if kind == "pr" else P.issue_repo(project, reg)   # #5832
+    if pr_repo: pr, repo = {}, pr_repo
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind == "issue":
         if pr.get("kind") != "infra" and not {project, f"area:{project}"} & set(mission.with_tags(list(lab), title, paths, project)): lab.append(project)   # #5720: the project's label: it ranks at the project rung
@@ -70,7 +72,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind != "pr": import task_hygiene as TH; lab += TH.priority_for(title, lab)   # #5711: a P on every new issue, whatever `intake-rules` says; after the creator: tag, which the rule reads
     if kind == "pr":
-        cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
+        cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch()), *(["-F", "draft=true"] if draft else [])]   # -F: a JSON boolean, not the string "true"
     else:
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues", *_fields(title=title, body=body), *[x for l in lab for x in ("-f", f"labels[]={l}")]]
     return {"repo": repo, "project": project, "labels": lab, "cmd": cmd}
@@ -85,6 +87,23 @@ def _alarm_state(new=None):
         return new
     try: d = json.loads(p.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
+
+def read_body(path):
+    """#6743: the text of --body-file -> (text, ''), else ('', why it is refused)."""
+    try: text = Path(path).read_text(encoding="utf-8-sig") if path else None
+    except UnicodeDecodeError: return "", f"--body-file {path}: not UTF-8 text"
+    except OSError: text = None
+    if text is None: return "", f"--body-file {path!r}: file not found or unreadable"
+    return (text, "") if text.strip() else ("", f"--body-file {path}: the file is empty")
+
+def open_pr_url(repo, head, run=None):
+    """#6743: the address of the open PR of this branch, or ''. An unreadable list raises DuplicateCheckError."""
+    owner_head = head if ":" in head else f"{repo.split('/')[0]}:{head}"
+    r = (run or gh)(["api", f"repos/{repo}/pulls?state=open&head={owner_head}"], capture_output=True, text=True)
+    try: got = json.loads(r.stdout or "") if not r.returncode else None
+    except (ValueError, TypeError): got = None
+    if not isinstance(got, list): raise DuplicateCheckError(f"gh api pulls failed (exit {r.returncode}): {(r.stderr or '').strip()[:200]}")
+    return next((p.get("html_url") or f"https://github.com/{repo}/pull/{p.get('number')}" for p in got), "")
 
 def current_branch():
     r = utf8run.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True)
@@ -283,7 +302,10 @@ def _main(argv, timing):
     a.add_argument("--wait", action="store_true", help="#5283: post now and print the URL (default: queue, print `queued <id>`; the watchdog posts)")
     a.add_argument("--issue", type=int, help="comment only: the issue or PR number")
     a.add_argument("--project"); a.add_argument("--path", action="append", default=[])
-    a.add_argument("--title", default=""); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
+    a.add_argument("--title", default=""); a.add_argument("--body"); a.add_argument("--label", action="append", default=[])
+    a.add_argument("--body-file", help="pr only (#6743): the PR text is read from this file (write it with the Edit or Write tool), so no text is in the command")
+    a.add_argument("--draft", action="store_true", help="pr only (#6743): open it as a draft")
+    a.add_argument("--repo", help="pr only (#6743): owner/name, when the PR goes to a repo this checkout's registry does not name")
     a.add_argument("--head"); a.add_argument("--dry-run", action="store_true")
     a.add_argument("--creator", default="agent", help="issue / question (#4315): who files it, one of " + ", ".join(creator.NAMES) + " (becomes the label creator:<name>)")
     a.add_argument("--area", default="", help="issue / question (#3957): the project tag (a key of [mission.areas] in tools/runner/config.toml); none = picked from --sub, the paths and the title")
@@ -301,6 +323,12 @@ def _main(argv, timing):
         raise
     timing.kind, timing.wait = o.kind, o.wait
     timing.owner_order, timing.dry_run = bool(o.owner_order), o.dry_run
+    if o.kind != "pr" and (o.draft or o.body_file is not None or o.repo): print("--draft / --body-file / --repo are only for `pr`", file=sys.stderr); return timing.refuse()
+    if o.body_file is not None:
+        if o.body is not None: print("give --body or --body-file, not both", file=sys.stderr); return timing.refuse()
+        o.body, why = read_body(o.body_file)
+        if why: print(f"refused, nothing filed: {why}", file=sys.stderr); return timing.refuse()
+    o.body = o.body or ""
     if o.kind == "comment":
         if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return timing.refuse()
         repo = P.issue_repo(resolve(o.project, o.path)[0])
@@ -343,7 +371,7 @@ def _main(argv, timing):
         if o.sub: o.label = [*o.label, mission.SUB + o.sub]
         if o.kind == "issue":                                 # #4834: model/effort for the rows the named files decide; the rest stays for the inbox
             import triage_auto; o.label = triage_auto.labels_for(o.path, o.label, o.title, write=not o.dry_run)
-        try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
+        try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, draft=o.draft, pr_repo=o.repo)
         except ValueError as e: print(e, file=sys.stderr); return timing.refuse()
         items = []
         if o.kind == "issue" and not o.owner_order:           # #5068 (g4): asks for a Files line, never refuses, never changes the exit code
@@ -424,6 +452,12 @@ def _main(argv, timing):
             near = overlap_note(pl["repo"], o.title, o.body, items=items)
             if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
     if o.dry_run: timing.outcome = "dry-run"; print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
+    if o.kind == "pr":                                       # #6743: one open PR per branch
+        try: url = open_pr_url(pl["repo"], next(f[5:] for f in pl["cmd"] if f.startswith("head=")))
+        except DuplicateCheckError as e: print(f"open PR check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if url:
+            timing.outcome = "posted"; print(url)
+            print("a PR of this branch is already open: none opened", file=sys.stderr); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
         payload = {"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"],
                    **({"pr": True} if o.kind == "pr" else {"body": o.body})}
