@@ -846,3 +846,39 @@ finally: T.run_item = _ri
 assert _tapped not in _seen and len(_seen) == T.CHECKS_PER_TICK, ("an answered tap waits its turn", _seen)
 T.SEED = _sd; fk.rows.clear(); T._save({})
 print("ok 3897 a just-tapped card is checked first")
+
+# ---- #6679: an item over the console's size limits is never refused (HTTP 400) and never dropped; a refusal names the card and the reason ----
+_logs, _log0 = [], CM.log
+CM.log = _logs.append
+_sk6 = Strict(); CM.http = _sk6.http; _sk6.refused = []
+# the real value of the failure: the OWNER-ACTION line of a merged PR (206 characters), which is the card's title and first step
+_real = ("after the merge, run the setup once more so the server's timers take the new version. Paste in PowerShell: "
+         "ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory")
+assert len(_real) == 206
+_i6 = _B("infra", "o/i", 5980, _real, [_real], "", "step", "s6679-real")
+assert T.push(C, _i6) is True and not _sk6.refused, _sk6.refused
+_st6 = _sk6.rows[_i6["key"]]["steps_he"]
+assert " ".join(_st6) == _real, ("no word is lost", _st6)
+assert any("ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory" in x for x in _st6), ("the command stays whole in one step", _st6)
+# the same item built twice is the same (a re-scan is not a change): add() does not push it again
+assert _B("infra", "o/i", 5980, _real, list(_i6["steps_he"]), "", "step", "s6679-real")["steps_he"] == _i6["steps_he"]
+# a text that cannot be split into 3 steps is cut and SAYS so, with the issue that holds the full text; the cut is logged with the card
+_logs.clear()
+_i7 = _B("infra", "o/i", 5980, "ת" * 400, ["a" * 450, "b", "c"], "", "step", "s6679-long")
+assert T.push(C, _i7) is True and not _sk6.refused, _sk6.refused
+_r7 = _sk6.rows[_i7["key"]]
+assert len(_r7["title_he"]) <= 300 and len(_r7["steps_he"]) == 3 and _r7["steps_he"][0].endswith("#5980)") and "קוצר" in _r7["steps_he"][0] and _r7["steps_he"][1:] == ["b", "c"], _r7
+assert any(_i7["key"] in l and "cut" in l for l in _logs), ("a cut is never silent", _logs)
+# an item handed to push unbuilt (relabel, 'missing') is fitted too
+assert T.push(C, dict(_i6, key="infra:o.i:s6679-raw", steps_he=[_real])) is True and not _sk6.refused, _sk6.refused
+# the limits are the console's own: exactly at a limit passes untouched
+assert T.fit(dict(_i6, title_he="t" * 300, steps_he=["x" * 200] * 3))["steps_he"] == ["x" * 200] * 3
+assert not _srv(dict(_i6, title_he="t" * 300, steps_he=["x" * 200] * 3)) and _srv(dict(_i6, title_he="t" * 301)) and T.STEP_MAX == 200 and T.TITLE_MAX == 300 and T.STEPS_MAX == 3
+# a refusal for another reason: the log line has the card, the console's answer and the broken rule
+CM.http = lambda m, u, k, body=None: (400, {"error": "bad request"})
+_logs.clear(); T._FAILS.clear()
+assert T.push(C, dict(_i6, check="a b")) is False
+assert any("save todo: HTTP 400" in l and _i6["key"] in l and "bad request" in l and "check" in l for l in _logs), _logs
+assert T.fail_reason() == "save todo: HTTP 400"
+CM.log = _log0; CM.http = fk.http; T._FAILS.clear()
+print("ok 6679 long cards fit the console, a refusal is named")
