@@ -102,7 +102,14 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # #6626: two capped checkouts, as in `changes`
+      - id: first
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
+        continue-on-error: true
+      - if: steps.first.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -150,9 +157,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25      # #2468: now holds the game CI helpers (ci, ~5) and the setup.ps1 dry run (~3) too. #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # #6626 tools job: a hung checkout ate the job limit and cut off green tests; two capped checkouts, as in `changes`
+      - id: first
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
+        continue-on-error: true
         with:
           fetch-depth: 0      # the setup.ps1 step diffs against the PR base; test_runner_split.py reads the merge base with main (#5450)
+      - if: steps.first.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -223,7 +239,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 16      # #1913: holds the capped playwright install (240 s deps + 3x180 s fallback) plus the suites
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # #6626: two capped checkouts, as in `changes`
+      - id: first
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
+        continue-on-error: true
+      - if: steps.first.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22

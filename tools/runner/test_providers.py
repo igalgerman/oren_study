@@ -168,12 +168,53 @@ G = {**C, "providers": {**C["providers"], "agy": {"enabled": True, "local": True
 with mock.patch.dict(HN.ADAPTERS, {"agy": {**HN.ADAPTERS["codex"], "permissions": {"local": "x"}}}):
     def goog(cost, good, k=10, tier="standard", use=USE):
         e = P.pick(G, "worker", [f"tier:{tier}"], {}, use, NOW, costs={"tiers": P.costs(many(1, "gem.high", cost, k=k, good=good) + many(100, "sol.low", 1000), G, NOW), "guess": {}}); return e["provider"]
-    late = {**USE, "agy": {"pct": 90, "reset": NOW + 6 * 86400}}
+    late = {**USE, "agy": {"pct": 90, "at": NOW, "reset": NOW + 6 * 86400}}
     check(goog(950, 9, use=late) == "agy", "10 merged, cheaper (also inside the tie), first pass within 10 points: first, whatever its pace")
     check(goog(100, 8, use=late) != "agy", "cheap but over 10 points worse in the first review: it leaves the tier")
-    check(goog(1050, 10, use={**late, "agy": {"pct": 0, "reset": NOW}}) != "agy", "dearer: it leaves the tier, whatever its pace")
+    check(goog(1050, 10, use={**late, "agy": {"pct": 0, "at": NOW, "reset": NOW}}) != "agy", "dearer: it leaves the tier, whatever its pace")
     check(goog(950, 9, k=9, use=late) != "agy", "under 10 merged tasks: no head start")
-    check(goog(100, 8, tier="strong", use={**late, "agy": {"pct": 0, "reset": NOW}}) == "agy", "another tier is not touched")
+    check(goog(100, 8, tier="strong", use={**late, "agy": {"pct": 0, "at": NOW, "reset": NOW}}) == "agy", "another tier is not touched")
+
+# #6186 agy's usage: a missing, old or unreadable reading refuses a start; its stop, end and five-hour lines come from config
+A6 = {**C, "providers": {**C["providers"], "agy": {**C["providers"]["agy"], "enabled": True}}}
+row = C["providers"]["agy"]
+check((row["stop_pct"], row["limit_pct"], row["five_hour_limit"]) == (50, 60, 90), "agy's lines are in config.toml")
+def agy_can(**u):
+    use = {**USE, "agy": {"pct": 10, "five": 10, "at": NOW, **u}}
+    return any(e["provider"] == "agy" for e in P.usable(A6, {}, use, "worker", NOW))
+check(agy_can(), "a fresh reading under every line: it may start")
+check(not any(e["provider"] == "agy" for e in P.usable(A6, {}, USE, "worker", NOW)), "no reading: refused")
+check(not agy_can(pct=None) and not agy_can(at=NOW - 3600) and not agy_can(at=None), "unreadable or old: refused")
+check(not agy_can(pct=50) and not agy_can(pct=60) and agy_can(pct=49), "the stop line of the week")
+check(not agy_can(five=90) and agy_can(five=89), "the five-hour line")
+v = P.view(A6, tmp(), NOW, {**USE, "agy": {"pct": 25, "five": 5, "at": NOW}})
+ag = next(r for r in v["rows"] if r["name"] == "agy")
+check((ag["title"], ag["week"], ag["state"], ag["stop"], ag["limit"]) == ("Agy", 25, "working", 50, 60), f"the board's row: {ag}")
+state_of = lambda **u: next(r for r in P.view(A6, tmp(), NOW, {**USE, "agy": {"at": NOW, **u}})["rows"] if r["name"] == "agy")
+check(state_of(pct=None)["state"] == "blocked" and state_of(pct=None)["why"] == "השימוש לא ידוע", "unknown use shows as blocked, with why")
+check(state_of(pct=50, five=0)["state"] == "no new tasks" and state_of(pct=5, five=95)["state"] == "no new tasks" and state_of(pct=60, five=0)["state"] == "blocked", "the lines on the board")
+
+# #6186 the alarm: agy enabled and unused, or its reading unknown; one per episode
+import provider_run as X
+said = []
+class R6: RUNS = tmp(); CFG = A6
+def watch(at, pct, events=(), five=0, c=A6):
+    X.agy_watch(R6, said.append, now=NOW + at, raw=c, usage={"agy": {"pct": pct, "five": five, "why": "w"}}, events=list(events), os_name="posix")
+    out = said[:]; said.clear(); return out
+H, D = 3600, 86400
+check(watch(0, None) == [] and watch(1 * H, None) == [], "unknown for a short time: nothing")
+a = watch(2 * H, None); check(len(a) == 1 and "unknown" in a[0] and "w" in a[0], f"unknown for 2 hours: one alarm: {a}")
+check(watch(3 * H, None) == [], "one per episode")
+check(watch(4 * H, 10) == [] and watch(5 * H, None) == [] and len(watch(8 * H, None)) == 1, "a good reading ends the episode; a new one alarms again")
+R6.RUNS = tmp()
+check(watch(0, 10) == [] and watch(2 * D, 10) == [], "not yet unused")
+a = watch(3 * D, 10); check(len(a) == 1 and "unused" in a[0], f"3 days with no run: {a}")
+check(watch(4 * D, 10) == [], "one per episode")
+ran = [{"harness": "agy", "event": "worker_done", "ts": NOW + 4 * D}]
+check(watch(5 * D, 10, ran) == [] and len(watch(7 * D + 1, 10, ran)) == 1, "a run ends the episode, 3 days after it: again")
+R6.RUNS = tmp()
+check(watch(0, 55) == [] and watch(9 * D, 55) == [] and watch(9 * D, 10, five=95) == [], "at its line it is not expected to be used")
+check(watch(10 * D, None, c=C) == [] and watch(20 * D, None, c=C) == [], "off: no alarm")
 
 # adaptive grades
 row = lambda m, e, ok, k: [{"model": m, "effort": e, "tier": "strong", "first_pass": ok, "fix_rounds": 0 if ok else 2}] * k

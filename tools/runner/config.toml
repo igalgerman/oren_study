@@ -483,8 +483,8 @@ issues = [1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
 
 
-# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off);
-# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch;
+# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off; read only for agy, #6186);
+# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch (not agy: read at a start only, a running task is not cut, #6186);
 # permissions = the unattended setup per mode (providers.PERMISSIONS says what the launcher really uses); a mode without the right one is refused, one alarm;
 # roles = the steps it can do today; models = its efforts; ids = the real model names. Fable is the owner's only: it is not listed and never picked.
 [providers.claude]
@@ -519,7 +519,7 @@ permissions = { local = "never/workspace-write" }      # asks nothing, sandbox o
 enabled = false
 local = true                    # the Linux server, its own user; off by itself where it is not set up
 online = false
-five_hour_limit = 0             # its usage is not read yet: #6186
+five_hour_limit = 90            # #6186: no new task from this use of the five-hour window (`agy usage --json`); no reading = no start
 week_aim = 50
 stop_pct = 50
 limit_pct = 60
