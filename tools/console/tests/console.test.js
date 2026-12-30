@@ -26,7 +26,7 @@ function fakeD1() {
   const BASE = 'http://localhost:' + srv.address().port;
   // #4264 the 48 h events are in the diary table, not in the journal snapshot: the fixtures carry the diary rows in `__diary` (what the PC's events_tick would push); this pushes them (the table is cleared first: the next fixture is a new world) and the state
   const jput = async (o, k = 'push-k') => { const { __diary, ...st } = o;
-    if (__diary) { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;");
+    if (__diary) { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec('DROP TRIGGER IF EXISTS event_packs_keep_14d; DELETE FROM event_packs'); D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;");
       for (let i = 0; i < __diary.length; i += 200) await fetch(BASE + '/api/console/events', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ events: __diary.slice(i, i + 200) }) }); }
     return fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: st }) }); };
   // #3732 the owner's Google session: a row in D1 (the hash of the cookie value) + the cookie; sessOff() is a sign-out / expiry
