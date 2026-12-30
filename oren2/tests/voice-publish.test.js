@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 let passed = 0;
-after(() => console.log(`RESULT voice-publish ${passed} ${5 - passed}`));
+after(() => console.log(`RESULT voice-publish ${passed} ${6 - passed}`));
 
 const worker = import(process.env.VOICE_TEST_WORKER || '../cf/dist/_worker.js').then(m => m.default);
 function database() {
@@ -146,6 +146,52 @@ test('one switch restores multiple clips through the 30-day rollback window', as
   assert.equal(swept.more, true);
   assert.equal(await (await f.audio('one')).text(), 'next one');
   assert.equal(await (await f.audio('two')).text(), 'first recording');
+  passed++;
+});
+
+// #5764 the levelled clip of the voice tools is a normal release
+test('a levelled clip is a release for the voice key only, never over a waiting one, and rolls back', async t => {
+  const f = await fixture(t, true);
+  const app = await worker, crypto = require('node:crypto');
+  const KEY = 'v'.repeat(64);
+  await f.req('/status'); // creates the tables
+  await f.env.DB.prepare('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT)').run();
+  await f.env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?)').bind('ttskey:' + crypto.createHash('sha256').update(KEY).digest('hex'), String(Date.now() + 3600e3)).run();
+  const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+  const level = (text, src, body, headers = { 'x-voice-key': KEY }) => app.fetch(new Request(
+    'https://voice.test/api/tts/level?t=' + text + '&src=' + sha(src), { method: 'POST', headers, body }), f.env);
+  const state = async () => (await app.fetch(new Request('https://voice.test/api/tts/level', { headers: { 'x-voice-key': KEY } }), f.env)).json();
+  const id = text => crypto.createHash('sha256').update('he-IL-Chirp3-HD-Kore|0.90|' + text).digest('hex').slice(0, 16);
+  assert.equal(await (await f.audio('one')).text(), 'first recording');
+  for (const headers of [{}, { 'x-admin-key': 'parent' }, { 'x-voice-key': 'w'.repeat(64) }])
+    assert.equal((await level('one', 'first recording', 'louder', headers)).status, 401);
+  assert.equal((await level('one', 'another clip', 'louder')).status, 409);
+  const before = (await (await f.req('/status')).json());
+  await f.stage(['one-new']);
+  assert.equal((await level('one-new', 'first recording', 'louder')).status, 409, 'awaiting approval');
+  assert.ok((await state()).waiting.includes(id('one-new')));
+  assert.equal((await level('one', 'first recording', 'louder')).status, 200);
+  assert.equal(await (await f.audio('one')).text(), 'louder');
+  const live = await (await f.req('/status')).json();
+  assert.ok(live.ver > before.ver && live.release > before.release);
+  assert.ok((await state()).done.includes(id('one')));
+  assert.equal((await f.req('/rollback', { version: 0 })).status, 200);
+  assert.equal(await (await f.audio('one')).text(), 'first recording');
+  assert.ok((await state()).done.includes(id('one')), 'a rolled back levelling is not made again');
+  // a later recording is levelled again, and its original is kept past the rollback window
+  await f.fix('one', 'second recording');
+  assert.equal((await f.publish('one', await f.candidate('one'), 'pass')).status, 200);
+  assert.ok(!(await state()).done.includes(id('one')));
+  assert.equal((await level('one', 'second recording', 'second louder')).status, 200);
+  const later = Date.now() + 31 * 864e5;
+  t.mock.method(Date, 'now', () => later);
+  await f.req('/move', {});
+  const rows = [];
+  for (const db of [f.env.DB, f.env.VOICE1, f.env.VOICE2]) {
+    await db.exec('CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER)');
+    rows.push(...(await db.prepare('SELECT bin FROM tts_audio').all()).results.map(r => Buffer.from(r.bin).toString()));
+  }
+  assert.ok(rows.includes('second recording'), 'the original stays');
   passed++;
 });
 

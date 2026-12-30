@@ -97,6 +97,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install playwright
+        env:
+          SHARD: ${{ matrix.shard }}
         uses: ./.github/actions/playwright
       - name: Shard split check
         working-directory: oren2

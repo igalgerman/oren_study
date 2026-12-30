@@ -16,6 +16,14 @@ runs:
             [ "$rc" = 124 ] && echo "timed out: shard ${SHARD:-all}, step install ($what, try $i, ${cap}s)" || echo "$what failed (exit $rc), try $i"
             [ $i = 3 ] && return 1; sleep $((i*5)); done; }
         capped "npm i playwright" 150 npm i --no-save --no-package-lock playwright || exit 1
+        # #5764: the shard that runs the `voicelevel` suite also needs ffmpeg and WebKit (clips are played in it too)
+        if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
+          if ! command -v ffmpeg; then
+            capped "apt update" 60 sudo apt-get update || true
+            capped "ffmpeg install" 100 sudo apt-get install -y ffmpeg || exit 1
+          fi
+          capped "playwright install webkit" 150 npx playwright install --with-deps webkit || exit 1
+        fi
         # #1852: the apt mirror sometimes stalls on the font packages of --with-deps: if it fails or hangs,
         # install the browser alone (the runner image already has chromium's libraries) and check that it launches.
         capped "playwright install --with-deps" 100 npx playwright install --with-deps chromium && exit 0

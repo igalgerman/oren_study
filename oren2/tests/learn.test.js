@@ -726,12 +726,12 @@ async function ui(variant) {
     ok(rr[0] && rr[0].c === want && rr[1].c === want && rr[2].c === want - 1, V + `#395 ${id}: starts at its own top (${want} choices, even if the saved level is higher), 2 wrong → ${want - 1}`, JSON.stringify(rr.map(x => x && x.c))); }
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #216 the ln-math question card: one instruction line, strategy only behind the help button, 2×2 / one-row options, "הַמְשֵׁךְ"
-  // #6637 the sum is random: the answers of 18 − 9 and 19 − 9 are numbers of their own strategy tip, so help says a general hint instead
+  // #6637 the sum is random: the answers of 18 − 9 and 19 − 9 are numbers of their own strategy tip, so help uses a fallback hint
   // (#1561, never the answer). Each check picks the kind of sum it needs, and waits for the state it reads, not for a fixed time.
   const until = (f, a) => p.waitForFunction(f, a, { timeout: 5000 }).then(() => true, () => false);
-  const lnRound = async leak => { await p.evaluate(leak => { const C = window.LEARN; C._g0 = C._g0 || C.gen; C._n = 0; window.__learn = null; C.gen = () => { let q, i = 0; do q = C._g0('mm-comp', 2); while (window.HELP.leaks(q.tip, String(q.v)) !== leak && ++i < 5000); q.key += Math.random();
+  const lnRound = async (leak, answer) => { await p.evaluate(({ leak, answer }) => { const C = window.LEARN; C._g0 = C._g0 || C.gen; C._n = 0; window.__learn = null; C.gen = () => { let q, i = 0; do q = C._g0('mm-comp', 2); while ((window.HELP.leaks(q.tip, String(q.v)) !== leak || (answer != null && q.v !== answer)) && ++i < 5000); q.key += Math.random();
       if (C._n++ >= 1) { const keep = q.opts.filter((o, k) => k === q.ans || k === (q.ans + 1) % 4 || k === (q.ans + 2) % 4); q.ans = keep.indexOf(q.opts[q.ans]); q.opts = keep; } return q; };
-    window.LEARN.run('ln-math', window.OREN.showMap); }, leak); await until(() => !!(window.__learn && window.__learn.wrap.querySelector('.chs .chb') && window.__learn.wrap.querySelector('.helpbtn'))); };
+    window.LEARN.run('ln-math', window.OREN.showMap); }, { leak, answer }); await until(() => !!(window.__learn && window.__learn.wrap.querySelector('.chs .chb') && window.__learn.wrap.querySelector('.helpbtn'))); };
   const helpLine = async () => { await p.evaluate(() => { window.FRIEND.hinted = ''; }); await p.locator('#sTal .helpbtn').click(); await until(() => !!window.FRIEND.hinted);
     return p.evaluate(() => ({ sum: window.__learn.q.html.replace(/<[^>]+>/g, ''), v: window.__learn.q.v, line: String(window.FRIEND.hinted || '').replace(/<[^>]+>/g, ''), answer: window.HELP.leaks(window.FRIEND.hinted, String(window.__learn.q.v)) })); };
   await lnRound(false);
@@ -750,9 +750,18 @@ async function ui(variant) {
   ok(!ex1.bulb && !ex1.tip && ex1.nb === 'הַמְשֵׁךְ' && ex1.icon, V + 'ln-math: the explanation after a mistake has no strategy line; one "▶ הַמְשֵׁךְ" (G2)', JSON.stringify(ex1));
   await p.locator('#sTal .hintbox .bigbtn').click(); await until(() => window.__learn.i === 1 && window.__learn.wrap.querySelectorAll('.chs .chb').length === 3);
   ok(await rows() === '3', V + 'ln-math: 3 options in one row, never 2+1 (G3)', await rows()); await shot(p, '15-ln-three');
-  await p.evaluate(() => window.OREN.showMap()); await lnRound(true);
+  await p.evaluate(() => window.OREN.showMap()); await lnRound(true, 10);
   const h2 = await helpLine();
   ok((h2.v === 9 || h2.v === 10) && h2.line.length > 0 && !h2.answer, V + 'ln-math: a sum whose answer is in its own tip (19 − 9) still gets a help line, without the answer (#6637)', JSON.stringify(h2));
+  const mathThink = await p.evaluate(() => window.HELP.GEN.math.think);
+  ok(h2.sum === '19 − 9 = ?' && h2.line.includes(mathThink) && !h2.answer, V + 'ln-math: the swapped clue uses the math thinking hint without showing the answer (#6642)', JSON.stringify(h2));
+  await p.locator('#sTal .helpbtn').click();
+  await p.locator('#sTal .helpbtn').click();
+  const mathExample = await p.evaluate(() => {
+    const box = window.__learn.wrap.querySelector('.helpbox:not([hidden])');
+    return { line: box ? box.textContent : '', expected: window.HELP.GEN.math.same };
+  });
+  ok(mathExample.line.includes(mathExample.expected), V + 'ln-math: help step 3 shows the math similar-exercise text (#6642)', JSON.stringify(mathExample));
   await p.evaluate(() => { const C = window.LEARN; C.gen = C._g0; delete C._g0; window.OREN.showMap(); });
   // #6582 the focus and pace buttons of the "next up" tab save by themselves: a fresh page, the real panel, and only the STORED save is read
   {

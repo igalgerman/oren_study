@@ -31,6 +31,9 @@ from pathlib import Path
 here, a = Path(__file__).parent, sys.argv[1:]
 m = json.loads((here / "mode.json").read_text())
 if a == ["login", "--status"]: sys.exit(m.get("signed", 0))
+if a == ["models"]:
+    print(m.get("models", "gemini-4-neon-medium gemini-4-neon-high gemini-4-hydrogen-medium gemini-4-hydrogen-high"))
+    sys.exit(0)
 (here / "seen.json").write_text(json.dumps({"argv": a, "cwd": os.getcwd(), "env": dict(os.environ), "task": Path(".agy-tmp/task.md").read_text(), "files": sorted(str(p) for p in Path(".").rglob("*") if p.is_file())}))
 def say(type, **k): print(json.dumps({"type": type, **k}), flush=True)
 say("init", conversation_id="c-1")
@@ -94,6 +97,9 @@ def usage_refuses(reading):
 check(usage_refuses({"pct": None, "five": None, "at": 1, "why": "no limit groups in the answer"}) == "error", "unreadable")
 check(usage_refuses({"pct": 50, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 60, "five": 0, "at": 1}) == "limit" and usage_refuses({"pct": 0, "five": 90, "at": 1}) == "limit", "the stop, end and five-hour lines")
 A.reading = lambda cfg, system: {"pct": 49, "five": None, "at": 1}      # a weekly window only (30 Dec): the runs below start
+
+# Trial rollout is exercised by test_agy_trial.py; this suite covers normal runs after it.
+(TMP / "private" / G.TRIAL_FILE).write_text(json.dumps({"status": "merged"}))
 
 # ---- a whole run: model, effort and time limit reach agy, the RESULT line is the one of every harness, tokens + model + effort are in the run log
 umask = os.umask(0o022); n, rc, env, kind = go()
