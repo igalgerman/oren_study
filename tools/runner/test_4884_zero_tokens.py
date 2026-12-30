@@ -140,7 +140,7 @@ receipt = re.search(r"TOKEN-RUN: [a-f0-9]{32}", prompts[0])[0]
 late.extend(["TOKENS: input=999 output=1 cache_read=1",
              "RESULT: DONE https://p\n" + receipt + "\nTOKENS: input=20 output=3 cache_read=6"])
 for _ in range(2):
-    TS.settle(Path(RUNS), lambda n: late if n == 14 else [])
+    TS.settle(Path(RUNS), lambda n: [{"body": b} for b in late] if n == 14 else [])
 worker_rows = [r for r in stats.read_events(Path(RUNS) / "stats.jsonl")
                if r.get("issue") == 14 and r["event"] == "worker_done"]
 assert [r["input"] for r in worker_rows] == [20, 100], worker_rows
@@ -181,7 +181,84 @@ R.remote_task(18, "Resolve the merge.", lambda n, prompt, cwd: sent.append(promp
 R.stat(18, "pack", "resolve_done", where="remote")
 assert not M.zero_token_check(rows(18))[0]
 marker = re.search(r"TOKEN-RUN: [a-f0-9]{32}", sent[0])[0]
-TS.settle(Path(RUNS), lambda n: [marker + "\nTOKENS: input=8 output=1 cache_read=11"] if n == 18 else [])
+TS.settle(Path(RUNS), lambda n: [{"body": marker + "\nTOKENS: input=8 output=1 cache_read=11"}] if n == 18 else [])
 resolve = [r for r in M.jsonl("stats.jsonl", runs=Path(RUNS)) if r["issue"] == 18]
 assert len(resolve) == 1 and resolve[0]["input"] == 8 and M.zero_token_check(resolve)[0], resolve
+
+# 30 Dec: 22 of 163 lines stayed at zero although 18 of the comments held the receipt AND the tokens. The late read below goes through the real
+# remote.sh seam with GitHub's REST shape; a refusal is the budget guard's own answer (rc 1 + text), never an empty list.
+import time, provider_run
+from datetime import datetime, timezone
+T0 = 1798570000
+iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def world(name, events, posted, refuse=lambda n: False):
+    """A fresh runs folder with these stats rows; posted = {issue: [(ts, login, body)]}. -> (settle at a time, rows, the issues read)."""
+    d = Path(tempfile.mkdtemp(prefix=f"runs-4884-{name}-")); reads = []
+    (d / "stats.jsonl").write_text("".join(json.dumps({"lane": "pack", **e}) + "\n" for e in events), encoding="utf-8")
+    def sh(cmd, env=None):
+        m = re.fullmatch(r"repos/[\w.-]+/[\w.-]+/issues/(\d+)/comments\?per_page=100&page=(\d+)", cmd[2])
+        assert cmd[:2] == ["gh", "api"] and m, cmd
+        n = int(m[1]); reads.append(n)
+        if refuse(n): return 1, "GitHub budget guard: under 40% left for the time to the reset (app:core), watchdog reads at most every 15 s, retry in 12 s"
+        return 0, json.dumps([{"user": {"login": who}, "body": body, "created_at": iso(ts), "html_url": "", "author_association": "OWNER"} for ts, who, body in posted.get(n, [])])
+    def at(now):
+        with patch.object(R.remote, "sh", sh): return TS.settle(d, now=now)
+    return at, lambda: M.jsonl("stats.jsonl", runs=d), reads
+zero_row = lambda n, ts, mark=None, **k: {"ts": ts, "issue": n, "event": "worker_done", "where": "remote", "role": "worker", "input": 0, "output": 0, "cache_read": 0,
+                                          **({"token_receipt": TS.RECEIPT + mark} if mark else {}), **k}
+used = lambda rows, n, event="worker_done": [r["input"] for r in rows if r["issue"] == n and r["event"] == event]
+
+# a. a refused read is said, not taken for "no comment yet", and the row is still settled when GitHub answers hours later (the old limit was 3 h)
+down = [True]
+late_at, late_rows, _ = world("refused", [zero_row(n, T0, f"{n:032x}") for n in (61, 62, 63)],
+                              {n: [(T0 + 300, "igalgerman", f"{TS.RECEIPT}{n:032x}\nTOKENS: input={n} output=1 cache_read=1\nRESULT: DONE https://p")] for n in (61, 62, 63)}, lambda n: down[0])
+said = late_at(T0 + 1800)
+assert "0 of 3" in said and "3 not read" in said and "budget guard" in said, said
+down[0] = False
+assert "3 of 3" in late_at(T0 + 5 * 3600)
+assert [used(late_rows(), n) for n in (61, 62, 63)] == [[61], [62], [63]] and M.zero_token_check(late_rows())[0]
+assert late_at(T0 + 6 * 3600) == "", "nothing open = nothing to say"
+
+# b. slow mode lets one read through per tick: a row whose comment never comes must not take that one read every time
+allowed = [0]
+def one(n): allowed[0] += 1; return allowed[0] > 1
+slow_at, slow_rows, _ = world("slow", [zero_row(70, T0, "a" * 32), zero_row(71, T0, "b" * 32), zero_row(72, T0, "c" * 32)],
+                              {n: [(T0 + 300, "igalgerman", f"{TS.RECEIPT}{c * 32}\nTOKENS: input={n} output=1 cache_read=1")] for n, c in ((71, "b"), (72, "c"))}, one)
+for k in range(1, 8): allowed[0] = 0; slow_at(T0 + 1800 * k)
+assert used(slow_rows(), 71) == [71] and used(slow_rows(), 72) == [72], slow_rows()
+
+# c. the session left the receipt line out (#6576, #6583): its RESULT comment of this run counts; a fix round's, another receipt's, a stranger's or an older run's never does
+run = [{"ts": T0, "issue": 80, "event": "start"}, zero_row(80, T0 + 900, "d" * 32), {"ts": T0 + 1500, "issue": 80, "event": "review_fix", "via": "script"},
+       {"ts": T0 + 4000, "issue": 80, "event": "start"}]
+not_mine = [(T0 - 50, "igalgerman", "RESULT: DONE https://p\nTOKENS: input=1 output=1 cache_read=1"),
+            (T0 + 950, "stranger", "RESULT: DONE https://p\nTOKENS: input=2 output=1 cache_read=1"),
+            (T0 + 960, "igalgerman", "TOKENS: input=3 output=1 cache_read=1"),
+            (T0 + 970, "igalgerman", f"RESULT: DONE https://p\nTOKENS: input=4 output=1 cache_read=1\n{TS.RECEIPT}{'e' * 32}"),
+            (T0 + 1600, "igalgerman", "RESULT: DONE https://p\nTOKENS: input=5 output=1 cache_read=1")]
+no_at, no_rows, _ = world("other", run, {80: not_mine}); no_at(T0 + 5000)
+assert used(no_rows(), 80) == [0], "a comment of another session was booked on this run"
+bare_at, bare_rows, _ = world("bare", run, {80: not_mine + [(T0 + 1200, "igalgerman", "RESULT: DONE https://p\nTOKENS: input=86898 output=12744 cache_read=2847767 model=claude-sonnet-5-6")]})
+bare_at(T0 + 5000); assert used(bare_rows(), 80) == [86898], bare_rows()
+
+# d. the owner-answer run gets a receipt too: both the live session and a new one are asked for it, and a late report is booked
+for alive in (True, False):
+    asked = []; n = 90 + alive
+    with patch.object(R, "TOKEN_GRACE_S", 0), patch.object(R, "resume_where", return_value=(".", "", "")):
+        R.remote_resume(n, "pack", False, "s1", "yes", lambda s, t: alive and asked.append(t) or {"ok": alive}, lambda n, t, cwd: asked.append(t) or {"ok": True},
+                        lambda: {**byp, "comments": []}, lambda s: None, lambda: 0)
+    R.stat(n, "pack", "worker_done", where="remote")
+    assert rows(n)[-1]["token_receipt"] == re.search(r"TOKEN-RUN: [a-f0-9]{32}", asked[-1])[0], (alive, rows(n)[-1])
+
+# e. #6565: a code reload between a Codex test and its stats line lost who ran it: the line named a Claude model call with no tokens
+provider_run.TESTED[95] = {"model": "gpt-x", "provider": "codex"}
+importlib.reload(provider_run)
+assert provider_run.test_fields(95, "sonnet") == {"tester_model": "gpt-x", "via": "codex"}
+
+# f. the usage tick writes what settle said to the log, and `usage_monitor.py zero <since>` reads the settled rows (the raw file still shows zeros)
+logged = []
+with patch.object(TS, "settle", return_value="token settlement: 0 of 3 late runs booked"): M.tick(lambda *a: None, logged.append, now=time.time())
+assert "token settlement: 0 of 3 late runs booked" in logged, logged
+import subprocess, sys
+out = subprocess.run([sys.executable, str(Path(__file__).with_name("usage_monitor.py")), "zero", iso(0)], capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "RUNNER_RUNS": RUNS})
+assert out.returncode in (0, 1) and M.zero_token_check(M.jsonl("stats.jsonl", runs=Path(RUNS)))[1] in out.stdout, (out.stdout, out.stderr)
 print("ok")
