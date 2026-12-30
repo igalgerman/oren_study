@@ -31,6 +31,7 @@
 .czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}
 @media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}}
 @media (max-width:520px) and (min-height:690px){.czb.clr{width:min(92vw,calc(100vh - 525px));width:min(92vw,calc(100dvh - 525px))}}
+@media (max-width:520px) and (min-height:780px){body.pplay .czb.clr{width:min(92vw,calc(100vh - 625px));width:min(92vw,calc(100dvh - 625px))}}/* #6646 room for the hint above the try-out bar */
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 

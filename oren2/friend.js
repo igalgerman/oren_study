@@ -83,12 +83,13 @@ FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
    #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
-   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
+   a window under 690 px leaves no room there: over the question card. #6646 in the parent's try-out it stands above the try-out bar (friend.css),
+   from 780 px up. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  const low=!!card&&matchMedia(document.body.classList.contains('pplay')?'(min-height:780px)':'(min-height:690px)').matches;bub.classList.toggle('low',low);
   bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */

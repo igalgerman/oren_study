@@ -4145,6 +4145,10 @@ body.pplay .frc{bottom:62px}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
 .frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
+/* #6646 the parent's try-out bar is at the bottom (two rows on a phone): on the light/dark chess task the friend and his hint stand above it */
+@media (max-width:520px) and (min-height:780px){
+  body.pplay:has(#sTal:not([hidden]) .czb.clr) .frc,body.pplay .frb.over.low{bottom:112px}
+}
 /* #6619 a medium-width window: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
 @media (760px < width < 900px){
   #sTal:has(.czb.clr){padding-left:200px}
@@ -4615,6 +4619,7 @@ button.shake{animation:holdshake .5s}
 .czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}
 @media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}}
 @media (max-width:520px) and (min-height:690px){.czb.clr{width:min(92vw,calc(100vh - 525px));width:min(92vw,calc(100dvh - 525px))}}
+@media (max-width:520px) and (min-height:780px){body.pplay .czb.clr{width:min(92vw,calc(100vh - 625px));width:min(92vw,calc(100dvh - 625px))}}/* #6646 room for the hint above the try-out bar */
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -9331,12 +9336,13 @@ FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
    #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
-   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
+   a window under 690 px leaves no room there: over the question card. #6646 in the parent's try-out it stands above the try-out bar (friend.css),
+   from 780 px up. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  const low=!!card&&matchMedia(document.body.classList.contains('pplay')?'(min-height:780px)':'(min-height:690px)').matches;bub.classList.toggle('low',low);
   bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
