@@ -606,19 +606,23 @@ async function ui(variant) {
             const largest = step => ranked.reduce((best, entry) =>
               entry[step] > best[step] || (entry[step] === best[step] && entry.question > best.question) ? entry : best).q;
             const first = largest('first'), second = largest('second');
-            fixtures[lv.id] = fixed[lv.id] ? [fixed[lv.id]] : first === second ? [first] : [first, second];
+            // the tester's question: a quarter of 16
+            const quarter16 = lv.id === 'time-q2-1' && candidates.find(q => q.ans === 4);
+            fixtures[lv.id] = fixed[lv.id] ? [fixed[lv.id]] : quarter16 ? [quarter16] : first === second ? [first] : [first, second];
           } finally {
             Math.random = random;
           }
         }
         return fixtures;
       });
-      const heights = [844, 720, 667], ids = Object.keys(fixtures);
+      const heights = [844, 800, 761, 720, 667], ids = Object.keys(fixtures);
+      // 761 and 800 (a phone with the browser's bars, the keypad still three rows): only the tallest missions, for the suite's time budget
+      const tall = ['add-2-2', 'sub-2-2', 'mul-0-0', 'mul-0-1', 'mul-0-2', 'time-q2-1'];
       const result = { total: 0, broken: [] };
       for (const height of heights) {
         await p.setViewportSize({ width: 390, height });
         // Open and measure in one browser call so the auto-dismiss timer cannot race the measurement.
-        const checks = await walkScreens(ids, () => {}, id => p.evaluate(({ id, questions }) => {
+        const checks = await walkScreens(height === 800 || height === 761 ? tall : ids, () => {}, id => p.evaluate(({ id, questions }) => {
           const problems = [];
           const shown = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
           const onScreen = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&

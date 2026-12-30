@@ -5169,7 +5169,7 @@ svg.tl{width:60px;height:60px;display:block}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) #screens{overflow-anchor:none}
  #sPlay:has(#pad:not([hidden])) .talk>.bubble{max-width:calc(100% - 52px)}
 }
-@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:760px) and (orientation:portrait){
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:830px) and (orientation:portrait){
  /* Keep the array and its equation together on short phones while a clue is up. */
  body:has(>.frc:not([hidden])>.frb:not([hidden])) #sPlay:has(#pad:not([hidden])) #qa:has(>.pre),
  #sPlay:has(#pad:not([hidden])):has(#bText>b) #qa:has(>.pre){
@@ -5186,8 +5186,9 @@ svg.tl{width:60px;height:60px;display:block}
  /* a column sum is tall: a smaller one keeps its line under the question above the keypad */
  body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])) .colwrap{--cw:30px}
 }
-/* #6438 short phones: tighter rows and a smaller column sum, so the line under the question stays above the keypad too */
-@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:760px) and (orientation:portrait){
+/* #6438 short phones: tighter rows and a smaller column sum, so the line under the question stays above the keypad too.
+   Up to 830 px: above 760 px the keypad has three rows, and help and skip still ended under it. */
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:830px) and (orientation:portrait){
  body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])){
   padding-block:2px;
   & .play,& .left{row-gap:4px}
