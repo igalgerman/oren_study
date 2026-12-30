@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ import watchdog as W
 import blocker_hygiene
 import freeze
 import hand_review
+import merge
 import provider_run
 import review_log
 import startup
@@ -78,6 +80,49 @@ class WatchdogReuse(unittest.TestCase):
             W.cleanup([dict(name="issue-3", address="tab-3", state="exited")])
         self.assertEqual(self.gh.calls, [])
         self.assertEqual([c.args for c in hc.call_args_list], [("rm", "tab-3")])
+
+    def test_cleanup_twice_over_unchanged_data_reads_less(self):
+        self.gh.issues = {10: {}, 9: {'state': 'CLOSED'}}
+        rows = [dict(name=f'run-{n}', address=f'tab-{n}', state='live', status='working') for n in (10, 9)]
+        with patch.object(W.R.FileLock, 'held_by_other', return_value=False), patch.object(W.R, 'hc'), patch.object(W, 'log'):
+            W.cleanup(rows)
+            first = len(self.gh.views('issue'))
+            W.cleanup(rows[:1])      # nothing changed since: the closed task's window is gone, the open one stays
+        self.assertEqual((first, len(self.gh.views('issue'))), (1, 1))
+
+    def test_review_start_reads_the_head_and_diff_live_every_time(self):
+        with patch.object(W.R, 'head_oid_live', return_value='aaa') as head, patch.object(W.R, 'pr_diff', return_value='d') as diff, \
+             patch('review_claim.take', return_value=('held', 'k')):
+            W.R.review_start(10, 5, 'aaa', 'gap')
+            W.R.review_start(10, 5, 'aaa', 'gap')
+        self.assertEqual((head.call_count, diff.call_count), (2, 2))
+
+    def test_merge_reads_the_head_live_every_time(self):
+        W._reuse[('settle pr', 5)] = (('t1', 'a' * 40), time.time(), ([], 'a' * 40))      # a kept read of this PR exists
+        seen = []
+        def gh(*args, **kw):
+            seen.append(args)
+            return 0, json.dumps({'headRefOid': 'b' * 40})
+        with patch.object(W.R, 'not_here', return_value=''), patch.object(W.R, 'merge_block', return_value='held') as block, \
+             patch.object(merge, 'refuse', return_value=(1, 'held')):
+            merge.merge_pr(5, gh=gh)
+            merge.merge_pr(5, gh=gh)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual([c.kwargs['sha'] for c in block.call_args_list], ['b' * 40] * 2)      # the live head, not the kept one
+
+    def test_a_task_read_twice_in_a_pass_is_still_edited(self):
+        self.gh.issues = {10: {}}
+        cache = {'open_complete': True, 'open': [{'number': 10, 'body': '', 'labels': [], 'updatedAt': 't1'}]}
+        fresh = []
+        def judge(c, read, log, *, stale, **kw):
+            read(10); read(10)
+            fresh.append(not stale(10))
+        with patch.object(startup, '_cache', return_value=cache), patch.object(W.importlib, 'reload', lambda m: m), \
+             patch.object(blocker_hygiene, 'tick', return_value={}), patch.object(W, 'auto_wait_pass', side_effect=judge), \
+             patch.object(W, 'tree_pass'), patch.object(W.R, 'DRY', False):
+            W.blockers_tick()
+        self.assertEqual(fresh, [True])
+        self.assertEqual(len(self.gh.views('issue')), 1)
 
     def test_review_gap_does_not_reread_an_unchanged_pending_pr(self):
         self.gh.prs = {5: {"headRefOid": "aaa", "updatedAt": "t1", "isDraft": True}}

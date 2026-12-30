@@ -3710,27 +3710,30 @@ def blockers_tick():
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): w = None
     stamps = {i["number"]: i.get("updatedAt") for i in (c or {}).get("open") or []}      # not in the open list = no stamp = read live
-    kept = set()      # #6591: answered from an earlier pass: no edit is made from those
+    kept, lived = set(), set()      # #6591: kept = answered from an earlier pass: no edit is made from those; lived = read live in this pass
+    def changed(n): _reuse.pop(("blockers", n), None)      # written in this pass: the next read is live
     def read(n):
         def live():
             rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author,updatedAt")
             try: return json.loads(out) if rc == 0 else None
             except ValueError: return None
         value, old = reused(("blockers", n), stamps.get(n), live)
-        (kept.add if old else kept.discard)(n)
+        if not old: lived.add(n); kept.discard(n)
+        elif n not in lived: kept.add(n)
         return value
     def stale(n):      # an edit is wanted: drop the kept read, the next pass reads live and edits
         if n not in kept: return False
-        _reuse.pop(("blockers", n), None)
+        changed(n)
         return True
     def write(n, body):
         if stale(n): return False
+        changed(n)
         with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
-                read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+                read, write, lambda n, t: changed(n) or R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None and full:
         try:
             import codex_task, groom, world_map
@@ -3741,7 +3744,7 @@ def blockers_tick():
                 trusted, _ = BH.with_readings(c)
                 groom.observe_wait_reholds(now, trusted, state, trusted=R.trust.ok)
                 try:
-                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state, stale=stale)
+                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state, stale=stale, changed=changed)
                 except Exception as e:
                     log(f"auto-wait: failed: {type(e).__name__}: {e}")
                 claims = R.RUNS / "codex"
@@ -3765,7 +3768,7 @@ def blockers_tick():
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=lambda n: False):
+def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=lambda n: False, changed=lambda n: None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile, wait_labels as WL; importlib.reload(AW); importlib.reload(WL)
     found, unknown = WL.recall(c, R.RUNS, lambda n: WL.merge_time(R, n), time.time())      # #6594: a merge older than the 100-PR cache
@@ -3792,6 +3795,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=la
     def edit(n, add, remove, body, *, dependency=False):
         if stale(n): return False      # #6591
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
+        changed(n)
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
         for a in add:
