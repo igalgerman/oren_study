@@ -97,6 +97,46 @@ assert run(event="pull_request", status="true")[0]
 assert not run(event="pull_request", status="0")[0], "ready with no green full run of this tree (a game draft) -> full run"
 assert not run(event="pull_request", status="fail")[0], "ready + API failure -> full run"
 assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
+# --- #5547: `tools` runs as parallel parts; together they cover every test file and step that ran on a PR before
+tj = J["tools"]
+m = re.search(r"^      fail-fast: false\n      matrix:\n        part: \[([\d, ]+)\]", tj, re.M)
+assert m, "`tools` is a matrix of parts, and one red part must not cancel the other"
+PARTS = [int(x) for x in m[1].split(",")]
+assert PARTS == list(range(1, len(PARTS) + 1)) and len(PARTS) >= 2, PARTS
+steps = re.split(r"^      - ", tj[tj.index("\n    steps:\n"):], flags=re.M)[1:]
+def step_of(start):
+    found = [s for s in steps if re.search(r"^(?:id: \w+\n        )?name: " + re.escape(start), s, re.M)]
+    assert len(found) == 1, (start, len(found))
+    return found[0]
+def parts_of(s):
+    """The parts a step runs on: every part, unless its `if:` names one."""
+    named = [int(x) for x in re.findall(r"matrix\.part == (\d+)", s)]
+    assert all(n in PARTS for n in named), ("a step names a part that does not exist", s)
+    return named or PARTS
+for name in ("Build check", "Game CI tests", "Python tool tests again with the game tree removed", "Panel tests", "Model status line tests", "Board mod tests", "Did this PR touch", "setup.ps1 -DryRun"):
+    assert len(parts_of(step_of(name))) == 1, name + ": runs on exactly one part"
+for name in ("Install pyflakes", "Install mypy", "Python tool tests\n"):
+    assert parts_of(step_of(name)) == PARTS, name + ": runs on every part"
+def listed(*a):
+    p = subprocess.run([sys.executable, "tools/run_tool_tests.py", "--list", *a], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 0, p.stderr + p.stdout
+    return p.stdout.split()
+cmd = re.search(r"run: python3 tools/run_tool_tests\.py(.*?)(?:\s+#.*)?$", step_of("Python tool tests\n"), re.M)[1].split()
+covered = [f for i in PARTS for f in listed(*" ".join(cmd).replace("${{ matrix.part }}", str(i)).split())]
+assert sorted(covered) == sorted(listed()), "the parts together must run exactly run_tool_tests.py's list, each file once"
+again = step_of("Python tool tests again with the game tree removed")
+assert "rm -rf oren2" in again and "run_tool_tests.py --game-readers --label" in again and "--part" not in again, "the second pass still runs every game reader"
+assert "python3 oren2/ci/buildcheck.py" in step_of("Build check") and "oren2/ci/test_*.py" in step_of("Game CI tests")
+assert not re.search(r"^        continue-on-error", "".join(steps[1:]), re.M), "a failed step must fail its part"
+# --- #5547: the required `tests` check still fails when any part of `tools` fails, is cancelled or is wrongly skipped (needs.tools.result sums the matrix up)
+script = re.search(r"run: \|\n((?:          .*\n)+)", J["tests"])[1]
+def gate(tools):
+    s = script.replace("${{ needs.tools.result }}", tools).replace("${{ github.event_name }}", "pull_request").replace("${{ needs.reuse.outputs.reused }}", "false").replace("${{ needs.reuse.result }}", "skipped")
+    s = re.sub(r"\$\{\{ needs\.(changes|shard|console)\.result \}\}", "success", s).replace("${{ needs.changes.outputs.game }}", "true").replace("${{ github.event.pull_request.draft }}", "false")
+    assert "${{" not in s, s
+    return subprocess.run([shutil.which("bash") or "bash", "-e", "-c", s], capture_output=True, text=True).returncode
+assert gate("success") == 0
+for bad in ("failure", "cancelled", "skipped"): assert gate(bad) != 0, "tests must fail when tools is " + bad
 # --- #2160, #6626: a hung or slow checkout does not cut a run off: own limit, a second one only when the first failed, job limit with room for both
 def checkouts(j, depth):
     steps = re.split(r"^      - ", J[j], flags=re.M)[1:]
