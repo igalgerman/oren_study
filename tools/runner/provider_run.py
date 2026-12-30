@@ -597,7 +597,7 @@ def review(R, n, pr, sha, round1, plan, log):
         return got[0], remote.verdict_from([got[0]])[0], {**plan, **got[1]}
     except Exception as x: _err(R, n, "Codex review", x); return None
 
-TESTED = {}      # issue -> what the last test really ran with, for its one stats line
+TESTED = globals().get("TESTED", {})      # issue -> what the last test really ran with, for its one stats line; kept over a code reload (#4884)
 
 def test(R, n, pr, level, head=""):
     """One tester run on the PR's head -> (comment, TEST line) or None. `tester_wait` tells the no-progress alarm that a test runs, as for a cloud tester."""
