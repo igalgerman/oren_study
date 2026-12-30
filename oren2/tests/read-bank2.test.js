@@ -228,7 +228,9 @@ async function detectiveLayout(p) {
           try { window.TAL.ACT['read-detective'].run(() => {}); }
           finally { D.item = item; }
         }, id);
-        await p.clock.runFor(450); // the normal tap guard expires after 400 ms
+        // The 400 ms tap guard reads Date.now, which lib.js ties to the real clock: wait for real (the fake clock moves only the timers).
+        await new Promise(r => setTimeout(r, 450));
+        await p.clock.runFor(450);
       }, async id => {
         const opened = await p.evaluate(id => {
           const q = window.__quiz;
