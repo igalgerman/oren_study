@@ -266,7 +266,7 @@ def _main_touches_pr(run, root, remote, main, br, log):
     game = BUILT[0].split("/")[0] + "/"
     return not pr_files or any(f.startswith(game) for f in pr_files) or bool(pr_files & main_files)
 
-def early_update(R, pr, br, log=None):
+def early_update(R, pr, br, log=None, **kw):
     """#5547: the sync BEFORE the review and before the merge card (R = the runner module): every push is a whole CI run and cancels the running one, so it is
     skipped when main changed no file of the PR. The sync right before the merge (R.mech_update) always runs, so CI sees the current main before anything lands.
     -> like mech_update; (0, "", "") = nothing pushed."""
@@ -274,7 +274,7 @@ def early_update(R, pr, br, log=None):
     if root and not _main_touches_pr(R.run, root, R.REMOTE, R.BRANCH, br, log):
         R.log_to(log, f"[runner] #5547 #{pr}: main changed no file of the PR: no early sync (it is synced before the merge)")
         return 0, "", ""
-    return R.mech_update(pr, br, log)
+    return R.mech_update(pr, br, log, **kw)      # #6427: kw = urgent_kw(task)
 
 def only_main_moved(git, old_head, new_head, main_ref):
     """#4324: THE "only main moved" test: the PR's files are untouched since `old_head` (pr_files_unchanged) or its own diff against its main base is the same

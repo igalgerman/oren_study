@@ -15,7 +15,7 @@ def fix_premerge(n, pr, br, update=None, log=None):
     """#4355: a clean merge of main is done by script (mech_update, no model) BEFORE any fix model run, so no fix round is spent only for it.
     -> 'merged' | 'current' | 'conflict' (the fix run resolves it, with its points) | 'failed'. Never raises."""
     try:
-        rc, _out, new = (update or _R().mech_update)(pr, br, log)
+        rc, _out, new = (update or _R().mech_update)(pr, br, log, **_R().urgent_kw(n))
         return "merged" if new and not rc else "conflict" if rc == 2 else "failed" if rc else "current"
     except Exception as e:
         _R().log_line(f"{_R().now()} #{n}: fix pre-merge of main failed ({e!r}); the fix round goes on")
