@@ -58,3 +58,4 @@ calm6132
 
 blindrating
 setsync
+voicelevel

@@ -217,6 +217,36 @@ jobs:
         if: hashFiles('oren2/ci/deploy_ci.py') != ''
         run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
 
+  voice-level:
+    # #5764: after a deploy's pregen and once a day, the recorded clips of the sentence list that are not levelled yet get one loudness and no
+    # silence at the edges (cf/tools/voicelevel.js: ffmpeg here, no Google call). Stops at the daily limit, a full voice store or 40 minutes and
+    # goes on in a later run. Its summary has counts only; no cache and no artifact, so no audio or text is kept.
+    needs: [plan, deploy, pregen]
+    if: ${{ !cancelled() && (needs.deploy.outputs.deployed == 'true' || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    concurrency:
+      group: voice-level
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
+        with:
+          ref: ${{ needs.plan.outputs.sha }}   # empty on the daily run = main
+          sparse-checkout: oren2/cf/tools
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: ffmpeg
+        run: command -v ffmpeg || { timeout 120 sudo apt-get update; timeout 200 sudo apt-get install -y ffmpeg; }
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: hashFiles('oren2/cf/tools/voicelevel.js') != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
+      - name: Level the voice clips
+        if: hashFiles('oren2/cf/tools/voicelevel.js') != ''
+        run: node oren2/cf/tools/voicelevel.js
+
   preview-main:
     # #815 (#796 part B): every green main also goes to a separate PREVIEW Pages project (repo variable PREVIEW_PROJECT: own name and
     # address, own database `<project>-db`, never the production project or the saves) and is compared with the live site.

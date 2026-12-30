@@ -400,7 +400,7 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
  /* rows with a day in the key: raw: #5391; #6123 D1 has no expiry, so the voice statistics and the daily counters go here */
  const old=(p,d)=>p+new Date(now-d*864e5).toISOString().slice(0,10);
- try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2)).run();}catch(e){}
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<? OR k>='voicelevel:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2),old('voicelevel:',2)).run();}catch(e){}
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -508,8 +508,9 @@ async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncod
    The blind listening test (#5759) has its own keys, checked in blind(): the test's key k, DIAG_KEY for its set, upload and results; its link opens the page with ?b=. */
 const ttsOwnKey=(m,u)=>u.pathname==='/api/tts/listen/blind'||u.pathname.startsWith('/api/tts/listen/blind/')||(m==='GET'&&u.pathname==='/api/tts/listen'&&!!u.searchParams.get('b'));
 const TTS_OPEN=new Set(['GET /api/tts','HEAD /api/tts','GET /api/tts/status','GET /api/tts/health','GET /api/tts/list','POST /api/tts/stats']);
-async function ttsAdmin(req,u,env){if(await evAuth(req,u,env,1))return true;const k=req.headers.get('x-voice-key')||'';if(k.length<32||k.length>200)return false;
+async function voiceKey(req,env){const k=req.headers.get('x-voice-key')||'';if(k.length<32||k.length>200)return false;
  return +(await kvGet(env,'ttskey:'+await sha(k)))>Date.now();}
+async function ttsAdmin(req,u,env){return await evAuth(req,u,env,1)||voiceKey(req,env);}
 /* the Gemini models the voice tools may ask for (voicecheck.js MODELS takes turns between them, each has its own free daily limit) */
 const GM_OK=new Set(['gemini-2.5-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3-flash-preview','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
 /* The listeners and text tools share the provider's Pacific-day quota. */
@@ -527,7 +528,7 @@ async function tts(req,env,u){const adm=await ttsAdmin(req,u,env);
  const r=await ttsRoute(req,env,u,adm),key=u.searchParams.get('key');
  if(!adm||!key||req.method!=='GET'||!/^text\\/html/.test(r.headers.get('content-type')||''))return r;
  const h=new Headers(r.headers);h.set('set-cookie','dk='+encodeURIComponent(key)+'; Path=/api/tts; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');h.set('referrer-policy','no-referrer');return new Response(r.body,{status:r.status,headers:h});}
-async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(['/api/tts/candidate','/api/tts/publish','/api/tts/rollback'].includes(u.pathname))return releaseRoute(req,env,u);
+async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(['/api/tts/candidate','/api/tts/publish','/api/tts/rollback'].includes(u.pathname))return releaseRoute(req,env,u);if(u.pathname==='/api/tts/level')return level(req,env,u);
  if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status'){let release=0,previous=0;if(env.DB){await releaseInit(env);
    const versions=(await env.DB.prepare('SELECT version FROM tts_release WHERE active=1 ORDER BY version DESC LIMIT 2').all()).results;
@@ -662,9 +663,11 @@ async function pruneVoiceHistory(env){
  await releaseInit(env);
  const cutoff=Date.now()-VOICE_KEEP;
  // Only remove audio that no allowed rollback could reach. Legacy keys remain intact.
+ /* #5764 the original of a levelled clip is never removed */
  const old=(await env.DB.prepare(`SELECT version,clip FROM tts_release AS old WHERE purged=0 AND
   (retired<?1 OR (active=1 AND at<?1 AND EXISTS(SELECT 1 FROM tts_release AS newer
-    WHERE newer.key=old.key AND newer.active=1 AND newer.version>old.version AND newer.at<?1)))
+    WHERE newer.key=old.key AND newer.active=1 AND newer.version>old.version AND newer.at<?1)
+   AND (SELECT n.clip FROM tts_release AS n WHERE n.key=old.key AND n.active=1 AND n.version>old.version ORDER BY n.version LIMIT 1) NOT GLOB '*lv-*'))
   LIMIT 3`).bind(cutoff).all()).results;
  for(const {version,clip} of old){
   await deleteClip(env,clip);
@@ -689,6 +692,39 @@ async function publishCandidate(env,key,id){
  const r=await env.DB.prepare('INSERT INTO tts_release(key,clip,at) SELECT key,clip,? FROM tts_pending WHERE key=? AND clip=?')
   .bind(Date.now(),key,key+':'+id).run();
  return r.meta.changes?J({ok:true}):J({error:'candidate changed'},409);
+}
+/* #5764 Voice levelling: cf/tools/voicelevel.js (in Actions) trims and levels the recorded clips. Both calls take the voice tools' key only, not the parent's.
+   GET = the sentences that need nothing (levelled, also when rolled back since) or wait for approval, as key ids, and the voice store fill in percent.
+   POST ?t&v&r&src=<sha256 of the clip it was made from>, body = the levelled MP3: a new release, only while that clip is still the live one and nothing waits
+   for approval. The tool checks the audio before it sends it. A levelled clip is named key:[repair.]lv-<id>. */
+const LEVEL_DAY=2000;
+async function level(req,env,u){
+ if(!await voiceKey(req,env))return J({error:'unauthorized'},401);
+ if(!env.DB)return J({error:'voice release requires D1'},503);
+ await releaseInit(env);
+ if(req.method==='GET'){
+  const ids=async q=>((await env.DB.prepare('SELECT group_concat(substr(key,5,16)) AS ids FROM ('+q+')').first())||{}).ids||'';
+  const newest=where=>"SELECT key FROM (SELECT key,clip,MAX(version) FROM tts_release "+where+" GROUP BY key) WHERE clip GLOB '*lv-*'";
+  const size=Math.max(...await Promise.all((voiceDbs(env)||[env.DB]).map(dbSize)));
+  return J({ok:true,done:await ids(newest('WHERE active=1')+' UNION '+newest('')),waiting:await ids('SELECT key FROM tts_pending'),fill:Math.round(100*size/VOICE_LIMIT)});
+ }
+ if(req.method!=='POST')return J({error:'method'},405);
+ const x=qClean(Object.fromEntries(u.searchParams)),bin=await req.arrayBuffer();
+ if(x==null||!bin.byteLength||bin.byteLength>1500000)return J({error:'bad request'},400);
+ const key=await itemKey(x);
+ if(await pendingKey(env,key))return J({ok:false,why:'awaiting voice approval'},409);
+ const live=await publishedKey(env,key),old=await kvGet(env,live,'arrayBuffer');
+ const hash=old&&[...new Uint8Array(await crypto.subtle.digest('SHA-256',old))].map(n=>n.toString(16).padStart(2,'0')).join('');
+ if(hash!==u.searchParams.get('src'))return J({ok:false,why:'changed'},409);
+ if(await storeFull(env,key))return J({ok:false,why:'full'},429);
+ const day='voicelevel:'+today();
+ if(+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v>=LEVEL_DAY)return J({ok:false,why:'daily'},429);
+ const id=live.slice(key.length+1),repair=id.includes('.')?id.slice(0,id.indexOf('.')+1):'',clip=key+':'+repair+'lv-'+crypto.randomUUID();
+ await kvPut(env,clip,bin);
+ const r=await env.DB.prepare('INSERT INTO tts_release(key,clip,at) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM tts_pending WHERE key=?1) AND COALESCE((SELECT clip FROM tts_release WHERE key=?1 AND active=1 ORDER BY version DESC LIMIT 1),?1)=?4').bind(key,clip,Date.now(),live).run();
+ if(!r.meta.changes){await deleteClip(env,clip);return J({ok:false,why:'changed'},409);}
+ await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1').bind(day,'1').run();
+ return J({ok:true});
 }
 /* GET /api/tts/status reports the current and previous release numbers.
    Parent rollback: POST /api/tts/rollback {version:<release number>}. Version 0
@@ -960,8 +996,8 @@ async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.start
  if(!text.length)return {length:0,status:400};
  const mk=monthKey(),rs=text.length>TTS_STOP?'cap':await ttsAdd(env,mk,text.length);/* #3870 reserve what is sent, then call (the only Google call in this worker) */
  if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
- let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
-   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
+ let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1beta1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
+   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3_64_KBPS',speakingRate:rate}})});}catch(e){}/* #5764 MP3 64 kbps mono (v1beta1 only) */
  if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
  let s='';try{s=atob((await r.json()).audioContent||'');}catch(e){}if(!s)return {length:0,status:204};/* #6123 an answer with no audio is a failure like any other */const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); existing recordings are skipped. New recordings are staged for review. */
