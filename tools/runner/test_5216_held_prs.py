@@ -5,7 +5,7 @@ os.environ["OREN_TEST"] = "1"
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5216-")
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import watchdog as W, startup as S
+import alarm_do as D, watchdog as W, startup as S
 
 NOW = 1_800_000_000.0
 green = [{"status": "COMPLETED", "conclusion": "SUCCESS"}]
@@ -33,9 +33,31 @@ W.open_issue_labels = lambda: {901: ["blocked"], 902: ["stuck"]}      # #6594: a
 W.pass_waits_for_owner = lambda p, f: False
 W.alarm = lambda rule, subj, text, info=False: calls.append((rule, subj))
 W.NUDGED_HEADS = Path(tempfile.mkdtemp()) / "nh.json"
-W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+actions = []
+W.bg_run = lambda name, fn, *args: fn(*args)
+D.Factory.pr = lambda self, n: {"state": "open", "draft": False, "conflict": False,
+                               "verdict": {907: "fix", 908: "pass"}.get(n, "none"),
+                               "issue": n, "red": [], "pending": 0}
+def run(cmd, **kwargs):
+    actions.append((Path(cmd[1]).name, *cmd[2:]))
+    if Path(cmd[1]).name == "merge.py": return 0, "merged"
+    return (0, "started cloud job") if cmd[2] == "905" else (0, "REFUSED: test guard")
+W.R.run = run
+W.OQ.open_list = lambda: []
+prs.extend([pr(907, verdict="VERDICT: FIX"), pr(908, verdict="VERDICT: PASS")])
 W.orch_idle_tick(now=NOW, ts=[])
-assert calls == [("WAITING-REVIEW", "prs-905-906")], calls
+assert calls == [("WAITING-REVIEW", "prs-906"), ("WAITING-FIX", "prs-907")], calls
+assert actions == [("runner.py", "905", "--cloud-review", "--pr=905"),
+                   ("runner.py", "906", "--cloud-review", "--pr=906"),
+                   ("runner.py", "907", "--cloud-fix=", "--pr=907"), ("merge.py", "908")], actions
+prs.pop()  # The successful merge has dropped off the open list.
+W.orch_idle_tick(now=NOW + 1800, ts=[{"name": "review-905", "state": "live"}])
+W.orch_idle_tick(now=NOW + 3599, ts=[])
+assert len(calls) == 2 and len(actions) == 4, (calls, actions)
+W.orch_idle_tick(now=NOW + 3600, ts=[])
+assert calls[-1] == ("WAITING-REVIEW", "prs-905") and len(calls) == 3, calls
+W.orch_idle_tick(now=NOW + 7200, ts=[])
+assert len(calls) == 3 and len(actions) == 4, (calls, actions)
 print("ok #5216 blocked task and OWNER-ONLY REJECT are not a review wait")
 
 runs = Path(os.environ["RUNNER_RUNS"])

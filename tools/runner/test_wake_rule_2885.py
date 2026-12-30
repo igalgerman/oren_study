@@ -57,15 +57,6 @@ assert go("USAGE-STOPPED", "ALARM (usage): second one with OWNER in it", T0 + 20
 assert go("USAGE-STOPPED", "ALARM (usage): next day", T0 + 86400 + 20, every=1) == "told", "the first usage alarm of a new day stays"
 print("ok #2885.4 digest rules")
 
-# 4. the idle-PR nudge goes once per PR and head
-seen = {}
-prs = [{"number": 7, "headRefOid": "aaa"}, {"number": 8, "headRefOid": "bbb"}]
-assert W.new_nudge_prs([7, 8], prs, seen) == [7, 8]
-assert W.new_nudge_prs([7, 8], prs, seen) == [], "same PR + same head: no second nudge"
-prs[0]["headRefOid"] = "ccc"
-assert W.new_nudge_prs([7, 8], prs, seen) == [7], "a new head is nudged once more"
-print("ok #2885.4 idle-PR nudge once per PR and head")
-
 # 4. Dot no-ack / no-answer / not-delivered alarms go into the 3 h digest; other inspector lines are untouched
 import dot_noise as N, slack_bridge as B
 out = []; clk = [100000.0]

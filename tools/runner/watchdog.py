@@ -2714,9 +2714,8 @@ def lock_state(now=None):
     return lk, info, (bool(info) and R.pid_alive(info[0]))
 
 # ---------- #225: watch the checker (an idle orchestrator while work waits) ----------
-ORCH_WAIT_MIN, ORCH_NUDGE_EVERY_MIN, ORCH_ESCALATE_MIN, ORCH_ESCALATE_EVERY_H = 10, 10, 30, 2
-OWNER_ISSUE = int(R.CFG.get("owner_questions_issue", 205))
-_orch = {"nudged": 0.0, "first": 0.0, "escalated": 0.0}
+ORCH_WAIT_MIN = 10
+PR_ACTION_RECHECK_S = 3600
 OWNER_ONLY = ("owner-merge", "no-automerge")   # #542: only the owner merges these PRs -> never a review nudge
 
 def _labels(p):
@@ -2748,15 +2747,7 @@ def pass_waits_for_owner(p, issue_labels):
     except Exception: return True
     return False
 
-def new_nudge_prs(waiting, prs, seen):
-    """#2885 pure: the PRs in `waiting` not yet nudged at their current head (`seen` = {PR number: head sha}, updated). Once per PR and head."""
-    heads = {p["number"]: p.get("headRefOid") or "" for p in prs}
-    fresh = [n for n in waiting if seen.get(str(n)) != heads.get(n, "")]
-    for n in fresh: seen[str(n)] = heads.get(n, "")
-    for k in [k for k in seen if int(k) not in set(waiting)]: seen.pop(k)       # a PR that no longer waits is forgotten (a new wait nudges again)
-    return fresh
-
-NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # on disk: a watchdog restart must not nudge the same head again
+NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # keep the action and its follow-up across watchdog restarts
 
 def waiting_reviews(prs, now, tier_r=frozenset(), queued_fix=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
@@ -2938,15 +2929,6 @@ def approver_rejected_prs(prs, waiting, reader=None):
         except Exception: continue
     return out
 
-def orch_decision(state, waiting, st, now):
-    """Pure: -> 'reset' | 'nudge' | 'escalate' | None. state = orchestrator terminal state; st = _orch-like dict."""
-    idle = state in ("done", "idle", "blocked")
-    if not idle or not waiting: return "reset"
-    if st["first"] and now - st["first"] >= ORCH_ESCALATE_MIN * 60 and now - st["escalated"] >= ORCH_ESCALATE_EVERY_H * 3600:
-        return "escalate"
-    if now - st["nudged"] >= ORCH_NUDGE_EVERY_MIN * 60: return "nudge"
-    return None
-
 ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner) until a later run reads it
 ISSUE_LABEL_KEEP_S = 3600  # #5068: a live read is kept this long over the runs, so the next runs reach the issues past the cap (else the same ones stay unknown for ever)
 _issue_labels_kept = {}    # issue -> (read at, labels)
@@ -2971,15 +2953,12 @@ def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIV
     return labels_of
 
 def orch_idle_tick(now=None, ts=None):
-    now = now or time.time()
-    d = R.hc_json("get", "orchestrator", "--json") or {}
-    stt = d.get("status") or {}
-    state = stt.get("state") if isinstance(stt, dict) else stt
+    if _bg_alive("waiting_pr_actions"): return
+    clock = time.time if now is None else lambda: now
+    at = clock()
     rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
-    # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
-    if not d or d.get("state") != "live": return                      # gone/finished: the #140 restart check handles it
     ts = windows() if ts is None else ts
     locked = locked_issues()
     nums = {n for n in map(_gap_issue, prs) if n is not None}
@@ -3001,41 +2980,59 @@ def orch_idle_tick(now=None, ts=None):
     labels_of = _issue_labels_reader()                                                                                  # #5068: ONE reader for all PRs: the labels come from the one open-issue list, not an `issue view` per PR
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, labels_of)}   # #1708, #2002
     blocked = blocked_prs(prs, parked)
-    waiting = nudge_list(prs, now, tier_r, owned, held | blocked, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
+    reviewing = review_running(prs, ts)
+    waiting = nudge_list(prs, at, tier_r, owned, held | blocked, carded, reviewing)   # #4290: a review already running is not nudged
     rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
     waiting = [n for n in waiting if n not in rej]
     qf = queued_fix_prs(prs)
-    fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
+    fixing = [n for n in waiting_fixes(prs, at, qf) if n not in owned | held | blocked | carded | reviewing]
     waiting += [n for n in fixing if n not in waiting]
     owner_no = owner_rejected_prs(prs, [p["number"] for p in prs if not p.get("isDraft")])      # #5216
     waiting = sorted(n for n in waiting if n not in owner_no); fixing = [n for n in fixing if n not in owner_no]
     try: (R.RUNS / "held_prs.json").write_text(json.dumps({"at": time.time(), "prs": {str(n): why for why, ns in (("task blocked", blocked), ("approver: owner only", owner_no)) for n in sorted(ns)}}), encoding="utf-8")
     except OSError: pass
-    act = orch_decision(state, waiting, _orch, now)
-    if act == "reset":
-        _orch.update(nudged=0.0, first=0.0); return
-    if act == "nudge":
-        if not _orch["first"]: _orch["first"] = now
-        _orch["nudged"] = now
-        seen = read_state(NUDGED_HEADS)
-        fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
-        try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
-        except OSError: pass
-        fx = [n for n in fresh if n in fixing]; rv = [n for n in fresh if n not in fixing]
-        if fx: alarm("WAITING-FIX", "prs-" + "-".join(map(str, fx)),           # #3065: FIX verdict on the head, no queued fix: waits for a fix, not a review
-              f"WATCHDOG (#225): you are idle while PRs wait for a fix (FIX verdict on the current head, no fix queued): #{', #'.join(map(str, fx))}. Start or queue the fix; nothing to review.")
-        if rv: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, rv)),     # #844: identical nudges merge; routed by presence
-              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, rv))}. Review them now "
-              f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
-    elif act == "escalate":
-        _orch["escalated"] = now
-        try:
-            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)      # herdr-only UI mod
-        except Exception: pass
-        tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
-             f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
-             f"#{', #'.join(map(str, waiting))}. It was nudged and did not move. Open the orchestrator window (pinned in herdr).")
-        log(f"orchestrator idle escalation: {waiting}")
+    by_pr = {p["number"]: p for p in prs}
+    candidates = {}
+    for n in waiting:
+        p = by_pr[n]
+        phase = "fix" if n in fixing else "merge" if reviewed_pass(p) else "review"
+        candidates[str(n)] = [p.get("headRefOid") or "", phase]
+    # The guarded commands can take minutes. Keep one batch in flight outside the tick.
+    heads = {str(n): p.get("headRefOid") or "" for n, p in by_pr.items()}
+    bg_run("waiting_pr_actions", waiting_pr_actions, candidates, heads, at, clock)
+
+def waiting_pr_actions(candidates, heads, at, clock):
+    import alarm_do
+    old = read_state(NUDGED_HEADS)
+    if not isinstance(old, dict): old = {}
+    # A running review or fix can take a PR out of the wait list temporarily.
+    seen = {n: entry for n, entry in old.items()
+            if isinstance(entry, list) and len(entry) == 3 and heads.get(n) == entry[0]}
+    wake = {"WAITING-REVIEW": {}, "WAITING-FIX": {}}
+    io = alarm_do.Factory()
+    for n, key in candidates.items():
+        rule = "WAITING-FIX" if key[1] == "fix" else "WAITING-REVIEW"
+        entry = seen.get(n)
+        if entry and entry[:2] == key:
+            deadline = entry[2]
+            if isinstance(deadline, (float, int)) and at >= deadline:
+                wake[rule][n] = f"PR #{n}: still waiting an hour after the watchdog action started"
+                deadline = None
+        else:
+            started = clock()
+            line, acted = alarm_do.pr_action(int(n), io)
+            log(f"{rule} watchdog action: {line}")
+            deadline = started + PR_ACTION_RECHECK_S if acted else None
+            if acted is False:
+                wake[rule][n] = line
+        seen[n] = [*key, deadline]
+
+    for rule, lines in wake.items():
+        if lines:
+            alarm(rule, "prs-" + "-".join(lines), "WATCHDOG (#225): " + "; ".join(lines.values()))
+    if seen != old:
+        try: AW.write_text(NUDGED_HEADS, json.dumps(seen))
+        except OSError as e: log(f"waiting PR actions: could not save state: {e}")
 
 # ---------- #1093: a green PR gets its review at once; the merge lock is for the merge step only ----------
 REVIEW_GAP_MIN = 5
