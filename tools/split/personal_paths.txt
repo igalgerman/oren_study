@@ -1,2 +1,35 @@
-# #814: the personal list of #790 (documents and screenshots that move to DATA): glob patterns, repo-relative, one per line.
-# #790 fills this list; the export verify step fails when a file in the exported tree matches one of them.
+# #790: personal documents and media, matched against exported GAME paths.
+# Matching ignores case. A leading ! exempts one exact GAME path.
+*.pdf
+*.doc
+*.docx
+*.odt
+*.rtf
+*.xls
+*.xlsx
+*.ods
+*.ppt
+*.pptx
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.mp4
+*.mov
+*.webm
+shots/*
+*/shots/*
+reports/*
+*/reports/*
+docs/*
+*/docs/*
+*screenshot*
+!oren2/cf/public/icon-192.png
+!oren2/cf/public/icon-512.png
+!oren2/docs/story-mixer.md
+!oren2/docs/voice-map.md

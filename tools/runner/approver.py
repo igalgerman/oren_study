@@ -140,10 +140,32 @@ SLASH_EXT = (".js", ".mjs", ".cjs", ".ts")
 INLINE_OK = (".py", ".sh", ".toml", ".yml", ".yaml")      # where a trailing # is a real comment
 SECRET_TEXT = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{10,}|\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[0-9A-Z]{12,}"
                          r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|(?:password|passwd|secret|token|api[_-]?key)['\"]?\s*(?::|=(?!=))\s*\S{6,}", re.I)
-RE_LONG_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
+LONG_TOKEN_CHARS = r"A-Za-z0-9+/_=-"
+RE_LONG_TOKEN = re.compile(rf"[{LONG_TOKEN_CHARS}]{{32,}}")
 
-def _secret_like(text):
+def _own_path_pattern(files):
+    """Match complete paths of added or changed files, including directory suffixes."""
+    paths = set()
+    for f in files:
+        if f.get("status") in ("removed", "deleted"):
+            continue
+        path = _p(f.get("path"))
+        if not path:
+            continue
+        paths.add(path)
+        parts = path.split("/")
+        paths.update("/".join(parts[i:]) for i in range(1, len(parts) - 1))
+    if not paths:
+        return None
+    alternatives = "|".join(re.escape(path) for path in sorted(paths, key=lambda path: (-len(path), path)))
+    # A path embedded in another path or a token is still suspicious.
+    adjacent = rf"[.{LONG_TOKEN_CHARS}]"
+    return re.compile(rf"(?<!{adjacent})(?:{alternatives})(?!{adjacent})")
+
+def _secret_like(text, own_paths=None):
     if SECRET_TEXT.search(text): return True
+    if own_paths is not None:
+        text = own_paths.sub(" ", text)
     return any(re.search(r"\d", m) and re.search(r"[A-Za-z]", m) for m in RE_LONG_TOKEN.findall(text))
 
 def _comment_split(path, t):
@@ -478,15 +500,16 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
     file list; a label, a delete, a workflow or a word in a file name never does (approver_kinds). `labels` stays for the callers. narrow=False = the old by-name rule (the audit of owner_cards.py)."""
     if not files: return "no readable file list"
     patches = patches or {}
+    files = [f if isinstance(f, dict) else {"path": f} for f in files]
+    own_paths = _own_path_pattern(files) if narrow else None
     for f in files:
-        f = f if isinstance(f, dict) else {"path": f}
         p = _p(f.get("path"))
         if not p: return "unreadable file list"
         for q in (p, _p(f.get("previous"))):     # a rename: the old path counts too
             if not q: continue
             if approval_path(q): return f"changes the approval rules ({q})"
             if owner_path(q): return f"changes rules, permissions or settings ({q})"
-            if keep_word_path(q, narrow) and (not narrow or any(_secret_like(x) for x in (_changed(patches.get(f["path"])) or ([],))[0])):
+            if keep_word_path(q, narrow) and (not narrow or any(_secret_like(x, own_paths) for x in (_changed(patches.get(f["path"])) or ([],))[0])):
                 return f"touches secrets, keys, logins or money ({q})"
         if trust_config(f, patches): return f"changes the approval rules: who counts as the owner ({p})"
     return ""

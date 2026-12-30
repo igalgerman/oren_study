@@ -73,6 +73,37 @@ def alarm_reds(st, ms, now, alarm):
         alarm("HEALTH", id, f"HEALTH RED {id} {_label(id)}: {m.get('v')} {_unit(id)}{what}" + ("; still red after 24 h" if e["at"] else ""))
         e["at"] = now
 
+# ---------- #6750: the open task that handles a red check which never files its own ----------
+NEVER_FILED = LADDER_SKIP | set(OBSERVERS)
+
+def handling_task(id, ca, now):
+    """-> the open task that handles the red check `id`. S2: the task of the oldest PR it counts. Any other: an open task whose title names the check
+    ('(C5)' or 'Health: C5 '), never a `later` one or a rolling list. None = no open task."""
+    opened = {i.get("number"): i for i in ca.get("open") or []}
+    if id == "S2":
+        import conflicts
+        ages = H.s2_ages(ca, now)
+        n = conflicts.issue_of(max(ages, key=lambda a: a[0])[1]) if ages else None
+        return n if n in opened else None
+    named = re.compile(rf"\({id}\)|^Health( regression)?: {id} ")
+    return min((n for n, i in opened.items() if named.search(str(i.get("title") or "")) and not H.labels(i) & {"later", NL.LIST}), default=None)
+
+def name_handlers(st, ms, ca, now, alarm):
+    """st['handlers'] = {id: task | None} for the red never-filed checks (the card shows it). No open task = ONE alarm per red episode, to the orchestrator.
+    A list that is missing, old or cut short says nothing about 'no task': the last answer stays, nobody is told."""
+    tasks = st.setdefault("handlers", {}); told = st.setdefault("no_task_told", {})
+    for id, m in ms.items():
+        if id not in NEVER_FILED: continue
+        if m.get("c") in ("g", "y"): tasks.pop(id, None); told.pop(id, None)
+        if m.get("c") != "r" or not ca.get("open") or H.cache_stale(ca, now): continue
+        n = handling_task(id, ca, now)
+        if n is None and not ca.get("open_complete", True): continue
+        tasks[id] = n
+        if n is not None: told.pop(id, None)
+        elif id not in told:
+            alarm("HEALTH-NO-TASK", id, f"HEALTH-NO-TASK {id} {_label(id)}: red and no open task handles it. Who must act: the orchestrator: open one (title with '({id})') or fix the cause.")
+            told[id] = now
+
 # ---------- H6: the healing ladder ----------
 def window_s(id):
     """#4037: the metric's own window in seconds, read from its label ('median 24 h', 'last 6 h', '7 days'); a label with no window = 1 hour."""
@@ -341,7 +372,8 @@ def build_card(ms, st, now):
     word = "יש בעיות" if ov in ("y", "r") else "הכל תקין" if ov == "g" else "אין נתונים"
     L = st.get("ladder") or {}
     state = lambda id: "מתקן" if (L.get(id) or {}).get("stage") in ("acted", "retry_wait", "retried") else "נפתחה משימה" if (L.get(id) or {}).get("stage") in ("filed", "waiting") else "צריך אותך"
-    reds = [{"id": k, "label": _label(k), "v": m.get("v"), "state": state(k)} for k, m in sorted(real.items()) if m["c"] == "r"]
+    tasks = st.get("handlers") or {}      # #6750: `task` only when known; null = no open task
+    reds = [{"id": k, "label": _label(k), "v": m.get("v"), "state": state(k), **({"task": tasks[k]} if k in tasks else {})} for k, m in sorted(real.items()) if m["c"] == "r"]
     card = {"project": "health", "word": word, "overall": ov, "counts": f"{sum(1 for m in real.values() if m['c'] == 'g')} מתוך {len(real)} תקינים",
             "yellow": sum(1 for m in real.values() if m["c"] == "y"), "fixes_24h": sum(1 for f in st.get("fixed") or [] if now - f["ts"] < DAY),
             "at": int(now), "stale_after_s": STALE_S, "stale_text": STALE_TEXT, "reds": reds}
@@ -444,6 +476,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
     def p_alarm(): alarm_reds(st, ms, now, alarm); return "ok"
+    def p_handlers(): name_handlers(st, ms, cache or {}, now, alarm); return "ok"
     def p_card():
         card = build_card(ms, st, now); (d / "card.json").write_text(json.dumps(card, ensure_ascii=False), encoding="utf-8")
         if push_enabled is None:
@@ -488,7 +521,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "weekly.txt").write_text(line + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-WEEKLY", il_day(now), t, info=True)))(line)
         return "sent"
-    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("weekly", p_weekly)): part(name, fn)
+    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("handlers", p_handlers), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("weekly", p_weekly)): part(name, fn)
     try: save_act(d, st)
     except OSError: pass
     return out
