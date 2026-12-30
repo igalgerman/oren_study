@@ -162,16 +162,17 @@ const cases = {
     const tried = ['שלום', 'שאלום', 'שָׁלוֹם'];
     const choices = {
       choose: [{ id: 'שלום', w: 'שלום', s: t, want: 'שָׁלוֹם', vars: tried, global: true }],
-      votes: { שלום: { v: '', half: ['שאלום'], note: 'צריך שלוום', at: 1 } },
+      votes: { שלום: { v: '', half: ['שאלום'], note: 'שלב ראשון נשמע טוב, צריך שלוום', at: 1 } },
     };
     const result = fixture([t])('2026-12-01', { choices, args: ['--pages'],
       env: { FIXTURE_RESPELL: JSON.stringify(['שָׁלוֹם', 'שלום', 'שא-לום']) } });
     const asked = result.calls.find(x => x.route === '/api/tts/respell').body;
-    assert.deepEqual([asked.w, asked.tried, asked.note], ['שלום', tried, 'צריך שלוום']);
+    assert.deepEqual([asked.w, asked.tried, asked.note], ['שלום', tried, choices.votes.שלום.note]);
     const followUp = result.calls.find(x => x.route === '/api/tts/listen/q').body.choose.find(c => c.id === 'שלום#100');
     // His own spelling first, then the half-right one, then new ones; never a rejected one.
     assert.deepEqual(followUp.vars.slice(0, 3), ['שלוום', 'שאלום', 'שא-לום']);
     assert.ok(!followUp.vars.includes('שלום') && !followUp.vars.includes('שָׁלוֹם'));
+    assert.ok(!followUp.vars.includes('שלב'), 'an ordinary word of the note is not a spelling');
   },
 
   checkerInputs() {

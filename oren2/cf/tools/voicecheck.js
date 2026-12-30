@@ -247,7 +247,9 @@ async function applyVotes() {
         let res = null;   // new respellings that follow the note
         try { res = await gemini('/api/tts/respell', { w, s: q.s, want: q.want, tried: [...tried], half: vo.half, note: vo.note }); } catch (e) { if (!(e instanceof Stop)) throw e; }
         const fresh = x => !tried.has(x) && /^[\u05D0-\u05EA'\-]{1,40}$/.test(x);
-        const own = tokens(vo.note || '').map(plain).filter(x => x !== w && x[0] === w[0] && Math.abs(x.length - w.length) <= 2 && fresh(x));   // a spelling he wrote himself comes first
+        // A spelling he wrote himself comes first: only one that differs from the word in vowel letters (א ה ו י), so an ordinary word of the note is not taken.
+        const bones = x => x.replace(/[אהוי'\-]/g, '');
+        const own = tokens(vo.note || '').map(plain).filter(x => x !== w && x[0] === w[0] && bones(w).length > 1 && bones(x) === bones(w) && fresh(x));
         const vars = [...new Set([...own, ...(vo.half || []), ...(Array.isArray(res) ? res : []).map(x => String(x).trim()).filter(fresh),
           ...variants(w, q.want || w).filter(x => !tried.has(x))])].slice(0, 4);
         if (n <= 199 && vars.length) S.queue.push({ ...q, id: w + '#' + n, from: k, vars, hint: vo.note || q.hint });
