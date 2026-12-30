@@ -2,6 +2,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -60,4 +62,15 @@ assert registry["file"] == src.name and registry["kind"] == "owner-only"
 cards = json.loads((src.parents[1] / "runner/owner_todo_seed.json").read_text(encoding="utf-8"))
 card = next(c for c in cards if c["slug"] == "agy-enable-6603")
 assert card["issue"] == 6603 and card["project"] == "infra" and src.name in card["steps_he"][0]
+# The owner flag check runs scripts from a skeleton without the runner.
+skeleton = root / "skeleton" / "tools" / "owner_scripts"
+skeleton.mkdir(parents=True)
+for name in (src.name, "_start.py", "_registry.py", "_py.py"):
+    shutil.copyfile(src.parent / name, skeleton / name)
+before_files = {p: p.read_bytes() for p in skeleton.rglob("*") if p.is_file()}
+for flags, wanted in ((["--check"], 1), (["--unknown"], 2)):
+    proc = subprocess.run([sys.executable, "-B", str(skeleton / src.name), *flags],
+                          capture_output=True, text=True)
+    assert proc.returncode == wanted and "Traceback" not in proc.stderr, proc
+assert {p: p.read_bytes() for p in skeleton.rglob("*") if p.is_file()} == before_files
 print("ok #6603 owner enable and undo")

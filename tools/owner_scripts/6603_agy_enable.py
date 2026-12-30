@@ -17,9 +17,12 @@ HERE = Path(__file__).resolve().parent
 RUNNER = HERE.parent / "runner"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(RUNNER))
-import agy_launch as A
-import atomic_io
-import localcfg
+if (RUNNER / "agy_launch.py").is_file():
+    import agy_launch as A
+    import atomic_io
+    import localcfg
+else:
+    A = atomic_io = localcfg = None
 import _py
 import shlex
 
@@ -79,6 +82,9 @@ def main(argv, path=None, backup=None, launch=launch_as_factory):
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--undo", action="store_true")
     args = ap.parse_args(argv)
+    if A is None:
+        print("The Antigravity runner is missing. Config unchanged.")
+        return 1
     path = path or RUNNER / localcfg.LOCAL
     backup = backup or A.scrub.HOME / "agy-enable-before.json"
     try:
