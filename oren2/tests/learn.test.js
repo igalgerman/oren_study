@@ -571,6 +571,9 @@ async function ui(variant) {
           await shot(p, '4-' + id + '-clue-390x' + height);
         }
       }
+    }
+    {   // #6438 the phone and #6624 the desktop: one walk over every mission with a number pad
+      const phone = variant === 'phone';
       // Use the same questions at every height. Draw across round indices as well
       // as seeds so mixed missions can supply their picture questions.
       const fixtures = await p.evaluate(() => {
@@ -615,14 +618,16 @@ async function ui(variant) {
         }
         return fixtures;
       });
-      const heights = [844, 800, 761, 720, 667], ids = Object.keys(fixtures);
+      const sizes = phone ? [844, 800, 761, 720, 667].map(h => [390, h]) : [[1366, 768], [1366, 641], [1920, 1080]], ids = Object.keys(fixtures);
+      // #6624 the tester's repro: add-8-1 with 55 + 7
+      if (!phone) fixtures['add-8-1'] = [{ k: 'bin', l: 55, op: '+', r: 7, res: 62, miss: 'res', ans: 62 }, ...(fixtures['add-8-1'] || [])];
       // 761 and 800 (a phone with the browser's bars, the keypad still three rows): only the tallest missions, for the suite's time budget
       const tall = ['add-2-2', 'sub-2-2', 'mul-0-0', 'mul-0-1', 'mul-0-2', 'time-q2-1'];
       const result = { total: 0, broken: [] };
-      for (const height of heights) {
-        await p.setViewportSize({ width: 390, height });
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
         // Open and measure in one browser call so the auto-dismiss timer cannot race the measurement.
-        const checks = await walkScreens(height === 800 || height === 761 ? tall : ids, () => {}, id => p.evaluate(({ id, questions }) => {
+        const checks = await walkScreens(phone && (height === 800 || height === 761) ? tall : ids, () => {}, id => p.evaluate(({ id, questions, phone }) => {
           const problems = [];
           const shown = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
           const onScreen = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
@@ -659,11 +664,12 @@ async function ui(variant) {
               // The keypad is sticky: what does not fit above it lies under it. The line under the question matters on a column sum.
               for (const animation of document.getElementById('hint')?.getAnimations() || []) animation.finish();
               const padTop = document.getElementById('pad').getBoundingClientRect().top;
-              for (const [label, el] of [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
+              // on the desktop the keypad may stand beside the question, so only the phone compares these with its top
+              for (const [label, el] of !phone ? [] : [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
                 ['line under the question', q.k === 'col' ? document.getElementById('hint') : null]]) {
                 if (shown(el) && el.getBoundingClientRect().bottom > padTop + 1) report('keypad covers ' + label + ' by ' + Math.round(el.getBoundingClientRect().bottom - padTop));
               }
-              if (id === 'add-12-1' && tap === 1) {
+              if (phone && id === 'add-12-1' && tap === 1) {
                 const group = clue.querySelector('.btn10:has(.ones)');
                 const rods = [...(group?.querySelectorAll('.rod') || [])];
                 const ones = [...(group?.querySelectorAll('.ones .one') || [])].map(el => el.getBoundingClientRect());
@@ -677,12 +683,14 @@ async function ui(variant) {
             }
           }
           return problems.length ? problems.join('; ') : true;
-        }, { id, questions: fixtures[id] }));
+        }, { id, questions: fixtures[id], phone }));
         result.total += checks.total;
-        result.broken.push(...checks.broken.map(entry => '390x' + height + ' ' + entry));
+        result.broken.push(...checks.broken.map(entry => width + 'x' + height + ' ' + entry));
       }
-      out.push(walkLine(V + '#6438 both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
+      out.push(walkLine(V + (phone ? '#6438' : '#6624') + ' both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
       await p.setViewportSize(before);
+    }
+    if (variant === 'phone') {
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
       await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
