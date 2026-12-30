@@ -160,7 +160,7 @@ CM.listed_snapshot = lambda now, st=None: []
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
-    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test", keep="account-click"); T.push(conf, it); return it["key"]
+    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test", keep="account-click", waits_for="a task"); T.push(conf, it); return it["key"]
 T._save({"seen": [], "daily": NOW, "seed_at": NOW})
 held, free = add("held", 1), add("free", None)
 T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)

@@ -205,7 +205,7 @@ bad = []
 seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
 built = []
 for s in seed:
-    try: built.append(T.build(s["project"], "o/" + s["project"], s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", "")))
+    try: built.append(T.seed_item(s, "o/" + s["project"]))      # the real seed builder (#6733: it names what waits and the later moment)
     except T.NotOwners as e: bad.append(f"seed {s['slug']}: {e}: take it out of owner_todo_seed.json and add its slug to owner_todo.RETIRED_SLUGS")
     except ValueError: bad.append(f"seed {s['slug']}: no check")
 bad += [x for x in T.audit(built) if "no-check" not in x]
