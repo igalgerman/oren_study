@@ -901,16 +901,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   if (L.variant === 'desktop') {
-    // #6674 the same at 900 px and wider
-    for (const [width, height] of [[899, 700], [844, 390], [900, 700], [901, 700], [1024, 768], [1280, 720], [1920, 1080]]) {
-      const wide = width >= 900;
+    // #6674 the same at 900 px and wider; #6675 and from 521 to 760 px
+    for (const [width, height] of [[521, 700], [640, 700], [760, 700], [899, 700], [844, 390], [900, 700], [901, 700], [1024, 768], [1280, 720], [1920, 1080]]) {
+      const wide = width >= 900 || width <= 760, tag = width <= 760 ? '#6675' : '#6674';
       await p.setViewportSize({ width, height });
       await lightDark();
       if (wide) {
         const open = await measure();
         const top = await p.evaluate(() => document.querySelector('#screens').scrollTop);
         const seen = r => r && r.top >= open.screen.top && r.bottom <= open.screen.bottom && r.left >= 0 && r.right <= width;
-        ok('#6674 the chess light/dark question, the whole board and both answers are on screen without scrolling at ' + width + '×' + height,
+        ok(tag + ' the chess light/dark question, the whole board and both answers are on screen without scrolling at ' + width + '×' + height,
           !top && open.lines.length && open.buttons.length === 2 && [...open.lines, open.board, ...open.buttons].every(seen), JSON.stringify({ top, open }));
       }
       for (let tap = 1; tap <= 3; tap++) {
