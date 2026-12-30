@@ -878,28 +878,50 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
   // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
-  if (L.variant === 'phone') {
-    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
-    const lightDark = async () => {
-      await p.evaluate(() => {
-        window.__fast = true; window.OREN.save.set.skip = 'all';
-        document.querySelector('#ov').hidden = true;
-        window.TAL.ACT['chess-board'].run(() => {});
-        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
-      });
-      await p.waitForFunction(() => window.__quiz.i === 1);
-      await p.evaluate(() => { window.__fast = false; });
-    };
-    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
-    const measure = () => p.evaluate(() => {
-      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
-      const bubble = document.querySelector('.frb:not([hidden])');
-      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
-      const at = selector => rect(document.querySelector('#sTal ' + selector));
-      const text = document.createRange(); text.selectNodeContents(document.querySelector('#sTal .czb.clr').previousElementSibling.querySelector('.qq'));
-      return { lines: [...text.getClientRects()].map(r => r.toJSON()), bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+  // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+  const lightDark = async () => {
+    await p.evaluate(() => {
+      window.__fast = true; window.OREN.save.set.skip = 'all';
+      document.querySelector('#ov').hidden = true;
+      window.TAL.ACT['chess-board'].run(() => {});
+      window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
     });
-    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    await p.waitForFunction(() => window.__quiz.i === 1);
+    await p.evaluate(() => { window.__fast = false; });
+  };
+  // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+  const measure = () => p.evaluate(() => {
+    document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+    const bubble = document.querySelector('.frb:not([hidden])');
+    const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+    const at = selector => rect(document.querySelector('#sTal ' + selector));
+    const text = document.createRange(); text.selectNodeContents(document.querySelector('#sTal .czb.clr').previousElementSibling.querySelector('.qq'));
+    return { lines: [...text.getClientRects()].map(r => r.toJSON()), bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'),
+      answers: at('.cz .chs'), buttons: [...document.querySelectorAll('#sTal .cz .chs .chb')].map(rect), box: at('.helpbox'), screen: rect(document.querySelector('#screens')) };
+  });
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  if (L.variant === 'desktop') {
+    for (const [width, height] of [[899, 700], [844, 390]]) {
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').click();
+        if (tap === 3) await p.locator('#sTal .helpbox').evaluate(box => {
+          box.getAnimations().forEach(animation => animation.finish());
+          box.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        });
+        const now = await measure();
+        const clear = rect => rect && now.bubble && !overlaps(now.bubble, rect);
+        ok('#6619 the chess hint is shown and leaves help, skip and answers clear after tap ' + tap + ' at ' + width + '×' + height,
+          now.bubble && now.bubble.top >= 0 && now.bubble.bottom <= height &&
+            now.bubble.left >= 0 && now.bubble.right <= width && now.buttons.length === 2 && [now.help, now.skip, ...now.buttons].every(clear), JSON.stringify(now));
+        if (tap === 3) ok('#6619 the chess hint leaves the scrolled answer box clear at ' + width + '×' + height,
+          clear(now.box) && now.box.top >= now.screen.top - 1 && now.box.bottom <= now.screen.bottom + 1, JSON.stringify(now));
+      }
+    }
+    await p.setViewportSize(L.VIEWPORT.viewport);
+  }
+  if (L.variant === 'phone') {
     for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
       await p.setViewportSize({ width, height });
       await lightDark();
