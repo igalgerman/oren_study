@@ -70,6 +70,40 @@ for p in ("tools/runner/credit_review.py", "tools/billing.py", "tools/runner/api
 KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
 assert A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "a key-looking string, the audit rule: as before"
 assert A.needs_owner(F(TC)) == "" and A.approver_kinds(F(TC)) == ["secrets-or-money"], "#5299: no patch: the approver reads the change"
+
+# #6745: the added migration reference that gave PR #6519 an owner card.
+budget_test = "tools/runner/test_d1_budget.py"
+migration = "tools/console/migrations/0024_events_day.sql"
+migration_ref = (
+    '    mig = (HERE.parents[0] / "console/migrations/0024_events_day.sql").read_text(encoding="utf-8")'
+)
+migration_check = '    assert "con_events_day(id INTEGER PRIMARY KEY," in mig and "INDEX" not in mig.split("CREATE TABLE")[1], mig'
+diary_files = F("tools/console/console_part.js", "tools/runner/d1_budget.json", budget_test)
+diary_files.append({"path": migration, "status": "added"})
+
+def diary_owner_reason(*lines, files=diary_files):
+    patch = "@@ -70,0 +71," + str(len(lines)) + " @@\n" + "".join(f"+{line}\n" for line in lines)
+    return A.needs_owner(files, patches={budget_test: patch})
+
+assert diary_owner_reason(migration_ref, migration_check) == ""
+assert diary_owner_reason(migration_ref.replace("console/migrations/", "tools/console/migrations/")) == ""
+
+long_key = "aB3d" * 10
+for added_line in (
+    repr(long_key),
+    f"{migration_ref}  # {long_key}",
+    migration_ref.replace(".sql", f".sql{long_key}"),
+    migration_ref.replace("console/migrations/", f"console/migrations/{long_key}"),
+    migration_ref.replace("0024_events_day.sql", "0024_other_day.sql"),
+    migration_ref.replace("console/migrations/", "unrelated/console/migrations/"),
+    f'{migration_ref}  # {"ghp_" + "Z" * 12}',
+    f'{migration_ref}  # password = "example"',
+):
+    assert diary_owner_reason(added_line) == f"touches secrets, keys, logins or money ({budget_test})", added_line
+assert diary_owner_reason(migration_ref, files=diary_files[:-1])
+assert diary_owner_reason(f'password = "{migration}"')
+key_in_path = f'tools/console/migrations/ghp_{"Z" * 12}.sql'
+assert diary_owner_reason(repr(key_in_path), files=F(budget_test, key_in_path))
 for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
     row_ = [{"path": TC, "previous": old, "status": st}]
     assert A.needs_owner(row_, (), {TC: ONE}) == "" and A.approver_kinds(row_, (), {TC: ONE}), (st, old)
