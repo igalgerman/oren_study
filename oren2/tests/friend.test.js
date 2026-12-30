@@ -996,6 +996,53 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await p.evaluate(() => document.body.classList.add('pplay')); await p.locator('#sTal .helpbtn').tap();
     const parentHint = await measure(); await p.evaluate(() => { document.body.classList.remove('pplay'); document.querySelector('.frb').hidden = true; });
     ok('#6571 in the parent\'s try-out the hint stays off the bar at the bottom', !!parentHint.bubble && parentHint.bubble.bottom <= 844 - 62, JSON.stringify(parentHint.bubble));
+    // --- #6676 the screen is turned while the hint is open: it moves to its place for the new window, both directions ---
+    const PORTRAIT = { width: 390, height: 844 }, LANDSCAPE = { width: 844, height: 390 };
+    const turn = async size => { await p.setViewportSize(size); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+    const inWindow = (r, size) => !!r && r.top >= 0 && r.left >= 0 && r.right <= size.width && r.bottom <= size.height;
+    const spoken = () => p.evaluate(() => [window.FRIEND.log.length, window.FRIEND.said.length]);
+    const covered = (m, names) => names.filter(n => [].concat(m[n] || []).some(r => !m.bubble || overlaps(m.bubble, r)));
+    const QUESTION = ['lines', 'board', 'buttons', 'help', 'skip'];
+    const twoTaps = async () => { await lightDark(); for (let tap = 1; tap <= 2; tap++) await p.locator('#sTal .helpbtn').tap(); };
+    // where a phone opened in portrait has the hint: the same left edge and the same distance from the bottom
+    await turn(PORTRAIT); await twoTaps();
+    const native = (await measure()).bubble;
+    await turn(LANDSCAPE); await turn(PORTRAIT); // and back again, for the closed hint below
+    await twoTaps();
+    let said = await spoken();
+    await turn(LANDSCAPE);
+    for (const end of ['top', 'bottom']) {
+      await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
+      const at = await measure();
+      ok('#6676 the open chess hint moves when the phone is turned to landscape, scrolled to the ' + end,
+        inWindow(at.bubble, LANDSCAPE) && at.lines.length && at.buttons.length === 2 && !covered(at, QUESTION).length, covered(at, QUESTION).join() + ' ' + JSON.stringify(at));
+    }
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const third = await measure();
+    ok('#6676 after the third tap in landscape the hint leaves the answer box clear',
+      !!third.bubble && !!third.box && !overlaps(third.bubble, third.box), JSON.stringify(third));
+    ok('#6676 turning the phone and the third tap say no hint line again', String(await spoken()) === String(said), JSON.stringify([said, await spoken()]));
+    await turn(LANDSCAPE); await twoTaps();
+    said = await spoken();
+    await turn(PORTRAIT);
+    const turned = await measure();
+    ok('#6676 the hint turned to portrait stands next to the friend as on a phone opened in portrait',
+      inWindow(turned.bubble, PORTRAIT) && !!native && Math.abs(turned.bubble.left - native.left) <= 1 && Math.abs(turned.bubble.bottom - native.bottom) <= 1 && !covered(turned, QUESTION).length,
+      JSON.stringify({ native, turned }));
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const after = await measure(), onTop = covered(after, QUESTION.concat('box'));
+    ok('#6676 after the third tap in portrait the turned hint overlaps no question, board, button or answer box',
+      inWindow(after.bubble, PORTRAIT) && !!after.box && !onTop.length && String(await spoken()) === String(said), onTop.join() + ' ' + JSON.stringify(after));
+    // a hint that already closed stays closed, and nothing is said
+    await twoTaps();
+    await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+    said = await spoken();
+    await turn(LANDSCAPE); const shutWide = (await measure()).bubble;
+    await turn(PORTRAIT); const shutTall = (await measure()).bubble;
+    ok('#6676 a closed chess hint stays closed after turning the phone, and its line is not said again',
+      !shutWide && !shutTall && String(await spoken()) === String(said), JSON.stringify({ shutWide, shutTall, said }));
     // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
     // Closing does not depend on the screen size, so one phone size is enough.
     await p.setViewportSize(L.VIEWPORT.viewport);
