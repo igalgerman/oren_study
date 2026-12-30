@@ -67,12 +67,16 @@ def _save(path, v):
 def state(runs=None): return _load(Path(runs or RUNS) / "providers.json", {})
 def save_state(st, runs=None): _save(Path(runs or RUNS) / "providers.json", st)
 
-def note_block(provider, mode, kind, why="", runs=None, now=None, until=None, model=""):
-    """A provider (or one model of it) cannot be used until `until` (default: BLOCK_MIN of the kind); it is tried again by itself after that."""
+def note_block(provider, mode, kind, why="", runs=None, now=None, until=None, model="", named=False):
+    """A provider (or one model of it) cannot be used until `until` (default: BLOCK_MIN of the kind); it is tried again by itself after that.
+    named (#6755): `until` is the hour a limit message named: no later block replaces it before that hour."""
     now = time.time() if now is None else now
     st = state(runs)
-    st.setdefault("blocks", {})[f"{provider}/{mode}" + (f"/{model}" if model else "")] = {
-        "kind": kind, "why": str(why)[:200], "at": now, "until": until or now + BLOCK_MIN.get(kind, 30) * 60}
+    key = f"{provider}/{mode}" + (f"/{model}" if model else "")
+    old = (st.get("blocks") or {}).get(key) or {}
+    if not named and old.get("named") and old.get("until", 0) > now: return
+    st.setdefault("blocks", {})[key] = {
+        "kind": kind, "why": str(why)[:200], "at": now, "until": until or now + BLOCK_MIN.get(kind, 30) * 60, **({"named": True} if named else {})}
     save_state(st, runs)
 
 def clear_block(provider, mode, runs=None):
