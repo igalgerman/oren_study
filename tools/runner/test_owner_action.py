@@ -95,4 +95,15 @@ LIST_MISS.add(10); rows.clear(); sent.clear()
 calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(100, "Fixes #10")], issues), send=sent.append, now=NOW)
 assert r["added"] == 1 and "repos/o/g/issues/10" in calls, (r, calls)
 LIST_MISS.clear()
+# #6679: a card the console did not take is kept and tried again, also after its PR left the scan window: never dropped silently
+rows.clear(); sent.clear(); A.STATE = Path(os.environ["RUNNER_RUNS"]) / "owner_action_6679.json"
+down = lambda method, url, key, body=None: (400, {"error": "bad request"}) if url.endswith("/api/console/todo") else http(method, url, key, body)
+CM.http = down; A.OT._gh = gh_for([pr(100, "Fixes #10")], issues); A.OT.projects = lambda cfg=None, reg=None: {"game": ["o/g"]}
+A.tick(C, send=sent.append, now=NOW)
+assert not rows and not sent
+CM.http = http; A.OT._gh = gh_for([], issues)      # days later: the merged PR is outside the window
+A.tick(C, send=sent.append, now=NOW + 3 * 86400)
+assert len(rows) == 1 and len(sent) == 1, ("the refused card is saved later, with its one notice", rows, sent)
+A.tick(C, send=sent.append, now=NOW + 4 * 86400)
+assert len(rows) == 1 and len(sent) == 1, "once saved it is not tried again"
 print("ok")

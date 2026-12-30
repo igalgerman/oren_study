@@ -79,7 +79,18 @@ def issues_since(repo, ctx_gh, since_ts):
         if len(d) < 100: break
     return out
 
-def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None):
+def notice(send, it):
+    if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # self-managed: owner_todo.tick rings for the new step
+
+def retry(c, pending, ctx_gh, send=None):
+    """#6679: cards the console did not take, tried again (mutates `pending` = {key: item}); their PR may have left the scan window."""
+    for key, it in list(pending.items()):
+        r = OT.add(c, it, OT.Ctx(gh=ctx_gh))
+        if r == "failed": continue
+        pending.pop(key)
+        if r == "added": notice(send, it)
+
+def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None, pending=None):
     """Merged PRs of the last since_days -> cards. -> {'added': n, 'exists': n, 'none': n}. One notice per NEW card.
     seen = {key: stamp} (mutated): a PR whose issue and PR updated_at did not change since the last scan is skipped without comment calls."""
     now = time.time() if now is None else now
@@ -121,11 +132,14 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
             OT.tell_orchestrator(f"{repo}#{pr.get('number')}", f"OWNER-ACTION of PR #{pr.get('number')} makes no owner card ({e}): {mk[0]}. Do it yourself, or add the line OWNER-KEEP: <kind>.")
             continue
         r = OT.add(c, it, OT.Ctx(gh=ctx_gh))
-        if r == "failed": continue   # not remembered: tried again at the next scan
+        if r == "failed":      # not remembered as read; kept, so it is saved even after the PR leaves the window (#6679)
+            if pending is not None: pending[it["key"]] = it
+            continue
+        if pending is not None: pending.pop(it["key"], None)
         if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
         if r == "added":
             n["added"] += 1
-            if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # self-managed: owner_todo.tick rings for the new step
+            notice(send, it)
         else: n["exists"] += 1
     return n
 
@@ -145,9 +159,12 @@ def tick(c=None, send=None, now=None):
         st["last"] = now
         if send is None:
             import owner_push; send = owner_push.send
+        pending = st.get("pending") if isinstance(st.get("pending"), dict) else {}
+        retry(c, pending, OT._gh, send=send)
         for project, repos in OT.projects().items():
-            for repo in repos[:1]: scan(c, repo, project, OT._gh, send=send, now=now, seen=seen)
+            for repo in repos[:1]: scan(c, repo, project, OT._gh, send=send, now=now, seen=seen, pending=pending)
         st["seen"] = dict(list(seen.items())[-KEEP_SEEN:])
+        st["pending"] = pending
         try: RUNS.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
         except OSError: pass
         return False
