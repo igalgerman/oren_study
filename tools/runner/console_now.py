@@ -10,7 +10,7 @@ connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the i
 again on the next pull; a command older than MAX_AGE_S (the PC was off) does nothing. Pulls run about once a minute and can include queued messages in the same GET.
   mode fast|normal|save  -> .runs/override.json (the same record `runner.py --lanes-mode` writes, 3 h)
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
-  undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
+  undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (newest game change) now
 There is no release command: an unknown command does nothing. Only titles and counts, scrubbed (#783/#876); never play data (#786)."""
 import hashlib, json, re, subprocess, sys, threading, time
 from pathlib import Path
@@ -274,8 +274,8 @@ def run_cmd(c, ctl, now):
         return (rc == 0), msg[:300]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
-        rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
-                       "(revert, build, push, reopen the issue); no further yes is needed. One line back when done.", timeout=30)
+        rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the newest game change "
+                       "(revert through an issue and a PR, reopen the issue of that change); no further yes is needed. One line back when done.", timeout=30)
         return (True, "undo sent") if rc == 0 else NOT_SENT       # orchestrator unreachable: stays queued, tried again next tick (until too old)
     return False, "unknown command, nothing done"
 
