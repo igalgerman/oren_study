@@ -40,6 +40,12 @@ SH.note(H1, H2, "main", runs=RUNS)
 SH.note(H2, H3, "fix", all_points=False, runs=RUNS)
 assert RC.skip_head(28, H3, RUNS, ON, lambda: lambda args: (1, ""), "main") == ""
 assert not RL.opus_pass(28, H3, RUNS)
+# 'none' is what the runner logs when no verdict came: it must not hide the FIX either.
+RL.record(29, H1, "opus", "medium", "review", "pass", RUNS)
+RL.record(29, H2, "opus", "medium", "review", "fix", RUNS)
+RL.record(29, H2, "opus", "medium", "rereview", "none", RUNS)
+assert RC.skip_head(29, H3, RUNS, ON, lambda: lambda args: (1, ""), "main") == ""
+assert not RL.opus_pass(29, H3, RUNS)
 
 # 3. clean main merge skipped (carried row, merge gate satisfied); own change not; non-Opus PASS not; flag off not
 repo = Path(tempfile.mkdtemp(prefix="rc-"))

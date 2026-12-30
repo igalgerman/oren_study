@@ -56,7 +56,7 @@ def keeps(git, pr, old, new, main_ref, runs=None):
     steps = chain(git, old, new, main_ref, runs)
     if not steps: return False
     verdicts = {row.get("head"): row["verdict"] for row in review_log.rows(runs)
-                if row.get("pr") == int(pr) and row.get("kind") in ("review", "rereview") and row.get("verdict")}
+                if row.get("pr") == int(pr) and row.get("kind") in ("review", "rereview") and row.get("verdict") not in (None, "", "none")}
     done = False                                             # a complete script fix after the head we look at
     for head, all_points in steps:
         v = verdicts.get(head)
