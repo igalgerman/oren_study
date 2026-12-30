@@ -16,7 +16,9 @@ UNDO = "wait_relabel_undo.json"
 MERGES = "wait_merges.json"
 LOOKUPS_MAX, MERGED_TTL_S, UNMERGED_TTL_S = 10, 86400, 3600      # a merge stays a merge (re-read for a reopen); a new one shows up in the PR cache
 EDITS_MAX = 10
-STATE_LINE = re.compile(r"^(?:Stuck|Waiting for the owner): .*\(auto\)\s*$")
+STATE_LINE = re.compile(r"^(?:Stuck|Waiting for the owner|Block dependents): .*\(auto\)\s*$")
+# #6722: `later` alone frees the dependents (blocker_hygiene.never_blocks); a task with no merged code keeps blocking them
+BLOCK_LINE = "Block dependents: not built yet, it waits for its day (#6722) (auto)"
 OWNER_LABELS = {NL.OWNER_STEP, "ready-for-human", "needs-info", "owner-decision"}
 OWNER_KINDS = {"owner", "permission", "money", "privacy", "secrets"}
 COLORS = {"verifying": "1D76DB", "stuck": "B60205", "waiting-owner": "0E8A16"}
@@ -100,15 +102,21 @@ def _state(i, by, edges, active_prs):
 
 def _no_due(body): return "\n".join(ln for ln in body.splitlines() if not due.DUE_RE.match(ln))
 
+def _blocking(i, body):
+    """The body of a task put on `later` by this module: an unbuilt one says it still blocks."""
+    if "last_merge" in i or "later" in BH.names(i) or BH.KEEP_BLOCKING.search(body): return body
+    return (body.rstrip() + "\n\n" + BLOCK_LINE).lstrip("\n")
+
 def plan(i, by, edges, active_prs=frozenset()):
     """-> (add, remove, new body or None) for one open issue."""
     L, old = BH.names(i), i.get("body") or ""
     if AW.MARK in L: return [], [], None
-    if "in-progress" in L or ("ready-for-agent" in L and "blocked" not in L and L & set(NL.WAIT_STATES)):
+    stale = BLOCK_LINE in old and "later" not in L      # released: the line must not outlive the script's `later`
+    if "in-progress" in L or ("ready-for-agent" in L and "blocked" not in L and (L & set(NL.WAIT_STATES) or stale)):
         want, step = None, ""      # it runs, or somebody released it
         remove = L & set(NL.WAIT_STATES)
         add = set()
-        if not remove: return [], [], None
+        if not (remove or BLOCK_LINE in old): return [], [], None
     else:
         want, step = _state(i, by, edges, active_prs)
         if want is None: return [], [], None
@@ -122,6 +130,7 @@ def plan(i, by, edges, active_prs=frozenset()):
         body = (body.rstrip() + f"\n\n{head}: {step.replace(chr(10), ' ')} (auto)").lstrip("\n")
         kept = [ln for ln in old.splitlines() if STATE_LINE.match(ln)]
         if not add and kept and kept[0].startswith(head + ":"): body = old      # written once
+    elif want == "later": body = _blocking(i, body)
     return sorted(add), sorted(remove), None if body == old else body
 
 def tick(open_issues, read, edit, active_prs=frozenset(), skip=frozenset(), limit=EDITS_MAX, log=lambda t: None, record=lambda row: None):
@@ -240,7 +249,8 @@ def stuck_pass(open_issues, read, edit, send, card, runs, prs=(), now=None, log=
             add = []
             if not L & (NL.HELD | {"later", "ready-for-agent"}):      # keep it out of the lanes under a label that says why
                 add = ["stuck" if AW.refusal(cur) else "blocked" if _signature(cur, by)[1] else "verifying" if cur.get("reading_only") else "later"]
-            if change(n, add, ["needs-orchestrator"], None): orch.pop(key, None); continue
+            body = _blocking(cur, cur["body"]) if add == ["later"] else cur["body"]
+            if change(n, add, ["needs-orchestrator"], None if body == cur["body"] else body): orch.pop(key, None); continue
         orch[key] = sig if seen is None else seen
 
     facts = TS.facts(list(by.values()), prs=prs, now=now)

@@ -1,11 +1,12 @@
 """#6722: a waiting task is not shown as stuck, a stuck task has a line with a day, and the orchestrator gets one list when those days pass."""
 import os, sys, tempfile, time, unittest
+from unittest import mock
 from pathlib import Path
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp()
 os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner  # first: runner_samefile reads it
-import auto_wait as AW, due, hygiene_summary as HS, task_state as TS, wait_labels as WL
+import auto_wait as AW, blocker_hygiene as BH, due, hygiene_summary as HS, task_state as TS, wait_labels as WL
 
 def at(s): return time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 NOW = at("2026-12-30 21:00")
@@ -48,6 +49,34 @@ DAY_WAITS = {
 NAMED = {5847: "Waits for: live reading, after #6691 closes\nBlocked by: #6691", 6665: "Blocked by: #5918"}
 
 class Records(unittest.TestCase):
+    def setUp(self):      # the records are dated: the code under test reads the clock of 30 Dec, not today's
+        clock = mock.patch("time.time", return_value=NOW)
+        clock.start(); self.addCleanup(clock.stop)
+
+    def test_an_unbuilt_dated_task_still_blocks_its_dependents(self):
+        body, dependent = DAY_WAITS[6592], issue(2, ["blocked"], "Blocked by: #1")
+        for labels in (["stuck"], ["blocked", "needs-orchestrator"]):
+            g = Repo(issue(1, labels, body), dependent)
+            WL.tick(g.all(), g.read, g.edit)
+            self.assertIn("later", g.labels(1))
+            self.assertEqual(BH.live_edges({i["number"]: i for i in g.all()})[2], [1])
+            self.assertEqual(state(g.by[2], g.by[1]), "blocked")
+        g = Repo(issue(9, ["ready-for-agent"]), dependent); runs = tempfile.mkdtemp()      # the needs-orchestrator branch
+        def decided(): WL.stuck_pass(g.all(), g.read, g.edit, lambda t: None, lambda n, t: None, runs, now=NOW)
+        decided()
+        g.by[1] = issue(1, ["needs-orchestrator"], "text"); decided()
+        g.by[1]["body"] += "\nDue: 2027-01-02 09:00 (orchestrator: read it)"; decided()
+        self.assertEqual(g.labels(1), {"later"})
+        self.assertFalse(BH.never_blocks(g.by[1]))
+        g.by[1]["labels"] = ["ready-for-agent"]      # released: the script's line goes
+        WL.tick(g.all(), g.read, g.edit)
+        self.assertNotIn(WL.BLOCK_LINE, g.body(1))
+
+    def test_a_merged_dated_task_frees_its_dependents(self):
+        g = Repo({**issue(1, ["stuck"], DAY_WAITS[6592]), "last_merge": NOW - H})
+        WL.tick(g.all(), g.read, g.edit)
+        self.assertNotIn(WL.BLOCK_LINE, g.body(1))
+
     def test_a_dated_record_waits_for_its_day(self):
         for n, body in DAY_WAITS.items():
             for labels in (["stuck"], ["blocked", "needs-orchestrator"]):

@@ -4245,7 +4245,7 @@ def blocker_open(m):
     if known is not None: return m in known
     t = time.time(); hit = _BLOCKER_CACHE.get(m)
     if hit and t - hit[0] < BLOCKER_TTL_S: return hit[1]
-    rc, out = gh("issue", "view", str(m), "--json", "state,labels,title")
+    rc, out = gh("issue", "view", str(m), "--json", "state,labels,title,body")
     try: d = json.loads(out)
     except ValueError: return False
     if rc != 0: return False
