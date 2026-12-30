@@ -18,7 +18,7 @@ import re, secrets
 # approver, owner questions, console answers) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
 # #5299 (owner, 24 Dec 2026): APPROVAL_PATHS keeps only what stays his: hooks, who counts as the owner or a bot (trust.py, the GitHub sign-in ghauth.py) and the gates that let agents
 # run scripts or edit for him. With merge_rules.RULE_PATHS (Claude settings and permission files) and trust_config this is his whole FIXED list; test_5299_no_merge_card.py pins it.
-APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/",
+APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/", "tools/runner/manager_answer.py",
                   "tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "tools/runner/owner_apply.py", "tools/runner/owner_apply_allow.json")
 MERGE_SYSTEM = ("tools/runner/merge_rules.py", "tools/runner/tester.py", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
                 "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner_ownerok.py",
@@ -68,7 +68,7 @@ def trust_config(f, patches):
     patch = (patches or {}).get(f.get("path"))
     if not patch or (old and old != p) or f.get("status") not in (None, "modified", "changed"): return True
     key = None                                        # the setting whose value the line belongs to; None = not known
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"):
             m = RE_TRUST_CTX.match(re.sub(r"^@@[^@]*@@ ?", "", l)); key = m[1] if m else None; continue      # git writes the last setting above the hunk into its header
         t = l[1:].strip()
@@ -96,7 +96,7 @@ def config_sensitive(patch, top=None):
     patch does not tell (none, a changed table header, a changed line inside a longer value, a setting whose table is not visible in the hunk). Comments do not count."""
     if not patch: return True
     top, table = _top_keys() if top is None else top, None      # table: None = not known, "" = above the first table
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"): table = None; continue
         t, changed = l[1:].strip(), l[:1] in ("+", "-")
         if not t or t.startswith("#") or l.startswith("\\"): continue
@@ -146,6 +146,17 @@ def _secret_like(text):
     if SECRET_TEXT.search(text): return True
     return any(re.search(r"\d", m) and re.search(r"[A-Za-z]", m) for m in RE_LONG_TOKEN.findall(text))
 
+def _patch_lines(patch):
+    """Pure: the lines of a patch as git writes them. str.splitlines also cuts at a form feed or U+2028, and the rest of such a line would then be read as context, not as a change."""
+    ls = (patch or "").split("\n"); return ls[:-1] if not ls[-1] else ls
+
+def _no_paths(text, files):
+    """Pure: `text` without the paths of the PR's own files (whole, or from a folder on, e.g. console/migrations/0024_events_day.sql): a long file path is not a key."""
+    for p in (_p(f.get("path") if isinstance(f, dict) else f) for f in files or []):
+        parts = p.split("/")
+        for i in range(len(parts) - 1): text = re.sub(r"(?<![A-Za-z0-9+/_=-])" + re.escape("/".join(parts[i:])) + r"(?![A-Za-z0-9+/_=-])", " ", text)
+    return text
+
 def _comment_split(path, t):
     """One changed line (without its +/-) -> ('blank' | 'comment', '') or ('code', <code part before a trailing comment, or the whole line>) or None (unclear).
     #2781 review: a trailing '#' counts as a comment only in .py .sh .toml .yml .yaml (in .ini .cfg .txt it can be part of the value); a '/* */' line
@@ -170,12 +181,12 @@ def comment_only(path, patch):
     Checked block by block (a run of changed lines between context lines): the code parts of the removed lines must equal those of the added lines
     IN ORDER inside the SAME block, so a moved or reordered code line never passes."""
     p = _p(path).lower()
-    if not patch or not p.endswith(HASH_EXT + SLASH_EXT): return False
+    if not patch or not p.endswith(HASH_EXT + SLASH_EXT) or re.search("\r(?!\n|\\Z)|[\u2028\u2029]", patch): return False      # a lone CR (python) or U+2028 (js) ends the comment: the rest is code
     old, new, n, hunk = [], [], 0, False
     def close():
         nonlocal old, new
         ok = old == new; old, new = [], []; return ok
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"): hunk = True
         # #2781 review: '+++'/'---' are file headers ONLY before the first '@@' (GitHub's files API has none); after it they are content lines
         # ('+++sent;', '--retries;', a removed YAML '---') and are compared like any other changed line
@@ -199,7 +210,7 @@ def workflow_sensitive(patch):
     """Pure: a workflow patch (None / '' = unreadable) that touches secrets, permissions or the merge gate.
     #1722: a read-only permissions line, a secret the workflow already used (seen on a context or removed line) and a removed secret do not count."""
     if not patch: return True
-    lines = [l for l in patch.splitlines() if l[:1] in "+- " and l[:3] not in ("+++", "---")]
+    lines = [l for l in _patch_lines(patch) if l[:1] in "+- " and l[:3] not in ("+++", "---")]
     known = {m.lower() for l in lines if l[:1] != "+" for m in RE_SECRET.findall(l)}
     for l in lines:
         if l[:1] == " ": continue
@@ -308,7 +319,7 @@ def _changed(patch):
     """-> (added lines, removed lines, hunk-header contexts) of one file patch (without the +/- and the file headers), or None when there is nothing readable."""
     if not patch: return None
     add, rem, ctx, hunk = [], [], [], False
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"):
             hunk = True; m = re.match(r"@@[^@]*@@(.*)", l)
             if m and m[1].strip(): ctx.append(m[1].strip())
@@ -486,7 +497,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if not q: continue
             if approval_path(q): return f"changes the approval rules ({q})"
             if owner_path(q): return f"changes rules, permissions or settings ({q})"
-            if keep_word_path(q, narrow) and (not narrow or any(_secret_like(x) for x in (_changed(patches.get(f["path"])) or ([],))[0])):
+            if keep_word_path(q, narrow) and (not narrow or any(_secret_like(x) and (SECRET_TEXT.search(x) or _secret_like(_no_paths(x, files))) for x in (_changed(patches.get(f["path"])) or ([],))[0])):
                 return f"touches secrets, keys, logins or money ({q})"
         if trust_config(f, patches): return f"changes the approval rules: who counts as the owner ({p})"
     return ""

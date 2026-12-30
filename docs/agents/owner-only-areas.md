@@ -7,7 +7,7 @@ His words: "The biggest delay is waiting for your merge OK ... i dont want the o
 ### What still asks the owner (one merge card)
 1. The command guard and hooks (`.claude/hooks/`, and the git pre-push hook in `.githooks/`, #6493).
 2. Claude settings and permission files (`merge_rules.RULE_PATHS`).
-3. Who counts as the owner: trust.py, ghauth.py (the GitHub sign-in), and the `owner_login` / `bot_logins` / `trust_since` lines of a runner config (also when the patch cannot rule them out).
+3. Who counts as the owner: trust.py, ghauth.py (the GitHub sign-in), manager_answer.py (what the manager may approve alone), and the `owner_login` / `bot_logins` / `trust_since` lines of a runner config (also when the patch cannot rule them out).
 4. The gates that let agents run scripts: script_gate.py, wording_gate.py, pc_setting.py, owner_run.py, owner_apply.py and owner_apply_allow.json.
 5. Secrets or money, judged by what the change does, not by the file name: the approver reads the change and writes the line `OWNER-CARD: secret-or-money` only if it really reads, shows, sends or stores a secret or changes a paid limit.
    The scan for secret-looking text stays: such an added line in a money or secret-named file is his without the approver.
@@ -28,6 +28,13 @@ Actual spending, logins and deletes that cannot be undone are not merges and sti
 - An answer to an older card counts when only main was merged in since.
 - Every merge his answer opened gets one PR line, `OWNER-GATE: ...`: which record and when, none of his words (`merge_ok.record_line`).
 - Once a day `owner_merge_audit.py` (watchdog) judges the merged PRs again by the same rule and reads the answer record itself: one of his with no record is an `OWNER-MERGE` alarm to the orchestrator. Test: `test_6493_owner_gate.py`.
+
+### The manager approves alone (owner, 30 Dec 2026; OFF until root writes its switch file)
+`manager_answer.py`: the owner's manager, a separate Linux user, may approve a PR on this list that gives agents no more power. The factory reads that from the parsed code before and after: only comments or layout of a python file of `APPROVAL_PATHS`
+changed, or only what the reminder functions of `owner_run.py` (`REPORT`) list and say. A separate check of the head must also answer "power: no", with an Opus review PASS and green CI as before.
+Anything unclear, over the daily cap, held by a label of the task (`owner-merge`, `keep-owner`, `no-automerge`), with a card already up or with an open question of the task = his card. The card of such a PR waits at most 20 minutes for the manager, for at most three heads.
+It is never written as his answer: the PR line is `MANAGER-GATE: ...`. Settings, the merge system, the manager's own rules, secrets, money, privacy and deletes are never the manager's. Off: `"enabled": false` in `/etc/factory-manager/switch.json`. Test: `test_manager_answer.py`.
+A file path of the PR's own files in an added line no longer counts as a secret-looking text (`approver._no_paths`): such a PR goes to the approver.
 
 ### Everything else
 - The approver decides it. This includes CLAUDE.md and FLOW.md, merge_rules.py, tester.py, deletes git can restore, workflows, a money or secret word in a file name, privacy files, stable release, hardware,

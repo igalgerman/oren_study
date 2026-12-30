@@ -16,7 +16,7 @@ WF = ".github/workflows/x.yml"
 # ---- HIS: every item of the fixed list, one row each ----
 HIS = (".claude/hooks/guard.py", ".claude/hooks/tokens_gate.py", ".githooks/pre-push",                                # the command guard and hooks
        ".claude/settings.json", ".claude/settings.local.json", ".claude/permissions/x.json",       # Claude settings and permission files
-       "tools/runner/trust.py", "tools/runner/ghauth.py",                                          # who counts as the owner
+       "tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/manager_answer.py",                                          # who counts as the owner
        "tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py",      # the gates that let agents run scripts
        "tools/runner/owner_apply.py", "tools/runner/owner_apply_allow.json")
 for path in HIS:

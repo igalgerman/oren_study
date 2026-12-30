@@ -590,6 +590,19 @@ def card_only(pr):
     except Exception: return None
 CARD_ONLY = card_only          # tests swap in a fake (#6493)
 
+def _manager_may(pr, head, issues, ics, qcs, local):
+    """The manager may decide this PR only while no merge card of it (any head) was put up (then it is the owner's to answer) and no question of a task waits or was answered with anything but yes."""
+    import owner_q as OQ
+    if not issues or qcs is None: return False
+    if card_put_up(pr) or any(pr_card(pr, c) for c in qcs) or cards_of(pr, head, qcs, carry_map()): return False
+    if any(OQ.verdict(n, ics[n], [c], local) == "closed" for n in issues for c in gated_on(n, pr, qcs)): return False
+    return all(OQ.merge_state(n, ics[n], qcs, local) in ("none", "open") for n in issues)
+
+def manager_may(pr, head, issues):
+    """_manager_may, read now; an unreadable gate = False (the card path reads it again itself)."""
+    r = _reads(pr, head, issues, None)
+    return bool(r) and not noted_not_ok(pr, head) and _manager_may(pr, head, issues, r[0], r[1], r[3])
+
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
     r = gate_record(pr, head, issues, read)
@@ -597,7 +610,7 @@ def gate_state(pr, head, issues, read=None):
 
 def gate_record(pr, head, issues, read=None, merged=False):
     """#6493: the owner's record that opens the merge gate of this head: {"how": "card", "key", "head" (the head that card asked about), "at"} | {"how": "standing", "at"} (#4488: his standing chat
-    approval for these named tasks); None = closed, "error" = unreadable. `at` = epoch seconds, 0 = no readable time. No words of his. The ONE decision behind gate_state."""
+    approval for these named tasks) | {"how": "manager", "kind", "at"} (the manager's own decision under his order of 30 Dec 2026, not his answer); None = closed, "error" = unreadable. `at` = epoch seconds, 0 = no readable time. No words of his. The ONE decision behind gate_state."""
     import owner_q as OQ
     r = _reads(pr, head, issues, read)
     if r is None: return "error"
@@ -609,12 +622,17 @@ def gate_record(pr, head, issues, read=None, merged=False):
         at, key, asked = max(rows, default=(0, "", head))
         return {"how": "card", "key": key, "head": asked, "at": at}
     st = _standing(pr, head, issues, ics, qcs, ans, local, merged)
-    if st != "open": return "error" if st == "error" else None
+    if st != "open":
+        import manager_answer      # the manager's own decision (off without root's switch file); only this gate reads it, never as his answer
+        d = manager_answer.approves(pr, head, issues, was=merged) if _manager_may(pr, head, issues, ics, qcs, local) else None
+        return {"how": "manager", "kind": d["kind"], "at": d["at"]} if isinstance(d, dict) else "error" if "error" in (st, d) else None
     return {"how": "standing", "at": max((OQ._iso(x.get("at")) for x in OQ.local_standing() if standing_issues([x]) & set(issues)), default=0)}
 
 def record_line(pr, head, rec):
     """Pure (#6493): the one line a merged PR gets: which record of the owner opened its gate, and when (Israel time)."""
     import israel_time
+    if rec["how"] == "manager":
+        return f"MANAGER-GATE: PR #{pr} head {short_head(head)} was approved by the manager alone (kind {rec['kind']}, the owner's order of 30 Dec 2026), {israel_time.fmt(rec['at'])}. This is not an answer of the owner."
     what = (f"his answer on merge card owner-q:{rec['key']}" + (f" (asked for head {short_head(rec['head'])}, only main was merged in since)" if rec["head"] != head else "")
             if rec["how"] == "card" else "his standing chat approval that names the task")
     return f"OWNER-GATE: PR #{pr} head {short_head(head)} was opened by {what}, given {israel_time.fmt(rec['at']) if rec['at'] else 'at an unknown time'}."
@@ -1135,6 +1153,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
+    if why is None and (held := __import__("manager_answer").card_waits(pr, head, issues)) is not False: return held      # the manager decides first (at most 20 minutes a head), then the card
     if why is None and task_gated(issues): why = WHY_TASK           # #6529: the card says why it is his, not the area of its files
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
         return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered, working)

@@ -104,6 +104,7 @@ def checked_merge(pr, gh, *, auto=False, sha=None, repo=None):
     """The command boundary for squash merges and auto-merge arming."""
     if why := pr_stale_ci(pr, gh, repo):
         raise StaleCI(why)
+    if sha and not repo and (why := __import__("manager_answer").taken_back(pr, sha)): raise GateUnreadable(why)      # the last look, after every wait: tried again next pass, then his card goes up
     flags = ["--auto"] if auto else []
     pin = ["--match-head-commit", sha] if sha else []
     return gh("pr", "merge", str(pr), *flags, "--squash", *pin)
@@ -437,7 +438,7 @@ def caps_only_patch(patch):
     least one such change. Any other changed line, or a missing / empty patch -> False (stays Tier R)."""
     if not patch: return False
     add, rem = [], []
-    for l in patch.splitlines():
+    for l in __import__("approver")._patch_lines(patch):
         if l[:1] in "+-" and l[:3] not in ("+++", "---"):
             m = RE_CAP_LINE.match(l[1:])
             if not m: return False
@@ -1031,7 +1032,7 @@ def _owner_gate_note(pr, sha, issues, log=None):
         cs = _R()._pr_comments(pr, log)
         if cs is None: return False
         line = merge_ok.record_line(pr, sha, rec)
-        return any((c.get("body") or "").startswith("OWNER-GATE: ") for c in _R().trust.only(cs)) or not _R().gh("pr", "comment", str(pr), "--body", line, log=log)[0]
+        return any((c.get("body") or "").startswith(("OWNER-GATE: ", "MANAGER-GATE: ")) for c in _R().trust.only(cs)) or not _R().gh("pr", "comment", str(pr), "--body", line, log=log)[0]
     except Exception as e:
         _R().log_to(log, f"[runner] #6493: PR #{pr}: the owner-gate line was not written: {type(e).__name__}: {e}"); return False
 OWNER_GATE_NOTE = _owner_gate_note          # tests swap in a fake (#6493)
@@ -1100,7 +1101,9 @@ def merged_by_kind(pr, sha, issues):
     """#2644 daily count: 'owner' (an owner card was answered), 'approver' (the Opus approver cleared a non-Opus review) or 'auto'. Never raises."""
     try:
         if not pr or not sha: return "auto"
-        if _R().MERGE_OK(pr, sha, issues) == "open": return "owner"
+        if _R().MERGE_OK(pr, sha, issues) == "open":
+            rec = _MO.gate_record(pr, sha, issues, merged=True)
+            return "manager" if isinstance(rec, dict) and rec["how"] == "manager" else "owner"
         return "auto" if _R().REVIEW_OK(pr, sha) else "approver" if _R()._approved_for(pr, sha, issues) else "auto"
     except Exception: return "auto"
 _MO = __import__("merge_ok")

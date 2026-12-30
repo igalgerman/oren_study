@@ -550,6 +550,7 @@ OTHER["loop_causes.jsonl"] = "#4347: one cause line per loop case, read line by 
 OTHER["loop_gate_log.jsonl"] = "#4324: one line per loop-gate decision, read line by line by the nightly note; a missing file or bad line means none"
 OTHER["loop_gate_state.json"] = "#4324: {shadow_since, would:{issue: row}, last_fix:{issue: epoch}}, read with a default; a missing or bad file means the shadow window starts again and no hold acts"
 OTHER["loops_state.json"] = "#4347: {requests, repaired, days, split_start, groomer_low, alarm_day}, read with a {} default and .get per key; a missing or bad file means no repair is waiting and the split test clock starts again"
+OTHER["manager_ask.json"] = "New with manager_answer.py, no older format: {pr: {pr, head, kind, at, heads}}; a missing or bad file is written anew, at worst one owner card waits another 20 minutes"
 OTHER["manifest.json"] = STATIC_DATA
 OTHER["merge-ok-post.lock"] = LOCK_BEAT
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
