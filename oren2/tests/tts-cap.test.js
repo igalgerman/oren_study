@@ -26,7 +26,8 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   // #5772 the voice routes need the parent key (who is refused: oren2/ci/test_site_routes.py)
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, { ...o, headers: { 'x-admin-key': 'sekret', ...((o || {}).headers || {}) } }), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
-  globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
+  globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); b.url = String(u); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
+    if (b.audioConfig.audioEncoding === 'MP3_64_KBPS' && !/\/v1beta1\/text:synthesize$/.test(b.url)) return new Response('{}', { status: 400 });   // as Google: that format is v1beta1 only
     if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });
     return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const MK = () => 'ttsuse:' + ptMonth(new Date());
@@ -56,6 +57,11 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   await countedBy('/api/tts/verify with fresh audio (goes through try)', async () => { env.GEMINI_KEY = 'g'; const c = calls.length;
     const gf = globalThis.fetch; globalThis.fetch = async (u, o) => /generativelanguage/.test(String(u)) ? new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"heard":"x","ok":true}' }] } }] })) : gf(u, o);
     await f('/api/tts/verify', { method: 'POST', body: JSON.stringify({ t: 'וֵרִיפַיי טָרִי', fresh: true }) }); globalThis.fetch = gf; delete env.GEMINI_KEY; });
+
+  // #5764 new clips are MP3 64 kbps; voice, speed, monthly cap and the counted characters are as before
+  { const S = 'אֵיכוּת טוֹבָה', u0 = used(), c0 = calls.length; const r = await f('/api/tts?t=' + T(S)); const b = calls[c0];
+    ok('#5764 a new clip is asked as MP3 64 kbps', r.status === 200 && b.audioConfig.audioEncoding === 'MP3_64_KBPS', r.status + ' ' + JSON.stringify(b.audioConfig));
+    ok('#5764 same voice and speed, and the count is still the characters sent', b.voice.name === 'he-IL-Chirp3-HD-Kore' && b.voice.languageCode === 'he-IL' && b.audioConfig.speakingRate === 0.9 && used() - u0 === b.input.text.length); }
 
   // 2. the count is the text actually sent (digits become words, emoji go, the dictionary respells), not the raw text
   { const raw = '🍎 3 תפוחים 👍'; const u0 = used(), c0 = calls.length; await f('/api/tts?t=' + T(raw) + '&r=0.9');
