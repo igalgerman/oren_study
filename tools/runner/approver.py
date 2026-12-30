@@ -68,7 +68,7 @@ def trust_config(f, patches):
     patch = (patches or {}).get(f.get("path"))
     if not patch or (old and old != p) or f.get("status") not in (None, "modified", "changed"): return True
     key = None                                        # the setting whose value the line belongs to; None = not known
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"):
             m = RE_TRUST_CTX.match(re.sub(r"^@@[^@]*@@ ?", "", l)); key = m[1] if m else None; continue      # git writes the last setting above the hunk into its header
         t = l[1:].strip()
@@ -96,7 +96,7 @@ def config_sensitive(patch, top=None):
     patch does not tell (none, a changed table header, a changed line inside a longer value, a setting whose table is not visible in the hunk). Comments do not count."""
     if not patch: return True
     top, table = _top_keys() if top is None else top, None      # table: None = not known, "" = above the first table
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"): table = None; continue
         t, changed = l[1:].strip(), l[:1] in ("+", "-")
         if not t or t.startswith("#") or l.startswith("\\"): continue
@@ -146,6 +146,10 @@ def _secret_like(text):
     if SECRET_TEXT.search(text): return True
     return any(re.search(r"\d", m) and re.search(r"[A-Za-z]", m) for m in RE_LONG_TOKEN.findall(text))
 
+def _patch_lines(patch):
+    """Pure: the lines of a patch as git writes them. str.splitlines also cuts at a form feed or U+2028, and the rest of such a line would then be read as context, not as a change."""
+    ls = (patch or "").split("\n"); return ls[:-1] if not ls[-1] else ls
+
 def _no_paths(text, files):
     """Pure: `text` without the paths of the PR's own files (whole, or from a folder on, e.g. console/migrations/0024_events_day.sql): a long file path is not a key."""
     for p in (_p(f.get("path") if isinstance(f, dict) else f) for f in files or []):
@@ -182,7 +186,7 @@ def comment_only(path, patch):
     def close():
         nonlocal old, new
         ok = old == new; old, new = [], []; return ok
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"): hunk = True
         # #2781 review: '+++'/'---' are file headers ONLY before the first '@@' (GitHub's files API has none); after it they are content lines
         # ('+++sent;', '--retries;', a removed YAML '---') and are compared like any other changed line
@@ -206,7 +210,7 @@ def workflow_sensitive(patch):
     """Pure: a workflow patch (None / '' = unreadable) that touches secrets, permissions or the merge gate.
     #1722: a read-only permissions line, a secret the workflow already used (seen on a context or removed line) and a removed secret do not count."""
     if not patch: return True
-    lines = [l for l in patch.splitlines() if l[:1] in "+- " and l[:3] not in ("+++", "---")]
+    lines = [l for l in _patch_lines(patch) if l[:1] in "+- " and l[:3] not in ("+++", "---")]
     known = {m.lower() for l in lines if l[:1] != "+" for m in RE_SECRET.findall(l)}
     for l in lines:
         if l[:1] == " ": continue
@@ -315,7 +319,7 @@ def _changed(patch):
     """-> (added lines, removed lines, hunk-header contexts) of one file patch (without the +/- and the file headers), or None when there is nothing readable."""
     if not patch: return None
     add, rem, ctx, hunk = [], [], [], False
-    for l in patch.splitlines():
+    for l in _patch_lines(patch):
         if l.startswith("@@"):
             hunk = True; m = re.match(r"@@[^@]*@@(.*)", l)
             if m and m[1].strip(): ctx.append(m[1].strip())

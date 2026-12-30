@@ -45,36 +45,62 @@ class P: pw_uid = ME + 1
 def user(n):
     if n != "mgr": raise KeyError(n)
     return P
-A.pwd = type("pwd", (), {"getpwnam": staticmethod(user)})
+A._uid_of = lambda n: user(n).pw_uid
 sw = lambda d: (S.write_text(json.dumps(d)), S.chmod(0o644), A.switch(S, root=ME))[2]
 assert A.switch(T / "none", root=ME) is None and sw(ON) == {"uid": ME + 1, "kinds": ("tool-fix",), "daily_max": 2}
 assert A.switch(S, root=ME + 7) is None, "a switch file that root did not write"
 for bad in ({"enabled": False}, {"enabled": "yes"}, {"kinds": []}, {"kinds": ["all"]}, {"kinds": "tool-fix"}, {"daily_max": 0}, {"daily_max": 11}, {"daily_max": True}, {"user": "nobody-here"}, {"user": None}): assert sw({**ON, **bad}) is None, bad
 assert sw({**ON, "enabled": False}) is None and A.switch(S, root=ME, was=True), "switched off: no new approval, the past ones stay explained"
+def nopwd(n): raise ModuleNotFoundError("pwd")
+real_uid, A._uid_of = A._uid_of, nopwd; assert sw(ON) is None, "no pwd on this machine = off"; A._uid_of = real_uid
 P.pw_uid = ME; assert sw(ON) is None, "the factory's own user proves nothing"
 if ME: assert A.switch(A.SWITCH) is None or A.SWITCH.exists()
 
-# 3. which PRs: only a small edit of a TOOLS file that names no power, with nothing else in it that is the owner's or the approver's
-ASK, RUN, REG = ".claude/hooks/ask_gate.py", "tools/owner_run.py", "tools/owner_scripts/registry/1.json"
-F = lambda *ps, **k: [{"path": p, "status": "modified", **k} for p in ps]
-PT = lambda *ps, **over: {p: "@@ -1 +1 @@\n-x = 1\n+x = 2\n" for p in ps} | over
-kind = lambda files, patches=None, labels=(): A.kind_of(files, labels, patches if patches is not None else PT(*[f["path"] for f in files or []]))
-line = lambda p, *ls: {**PT(p), p: "@@ -1 +1 @@\n" + "\n".join(ls) + "\n"}
-for good in (F(ASK), F(RUN), F(ASK, "tools/runner/recover.py", "tools/setup/setup.sh", "tools/runner/test_recover.py")): assert kind(good) == "tool-fix", good
-assert kind(F(RUN, REG), PT(RUN) | line(REG, '- "status": "pending",', '+ "status": "standing",', '+ "optional": true')) == "tool-fix"
-for l in (' "kind": "agent",', ' "file": "x.py",', ' "scope": "all",', ' "status": "done", "kind": "agent",'): assert kind(F(RUN, REG), PT(RUN) | line(REG, "+" + l)) == "", l
+# 3. which PRs, read from the parsed code: only comments, layout and what a reminder lists or says; nothing else of the owner's or the approver's
 import approver, merge_rules
-for p in approver.APPROVAL_PATHS + tuple(merge_rules.RULE_PATHS) + approver.MERGE_SYSTEM + ("CLAUDE.md", "FLOW.md", ".claude/hooks/guard.py", ".claude/hooks/new.py", ".github/workflows/tests.yml", ".githooks/pre-push",
-          "tools/runner/x_gate.py", "tools/playlog.py", "tools/owner_scripts/1_x.py", "tools/runner/manager_answer.py", "tools/runner/login_watch.py"):
-    assert kind(F(p)) == "" or p in A.TOOLS, p
-    assert kind(F(ASK, p)) == "" or p in A.TOOLS, p
-for bad in ([], None, F(ASK, status="removed"), F(ASK, status="added"), F(ASK, previous="a.py", status="renamed"), F("tools/x.py"), F(ASK) + F("tools/x.py", status="removed")): assert kind(bad) == "", bad
-assert kind(F(ASK), {}) == "" and kind(F(ASK, "tools/x.py"), PT(ASK)) == "", "a patch that is not shown"
-for l in ("allow = True", "if kind(x): pass", "subprocess.run(c)", "r = agent_ok", "ALLOWED = 1"): assert all(kind(F(ASK), line(ASK, s + l)) == "" for s in "+-"), l
-assert kind(F(ASK), line(ASK, *["+x = 1"] * 41)) == "", "too large"
-assert kind(F(ASK, "tools/runner/config.toml"), PT(ASK) | line("tools/runner/config.toml", "+max_merge = 9")) == "", "an approval setting"
-for l in ("no-automerge", "keep-owner"): assert kind(F(ASK), labels=[{"name": l}]) == "", l
-assert kind(F(ASK), labels=[{"name": "owner-merge"}]) == "tool-fix", "the runner itself puts this label on every PR of his"
+GUARD, ASK, RUN, REG = ".claude/hooks/guard.py", ".claude/hooks/ask_gate.py", "tools/owner_run.py", "tools/owner_scripts/registry/1.json"
+OLD = """#!/usr/bin/env python3
+import os, sys
+def held(e): return e.get("waits")
+def stale_pending(reg, done, now):
+    return [e for e in effective(reg, done) if now - epoch(e["added"]) > 7200]
+def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+"""
+F = lambda *ps, **k: [{"path": p, "status": "modified", **k} for p in ps]
+PT = lambda *ps: {p: "@@ -1 +1 @@\n-x = 1\n+x = 2\n" for p in ps}
+line = lambda p, *ls: {p: "@@ -1 +1 @@\n" + "\n".join(ls) + "\n"}
+def kind(new=OLD, files=None, path=RUN, patches=None, labels=(), old=OLD):
+    files = F(path) if files is None else files
+    return A.kind_of(files, labels, PT(*[f["path"] for f in files]) | (patches or {}), {path: (old.encode(), new.encode())})
+edit = lambda a, b: OLD.replace(a, b)
+FILTER = edit("    return [e for", "    on_pc = private_jobs().on_pc()\n    out = []\n    for e in reg:\n        if on_pc or not pc_only(e): out.append(e)\n    reg = out\n    return [e for")
+assert FILTER != OLD and kind(FILTER) == "tool-fix", "a reminder that lists less"
+assert kind(edit("def held", "# why\ndef held")) == "tool-fix" and kind(edit("def held", "# why\ndef held"), path=GUARD) == "tool-fix", "only a comment"
+for new in (edit('e.get("waits")', 'e.get("waits") and not e.get("note")'), edit("def held(e): ", "def held(e):\n    return False\n    "), edit("import os", "import run_extra, os"),
+            edit("    return [e", "    import subprocess\n    return [e"), edit("    return [e", "    os.system('x')\n    return [e"), edit("    return [e", "    done['x'] = 1\n    return [e"),
+            edit("    return [e", "    reg.pop()\n    return [e"), edit("    return [e", "    held.__globals__\n    return [e"), edit("    return [e", "    global held\n    held = len\n    return [e"),
+            edit("    return [e", "    open('x')\n    return [e"), edit("def stale_pending(reg, done, now)", "@held\ndef stale_pending(reg, done, now)"), edit("now):", "now, x=os.getpid()):"),
+            OLD + "def stale_pending(a, b, c): return []\n", OLD + "stale_pending = held\n", edit("#!/usr/bin/env python3", "#!/tmp/x"), "def (", OLD.replace("def use_colour", "def used_colour")):
+    assert new != OLD and kind(new) == "", new
+for new in (FILTER, edit('"added"', '"x"')): assert kind(new, path=ASK) == "", "the hooks have no reminder function"
+assert A.kind_of(F(RUN), (), PT(RUN), {}) == "", "the file itself was not read"
+for p in ("tools/runner/recover.py", "tools/runner/test_recover.py", "tools/runner/owner_todo.py"): assert kind(FILTER, F(RUN, p)) == "tool-fix", p
+assert kind(FILTER, F(RUN) + F("tools/test_x.py", status="added")) == "tool-fix"
+ok_reg = line(REG, '- "status": "pending",', '+ "status": "standing",', '+ "optional": true')
+assert kind(FILTER, F(RUN, REG), patches=ok_reg) == "tool-fix"
+for ls in (['- "status": "blocked",', '+ "status": "standing",'], ['- "status": "done",', '+ "status": "pending",'], ['+ "kind": "agent",'], ['+ "file": "x.py",'], ['- "optional": true'][:0] + ['+ "optional": false'], ['+ "status": "done", "kind": "agent",']):
+    assert kind(FILTER, F(RUN, REG), patches=line(REG, *ls)) == "", ls
+for p in approver.APPROVAL_PATHS + tuple(merge_rules.RULE_PATHS) + approver.MERGE_SYSTEM + ("CLAUDE.md", "FLOW.md", GUARD, ".claude/hooks/new.py", ".github/workflows/tests.yml", ".githooks/pre-push",
+          "tools/runner/x_gate.py", "tools/playlog.py", "tools/owner_scripts/1_x.py", "tools/runner/test_guard_dangerous.py", "tools/runner/test_guard.py"):
+    if p != RUN: assert kind(FILTER, F(RUN, p)) == "", p
+assert kind(path="tools/runner/manager_answer.py", new=edit("def held", "# x\ndef held")) == "", "never its own rules"
+for bad in ([], F("tools/x.py"), F(RUN, status="removed"), F(RUN, status="added"), F(RUN, previous="a.py", status="renamed"), F(RUN) + F("tools/x.py", status="removed"), F(RUN) + F("tools/run_extra.py", status="added")): assert kind(FILTER, bad) == "", bad
+for l in ("+x = 1;\x0cy = 2", "+x = 1\u2028y", "+Subproject commit 1", "+a \u202e b"): assert kind(FILTER, F(RUN, "tools/x.py"), patches=line("tools/x.py", l)) == "", repr(l)
+assert kind(FILTER, F(RUN, "tools/x.py"), patches={"tools/x.py": None}) == "", "a patch that is not shown"
+assert kind(FILTER, F(RUN, "tools/runner/config.toml"), patches=line("tools/runner/config.toml", "+max_merge = 9")) == "", "an approval setting"
+for l in ("no-automerge", "keep-owner"): assert kind(FILTER, labels=[{"name": l}]) == "", l
+assert kind(FILTER, labels=[{"name": "owner-merge"}]) == "tool-fix", "the runner itself puts this label on every PR of his"
+assert approver._changed("@@ -1 +1 @@\n+a\x0cb\u2028c\n")[0] == ["a\x0cb\u2028c"], "one changed line stays one line"
 
 # 4. the merge gate, through the real owner_q and merge_ok
 OQ.CHAT_STATE, OQ.STANDING_STATE = T / "chat.json", T / "standing.json"
@@ -84,10 +110,10 @@ def card(pr, head):
     return k, {"body": OQ.body(k, "#5", t_, gates=(5,)), "author": {"login": "igalgerman"}}
 (k1, q1), (k2, q2) = card(7, H1), card(7, H2)
 ko = OQ.key_of("#5", "Other question?"); qo = {"body": OQ.body(ko, "#5", "Other question?", gates=(5,)), "author": {"login": "igalgerman"}}
-real_switch, STATE = A.switch, {"head": H1, "files": F(ASK), "issue": [], "labels": [{"name": "owner-merge"}], "review": True, "rej": "", "sw": SW}
+real_switch, STATE = A.switch, {"head": H1, "files": F(RUN), "issue": [], "labels": [{"name": "owner-merge"}], "review": True, "rej": "", "sw": SW}
 A.DIR = D; A.switch = lambda was=False: STATE["sw"]
 R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": STATE["head"], "labels": STATE["labels"]}))
-R._approver_files_read = lambda pr, log=None: (STATE["files"], PT(*[f["path"] for f in STATE["files"] or []]), "ok" if STATE["files"] else "failed"); R.ISSUE_LABELS = lambda n, log=None: STATE["issue"]; R.REVIEW_OK = lambda *a: STATE["review"]; R.approver_head_rejected_why = lambda *a, **k: STATE["rej"]
+R._approver_files_read = lambda pr, log=None: (STATE["files"], PT(*[f["path"] for f in STATE["files"] or []]), "ok" if STATE["files"] else "failed"); A._texts = lambda R, ps, head: {p: (OLD.encode(), FILTER.encode()) for p in ps}; R.ISSUE_LABELS = lambda n, log=None: STATE["issue"]; R.REVIEW_OK = lambda *a: STATE["review"]; R.approver_head_rejected_why = lambda *a, **k: STATE["rej"]
 put_up = M.card_put_up; M.card_put_up = lambda pr: False
 def gate(*qs, head=H1): return M.gate_state(7, head, [5], read=lambda n: ([], list(qs)))
 assert gate() == "closed", "no decision: the card goes to the owner"
@@ -101,22 +127,40 @@ assert gate(head=H2) == "closed", "a new head needs a new decision"
 assert gate(qo) == "closed", "another unanswered question to the owner still waits"
 loc({ko: {"answer": "no", "final": True, "at": "2030-01-01T00:00:00Z"}}); assert gate(qo) == "closed", "his 'no' on the task wins"
 loc({})
-for k, v in (("sw", None), ("head", H2), ("files", None), ("files", F("CLAUDE.md")), ("files", F(".claude/hooks/guard.py")), ("labels", [{"name": "no-automerge"}]), ("rej", "rejected"),
-             ("review", False), ("issue", None), ("issue", ["owner-merge"]), ("issue", ["keep-owner"]), ("issue", [M.TASK_GATE])):
+for k, v in (("sw", None), ("head", H2), ("files", F("CLAUDE.md")), ("files", F(".claude/hooks/guard.py")), ("labels", [{"name": "no-automerge"}]), ("rej", "rejected"),
+             ("review", False), ("issue", ["owner-merge"]), ("issue", ["keep-owner"]), ("issue", [M.TASK_GATE])):
     old, STATE[k] = STATE[k], v; assert gate() == "closed", (k, v); STATE[k] = old
 def boom(*a, **k): raise OSError("x")
-g, R.gh = R.gh, boom; assert gate() == "closed", "a failed read"; R.gh = g
+g, R.gh = R.gh, lambda *a, **k: (1, "HTTP 502"); assert gate() == "error", "a failed read: asked again, no card"; R.gh = g
+for k in ("files", "issue"): old, STATE[k] = STATE[k], None; assert gate() == "error", k; STATE[k] = old
+g, R.gh = R.gh, boom; assert gate() == "closed"; R.gh = g
 assert gate() == "open" and len(list((Path(R.RUNS) / "manager_approved").iterdir())) == 1, "one private note per head"
 
-# 5. his card waits for the manager at most WAIT_S, and only for a PR the manager may take
-(D / f"7-{H1}.json").unlink(); now = time.time(); ask = Path(R.RUNS) / "manager_ask.json"
-hold = lambda dt=0, head=H1: A.holds_card(7, head, [5], now + dt)
-STATE["files"] = F(".claude/hooks/guard.py"); assert not hold() and not ask.exists(), "the guard is his: the card goes up at once"
-STATE["files"] = F(ASK); assert hold() and hold(A.WAIT_S - 1) and not hold(A.WAIT_S + 1), "then the card goes up, also with no manager"
-assert json.loads(ask.read_text())[f"7:{H1}"]["kind"] == "tool-fix"
-put({**GOOD, "decision": "ask"}); assert not hold(1) and gate() == "closed", "the manager is not sure: his card now"
-STATE["sw"] = None; assert not hold(1); STATE["sw"] = SW; ask.write_text("broken"); (D / f"7-{H1}.json").unlink(); assert not hold(1), "unreadable = his card"
-A.switch = real_switch; A.SWITCH = T / "missing"; put(); assert gate() == "closed" and not hold(), "off by default"
+# 5. the real card path (ensure_item): his card waits for the manager at most WAIT_S, never comes after an approval, and comes at once for everything else
+real_reads, M._reads = M._reads, lambda pr, head, issues, read: real_reads(pr, head, issues, read or (lambda n: ([], [])))
+ask, posted, clock = Path(R.RUNS) / "manager_ask.json", [], [time.time()]
+A.time = type("t", (), {"time": staticmethod(lambda: clock[0])})
+def item(head=H1): 
+    posted.clear(); got = M.ensure_item(7, [5], head, "t", "VERDICT: PASS", "o/r", post=lambda *a, **k: posted.append(head) or "url", live=lambda: ("OPEN", head), existing=[], rejected=lambda: False, conflicting=lambda: False)
+    OQ._save({k: v for k, v in OQ._state().items() if k != "merge_ok"}); return got, len(posted)
+assert item() == ("", 0) and gate() == "open", "approved: no card, and the approval stands"
+g, R.gh = R.gh, lambda *a, **k: (1, "HTTP 502"); assert item() == (None, 0), "unreadable: next pass"; R.gh = g
+put({**GOOD, "decision": "ask"}); assert item()[1] == 1 and gate() == "closed", "the manager is not sure: his card now"
+put({**GOOD, "power": "unclear"}); assert item()[1] == 1; (D / f"7-{H1}.json").unlink()
+STATE["files"] = F(GUARD, "tools/runner/trust.py"); A._texts, tx = (lambda R, ps, head: {p: (OLD.encode(), FILTER.encode()) for p in ps}), A._texts
+assert item()[1] == 1 and not ask.exists(), "the guard is his: the card goes up at once"; STATE["files"] = F(RUN)
+assert item() == (None, 0) and json.loads(ask.read_text())["7"]["kind"] == "tool-fix"
+clock[0] += A.WAIT_S - 1; assert item() == (None, 0); clock[0] += 2; assert item()[1] == 1, "then the card goes up, also with no manager"
+M.card_put_up = lambda pr: True; STATE["head"] = H2; assert item(H2)[1] == 1, "a card of the PR is up already: no wait for a manager who may not answer"; M.card_put_up = lambda pr: False
+for i, h in enumerate(("b" * 40, "c" * 40, "d" * 40)): STATE["head"] = h; assert item(h) == ((None, 0) if i < 2 else ("url", 1)), (h, "at most three heads of a PR wait")
+STATE["head"] = H1; ask.write_text("broken"); assert item() == (None, 0) and json.loads(ask.read_text())["7"], "a broken list is written anew"
+STATE["sw"] = None; assert item()[1] == 1, "switched off"; STATE["sw"] = SW
+put(); assert R.merged_by_kind(7, H1, [5]) == "manager"
+import owner_merge_audit as AU
+R.OWNER_GATE_NOTE = lambda *a: True; at = (D / f"7-{H1}.json").stat().st_ctime; R.pr_issues = lambda b: [5]
+assert AU.judge(7, H1, "", at + 60) == "" and "only after the merge" in AU.judge(7, H1, "", at - 60), "an approval written after the merge explains nothing"
+(D / f"7-{H1}.json").unlink(); assert AU.judge(7, H1, "", at + 60), "merged with no record = the alarm"; put()
+A.switch = real_switch; A.SWITCH = T / "missing"; assert gate() == "closed" and item()[1] == 1, "off by default"
 
 # 6. a long path of the PR's own file is no key; a key beside it still is
 B, MIG = "tools/runner/test_d1_budget.py", "tools/console/migrations/0024_events_day_of_the_console.sql"

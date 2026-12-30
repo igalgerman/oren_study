@@ -581,6 +581,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "loop_gate_log.jsonl": HISTORY,
     "main_ci.json": CACHE,
     "mainsync.json": MACHINE,
+    "manager_ask.json": MACHINE,
     "manifest.json": OWNER_SCRIPTS,
     "map.json": OWNER_SCRIPTS,
     "mem_restarts.json": MACHINE,

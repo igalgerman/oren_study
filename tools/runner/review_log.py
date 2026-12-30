@@ -135,10 +135,10 @@ def opus_pass_share(prs_heads, runs=None):
 
 def daily_line(events, since):
     """Pure: the health report line from stats events: merged PRs by who cleared them (auto = Opus review, approver = Opus approver first, owner = a card)."""
-    c = {"auto": 0, "approver": 0, "owner": 0}
+    c = {"auto": 0, "approver": 0, "owner": 0, "manager": 0}
     for e in events or []:
         if e.get("event") == "merged" and e.get("ts", 0) >= since: c[e.get("by") if e.get("by") in c else "auto"] += 1
-    return f"AUTO-MERGE: auto-merged {c['auto']}, approver-first {c['approver']}, owner cards {c['owner']} (24 h)"
+    return f"AUTO-MERGE: auto-merged {c['auto']}, approver-first {c['approver']}, owner cards {c['owner']}{', by the manager ' + str(c['manager']) if c['manager'] else ''} (24 h)"
 
 def approver_carry(pr, old, new, runs=None):
     """#4806: one `approver_carry` row: the Opus approver's APPROVE of head `old` was carried to `new` (only main moved; no model run). Never raises."""

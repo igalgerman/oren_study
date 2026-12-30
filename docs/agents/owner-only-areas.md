@@ -30,9 +30,10 @@ Actual spending, logins and deletes that cannot be undone are not merges and sti
 - Once a day `owner_merge_audit.py` (watchdog) judges the merged PRs again by the same rule and reads the answer record itself: one of his with no record is an `OWNER-MERGE` alarm to the orchestrator. Test: `test_6493_owner_gate.py`.
 
 ### The manager approves alone (owner, 30 Dec 2026; OFF until root writes its switch file)
-`manager_answer.py`: the owner's manager, a separate Linux user, may approve a small fix of `ask_gate.py` or `owner_run.py` that gives agents no more power, when a separate check of the head answered "power: no", with an Opus review PASS and green CI.
-Unclear, over the daily cap, or a mark, question or card of his = his card. The card of such a PR waits at most 20 minutes for the manager. It is never written as his answer: the PR line is `MANAGER-GATE: ...`. The guard, trust, settings, the script gates,
-the merge system, the manager's own rules, secrets, money, privacy and deletes are never the manager's. Off: delete `/etc/factory-manager/switch.json`. Test: `test_manager_answer.py`.
+`manager_answer.py`: the owner's manager, a separate Linux user, may approve a PR on this list that gives agents no more power. The factory reads that from the parsed code before and after: only comments or layout of a python file of `APPROVAL_PATHS`
+changed, or only what the reminder functions of `owner_run.py` (`REPORT`) list and say. A separate check of the head must also answer "power: no", with an Opus review PASS and green CI as before.
+Anything unclear, over the daily cap, held by a label of the task (`owner-merge`, `keep-owner`, `no-automerge`), with a card already up or with an open question of the task = his card. The card of such a PR waits at most 20 minutes for the manager, for at most three heads.
+It is never written as his answer: the PR line is `MANAGER-GATE: ...`. Settings, the merge system, the manager's own rules, secrets, money, privacy and deletes are never the manager's. Off: `"enabled": false` in `/etc/factory-manager/switch.json`. Test: `test_manager_answer.py`.
 A file path of the PR's own files in an added line no longer counts as a secret-looking text (`approver._no_paths`): such a PR goes to the approver.
 
 ### Everything else

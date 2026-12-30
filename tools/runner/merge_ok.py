@@ -590,14 +590,17 @@ def card_only(pr):
     except Exception: return None
 CARD_ONLY = card_only          # tests swap in a fake (#6493)
 
-def _manager_opens(pr, head, issues, ics, qcs, local, merged=False):
-    """The manager's own decision for this head (manager_answer.approves; off without root's switch file), or None. Never when a merge card of the PR was put up (then it is the owner's to
-    answer), and never past a question of a task that he has not answered with yes. It is not his answer: only this gate reads it."""
-    import owner_q as OQ, manager_answer
-    if card_put_up(pr) or cards_of(pr, head, qcs, carry_map()): return None
-    if any(OQ.verdict(n, ics[n], [c], local) == "closed" for n in issues for c in gated_on(n, pr, qcs)): return None
-    if any(OQ.merge_state(n, ics[n], qcs, local) not in ("none", "open") for n in issues): return None
-    return manager_answer.approves(pr, head, issues, was=merged)
+def _manager_may(pr, head, issues, ics, qcs, local):
+    """The manager may decide this PR only while no merge card of it (any head) was put up (then it is the owner's to answer) and no question of a task waits or was answered with anything but yes."""
+    import owner_q as OQ
+    if card_put_up(pr) or any(pr_card(pr, c) for c in qcs) or cards_of(pr, head, qcs, carry_map()): return False
+    if any(OQ.verdict(n, ics[n], [c], local) == "closed" for n in issues for c in gated_on(n, pr, qcs)): return False
+    return all(OQ.merge_state(n, ics[n], qcs, local) in ("none", "open") for n in issues)
+
+def manager_may(pr, head, issues):
+    """_manager_may, read now; an unreadable gate = False (the card path reads it again itself)."""
+    r = _reads(pr, head, issues, None)
+    return bool(r) and not noted_not_ok(pr, head) and _manager_may(pr, head, issues, r[0], r[1], r[3])
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
@@ -619,8 +622,9 @@ def gate_record(pr, head, issues, read=None, merged=False):
         return {"how": "card", "key": key, "head": asked, "at": at}
     st = _standing(pr, head, issues, ics, qcs, ans, local, merged)
     if st != "open":
-        d = _manager_opens(pr, head, issues, ics, qcs, local, merged)
-        return {"how": "manager", "kind": d["kind"], "at": d["at"]} if d else "error" if st == "error" else None
+        import manager_answer      # the manager's own decision (off without root's switch file); only this gate reads it, never as his answer
+        d = manager_answer.approves(pr, head, issues, was=merged) if _manager_may(pr, head, issues, ics, qcs, local) else None
+        return {"how": "manager", "kind": d["kind"], "at": d["at"]} if isinstance(d, dict) else "error" if "error" in (st, d) else None
     return {"how": "standing", "at": max((OQ._iso(x.get("at")) for x in OQ.local_standing() if standing_issues([x]) & set(issues)), default=0)}
 
 def record_line(pr, head, rec):
@@ -1148,7 +1152,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
-    if why is None and __import__("manager_answer").holds_card(pr, head, issues): return None      # the manager decides first (at most 20 minutes), then the card
+    if why is None and (held := __import__("manager_answer").card_waits(pr, head, issues)) is not False: return held      # the manager decides first (at most 20 minutes a head), then the card
     if why is None and task_gated(issues): why = WHY_TASK           # #6529: the card says why it is his, not the area of its files
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
         return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered, working)

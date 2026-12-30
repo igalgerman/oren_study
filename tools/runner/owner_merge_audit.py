@@ -22,11 +22,11 @@ def merged_since(gh, repo, since):
         try: rows = json.loads(js) if rc == 0 else None
         except ValueError: rows = None
         if not isinstance(rows, list): return None
-        out += [{"pr": r["number"], "sha": r["head"]["sha"], "body": r.get("body") or ""} for r in rows if _ts(r.get("merged_at")) >= since]
+        out += [{"pr": r["number"], "sha": r["head"]["sha"], "body": r.get("body") or "", "at": _ts(r.get("merged_at"))} for r in rows if _ts(r.get("merged_at")) >= since]
         if len(rows) < 100 or _ts(rows[-1].get("updated_at")) < since: return out
     return None
 
-def judge(pr, sha, body):
+def judge(pr, sha, body, merged_at=0):
     """'' = fine (not his, or his answer is on record), the reason it is the owner's when no answer is on record, None = not readable now."""
     import runner as R, approver, merge_ok
     files, pt, state = R._approver_files_read(pr)
@@ -37,6 +37,7 @@ def judge(pr, sha, body):
     rec = merge_ok.gate_record(pr, sha, issues, merged=True)      # the manager's own approval is a record too, with its own line
     if rec == "error": return None
     if rec is None: return why
+    if rec["how"] == "manager" and merged_at and rec["at"] > merged_at: return why + " (the manager approved it only after the merge)"
     R.OWNER_GATE_NOTE(pr, sha, issues)
     return ""
 
@@ -58,7 +59,7 @@ def tick(now, alarm, log=print):
         elif not todo: return
         later = []
         for t in todo[:PER_TICK]:
-            why = judge(t["pr"], t["sha"], t["body"])
+            why = judge(t["pr"], t["sha"], t["body"], t.get("at", 0))
             if why is None:
                 t["tries"] = t.get("tries", 0) + 1
                 if t["tries"] < GIVE_UP: later.append(t); continue
