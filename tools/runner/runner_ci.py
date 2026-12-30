@@ -95,7 +95,7 @@ def retry_main_red_checks(n, pr, d, checks, path, hold, log):
     head = d["headRefOid"]
     if not hold.get("refresh"):
         branch = d.get("headRefName") or R.run_branch(n, pr)
-        rc, out, new = R.mech_update(pr, branch, log)
+        rc, out, new = R.mech_update(pr, branch, log, **R.urgent_kw(n))
         if rc == 2:
             # A real conflict needs normal PR handling before CI can run.
             release_main_red_hold(n, head, path)
