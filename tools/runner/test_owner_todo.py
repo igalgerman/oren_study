@@ -199,7 +199,7 @@ class Fake:
         p = url.split("/api/console")[1].split("?")[0]
         if p == "/todo":
             r = s.rows.get(body["key"])
-            if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
+            if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing", "why") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
             if body["done_by"] not in ("check", "owner", "agent", "retired", "credit_review"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
@@ -640,7 +640,7 @@ def _server_rules():
     assert ck and key, "the check or key rule moved in console_part.js: update this reader"
     ck_re, key_re, key_n = re.compile(ck.group(1)), re.compile(key.group(2)), int(key.group(1))
     def why(o):
-        s = lambda x, n: isinstance(x, str) and 0 < len(x) <= n
+        s = lambda x, n: isinstance(x, str) and 0 < len(x.encode("utf-16-le")) // 2 <= n
         if not (s(o.get("key"), key_n) and key_re.search(o["key"])): return "key"
         if not s(o.get("project"), 60): return "project"
         if not (s(o.get("repo"), 100) and re.fullmatch(r"[\w.-]+/[\w.-]+", o["repo"])): return "repo"
@@ -882,3 +882,114 @@ assert any("save todo: HTTP 400" in l and _i6["key"] in l and "bad request" in l
 assert T.fail_reason() == "save todo: HTTP 400"
 CM.log = _log0; CM.http = fk.http; T._FAILS.clear()
 print("ok 6679 long cards fit the console, a refusal is named")
+
+# ---- #6695: card updates, console lengths and retirement notices ----
+import unittest
+from unittest.mock import patch
+
+
+class OwnerTodoRegressions(unittest.TestCase):
+    def setUp(self):
+        self.console = Strict()
+        self.use(patch.object(CM, "http", self.console.http))
+        state_dir = Path(tempfile.mkdtemp(prefix="todo6695-"))
+        self.use(patch.object(T, "STATE", state_dir / "state.json"))
+        seed = state_dir / "seed.json"
+        seed.write_text("[]", encoding="utf-8")
+        self.use(patch.object(T, "SEED", seed))
+
+    def use(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def card(self, **fields):
+        return dict(_B("p", "o/a", None, "Install the key", ["Paste the key"], "secret:EXAMPLE", keep="secret"), **fields)
+
+    def tick(self, offset=0):
+        self.assertFalse(T.tick(now=NOW + offset, send=lambda _: None, ctx=ctx(), c=C))
+
+    def test_rejected_updates_can_be_retried(self):
+        card = self.card()
+        new = dict(card, steps_he=["Paste the updated key"])
+        for key in (card["key"], "p:o.a:prior"):
+            with self.subTest(key=key):
+                self.console.rows.clear()
+                self.assertTrue(T.push(C, dict(card, key=key)))
+
+                def reject_update(method, url, token, body=None):
+                    if url.endswith("/api/console/todo"):
+                        self.assertEqual(body["key"], key)
+                        return 400, {}
+                    return self.console.http(method, url, token, body)
+
+                with patch.object(CM, "http", reject_update):
+                    self.assertEqual(T.add(C, new, ctx()), "failed")
+                self.assertEqual(self.console.rows[key]["steps_he"], card["steps_he"])
+                self.assertEqual(T.add(C, new, ctx()), "exists")
+                self.assertEqual(list(self.console.rows), [key])
+                self.assertEqual(self.console.rows[key]["steps_he"], new["steps_he"])
+
+    def test_console_lengths_and_diagnostics_use_utf16(self):
+        card = self.card(title_he="t" * 299 + "😀", steps_he=["x" * 199 + "😀"])
+        self.assertIn("title_he 301", T.refused_why(card))
+        self.assertIn("steps_he [201]", T.refused_why(card))
+        self.assertTrue(T.push(C, card))
+        row = self.console.rows[card["key"]]
+        self.assertIn("קוצר", row["title_he"])
+        self.assertIn("קוצר", row["steps_he"][0])
+        boundary = self.card(title_he="t" * 298 + "😀", steps_he=["x" * 198 + "😀"])
+        self.assertIs(T.fit(boundary), boundary)
+
+        # The second sentence boundary fits in code points, but exceeds 200 UTF-16 units.
+        first = "😀" * 90 + "."
+        second = "x" * 20 + "."
+        third = "y" * 20
+        card = self.card(steps_he=[" ".join((first, second, third))])
+        self.assertTrue(T.push(C, card))
+        self.assertEqual(self.console.rows[card["key"]]["steps_he"], [first, second + " " + third])
+
+    def test_retirement_notification_retries_after_deferral_and_exception(self):
+        import alerts
+
+        card = self.card(title_he="Optional key")
+        self.assertTrue(T.push(C, card))
+        with patch.object(T, "TELL", T._tell), patch.object(alerts, "raise_alarm", side_effect=["deferred", TimeoutError(), "told"]) as tell:
+            self.tick()
+            self.assertEqual(self.console.rows[card["key"]]["status"], "dropped")
+            self.tick(60)
+            self.tick(120)
+            self.tick(180)
+        self.assertEqual(tell.call_count, 3)
+        self.assertEqual(tell.call_args.args[:2], ("OWNER-CARD-RETIRED", card["key"]))
+        self.assertIn("Optional key", tell.call_args.args[2])
+        self.assertEqual(sum("/todo-done" in call for call in self.console.log), 1)
+
+    def test_optional_field_in_a_required_step_is_allowed(self):
+        card = T.build("p", "o/a", None, "Install the key", ["Name (optional): leave empty"], "secret:EXAMPLE", keep="secret")
+        self.assertEqual(T.add(C, card, ctx()), "added")
+        self.tick()
+        self.assertEqual(self.console.rows[card["key"]]["status"], "open")
+        for title, step in (("Optional key", "Paste it"), ("Install the key", "Optional: paste it")):
+            with self.subTest(title=title, step=step), self.assertRaises(T.NotOwners):
+                T.build("p", "o/a", None, title, [step], "secret:EXAMPLE", keep="secret")
+
+    def test_same_text_backfills_keep_on_open_old_cards(self):
+        card = self.card(check="none", no_check_why="Requires owner access")
+        legacy = T.make_key(card["project"], card["repo"], T.slugify(card["title_he"]))
+        for key in (card["key"], legacy, "p:o.a:prior"):
+            with self.subTest(key=key):
+                self.console.rows.clear()
+                old = dict(card, key=key)
+                old.pop("why")
+                old.pop("no_check_why")
+                self.assertTrue(T.push(C, old))
+                self.assertEqual(T.add(C, card, ctx()), "exists")
+                self.assertEqual(list(self.console.rows), [key])
+                self.assertEqual(self.console.rows[key].get("why", {}).get("keep"), "secret")
+                self.tick()
+                self.assertEqual(self.console.rows[key]["status"], "open")
+
+
+_suite6695 = unittest.defaultTestLoader.loadTestsFromTestCase(OwnerTodoRegressions)
+if not unittest.TextTestRunner().run(_suite6695).wasSuccessful():
+    raise SystemExit(1)
