@@ -1258,7 +1258,7 @@ def _decide_wait(p, ctx, run, now, runs, gh):
         open_blockers = [b for b in BH.in_line(body) if b != n and b in ctx["open"]]
         if open_blockers: return "still blocked by " + ", ".join(f"#{b}" for b in open_blockers)
         new = "\n".join(ln for ln in body.splitlines() if not (due.DUE_RE.match(ln) or BH.BODY_HOLD.match(ln) or BH.COMMENT_HOLD.match(ln))).rstrip()
-        rem = sorted(set(cur["labels"]) & (AW.DEPENDENCY_HOLDS | {"blocked", AW.MARK}))
+        rem = sorted(set(cur["labels"]) & (AW.DEPENDENCY_HOLDS | NL.HELD | {AW.MARK}))
         add, head = [] if "ready-for-agent" in cur["labels"] else ["ready-for-agent"], "released: the wait is over"
     if not (GA._edit_body(gh, n, new) and GA._labels(gh, n, add, rem)):
         GA._restore(gh, {n: GA._snap(cur)}, [], n)
@@ -1395,7 +1395,7 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
         return bool(BH.in_line(i.get("body")) and dated and dated[1] <= now and AW.due_hold(i) and not AW.protected(i))
 
     comment_review = state.get("comment_review", {})
-    missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)} - comment_review.keys()
+    missing = {str(n) for n, i in waiting.items() if not edges[n] and "verifying" not in BH.names(i) and not has_end(i)} - comment_review.keys()
     judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
     notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge | comment_review.keys()}
     state["notified"] = notified
@@ -1423,11 +1423,18 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
         return
     oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
     aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
-    ready = sum(n not in active and n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
-                and "ready-for-agent" in BH.names(i) for n, i in by.items())
+    apart = dict.fromkeys(("ready", "blocked", "verifying", "stuck", "waiting-owner"), 0)      # #6594: each task counts once
+    for n, i in by.items():
+        L = BH.names(i)
+        if n in active or not trusted(i) or not NL.is_task(i): continue
+        kind = next((s for s in NL.WAIT_STATES if s in L), None)
+        if kind is None and (edges[n] or "blocked" in L): kind = "blocked"
+        elif kind is None and (AW.MARK in L or ("ready-for-agent" in L and n not in waiting)): kind = "ready"
+        if kind: apart[kind] += 1
     releases = recent_wait_releases(now, state)
     reheld = sum(event["reheld"] for event in releases.values())
-    line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "
+    line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: ready {apart['ready']}, blocked {apart['blocked']}, verifying {apart['verifying']}, "
+            f"stuck {apart['stuck']}, waiting for the owner {apart['waiting-owner']}, "
             f"{len(aged)} over 24h, oldest {oldest}h, released {len(releases)} in 24h, re-held {reheld}")
     longest = sorted(since, key=lambda n: (since[n], int(n)))[:3]      # #6593: from the first hold, not from the last edit
     if longest:

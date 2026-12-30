@@ -14,7 +14,7 @@ from pathlib import Path
 STATE = "blocker_hygiene.json"
 EVERY_S, EDITS_MAX, SKIP_S = 60, 5, 86400
 ROLLING = ("Polish backlog (", "Follow-up (")
-HOLDS = ("later", *sorted(NL.NO_LANE), "blocked", "ready-for-human", "needs-info")
+HOLDS = ("later", *sorted(NL.NO_LANE), "blocked", *NL.WAIT_STATES, "ready-for-human", "needs-info")
 AUTO = "auto-wait"      # = auto_wait.MARK (#5830)
 RUNS_NOW = ("in-progress", "owner-worker")      # work that goes on, or an owner task with its own checks (owner_task.py)
 REASON = re.compile(r"^[\s>*-]*(?:Hold:|Parked\b|Blocked by\b|Due:|Waits for\b|OWNER-ACTION:)[ \t]*\S+", re.I | re.M)
@@ -61,8 +61,9 @@ def reading_edge(number, lines, blocker):
     )
 
 
-def with_readings(cache):
-    """Identify merged tasks explicitly awaiting a reading, including runner live-proof notes."""
+def with_readings(cache, found=None, unknown=()):
+    """Identify merged tasks explicitly awaiting a reading, including runner live-proof notes.
+    found / unknown (wait_labels.recall): merges that left the PR cache, and tasks where that cannot be told now."""
     import trust
     import world_map as WM
 
@@ -77,6 +78,8 @@ def with_readings(cache):
             at = event_time(pr.get("mergedAt"))
             previous = merged.get(n, 0)
             merged[n] = None if at is None or previous is None else max(previous, at)
+    for n, at in (found or {}).items():
+        merged.setdefault(n, at)
     out = []
     for i in cache.get("open", []):
         n = i["number"]
@@ -84,14 +87,15 @@ def with_readings(cache):
         reading = bool(
             merged.get(n) is not None and n not in open_pr and "in-progress" not in names(i)
             and trust.ok(i) and not in_line(body)
-            and (READING.search(body) or dated_live_point(body) or any(
+            and ("verifying" in names(i) or READING.search(body) or dated_live_point(body) or any(
                 (event_time(c.get("createdAt")) or 0) >= merged[n]
                 and "The issue stays open:" in (c.get("body") or "")
                 and ("LIVE: <what was read" in c["body"] or "live check could not run" in c["body"])
                 for c in trust.only(i.get("comments"))
             ))
         )
-        out.append({**i, "reading_only": reading, **({"last_merge": merged[n]} if n in merged else {})})
+        out.append({**i, "reading_only": reading, **({"last_merge": merged[n]} if n in merged else {}),
+                    **({"last_merge": None, "merge_unknown": True} if n in unknown else {})})
     return out, set(merged) | open_pr
 
 
@@ -291,7 +295,7 @@ def review(open_issues, held=None, closed=()):
         why = [x for x in HOLDS if x in L] + ([f"picker: {kind[b]}"] if b in kind else [])
         if why: roots.append({"n": b, "blocks": sorted(ns), "why": ", ".join(why)})
     blocked = sorted(n for n, i in by.items() if AUTO not in names(i) and (live[n] or "blocked" in names(i)))      # #5830: a file wait ends by itself: not in the share
-    ready = sorted(n for n, i in by.items() if "ready-for-agent" in names(i) and not live[n] and not names(i) & ({"later", "blocked", "in-progress"} | NL.NO_LANE))
+    ready = sorted(n for n, i in by.items() if "ready-for-agent" in names(i) and not live[n] and not names(i) & ({"later", "in-progress"} | NL.HELD | NL.NO_LANE))
     return {"stale": {n: v for n, v in stale.items() if v}, "roots": sorted(roots, key=lambda r: (-len(r["blocks"]), r["n"])), "chains": sorted(b for b in deps if live[b]),
             "no_reason": sorted(n for n, i in by.items() if names(i) & ({"later", "blocked"} | NL.NO_LANE) and not names(i) & set(RUNS_NOW) and not has_reason(i)),
             "blocked": blocked, "free": len(by) - len(blocked), "ready": ready, "total": len(by), "share": round(100 * len(blocked) / len(by)) if by else 0}
@@ -320,7 +324,7 @@ def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_M
         if now - skip.get(n, -SKIP_S) < SKIP_S: continue
         i = read_issue(n)
         if not i: continue
-        if i.get("state") != "OPEN" or names(i) & ({"blocked", "needs-orchestrator"} | NL.NO_LANE): skip[n] = now; continue
+        if i.get("state") != "OPEN" or names(i) & ({"needs-orchestrator"} | NL.HELD | NL.NO_LANE): skip[n] = now; continue
         for b in bs:
             if b not in seen: seen[b] = (read_issue(b) or {}).get("state")
         body, gone = strip_closed(i.get("body"), {b for b in bs if seen[b] == "CLOSED"})
@@ -335,7 +339,7 @@ def tick(now, runs, open_issues, closed, working, read_issue, write_body, note, 
     st["last"] = now
     w = working if isinstance(working, dict) and not working.get("unknown") and now - (working.get("at") or 0) <= 300 else None
     r = review(open_issues, (w or {}).get("held"), closed)
-    blk = {i["number"] for i in open_issues if "blocked" in names(i)}      # left to ticket_groom: not read at all
+    blk = {i["number"] for i in open_issues if NL.held(names(i))}      # left to ticket_groom: not read at all
     st["skip"] = {n: t for n, t in st["skip"].items() if n in r["stale"] and now - t < SKIP_S}
     try: r["cleaned"] = clean({n: v for n, v in r["stale"].items() if n not in blk}, read_issue, write_body, note, log, skip=st["skip"], now=now)
     except Exception as e: r["cleaned"] = []; log(f"blockers: clean failed: {type(e).__name__}: {e}")
