@@ -595,11 +595,12 @@ const mm=p=>Math.random()<p;
 /*/NUMBERS*/
 window.__num=NUM;
 const nw=n=>(typeof n==='number'?NUM.words(n,false,false,true):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js; #5800 with nikud) */
-const OPW={'+':'וְעוֹד','−':'פָּחוֹת','×':'כָּפוּל',':':'חֶלְקֵי','=':'שָׁוֶה',',':','};
+const OPW={...NUM.OPS,',':','};/* #6700 the sign words come from numbers.js */
 /* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
    notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
 const NIK_SRC=new Map();window.__nikSrc=NIK_SRC;
-const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src))NIK_SRC.set(out,{src:String(src),how});return out;};window.__nikKeep=nikKeep;
+const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src)){const bare=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().normalize('NFC'),was=NIK_SRC.get(out);
+  NIK_SRC.set(out,was===null||was&&bare(was.src)!==bare(src)?null:{src:String(src),how});}/* #6700 a homograph (two nikud texts, one bare form): neither */return out;};window.__nikKeep=nikKeep;
 const plain=s=>nikKeep(String(s).replace(/<[^>]+>/g,' ').replace(/[֑-ׇ]/g,'').replace(/\s+/g,' ').trim(),s,'\u2062');
 
 /* ---------- sprites ---------- */
@@ -2612,7 +2613,7 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   const start=()=>{save.seen[u.id]=1;persist();playLevel(lv);};
   const next=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');
   const turn=()=>{next.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';next.onclick=start;if(!next.isConnected)btns.appendChild(next);};
-  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,'$1 חֶלְקֵי $2').replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
+  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,`$1 ${OPW[':']} $2`).replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
   let ex=u.gen(5);
   /* #267: the lesson example is a reading / static one; hands-on clock and pizza questions stay in practice (one "check" button would always win here) */
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
@@ -2656,13 +2657,13 @@ const answersOf=q=>q.k==='rem'?[q.qq,q.r]:[q.ans];
 function qSpeech(q){
   if(q.k==='word')return q.tx;
   if(q.k==='ch'&&q.hand)return plain(q.pr.replace(/<div class="coins"[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,''));
-  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
-  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
+  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
+  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
   if(q.k==='eq')return q.toks.map(t=>t==='?'?'כַּמָּה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
-  if(q.k==='add3')return `${nw(q.a)} וְעוֹד ${nw(q.b)} וְעוֹד ${nw(q.c)}, שָׁוֶה כַּמָּה?`;
-  if(q.k==='rem')return `${nw(q.p)} חֶלְקֵי ${nw(q.d)}, שָׁוֶה כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
+  if(q.k==='add3')return `${nw(q.a)} ${OPW['+']} ${nw(q.b)} ${OPW['+']} ${nw(q.c)}, ${OPW['=']} כַּמָּה?`;
+  if(q.k==='rem')return `${nw(q.p)} ${OPW[':']} ${nw(q.d)}, ${OPW['=']} כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
   if(q.k==='col')return `${nw(q.a)} ${OPW[q.op]} ${nw(q.b)}. פּוֹתְרִים בִּמְאֻנָּךְ, מֵהָאֲחָדוֹת.`;
-  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),'שָׁוֶה',q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
+  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),OPW['='],q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
 /* #402 the math sentence set for pregen: every question of each small math unit (its sentences run out within 150), said exactly
    as the game says it (numbers as words, #122). Bigger units are made on first use and fetched one question ahead. */
 function mathSpeechList(){const S=new Set();for(const u of ALLU){if(u.boss)continue;const s=new Set();let miss=0,t=0;

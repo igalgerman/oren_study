@@ -27,7 +27,8 @@ const full = {
   running: [{ n: 101, title: 'Calm the board', url: 'https://github.com/o/r/issues/101', state: 'running', pr: null, since: now - 720 },
     { n: 102, title: 'A very long title for the second running task that must be cut short', url: 'https://github.com/o/r/issues/102', state: 'review', pr: { n: 55, url: 'https://github.com/o/r/pull/55' }, since: null }], done: [],
   work: { total: 21, parts: { working: part('working', 2, [{ why: 'סוכן עובד עליה', n: 2 }]), can_start: part('can_start', 7, [{ why: 'מוכנה, מחכה לנתיב פנוי', n: 7 }], [{ n: 21, title: 'First ready', why: 'מוכנה, מחכה לנתיב פנוי', p: 'P1' }, { n: 22, title: 'Second ready', why: 'מוכנה', p: null }]),
-    waits_for_you: part('waits_for_you', 3, [{ why: 'מחכה להחלטה שלך', n: 3 }]), blocked: part('blocked', 5, [{ why: 'מחכה ל-#9 משהו', n: 3 }, { why: 'נכשלה פעמיים', n: 2 }]), parked: part('parked', 4, [{ why: 'נדחתה בכוונה (later)', n: 4 }]) } },
+    waits_for_you: part('waits_for_you', 3, [{ why: 'מחכה להחלטה שלך', n: 3 }]), blocked: part('blocked', 5, [{ why: 'מחכה ל-#9 משהו', n: 3 }, { why: 'נכשלה פעמיים', n: 2 }]), parked: part('parked', 4, [{ why: 'נדחתה בכוונה (later)', n: 4 }]) },
+    split: { todo: { can_start: { n: 7, why: [{ why: 'מוכנה, מחכה לעובד פנוי', n: 7 }] }, waits_for_you: { n: 2, why: [{ why: 'מחכה להחלטה שלך', n: 2 }] }, blocked: { n: 3, why: [{ why: 'מחכות למשימה אחרת', n: 2 }, { why: 'נכשלה פעמיים', n: 1 }] }, parked: { n: 4, why: [{ why: 'סומנו לאחר כך', n: 4 }] } }, game: 5, now: 2, built: { verifying: 1, blocked: 2 } } },
   health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'שימוש נמוך', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
   history: hist, topics: [{ id: 'console', title: 'Console', status: 'ok', tone: 'plain', url: 'https://github.com/o/r/console', stale: false, needs_owner: false }] }
 const topics = [
@@ -70,10 +71,10 @@ t('3602: a tile never says no data while it ever had a value: a stale value or t
 t('3954: the header, then the six numbers in order, each with its line, tone and the section it jumps to', () => {
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'המפעל'); assert.equal(l.footer, null); assert.equal(l.headline, null)
-  assert.deepEqual(Object.keys(l.panel), ['head', 'tiles', 'server', 'workers', 'needs', 'laterOpen', 'folds', 'day', 'table'])
+  assert.deepEqual(Object.keys(l.panel), ['head', 'tiles', 'server', 'tasks', 'workers', 'needs', 'laterOpen', 'folds', 'day', 'table'])
   assert.deepEqual(l.panel.tiles.map(x => [x.label, x.value, x.sub, x.tone, x.to]), [['דורש אותך', '3', '3 להחליט, 0 לעשות', 'need', 'needs'], ['עובדים', '2/3', 'רצים', 'run', 'workers'], ['אפשר להתחיל', '7', 'משימות מוכנות', 'done', 'tasks'],
     ['הסתיימו היום', '9', 'אתמול 7', 'done', 'day'], ['בריאות', '1', 'בעיה אחת', 'stuck', 'health'], ['שבוע', '62%', 'מהתקציב נוצלו', 'text', 'budget']])
-  assert.deepEqual(l.panel.folds.map(f => [f.id, f.title, f.open]), [['health', 'בריאות', false], ['tasks', 'כל המשימות', false], ['budget', 'תקציב', false]])
+  assert.deepEqual(l.panel.folds.map(f => [f.id, f.title, f.open]), [['health', 'בריאות', false], ['tasks', 'לביצוע', false], ['budget', 'תקציב', false]])
   assert.equal(tile(L({ ...full, tiles: full.tiles.map(x => x.key === 'needs_you' ? { ...x, value: 0 } : x), owner_q: 0, owner_qs: [] }), 'needs').sub, 'שום דבר לא מחכה')
   assert.equal(tile(L({ ...full, tiles: full.tiles.map(x => x.key === 'week' ? { ...x, value: 140 } : x) }), 'week').tone, 'text', 'the week is never red')
 })
@@ -252,24 +253,22 @@ t('5768: the voice health line shows all four counts, including zero', () => {
   assert.equal(voice.length, 1)
   assert.equal(voice[0].detail, 'חסרות 0 · טרם נבדקו 2 · נכשלו בבדיקה 3 · ממתינות לאדם 4')
 })
-t('6596: all tasks: a state with its own name has its own count and its own reasons; a state with nothing in it is not drawn', () => {
-  const parts = { ...full.work.parts, stuck: { n: 2, reasons: [{ why: 'השומר סירב', n: 2 }] }, verifying: { n: 0, reasons: [] }, merging: { n: 1, reasons: [{ why: 'PR פתוח', n: 1 }] } }
-  const f = fold(L({ ...full, work: { total: 24, parts } }), 'tasks')
-  assert.deepEqual(f.legend.map(x => x.t), ['רצות 2', 'מוכנות 7', 'מחכות לך 3', 'תקועות 2', 'במיזוג 1', 'חסומות 5', 'בצד 4'])
-  assert.deepEqual(f.reasons.map(r => r.title), ['למה 2 תקועות', 'למה 1 במיזוג', 'למה 5 חסומות', 'למה 4 בצד'])
+t('#6728: open tasks: the total, then three lines that add up to it; what is built is not in the to-do number', () => {
+  const k = L().panel.tasks
+  assert.deepEqual([k.title, k.n, k.open], ['משימות פתוחות', 21, false])
+  assert.deepEqual(k.lines.map(x => [x.name, x.n, x.note]), [['לביצוע', 16, 'מפעל 11, משחק 5'], ['רצות עכשיו', 2, ''], ['נבנו', 3, 'באימות 1, חסומות 2']])
+  assert.equal(k.lines.reduce((a, x) => a + x.n, 0), k.n); assert.deepEqual(k.bar, [{ n: 16, tone: 'need' }, { n: 2, tone: 'run' }, { n: 3, tone: 'done' }])
+  assert.deepEqual([L({ ...full, work: null }).panel.tasks.n, L({ ...full, work: { ...full.work, split: undefined } }).panel.tasks], [null, { title: 'משימות פתוחות', n: 21, bar: [], lines: [], open: null }], 'an older writer: the total only, never a guess')
 })
-t('3954 / 3404: all tasks: one bar in five parts, the legend with every count, the next ready ones, and why the others wait', () => {
-  const f = fold(L(), 'tasks')
-  assert.equal(sum(f), '21 פתוחות · 7 אפשר להתחיל')
-  assert.deepEqual(f.bar, [{ n: 2, tone: 'run' }, { n: 7, tone: 'done' }, { n: 3, tone: 'need' }, { n: 5, tone: 'bad' }, { n: 4, tone: 'dim' }])
-  assert.deepEqual(f.legend.map(x => x.t), ['רצות 2', 'מוכנות 7', 'מחכות לך 3', 'חסומות 5', 'בצד 4'])
+t('#6728 / 3954: inside "to do": every state with its reasons, adding up to the line; the topics add up to it too; the next ready ones', () => {
+  const areas = { rows: [{ key: 'game', name: 'המשחק', open: 9, todo: 5 }, { key: 'factory', name: 'המפעל', open: 12, todo: 11 }, { key: 'dot', name: 'Dot', open: 1, todo: 0 }] }
+  const f = fold(L({ ...full, areas }, { open: { tasks: true } }), 'tasks')
+  assert.deepEqual(f.states.map(x => [x.name, x.n, x.why]), [['מוכנות', 7, 'מוכנה, מחכה לעובד פנוי'], ['חסומות', 3, 'מחכות למשימה אחרת 2 · נכשלה פעמיים 1'], ['מחכות לך', 2, 'מחכה להחלטה שלך'], ['בצד', 4, 'סומנו לאחר כך']])
+  assert.equal(f.states.reduce((a, x) => a + x.n, 0), 16)
+  assert.deepEqual(f.topics, [{ t: 'המפעל 11' }, { t: 'המשחק 5' }])
   assert.deepEqual(f.next.rows.map(r => [r.title, r.ref, r.chip, r.url]), [['First ready', '(#21)', 'עדיפות 1', 'https://github.com/o/r/issues/21'], ['Second ready', '(#22)', '', 'https://github.com/o/r/issues/22']])
   assert.equal(f.next.more, 'ועוד 5 מוכנות'); assert.equal(f.next.link.url, 'https://github.com/o/r/issues')
-  assert.deepEqual(f.reasons, [{ title: 'למה 5 חסומות', chips: ['מחכה ל-#9 משהו 3', 'נכשלה פעמיים 2'] }, { title: 'למה 4 בצד', chips: ['נדחתה בכוונה (later) 4'] }])
-  const g = fold(L({ ...full, work: { total: 4, parts: { ...full.work.parts, parked: { ...full.work.parts.parked, groups: [{ why: 'סומנו לאחר כך', n: 4 }] } } } }), 'tasks'); assert.deepEqual(g.reasons[1].chips, ['סומנו לאחר כך 4'], 'the groups win over the top reasons')
-  const idle = fold(L({ ...full, running: [full.running[0], { ...full.running[1], state: 'ci', waits: true }] }), 'tasks')   // #5260: the bar agrees with the workers number: a row that only waits is not running
-  assert.deepEqual(idle.legend.slice(0, 2).map(x => x.t), ['רצות 1', 'ממתינות, בלי עובד 1']); assert.equal(idle.bar.reduce((a, x) => a + x.n, 0), f.bar.reduce((a, x) => a + x.n, 0), 'the bar still adds up to all open tasks')
-  const none = fold(L({ ...full, work: null }), 'tasks'); assert.deepEqual([sum(none), none.bar, none.legend, none.next, none.reasons], ['אין נתוני משימות', [], [], null, []])
+  const none = fold(L({ ...full, work: null }), 'tasks'); assert.deepEqual([none.states, none.topics, none.next], [[], [], null])
 })
 const PACE = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
 const CREDIT = { lane: 'on', why: '', reviews: 3, spent: 11.25, cap: 40, spent_of_cap: 11.25, balance: 28.75, today_usd: 2.25, today_ok: 2, today_unread: 1, last: { status: 'unread', at_local: '13:51', today: false }, snapshot_age_h: 30, days_left_at_pace: 14,
@@ -557,7 +556,7 @@ await (async () => {
   await run('3954 main.js draws the sections in the mockup order, in Hebrew', async () => {
     const { v, timers } = await mount({ board: JSON.stringify(viewBoard()), shared: OPEN })
     const s = shown(v)
-    const order = ['המפעל', 'דורש אותך', 'אפשר להתחיל', 'הסתיימו היום', 'עובדים עכשיו', 'Calm the board', 'מימין לשמאל', 'להחליט', 'לעשות עכשיו', 'אחר כך', 'בריאות', 'בדיקות הענף הראשי', 'כל המשימות', 'First ready', 'תקציב', 'היום, שעה אחר שעה', 'מצב לפי תת-פרויקט', 'סך הכול']
+    const order = ['המפעל', 'דורש אותך', 'אפשר להתחיל', 'הסתיימו היום', 'משימות פתוחות', 'לביצוע: 16', 'רצות עכשיו: 2', 'נבנו: 3', 'למה הן עוד לא התחילו', 'First ready', 'עובדים עכשיו', 'Calm the board', 'מימין לשמאל', 'להחליט', 'לעשות עכשיו', 'אחר כך', 'בריאות', 'בדיקות הענף הראשי', 'תקציב', 'היום, שעה אחר שעה', 'מצב לפי תת-פרויקט', 'סך הכול']
     let at = -1; for (const w of order) { const i = s.indexOf(w, at + 1); assert.ok(i > at, `${w} comes after the previous one`); at = i }
     assert.deepEqual(timers.map(x => x[0]), [20000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1); assert.ok(find(v.render(), 'factory-menu'))
     for (let i = 1; i <= 5; i++) assert.ok(s.includes(`צעד מספר ${i}`), 'every step is drawn ' + i)
@@ -571,11 +570,11 @@ await (async () => {
     assert.equal(hovers.length, 6 + 24 + 5 + 1); assert.deepEqual(hovers.filter(h => !h || !drawn.has(tipText(h))), [], 'hover texts that the view does not attach')
   })
   await run('3954 main.js: a tap on a number goes to the section that explains it (and opens its line)', async () => {
-    const want = { needs: 'needs', workers: 'workers', start: 'fold-tasks', done: 'dayhead', health: 'fold-health', week: 'fold-budget' }
+    const want = { needs: 'needs', workers: 'workers', start: 'tasks', done: 'dayhead', health: 'fold-health', week: 'fold-budget' }
     for (const [key, section] of Object.entries(want)) {
       const { v } = await mount({ board: JSON.stringify(viewBoard()) }); v.render(); tap(v, 'tile-' + key); v.render()
       assert.deepEqual(globalThis.__scrolls, [v.order.length - 1, v.order.indexOf(section)], `${key}: to the end, then back up to ${section}`)
-      if (section.startsWith('fold-')) assert.equal(globalThis.__shared[1].open[section.slice(5)], true, key + ' opens its line'); else assert.equal(globalThis.__shared, null, key + ': nothing is saved')
+      if (section === 'tasks' || section.startsWith('fold-')) assert.equal(globalThis.__shared[1].open[section.replace('fold-', '')], true, key + ' opens its line'); else assert.equal(globalThis.__shared, null, key + ': nothing is saved')
     }
   })
   await run('3954 main.js: a tap on an hour of the strip opens that hour in the day list; a row opens and closes', async () => {
@@ -1110,9 +1109,9 @@ t('5665: a server that does not answer or stopped writing turns the whole sectio
 {
   const b = shift({ ...full, at: now - 5, server: SRV }), one = await mount({ board: JSON.stringify(b) })
   one.v.render(); const order = one.v.order
-  assert.deepEqual(order.slice(order.indexOf('tiles'), order.indexOf('tiles') + 3), ['tiles', 'fold-server', 'workers'], 'directly under the tiles: ' + order.slice(0, 8))
+  assert.deepEqual(order.slice(order.indexOf('tiles'), order.indexOf('tiles') + 3), ['tiles', 'fold-server', 'tasks'], 'directly under the tiles: ' + order.slice(0, 8))
   const many = await mount({ board: JSON.stringify({ ...b, running: Array.from({ length: 31 }, (_, i) => ({ n: 200 + i, title: 'w' + i, url: '', state: 'running', pr: null, since: b.at - 60 })) }) })
-  many.v.render(); assert.deepEqual(many.v.order.slice(1, 4), ['tiles', 'fold-server', 'workers'], 'also with 31 workers')
+  many.v.render(); assert.deepEqual(many.v.order.slice(1, 4), ['tiles', 'fold-server', 'tasks'], 'also with 31 workers')
   assert.ok(!shown(one.v).includes('מעולם לא נראה'), 'closed by default')
   tap(one.v, 'fold-server')
   const txt = shown(one.v)

@@ -120,8 +120,36 @@ def check_gh(tok):
     if pos[:2] == ["pr", "merge"]: return "gh pr merge"
     if pos[:2] in (["alias", "set"], ["alias", "import"]): return "gh alias (an alias could hide a blocked command)"
     if pos[:1] == ["api"] and any(MERGE_API.search(t) for t in tok[2:]) and not api_is_read(tok): return "merge via the API"
-    if pos[:1] == ["api"] and any(MERGE_API.search(c) for c in api_files(tok)): return "merge via the API (in a file)"
+    if pos[:1] == ["api"] and not draft_body_file(tok) and any(MERGE_API.search(c) for c in api_files(tok)): return "merge via the API (in a file)"
     return ""
+
+def draft_body_file(tok):
+    """The one typed file in this exact draft-create request is PR text."""
+    if len(tok) != 15 or tok[:2] != ["gh", "api"]:
+        return False
+    # The method pair may stand before or after the path.
+    if tok[2] in ("-X", "--method"):
+        method, path = tok[2:4], tok[4]
+    else:
+        path, method = tok[2], tok[3:5]
+    if method not in (["-X", "POST"], ["--method", "POST"]):
+        return False
+    if not re.fullmatch(r"repos/[\w-][\w.-]*/[\w-][\w.-]*/pulls", path):
+        return False
+    expected = {
+        ("-f", "title"): r"[^\r\n]+",
+        ("-f", "head"): r"(?:lane|claude)/[\w.-]+",
+        ("-f", "base"): r"(?:main|master)",
+        ("-F", "draft"): r"true",
+        ("-F", "body"): r"@(?:[A-Za-z]:)?/?[\w.-]+(?:/[\w.-]+)*\.md",
+    }
+    for flag, field in zip(tok[5::2], tok[6::2]):
+        key, _, value = field.partition("=")
+        pattern = expected.pop((flag, key), None)
+        if not pattern or not re.fullmatch(pattern, value):
+            return False
+    return not expected
+
 
 def api_files(tok):
     """#4493: the text of the files a `gh api` call reads its query or body from (`-f query=@file`, `--input file`): a merge may hide there."""
@@ -277,7 +305,7 @@ TEST_FILE = re.compile(r"[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
 # a gh call that only posts text: `pr create` names its branch, so gh pushes nothing itself
 GH_POST = re.compile(rf"gh (?:(?:pr|issue) (?:comment|edit)|issue create|pr create(?= .*--head[ =])|api(?: (?:-X|--method) POST)? /?repos/[\w.-]+/[\w.-]+/(?:pulls|issues(?:/\d+/comments)?))(?: {WORD})*")
 RUN_PY = re.compile(r"python3? (?:-B )?(?:tools|oren2)(?:/[\w-][\w.-]*)+\.py(?: --?[\w-]+(?:=[\w./-]+)?| \d+)*")          # no other words: a script may run its arguments (tools/runner/quiet.py)
-SHOWN = re.compile(r"(?:(?:[ \t]+2>&1)?[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-(?:n[ \t]*)?\d+)?|[ \t]+2>&1)[ \t]*(?=\Z|&&|\|\||[;\n])")          # `2>&1 | tail -3` only shortens what is shown
+SHOWN = re.compile(r"(?<![ \t])(?:(?:[ \t]+2>&1)?[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-(?:n[ \t]*)?\d+)?|[ \t]+2>&1)[ \t]*(?=\Z|&&|\|\||[;\n])")          # `2>&1 | tail -3` only shortens what is shown
 
 def python_text(src):
     """#5397: the text of a python file without what python never runs as a command: its comments, and a protected name that is only a keyword argument. Not valid python = unchanged."""

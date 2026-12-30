@@ -376,7 +376,7 @@ function workersSec(b, now) {
   return {
     title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running - over, 8) : 0, over: known ? Math.min(over, Math.max(0, 8 - (running - over))) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
     outside: own.length || rows.some(r => r.own) ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
-    of: known ? `${running === 1 ? 'רץ' : 'רצים'}, ${allowed === 1 ? 'מתוך מומלץ אחד' : `מתוך ${allowed} מומלצים`}` : 'אין ספירה של העובדים', pill: pillX, rows, waiting: idle.length ? { title: `${IDLE} (${idle.length})`, rows: idle } : null,
+    of: known ? `${running === 1 ? 'רץ' : 'רצים'}, ${allowed === 1 ? 'מתוך מומלץ אחד' : `מתוך ${allowed} מומלצים`}` : 'אין ספירה של העובדים', pill: pillX, rows, waiting: idle.length ? { title: `ממתינות, בלי עובד (${idle.length})`, rows: idle } : null,
     alarm: PV.alarm, missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },
     strip: s.bars, ticks: s.ticks,
@@ -464,27 +464,30 @@ function healthFold(b) {
 
 // #6596: the states of GLOSSARY.md by their names; a new part is drawn only when something is in it
 const BAR_TONE = { working: 'run', can_start: 'done', waits_for_you: 'need', stuck: 'bad', verifying: 'done', merging: 'run', blocked: 'bad', unsorted: 'mute', parked: 'dim' }
-const IDLE = 'ממתינות, בלי עובד'
 const BAR_LABEL = { working: 'רצות', waits_for_you: 'מחכות לך', stuck: 'תקועות', verifying: 'באימות', merging: 'במיזוג', blocked: 'חסומות', can_start: 'מוכנות', unsorted: 'לא מוינו', parked: 'בצד' }
-const BAR_ALWAYS = ['working', 'waits_for_you', 'blocked', 'can_start', 'parked']
+// #6728: every open task near the top, in three lines that add up to the total. The owner's rule: a task whose code is written is not work to do,
+// whatever its state (board.py `_split`). Opening the first line shows why each has not started
+const TODO_STATES = ['can_start', 'stuck', 'blocked', 'waits_for_you', 'unsorted', 'parked']
+const BUILT_STATES = ['merging', 'verifying', 'stuck', 'blocked', 'waits_for_you', 'unsorted', 'parked']
+const sumOf = o => Object.values(o).reduce((a, x) => a + (isN(x) ? x : x.n), 0)
+function tasksSec(b, open) {
+  const W = b.work && b.work.split ? b.work : null, title = 'משימות פתוחות'
+  if (!W) return { title, n: b.work && isN(b.work.total) ? b.work.total : null, bar: [], lines: [], open: null }   // no data, or a writer older than this view
+  const S = W.split, game = S.game || 0, todo = sumOf(S.todo)
+  const lines = [{ key: 'todo', tone: 'need', name: 'לביצוע', n: todo, note: todo ? `מפעל ${todo - game}, משחק ${game}` : '' }, { key: 'now', tone: 'run', name: 'רצות עכשיו', n: S.now, note: '' },
+    { key: 'built', tone: 'done', name: 'נבנו', n: sumOf(S.built), note: BUILT_STATES.filter(k => S.built[k]).map(k => `${BAR_LABEL[k]} ${S.built[k]}`).join(', ') }]
+  return { title, n: W.total, bar: lines.filter(x => x.n).map(x => ({ n: x.n, tone: x.tone })), lines, open }
+}
 function tasksFold(b) {
-  const W = b.work && b.work.parts ? b.work : null, cn = b.counts || {}
-  if (!W) return { summary: [{ t: 'אין נתוני משימות', tone: 'mute' }], bar: [], legend: [], next: null, reasons: [] }
-  // #3954: "waiting for you" counts only what something asks him now (`asked`); the rest of his labelled tasks are with the not-in-queue ones, said by name
-  const moved = isN(W.parts.waits_for_you.asked) ? Math.max(0, W.parts.waits_for_you.n - W.parts.waits_for_you.asked) : 0
-  const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
-    parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
-  const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
+  const W = b.work && b.work.split ? b.work : null
+  if (!W) return { states: [], topics: [], held: [], next: null }
+  const T = W.split.todo, ready = T.can_start ? T.can_start.n : 0, A = b.areas && Array.isArray(b.areas.rows) ? b.areas.rows : []
+  const next = (W.parts.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
-  // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
-  const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)
-  const bars = Object.keys(BAR_TONE).filter(k => P[k] && (BAR_ALWAYS.includes(k) || P[k].n > 0)).flatMap(k => k === 'working' && idle ? [[P[k].n - idle, BAR_TONE[k], BAR_LABEL[k]], [idle, 'mute', IDLE]] : [[P[k].n, BAR_TONE[k], BAR_LABEL[k]]])
-  const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
-  return { held, summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],
-    bar: bars.map(([n, tone]) => ({ n, tone })).filter(x => x.n > 0), legend: bars.map(([n, sq, t]) => ({ sq, t: `${t} ${n}` })),
-    next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
-    reasons: ['stuck', 'verifying', 'merging', 'blocked', 'unsorted', 'parked'].filter(k => P[k] && P[k].n).map(k => ({ title: `למה ${P[k].n} ${BAR_LABEL[k]}`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
+  return { states: TODO_STATES.filter(k => T[k]).map(k => ({ tone: BAR_TONE[k], name: BAR_LABEL[k], n: T[k].n, why: T[k].why.map(r => `${cutWord(r.why, 60)}${T[k].why.length > 1 ? ` ${r.n}` : ''}`).join(' · ') })),
+    topics: A.filter(r => r.todo > 0).sort((x, y) => y.todo - x.todo).map(r => ({ t: `${String(AREA_WORDS[r.key] || r.name).replace(/\s*\(.*\)$/, '')} ${r.todo}` })),
+    held: Array.isArray(b.held) ? b.held.map(String) : [],   // #5280: one line per task a limit holds
+    next: next.length ? { title: `הבאות בתור, מתוך ${ready} המוכנות`, rows: next, more: ready > next.length ? `ועוד ${ready - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null }
 }
 
 // #6455: both limits (week and 5 hours): percent used, the even pace since the last drop, the reset, which one holds the workers, measured or estimated, the split
@@ -693,8 +696,8 @@ export function serverSec(b, now, open, dead = false) {
 function panelOf(b, now, ui) {
   const hidden = (ui && ui.hidden) || {}, open = (ui && ui.open) || {}
   const health = healthFold(b), needs = needsSec(b, now)
-  const folds = [{ id: 'health', title: 'בריאות', ...health }, { id: 'tasks', title: 'כל המשימות', ...tasksFold(b) }, { id: 'budget', title: 'תקציב', ...budgetFold(b, !hidden.credit, now) }].map(f => ({ ...f, open: !!open[f.id] }))
-  return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), server: serverSec(b, now, open), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
+  const folds = [{ id: 'health', title: 'בריאות', ...health }, { id: 'tasks', title: 'לביצוע', ...tasksFold(b) }, { id: 'budget', title: 'תקציב', ...budgetFold(b, !hidden.credit, now) }].map(f => ({ ...f, open: !!open[f.id] }))
+  return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), server: serverSec(b, now, open), tasks: tasksSec(b, !!open.tasks), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
 }
 
 const ageMin = (now, at) => Math.round((now - at) / 60)

@@ -21,8 +21,9 @@ const PAGE = () => {
   window.__nikWrong = pairs => pairs.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n]));
   /* put the author's text back where a caller stripped it: longest first, whole words only */
   const restore = (t, src0) => { const back = []; let s = String(t);
-    for (const [out, { src, how }] of src0) {
-      if (!/[א-ת]/.test(out) || !s.includes(out)) continue;
+    for (const [out, was] of src0) {
+      if (!was || !/[א-ת]/.test(out) || !s.includes(out)) continue;
+      const { src, how } = was;
       const re = new RegExp('(^|[^א-ת\\u0591-\\u05C7])' + out.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![א-ת\\u0591-\\u05C7])', 'g');
       s = s.replace(re, (m, p) => { back.push(clean(src).split(' ').map(w => how + w + how).join(' ')); return p + String.fromCharCode(0xF000 + back.length - 1); }); }
     return s.replace(/[\uF000-\uF8FF]/g, c => back[c.charCodeAt(0) - 0xF000]); };
