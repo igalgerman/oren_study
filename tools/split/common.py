@@ -205,11 +205,18 @@ def verify_tree(root, names=None, personal=None, email=None):
     names = _scrub_names() if names is None else names
     names = [n.strip() for n in names if n and n.strip()]
     personal = personal_patterns() if personal is None else personal
+    blocked = [norm(pat).lower() for pat in personal if not pat.startswith("!")]
+    exceptions = {norm(pat[1:]).lower() for pat in personal if pat.startswith("!")}
     email = (email or neutral_email()).lower()
     if not names: problems.append("(names list): empty, cannot verify (set PRIVATE_NAMES or the private names file) (1)")
+    if not blocked:
+        problems.append("(personal paths list): missing or has no blocking patterns (1)")
     files = sorted(norm(os.path.relpath(os.path.join(d, f), root)) for d, _, fs in os.walk(root) for f in fs)
     for rel in files:
-        if any(fnmatch.fnmatch(rel, pat) or _under(rel, pat.rstrip("/")) for pat in personal):
+        path = rel.lower()
+        if path not in exceptions and any(
+            fnmatch.fnmatchcase(path, pat) or _under(path, pat.rstrip("/")) for pat in blocked
+        ):
             problems.append(f"{rel}: on the personal list (1)")
         if PLAYLOG_RE.search(rel): problems.append(f"{rel}: play-log pattern (1)")
         n = _name_hits(rel, names)
