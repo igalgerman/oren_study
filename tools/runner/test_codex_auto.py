@@ -143,5 +143,43 @@ finally:
     if keep[0]: sys.modules["runner"] = keep[0]
     else: del sys.modules["runner"]
 shutil.rmtree(env.runs, ignore_errors=True)
+
+# #6372: a fix that cannot start (another Codex run is going, plan full) must not park a red PR for hours: tried again soon, after HAND_AFTER_S Claude takes it
+def spell(free_at=None, green_at=None, until=3600):
+    env = Env(); T.record_approval(env, 11, "words", "m1", "high")
+    now, tries, handed = [1000.0], [], []
+    def fix(n, model, effort):
+        tries.append(now[0] - 1000)
+        if free_at is None or now[0] - 1000 < free_at: return 1      # refused before it started: no mark, no round
+        T.note_round(env, n); infos[11]["step"] = "review"; return 0
+    infos = {11: {"pr": 110, "ci_red": [], "step": "fix", "sha": "s0"}}
+    while now[0] - 1000 <= until:
+        if green_at is not None: infos[11]["step"] = "review" if green_at[0] <= now[0] - 1000 < green_at[1] else "fix"
+        infos[11]["sha"] = f"s{int((now[0] - 1000) // 600)}"      # main is merged into the branch every 10 min: the clock does not start over
+        A.tick(env, fix, 2, infos.get, lambda i: i["step"], lambda n, t: None, now=lambda: now[0], handoff=lambda n: handed.append(now[0] - 1000) or True)
+        now[0] += 60
+    shutil.rmtree(env.runs, ignore_errors=True)
+    return tries, handed
+tries, handed = spell()
+check(len(handed) == 1 and 30 * 60 <= handed[0] <= 35 * 60, f"#6372: never starts -> Claude after about 30 min, once: {handed}")
+check(len(tries) >= 3 and tries[1] <= 6 * 60, f"#6372: a refused fix is tried again soon: {tries}")
+tries, handed = spell(free_at=600)
+check(not handed and 600 <= tries[-1] <= 900, f"#6372: the slot is free in time -> Codex fixes, no handoff: {tries} {handed}")
+tries, handed = spell(green_at=(20 * 60, 25 * 60))
+check(len(handed) == 1 and handed[0] >= 55 * 60, f"#6372: a PR that was not red in between starts a new clock: {handed}")
+
+# #6372: the handoff does not wait for Codex's own one-run lock (the busy case is why it happens), but never takes a task a live run holds
+held, wrote = [], []
+L_keep = L.one_at_a_time
+L.one_at_a_time = lambda system: busy()
+try:
+    env = PassEnv(); T.record_approval(env, 12, "words", "m1", "high")
+    R12 = types.SimpleNamespace(pid_alive=lambda pid: True, set_labels=lambda n, add=(), remove=(): wrote.append(n) or True, gh=lambda *a: (0, ""), RUNS=env.runs)
+    A.claim_file = T._hand_file(env.runs, 12); A.claim_file.write_text('{"issue": 12, "pid": 4}', encoding="utf-8")
+    check(A.hand_over(env, 12, R12) is False and not wrote, f"#6372: a live run on this task: no handoff: {wrote}")
+    A.claim_file.unlink()
+    check(A.hand_over(env, 12, R12) is True and wrote == [12], f"#6372: another task's run is going: this one is handed over: {wrote}")
+finally: L.one_at_a_time = L_keep
+shutil.rmtree(env.runs, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)
 print("ok test_codex_auto")

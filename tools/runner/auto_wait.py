@@ -265,14 +265,47 @@ KINDS = (
 )
 
 
+PERMISSION_LABELS = {"permission", "needs-permission", "needs-approval"}
+RUN_CAP = "parked-final"
+
+
+def refusal(issue):
+    """#6722: 'guard' or 'permission' when such a refusal holds the task, else ''. A `Due:` line that only says "settings" is no refusal."""
+    from due import DUE_RE
+
+    if held_kind(issue) == "guard":
+        return "guard"
+    body = "\n".join(ln for ln in (issue.get("body") or "").splitlines() if not DUE_RE.match(ln))
+    return "permission" if BH.names(issue) & PERMISSION_LABELS or held_kind({**issue, "body": body}) == "permission" else ""
+
+
+def waits_for_day(issue, now=None):
+    """#6722: a held task with a future `Due:`, a clear step and nothing else open waits for its day; it is not stuck.
+    Not: a day the stuck pass wrote, the owner's turn, the run cap, a guard or permission refusal. An open blocker is the caller's line."""
+    from due import SET_BY, due_line, due_of
+
+    labels, body = BH.names(issue), issue.get("body") or ""
+    if labels & (OWNER_HOLD_LABELS | {OWNER_WAIT, RUN_CAP}) or not labels & (NL.HELD | {"needs-orchestrator", "later"}):
+        return False
+    dated = due_of(body)
+    if not dated or dated[1] <= (time.time() if now is None else now):
+        return False
+    line = due_line(body)
+    if SET_BY in line:
+        return False
+    step = (re.search(r"\w", line.split(dated[0][-5:], 1)[-1]) or NEXT_STEP.search(body) or BH.READING.search(body)
+            or re.search(r"(?m)^Waits for\b", body))
+    return bool(step) and not refusal(issue)
+
+
 def held_kind(issue):
     """-> the kind of guard, permission, money, privacy, secrets or owner hold on the task, or ''. It reads labels, hold lines of the body and trusted hold comments; a doubt counts as held."""
-    from due import DUE_RE
+    from due import DUE_RE, SET_BY
     from trust import only
 
     labels = BH.names(issue)
     lines = [ln for ln in (issue.get("body") or "").splitlines()
-             if not LINE.match(ln) and (BH.COMMENT_HOLD.match(ln) or BH.LINE.match(ln) or DUE_RE.match(ln))]
+             if not LINE.match(ln) and SET_BY not in ln and (BH.COMMENT_HOLD.match(ln) or BH.LINE.match(ln) or DUE_RE.match(ln))]
     said = []
     for c in only(issue.get("comments") or []):
         for ln in (c.get("body") or "").splitlines():
@@ -314,7 +347,7 @@ def track_holds(now, waiting, open_numbers, holds, seen_since, moved_before=None
             r["window"] = end[1]        # the first value: a window that is moved is not a fixed one
         inside = bool(reading) and now < r.get("window", 0)
         dated = due.due_of(body)
-        if dated and dated[0] != r.get("due"):
+        if dated and dated[0] != r.get("due") and due.SET_BY not in due.due_line(body):      # #6722: the script's day is no move
             if r.get("due") and not inside: r["moves"] += 1
             r["due"] = dated[0]
         steps = NEXT_STEP.findall(body)
@@ -398,7 +431,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                 or protected({**cached, "comments": current["comments"]})):
             continue
         labels = BH.names(current)
-        if not labels & eligible or due_hold(current):
+        if not labels & eligible or due_hold(current) or due.SET_BY in (current.get("body") or ""):      # #6722: a stuck task is the orchestrator's
             continue
         body, lines, dated = until(current)
         ahead = bool(dated and dated[1] > now and "last_merge" in current)      # #6594: only merged code waits for its date

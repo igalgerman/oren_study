@@ -91,7 +91,7 @@ def needs_you(b, src):
 def health(b, src):
     rows, v, out = b.get("health"), tile(b, "health"), []
     if rows is None: return []
-    bad = [r["key"] for r in rows if r["key"] in B.HEALTH_SHOWN and r["state"] == "failing"]
+    bad = [r["key"] for r in rows if r["key"] in B.HEALTH_SHOWN and r["state"] == "failing"] + [x["id"] for x in (b.get("health_check") or {}).get("reds") or []]
     if v is not None and (v if isinstance(v, int) else 0) != len(bad): out.append(f"health: the tile says {v}, {len(bad)} rows fail ({', '.join(bad)})")
     for r in rows:
         if r["state"] != "ok" and r["key"] in B.HEALTH_SHOWN and not str(r["text"]).startswith((B.FOR_OWNER, B.FOR_AGENTS)): out.append(f"health: the row {r['key']} does not say if it is for the owner")
