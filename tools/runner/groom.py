@@ -1412,12 +1412,29 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
                  "Preserve independent holds and verify the resulting task labels.")
             notified.update(dict.fromkeys(nums, now))
     review_now = sorted((n for n in comment_review if int(n) not in active), key=int)
-    nums = [n for n in review_now if now - notified.get(n, -DAY) >= 3600]
+    handled = {n: review for n, review in state.get("handled_hold_reviews", {}).items() if int(n) in by}
+    state["handled_hold_reviews"] = handled
+    nums = []
+    for n in review_now:
+        review = comment_review[n]
+        if review is True:  # Older queued requests have no live evidence attached.
+            if now - notified.get(n, -DAY) >= 3600:
+                nums.append(n)
+        else:
+            previous = handled.get(n, {})
+            if review["reviewed_at"] and review["reviewed_at"] != previous.get("reviewed_at"):
+                handled[n] = review
+            elif review["signature"] != previous.get("signature"):
+                nums.append(n)
     if nums:
         send(f"INBOX WAITS (#6501): {' '.join(f'#{n}' for n in nums)} need a hold review. "
              "Read the trusted comments and check the last release and merge. "
-             "Record or verify the specific condition that ends any current hold.")
+             "Record or verify the specific condition that ends any current hold. "
+             "Start the trusted review comment with `Hold review:`.")
         notified.update(dict.fromkeys(nums, now))
+        for n in nums:
+            if comment_review[n] is not True:
+                handled[n] = {**handled.get(n, {}), "signature": comment_review[n]["signature"]}
     for n in review_now: comment_review.pop(n)
     if state.get("review_day") == day(now):
         return

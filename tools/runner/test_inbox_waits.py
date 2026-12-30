@@ -167,7 +167,7 @@ class InboxWaits(unittest.TestCase):
                 edits, judged = [], []
                 released = AW.release_waits([task], {n: task, 9: {"state": "CLOSED"}}.get,
                                             lambda *args: edits.append(args) or True, {9}, 1800000000,
-                                            judge=judged.append)
+                                            judge=lambda n, _: judged.append(n))
                 self.assertEqual(released, [])
                 self.assertEqual(judged, [n])
                 self.assertEqual(edits, [(n, [], [], f"Blocked by: #9\n\nHold: {end}")] if end else [])
@@ -190,7 +190,7 @@ class InboxWaits(unittest.TestCase):
                 ])
                 judged = []
                 self.assertEqual(AW.release_waits([task], {1: task, 9: {"state": "CLOSED"}}.get,
-                                                  self.fail, {9}, 1800000000, judge=judged.append), [])
+                                                  self.fail, {9}, 1800000000, judge=lambda n, _: judged.append(n)), [])
                 self.assertEqual(judged, [1])
 
     def test_guard_refusal_in_live_comments_goes_to_inbox_without_an_end(self):
@@ -211,7 +211,7 @@ class InboxWaits(unittest.TestCase):
                 ]}, 9: {"state": "CLOSED"}}
                 judged, edits = [], []
                 released = AW.release_waits([cached], live.get, lambda *args: edits.append(args) or True,
-                                            {9}, now=1800000000, judge=judged.append)
+                                            {9}, now=1800000000, judge=lambda n, _: judged.append(n))
                 self.assertEqual(released, [])
                 self.assertEqual(edits, [])
                 self.assertEqual(judged, [n])
@@ -342,7 +342,7 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
                 state, sent, edits = {"comment_review": {}}, [], []
                 AW.release_waits([task], {1: task}.get, lambda *args: edits.append(args) or True,
                                  (), 1800000000,
-                                 judge=lambda n: state["comment_review"].update({str(n): True}))
+                                 judge=lambda n, _: state["comment_review"].update({str(n): True}))
                 self.assertIn(f"Hold: until {end}.", edits[0][3])
                 groom.inbox_waits(1800000000, [task], state, sent.append, lambda line: None)
                 self.assertTrue(any("#6501" in msg and "#1" in msg for msg in sent))
@@ -597,6 +597,70 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
 
 
 class WatchdogWiring(unittest.TestCase):
+    def test_recorded_hold_review_is_not_requested_again(self):
+        from unittest.mock import patch
+        import watchdog as W
+
+        author = {"login": W.R.trust.OWNER}
+        reviewed = "2026-12-30T04:33:00Z"
+        task = issue(1, "Blocked by: #9", author=author, updatedAt=reviewed, comments=[
+            {"author": author, "createdAt": "2026-12-30T03:00:00Z",
+             "body": "The command guard refused the step."},
+            {"author": author, "createdAt": reviewed,
+             "body": "Hold review: the orchestrator must check the guard refusal."},
+        ])
+        state, sent = {}, []
+        for now in (1800000000, 1800003600):
+            with (patch.object(W.time, "time", return_value=now),
+                  patch.object(W.R, "gh", side_effect=AssertionError("unexpected GitHub call"))):
+                W.auto_wait_pass({"open": [task], "prs": []}, {1: task}.get, self.fail, wait_state=state)
+            groom.inbox_waits(now, [task], state, sent.append, lambda _: None)
+        self.assertEqual([msg for msg in sent if "#6501" in msg], [])
+
+    def test_changed_review_evidence_requests_one_more_review(self):
+        from unittest.mock import patch
+        import watchdog as W
+
+        author = {"login": W.R.trust.OWNER}
+        reviewed = "2026-12-30T04:33:00Z"
+        later = "2026-12-30T05:33:00Z"
+        for change in ("release", "merge", "trusted comment", "body", "labels", "untrusted comment"):
+            with self.subTest(change=change):
+                task = issue(1, "Blocked by: #9", author=author, updatedAt=reviewed, comments=[
+                    # Without a timestamp this hold still needs a decision after a cutoff.
+                    {"author": author, "body": "The command guard refused the step."},
+                    {"author": author, "createdAt": reviewed, "body": "Hold review: the hold stays."},
+                ])
+                state, sent = {}, []
+                cache = {"open": [json.loads(json.dumps(task))], "prs": []}
+
+                def run(now):
+                    with (patch.object(W.time, "time", return_value=now),
+                          patch.object(W.R, "gh", side_effect=AssertionError("unexpected GitHub call"))):
+                        W.auto_wait_pass(cache, {1: task}.get, self.fail, wait_state=state)
+                    groom.inbox_waits(now, [task], state, sent.append, lambda _: None)
+                    return len([msg for msg in sent if "#6501" in msg])
+
+                self.assertEqual(run(1800000000), 0)
+                if change == "release":
+                    state["releases"] = {"1": {"at": BH.event_time(later)}}
+                elif change == "merge":
+                    cache["prs"].append({"state": "MERGED", "headRefName": "lane/1", "mergedAt": later})
+                elif change == "body":
+                    task["body"] += "\nMore context."
+                    task["updatedAt"] = later
+                elif change == "labels":
+                    task["labels"].append("P2")
+                    task["updatedAt"] = later
+                else:
+                    commenter = author if change == "trusted comment" else {"login": "outside-user"}
+                    task["comments"].append({"author": commenter, "createdAt": later, "body": "New details."})
+                    task["updatedAt"] = later
+
+                expected = 0 if change == "untrusted comment" else 1
+                self.assertEqual(run(1800000001), expected)
+                self.assertEqual(run(1800003601), expected)
+
     def test_release_history_still_suppresses_comments_after_daily_report_expires(self):
         from unittest.mock import patch
         import watchdog as W

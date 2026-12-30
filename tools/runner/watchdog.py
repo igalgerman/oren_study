@@ -3710,9 +3710,9 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
     now = time.time()
 
-    def judge(n):
+    def judge(n, issue):
         if wait_state is not None:
-            wait_state.setdefault("comment_review", {})[str(n)] = True
+            wait_state.setdefault("comment_review", {})[str(n)] = AW.hold_review(issue)
 
     def record_release(n):
         if wait_state is not None:
