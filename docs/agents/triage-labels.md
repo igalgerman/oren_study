@@ -51,6 +51,8 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 | `stuck` | a guard refusal, failed runs or a due decision; one `Stuck: ... (auto)` line in the body says what ends it and who does it |
 | `waiting-owner` | only the owner's answer or step ends it; one `Waiting for the owner: ... (auto)` line |
 
+**Stuck tasks end within a day (#6722, `wait_labels.py`, same watchdog pass).** A held task with a future `Due:` and a step, and nothing else open, is not stuck: it reads `verifying` (merged code or a reading) or `later` until that day. `needs-orchestrator` goes by script once a decision is written after it was set (a `Due:`, a `Blocked by: #n`, `ready-for-agent`, or a close). A stuck task with no `Due: <time> (<who>: <step>)` line gets one at most 24 hours ahead, marked `set by script #6722` (a deadline, not a wait). When stuck days pass, the orchestrator gets ONE `STUCK DECIDE` list (no per-task reminder) and ends each: release (`unblock.py <n>`, remove `later` first), a named blocker, an owner card, or close with the reason. One new date is taken; a second is put back and refused. A guard or permission refusal only gets the date (and, for permission, one owner card); it is never released by the script. The daily owner summary counts tasks stuck over 24 hours (target 0).
+
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
 ## Route labels (#793)

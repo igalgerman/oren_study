@@ -11,6 +11,7 @@ His words: "The biggest delay is waiting for your merge OK ... i dont want the o
 4. The gates that let agents run scripts: script_gate.py, wording_gate.py, pc_setting.py, owner_run.py, owner_apply.py and owner_apply_allow.json.
 5. Secrets or money, judged by what the change does, not by the file name: the approver reads the change and writes the line `OWNER-CARD: secret-or-money` only if it really reads, shows, sends or stores a secret or changes a paid limit.
    The scan for secret-looking text stays: such an added line in a money or secret-named file is his without the approver.
+   The long-token check skips standalone paths of files the PR adds or changes, including directory suffixes, and the known key and password checks still scan the full line.
 6. A file list GitHub cannot give in full.
 7. A head the approver approved after the owner's own 'no' to an older version (#5685): only he can lift his 'no'.
 8. A PR whose task text says it `merges only with the owner's own recorded answer` (#6529; also without `own` / `recorded`, or with `yes`), whatever files it changes. Write exactly these words: `merge_ok.TASK_GATE_RE` reads them.

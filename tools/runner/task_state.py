@@ -5,6 +5,7 @@ The keys keep the code names of the board's parts (`can_start` = ready, `parked`
 import re
 import time
 
+import auto_wait as AW
 import blocker_hygiene as BH
 import due as DUE
 import no_lane as NL
@@ -80,10 +81,14 @@ def of(i, f):
         return "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
     # 3. stuck
     wait = "verifying" in L and due and due[1] > f["now"]      # merged code whose reading day is not here yet: nothing to decide, whoever takes the reading
-    if "stuck" in L or ("needs-orchestrator" in L and not wait): return "stuck", "מחכה להחלטה של מנהל המשמרת"
+    # #6722: nothing to decide either while it waits for its day, or when it is a rolling list (a named open task: wait_labels and the stuck pass end its label)
+    day_wait = AW.waits_for_day(i, f["now"]) and not blockers(i, f)
+    rolling = BH.rolling(i) and not AW.refusal(i)
+    calm = day_wait or rolling
+    if not calm and ("stuck" in L or ("needs-orchestrator" in L and not wait)): return "stuck", "מחכה להחלטה של מנהל המשמרת"
     for kind, why in REFUSED_HE.items():
         if held(kind): return "stuck", why
-    if BH.BODY_HOLD.search(body): return "stuck", "מוחזקת, מחכה להחלטה"
+    if not calm and BH.BODY_HOLD.search(body): return "stuck", "מוחזקת, מחכה להחלטה"
     if due and due[1] <= f["now"] and not merged and L & {"later", "blocked", "needs-info"}: return "stuck", f"הגיע מועד ההחלטה ({due[0]})"
     # 4. verifying: merged code, only the check that it works is left
     reading = bool(due) or "later" in L or bool(BH.READING.search(body))
@@ -102,6 +107,8 @@ def of(i, f):
         why = "מחכה ל-" + " ול-".join(f"#{b} {str(f['open'][b].get('title') or '')[:70]}" for b in open_blk[:2])
         m = _WAIT_LINE.search(body)
         return "blocked", why + (f" (אותו קובץ: {m[2]})" if m and m[2] else "")
+    if day_wait: return "parked", f"מחכה ליום שלה ({due[0]})"
+    if rolling: return "parked", "רשימה מתגלגלת"
     # 7. ready: only a free worker is missing
     startable = not L & ({"later"} | NL.NO_LANE) and PL.rung_of(L, raised=1 if f["ready"] is not None and n in f["ready"] else None) != 5
     if startable:
