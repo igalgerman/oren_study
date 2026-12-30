@@ -354,10 +354,10 @@ def _iso(s):
 def _u(c, p): return c["url"].rstrip("/") + p
 
 _FAILS = []   # #3949: why the last tick failed (what + HTTP status), for the watchdog alarm
-def _note(what, code):
+def _note(what, code, detail=""):
     r = f"{what}: {'HTTP ' + str(code) if code else 'no network'}"
     if r not in _FAILS and len(_FAILS) < 5: _FAILS.append(r)
-    log("call failed, " + r)
+    log("call failed, " + r + (f" {detail}" if detail else ""))      # #6679: the card and the reason travel in the log line, the alarm's reason stays short
 def fail_reason(): return "; ".join(_FAILS)
 
 def fetch(c, state="open"):
@@ -370,14 +370,54 @@ def no_check_line(it):
     if not no_check(it.get("check")) or not it.get("no_check_why"): return ""
     return f"אין בדיקה אוטומטית ({it['no_check_why']}). לחיצה על ״בוצע״ סוגרת את המשימה."
 
+TITLE_MAX, STEP_MAX, STEPS_MAX = 300, 200, 3      # #6679: the console's limits (console_part.js, /api/console/todo): a longer item is HTTP 400 and no card at all
+CHECK_RE = re.compile(r"[\w:.=#/-]{0,80}", re.ASCII)      # its conCheck
+
+def _split_step(s):
+    """-> (head, tail) of a step over STEP_MAX, cut after a sentence or a ':' only, so a pasted command stays whole; None when there is no such place."""
+    for mark in (". ", ": "):
+        at = [m.end() for m in re.finditer(re.escape(mark), s) if m.end() - 1 <= STEP_MAX]
+        if at:
+            best = max((i for i in at if len(s) - i <= STEP_MAX), default=at[-1])
+            return s[:best].rstrip(), s[best:]
+    return None
+
+def fit(it):
+    """#6679: the item within the console's limits. A long step is split into more steps (up to STEPS_MAX) with no word lost; what still does not fit is cut,
+    the card says so (with the issue that holds the full text) and the log names it. A fitting item is returned as it is."""
+    title, steps = it.get("title_he") or "", list(it.get("steps_he") or [])
+    i = 0
+    while i < len(steps) and len(steps) < STEPS_MAX:
+        parts = _split_step(steps[i]) if len(steps[i]) > STEP_MAX else None
+        if parts: steps[i:i + 1] = parts
+        else: i += 1
+    ref = f" ב-#{it['issue']}" if it.get("issue") else ""
+    def cut(s, limit, tail): return s if len(s) <= limit else s[:limit - len(tail)].rstrip() + tail
+    short = [cut(s, STEP_MAX, f"… (קוצר, לא להדביק; הטקסט המלא{ref})") for s in steps[:STEPS_MAX]]
+    new_title = cut(title, TITLE_MAX, f"… (קוצר; הטקסט המלא{ref})")
+    if new_title != title or short != steps: log(f"card {it.get('key')} cut to the console's limits (title {len(title)}, steps {[len(s) for s in steps]})")
+    if new_title == title and short == list(it.get("steps_he") or []): return it
+    return dict(it, title_he=new_title, steps_he=short)
+
+def refused_why(it):
+    """The console's rules this item breaks (its own answer is only 'bad request')."""
+    out = []
+    if len(it.get("title_he") or "") > TITLE_MAX or not it.get("title_he"): out.append(f"title_he {len(it.get('title_he') or '')} chars (1-{TITLE_MAX})")
+    steps = it.get("steps_he") or []
+    if len(steps) > STEPS_MAX or any(not 0 < len(s) <= STEP_MAX for s in steps): out.append(f"steps_he {[len(s) for s in steps]} (at most {STEPS_MAX}, each 1-{STEP_MAX})")
+    if it.get("check") is not None and not CHECK_RE.fullmatch(it["check"]): out.append(f"check {it['check'][:80]!r}")
+    if not re.fullmatch(r"[\w.:#-]{1,120}", it.get("key") or "", re.ASCII): out.append("key")
+    return "; ".join(out) or "no known rule broken"
+
 def push(c, it):
     line = no_check_line(it)
     if line:      # #4095: the console has no field for the reason; it travels as the card's 'why it is his' line (the console shows why_you), before the scrub below
         w = dict(it.get("why") or {}); w["why_you"] = (w.get("why_you", "") + " " + line).strip(); it = dict(it, why=w)
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
-    code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
-    if code != 200: _note("save todo", code)
+    it = fit(it)
+    code, d = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)
+    if code != 200: _note("save todo", code, f"card={it.get('key')} console={(d or {}).get('error') or 'no reason given'}: {refused_why(it)}")
     return code == 200
 
 DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
@@ -529,7 +569,7 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None, 
     if kind != "notice": it["why"] = {k: OW.plain(v) for k, v in (("why", why), ("keep", keep), ("why_you", why_you or OW.KEEP.get(keep, ""))) if OW.plain(v)}
     bad = OW.REFUSAL if kind != "notice" and not keep else not_his(it, his_script=gate_refused)
     if bad: raise NotOwners(bad)
-    return it
+    return fit(it)      # #6679: fitted here too, so a re-scan compares equal to the saved card
 
 def _norm_title(t):
     """The words of a title for the same-step test: no [bracket] tail (the owner-script label), no punctuation, no case."""
