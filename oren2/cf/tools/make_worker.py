@@ -41,7 +41,7 @@ textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px
 <script>
 const m=document.getElementById('m');let D,a,mode,ci=0,si=0,marks=[],bad=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const HW=/[֐-׿]+/g;
+const HW=/[֐-ֽֿ-׿]+/g, spelling=t=>t.replace(/[֑-ׇ]/g,'');
 const turl=x=>'/api/tts?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9)+'&fresh='+D.sid;/* never an old copy from this browser's cache */
 const preview=x=>'/api/tts/candidate?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9);
 const tryurl=t=>'/api/tts/try?t='+encodeURIComponent(t)+'&v=he-IL-Chirp3-HD-Kore&r=0.9';
@@ -57,8 +57,8 @@ function draw(auto){if(mode==='c')choose();else sample(auto);}
 const NOTE='הערה (למשל: ב׳ כמעט טוב, אבל ההטעמה בסוף)';
 function topBar(){const w=Math.max(0,D.pend.length-ci),s=Math.max(0,(D.sample||[]).length-si);return '<div class="top">ממתינים: '+w+' מילים לבחירה · '+s+' משפטים לבדיקה</div>';}
 function choose(){const x=D.pend[ci];if(!x){mode='s';return draw(false);}
-  const sub=v=>x.s.replace(HW,t=>t===x.w?v:t),half=new Set();
-  m.innerHTML=topBar()+'<h1>איזו גרסה נשמעת נכון?</h1><div class="pr">מילה '+(ci+1)+' מתוך '+D.pend.length+'</div>'+(x.hint?'<div class="hint">לפי ההערה שלך: '+esc(x.hint)+'</div>':'')+'<div class="card"><div class="sent">'+esc(x.s).replace(HW,t=>t===x.w?'<mark>'+t+'</mark>':t)+'</div>'+
+  const sub=v=>x.s.replace(HW,t=>spelling(t)===x.w?v:t),half=new Set();
+  m.innerHTML=topBar()+'<h1>איזו גרסה נשמעת נכון?</h1><div class="pr">מילה '+(ci+1)+' מתוך '+D.pend.length+'</div>'+(x.hint?'<div class="hint">לפי ההערה שלך: '+esc(x.hint)+'</div>':'')+'<div class="card"><div class="sent">'+esc(x.s).replace(HW,t=>spelling(t)===x.w?'<mark>'+t+'</mark>':t)+'</div>'+
    x.vars.map((v,i)=>'<div class="var"><button class="play" data-i="'+i+'">▶ גרסה '+'אבגדה'[i]+'</button><button class="pick" data-i="'+i+'">נכון</button><button class="half" data-i="'+i+'">חצי</button></div>').join('')+
    '<textarea id="nt" placeholder="'+NOTE+'"></textarea><button class="nx" id="none">אף אחת לא נכונה — הבא</button></div><button class="lnk" id="skip">לדלג לבדיקת משפטים</button>';
   const nt=document.getElementById('nt'),nb=document.getElementById('none');
@@ -604,7 +604,7 @@ function pl(i){const x=S[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURICo
 /* #5762 Legacy clips are version 0. New audio is stored under immutable candidate keys.
    Only the publish statement can add a candidate to the public history. The trigger
    consumes that candidate and changes the browser cache version in the same transaction. */
-const VOICE_KEEP=30*864e5, CANDIDATE=/^[a-f0-9-]{36}$/;
+const VOICE_KEEP=30*864e5, CANDIDATE=/^(?:[a-f0-9]{64}\\.)?[a-f0-9-]{36}$/;
 const VOICE_BUMP="INSERT INTO meta(k,v) VALUES('ttsver','2') ON CONFLICT(k) DO UPDATE SET v=CAST(MAX(1,CAST(v AS INTEGER))+1 AS TEXT)";
 const releaseReady=new WeakSet();
 async function releaseInit(env){
@@ -641,8 +641,8 @@ const publishedKey=async(env,key)=>{
  await releaseInit(env);
  return (await env.DB.prepare('SELECT clip FROM tts_release WHERE key=? AND active=1 ORDER BY version DESC LIMIT 1').bind(key).first())?.clip||key;
 };
-async function stageClip(env,key,bin,replace=false){
- const id=crypto.randomUUID(), clip=key+':'+id;
+async function stageClip(env,key,bin,replace=false,repair=''){
+ const id=(repair?repair+'.':'')+crypto.randomUUID(), clip=key+':'+id;
  await kvPut(env,clip,bin);
  if(env.DB){
   await releaseInit(env);
@@ -697,8 +697,15 @@ async function releaseRoute(req,env,u){
  const path=u.pathname;
  if(path==='/api/tts/candidate'&&(req.method==='GET'||req.method==='HEAD')){
   const x=qClean(Object.fromEntries(u.searchParams));if(x==null)return J({error:'bad request'},400);
-  const c=await candidateAudio(env,await itemKey(x),u.searchParams.get('id'));
-  return c?new Response(req.method==='HEAD'?null:c.bin,{headers:{...AH,'cache-control':'private, no-store','x-voice-candidate':c.id}}):J({error:'no candidate'},404);
+  const key=await itemKey(x),c=await candidateAudio(env,key,u.searchParams.get('id'));
+  const headers={...AH,'cache-control':'private, no-store'};
+  if(c)headers['x-voice-candidate']=c.id;
+  if(req.method==='HEAD'){
+   const live=await publishedKey(env,key);
+   if(live!==key)headers['x-voice-live']=live.slice(key.length+1);
+   return new Response(null,{status:c?200:404,headers});
+  }
+  return c?new Response(c.bin,{headers}):J({error:'no candidate'},404);
  }
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=await req.json();}catch(e){return J({error:'bad json'},400);}
@@ -780,13 +787,16 @@ const ttsKey=async(voice,rate,text)=>'tts:'+await sha(voice+'|'+rate.toFixed(2)+
    (a word = a run of Hebrew letters/nikud; prefixed forms like ועשרות are their own entries). Kept in isolate memory for 5 minutes. */
 let fxW=null,fxAt=0;const FX_TTL=300000;
 async function fixWords(env,fresh){if(fresh||!fxW||Date.now()-fxAt>FX_TTL){let w=null;try{w=JSON.parse(await kvGet(env,'ttsfixw'));}catch(e){}fxW=w&&typeof w==='object'?w:{};fxAt=Date.now();}return fxW;}
-const fxApply=(text,W)=>text.replace(/[\\u0590-\\u05FF]+/g,x=>Object.prototype.hasOwnProperty.call(W,x)?W[x]:x);
-async function fixText(env,text,only){if(only)text=fxApply(text,only);return fxApply(text,await fixWords(env));}
+const fxApply=(text,W)=>text.replace(/[\\u0590-\\u05BD\\u05BF-\\u05FF]+/g,x=>{
+ const w=x.replace(/[֑-ׇ]/g,'');return Object.prototype.hasOwnProperty.call(W,w)?W[w]??x:x;
+});
+async function fixText(env,text,only){return fxApply(text,{...await fixWords(env),...only});}
 const FX_KEY=/^[\\u05D0-\\u05EA]{1,30}$/,FX_VAL=/^[\\u0591-\\u05F4'\\- ]{1,60}$/;
 function fxMap(o){if(o==null)return {};if(typeof o!=='object'||Array.isArray(o))return null;const m={};
  for(const k in o){const v=o[k];if(!FX_KEY.test(k)||(v!==null&&(typeof v!=='string'||!FX_VAL.test(v))))return null;m[k]=v;}return m;}
 /* POST /api/tts/fix {t,v?,r?,words:{plain:fixed|null},only?:{plain:fixed}}: words are merged into the dictionary (null removes one;
    one write, only if it changed), "only" applies to this sentence alone. The replacement needs review before the game's URL changes.
+   A repair id deduplicates a chosen reading on retry. It only replaces a recorded clip.
    GET gives the dictionary. A replacement needs room for both versions. */
 async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,true));
  if(req.method!=='POST')return J({error:'method'},405);
@@ -794,14 +804,24 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
  const t=String(b&&b.t||'').slice(0,400).trim(),v=b.v||GAME_VOICE,rate=Math.min(1.3,Math.max(.7,+b.r||GAME_RATE));
  const words=fxMap(b.words),only=fxMap(b.only);
  if(!t||!VOICES.test(v)||!words||!only)return J({error:'bad request'},400);
+ const repair=b.repair||'',key=await ttsKey(v,rate,t);
+ if(typeof repair!=='string'||repair&&!/^[a-f0-9]{64}$/.test(repair))return J({error:'bad repair id'},400);
+ if(repair){
+  const prefix=key+':'+repair+'.';
+  const live=await publishedKey(env,key),pending=await pendingKey(env,key);
+  const prior=[pending,live].find(clip=>clip?.startsWith(prefix));
+  if(prior)return J({ok:true,reused:true,candidate:prior.slice(key.length+1)});
+  if(!pending&&!await kvGet(env,live,'arrayBuffer'))return J({ok:false,why:'no recording'},404);
+ }
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  const W={...await fixWords(env,true)};let changed=false;
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
+ const overrides={...words,...only};
+ const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),overrides):noEmoji(t);
+ if(await storeFull(env,key))return noClip('full');
+ const bin=await synth(env,v,rate,t,overrides);if(!bin.length)return synthFail(bin);
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
- const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
- const key=await ttsKey(v,rate,t);if(await storeFull(env,key))return noClip('full');
- const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
- const candidate=await stageClip(env,key,bin,true);await dayPut(env,du+1);
+ const candidate=await stageClip(env,key,bin,true,repair);await dayPut(env,du+1);
  return J({ok:true,sent,changed,candidate,words:Object.keys(W).length});}
 /* a sentence made fresh (with the dictionary) and NOT stored: variants to choose from, checks of a respelling */
 async function tryTts(env,t,v,rt){
@@ -923,7 +943,10 @@ async function listen(req,env,u){const p=u.pathname;if(p.startsWith('/api/tts/li
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=JSON.parse(await req.text());}catch(e){return J({error:'bad json'},400);}
  if(p==='/api/tts/listen/q'){if(!b||!Array.isArray(b.choose)||!Array.isArray(b.sample))return J({error:'bad request'},400);
-  await kvPut(env,'ttslisten',JSON.stringify({choose:b.choose.slice(0,200),sample:b.sample.slice(0,300),sid:String(Date.now())}));return J({ok:true});}
+  const votes=await get('ttsvote')||{}, answered=[], open=[];
+  for(const x of b.choose){if(!x||typeof (x.id||x.w)!=='string')continue;
+   (Object.prototype.hasOwnProperty.call(votes,x.id||x.w)?answered:open).push(x);}
+  await kvPut(env,'ttslisten',JSON.stringify({choose:[...open.slice(0,200),...answered],sample:b.sample.slice(0,300),sid:String(Date.now())}));return J({ok:true});}
  if(p==='/api/tts/listen/vote'){const w=String(b&&b.w||''),v=b&&b.v;if(!/^[\u05D0-\u05EA]{1,30}(#[0-9]{1,3})?$/.test(w)||typeof v!=='string'||(v&&!FX_VAL.test(v)))return J({error:'bad request'},400);
   const half=(Array.isArray(b.half)?b.half:[]).filter(x=>typeof x==='string'&&FX_VAL.test(x)).slice(0,5),note=String(b.note||'').slice(0,300);
   const V=await get('ttsvote')||{};V[w]={v,half,note,at:Date.now()};await kvPut(env,'ttsvote',JSON.stringify(V));return J({ok:true});}
