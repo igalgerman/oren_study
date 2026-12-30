@@ -12,7 +12,10 @@ const strip = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(
 const NIK = /[ְ-ׇ]/;
 // seeded random for repeatable simulations
 const seeded = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const KN = require('../cf/tools/kidname.js');   // #791: a part source holds the kid-name tokens; the page has the dummy name
 
+// #6672 the node-only checks run once, not again in the phone half (`learn` is two suites on one budget).
+if (process.argv[2] !== 'phone') {
 /* ---------- independent solvers ---------- */
 const norm = s => strip(s).replace(/−/g, '-').replace(/×/g, '*').replace(/:/g, '/');
 // "a + ? = c", "a + b - c = ?" (one unknown, + and - only on the side with '?')
@@ -145,7 +148,6 @@ ok(gk.length === 0, 'Hebrew: verbs/pronouns agree with each name (m/f), numbers 
 const withPerson = C.WT.filter(t => /x\.v\(/.test(t.g.toString())).map(t => t.id);
 ok(withPerson.every(id => both.has(id + 'm') && both.has(id + 'f')), 'templates with a person come out for boys and for girls', withPerson.filter(id => !(both.has(id + 'm') && both.has(id + 'f'))).join(','));
 // #416 story word problems: the thing of every story scene (story.js THING + CH_THING), every story template, every level
-const KN = require('../cf/tools/kidname.js');   // #791: a part source holds the kid-name tokens; the page has the dummy name
 const storySrc = KN.fill(fs.readFileSync(path.join(ROOT, 'story.js'), 'utf8'), KN.dummy());
 const lit = name => { const m = new RegExp('const ' + name + '=([\\s\\S]*?);\\n').exec(storySrc); return Function('return ' + m[1])(); };
 const THINGS = [...Object.values(lit('THING')), ...lit('CH_THING')];
@@ -426,6 +428,7 @@ C.setNow(null); C.setRandom(null);
   ok(r.to === 3, '#3394 a perfect fast round with the bonus question still goes up only one level', JSON.stringify(r));
   r = C.bandRound('t-p', { n: 5, ok: 5, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 3, base0: 3, base1: 3, lv: 3, bonus: 1 });
   ok(r.to === 3, '#3394 the bonus question stops at the top level', JSON.stringify(r));
+}
 }
 
 async function ui(variant) {

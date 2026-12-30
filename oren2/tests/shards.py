@@ -37,7 +37,8 @@ def regen(n, files):
             p = ln.rstrip("\n").split("\t")
             if len(p) >= 2 and p[1].isdigit(): secs[p[0]] = max(secs.get(p[0], 0), int(p[1]))
     try:  # keep only real suites (a renamed or removed suite in an old artifact must not stay in the list)
-        real = set(subprocess.run(["bash", os.path.join(HERE, "run.sh")], env=dict(os.environ, LIST_ONLY="1", NIGHTLY="1"), capture_output=True, text=True, check=True).stdout.split())
+        listed = subprocess.run(["bash", os.path.join(HERE, "run.sh")], env=dict(os.environ, LIST_ONLY="1", NIGHTLY="1"), capture_output=True, text=True, check=True).stdout.splitlines()
+        real = {s.strip().replace(" ", "-").replace("/", "-") for s in listed}   # #6672: run.sh prints names ("learn desktop"), the times files hold keys (learn-desktop)
         secs = {k: v for k, v in secs.items() if k in real}
     except Exception: pass
     load = [0.0] * n
