@@ -155,9 +155,13 @@ def _load(runs):
     except (OSError, ValueError): d = {}
     return d if isinstance(d, dict) else {}
 
-def _with_line(body, line):
-    """The body whose first `Due:` line (the one every reader takes) is `line`."""
-    old = due.due_line(body)
+def _retire(body):
+    """Every `Due:` line kept as history: the script's new line is the only one, so it is never taken for a second, newer date."""
+    return "\n".join(re.sub(r"(?i)\bDue\b:?[*_]*:?", "Earlier date:", ln, count=1) if due.DUE_RE.match(ln) else ln for ln in body.split("\n"))
+
+def _with_line(body, line, first=False):
+    """The body whose first `Due:` line (the one every reader takes) is `line`. first: there is none left, add it."""
+    old = "" if first else due.due_line(body)
     return body.replace(old, line, 1) if old else (body.rstrip() + "\n\n" + line).lstrip("\n")
 
 def _has_line(body):
@@ -263,7 +267,7 @@ def stuck_pass(open_issues, read, edit, send, card, runs, prs=(), now=None, log=
         if state == "stuck": r.setdefault("since", now)
         if not _has_line(i.get("body") or ""):
             if not (cur := live(n)) or _has_line(cur["body"]): continue
-            if not change(n, [], [], _with_line(cur["body"], _script_line(cur, now))): continue
+            if not change(n, [], [], _with_line(_retire(cur["body"]), _script_line(cur, now), first=True)): continue
             i = by[n]
         if refused_permission:
             if not r.get("carded"):

@@ -148,6 +148,12 @@ class StuckLine(unittest.TestCase):
         self.assertEqual(g.body(1), first)
         self.assertEqual(self.sent, [])
 
+    def test_older_date_lines_do_not_push_the_new_one_out(self):
+        g = Repo(issue(1, ["stuck"], "Due: 2020-01-01 10:00\nDue: 2020-02-01 10:00"))
+        self.go(g); first = g.body(1); self.go(g, NOW + 60); self.go(g, NOW + 120)
+        self.assertEqual(g.body(1), first)
+        self.assertIn("set by script #6722", due.due_line(first))
+
     def test_a_line_with_who_step_and_day_stays(self):
         body = "Due: 2027-01-02 09:00 (orchestrator: set the supervised guard session)"
         g = Repo(issue(1, ["stuck"], body)); self.go(g)
