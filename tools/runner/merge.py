@@ -437,7 +437,7 @@ def caps_only_patch(patch):
     least one such change. Any other changed line, or a missing / empty patch -> False (stays Tier R)."""
     if not patch: return False
     add, rem = [], []
-    for l in patch.splitlines():
+    for l in __import__("approver")._patch_lines(patch):
         if l[:1] in "+-" and l[:3] not in ("+++", "---"):
             m = RE_CAP_LINE.match(l[1:])
             if not m: return False

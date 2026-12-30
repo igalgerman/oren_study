@@ -593,6 +593,7 @@ CARD_ONLY = card_only          # tests swap in a fake (#6493)
 def _manager_may(pr, head, issues, ics, qcs, local):
     """The manager may decide this PR only while no merge card of it (any head) was put up (then it is the owner's to answer) and no question of a task waits or was answered with anything but yes."""
     import owner_q as OQ
+    if not issues or qcs is None: return False
     if card_put_up(pr) or any(pr_card(pr, c) for c in qcs) or cards_of(pr, head, qcs, carry_map()): return False
     if any(OQ.verdict(n, ics[n], [c], local) == "closed" for n in issues for c in gated_on(n, pr, qcs)): return False
     return all(OQ.merge_state(n, ics[n], qcs, local) in ("none", "open") for n in issues)

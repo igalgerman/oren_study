@@ -181,7 +181,7 @@ def comment_only(path, patch):
     Checked block by block (a run of changed lines between context lines): the code parts of the removed lines must equal those of the added lines
     IN ORDER inside the SAME block, so a moved or reordered code line never passes."""
     p = _p(path).lower()
-    if not patch or not p.endswith(HASH_EXT + SLASH_EXT): return False
+    if not patch or not p.endswith(HASH_EXT + SLASH_EXT) or re.search("\r(?!\n|\\Z)|[\u2028\u2029]", patch): return False      # a lone CR (python) or U+2028 (js) ends the comment: the rest is code
     old, new, n, hunk = [], [], 0, False
     def close():
         nonlocal old, new

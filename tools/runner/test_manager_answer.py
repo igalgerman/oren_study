@@ -79,7 +79,8 @@ assert kind(edit("def held", "# why\ndef held")) == "tool-fix" and kind(edit("de
 for new in (edit('e.get("waits")', 'e.get("waits") and not e.get("note")'), edit("def held(e): ", "def held(e):\n    return False\n    "), edit("import os", "import run_extra, os"),
             edit("    return [e", "    import subprocess\n    return [e"), edit("    return [e", "    os.system('x')\n    return [e"), edit("    return [e", "    done['x'] = 1\n    return [e"),
             edit("    return [e", "    reg.pop()\n    return [e"), edit("    return [e", "    held.__globals__\n    return [e"), edit("    return [e", "    global held\n    held = len\n    return [e"),
-            edit("    return [e", "    open('x')\n    return [e"), edit("def stale_pending(reg, done, now)", "@held\ndef stale_pending(reg, done, now)"), edit("now):", "now, x=os.getpid()):"),
+            edit("    return [e", "    open('x')\n    return [e"), edit("    return [e", "    [0 for exec in []]\n    exec('1')\n    return [e"),
+            edit("    return [e", "    lambda held: 0\n    held({})\n    return [e"), edit("    return [e", "    lambda sys: 0\n    sys.exit()\n    return [e"), edit("    return [e", "    while True: pass\n    return [e"), edit("def stale_pending(reg, done, now)", "@held\ndef stale_pending(reg, done, now)"), edit("now):", "now, x=os.getpid()):"),
             OLD + "def stale_pending(a, b, c): return []\n", OLD + "stale_pending = held\n", edit("#!/usr/bin/env python3", "#!/tmp/x"), "def (", OLD.replace("def use_colour", "def used_colour")):
     assert new != OLD and kind(new) == "", new
 for new in (FILTER, edit('"added"', '"x"')): assert kind(new, path=ASK) == "", "the hooks have no reminder function"
@@ -102,6 +103,21 @@ for l in ("no-automerge", "keep-owner"): assert kind(FILTER, labels=[{"name": l}
 assert kind(FILTER, labels=[{"name": "owner-merge"}]) == "tool-fix", "the runner itself puts this label on every PR of his"
 assert approver._changed("@@ -1 +1 @@\n+a\x0cb\u2028c\n")[0] == ["a\x0cb\u2028c"], "one changed line stays one line"
 
+# the texts come from the git tree: a link, another file mode or an odd name is the owner's
+import base64
+TREE = {"base": ("100644", OLD), "head": ("100644", FILTER)}
+class FakeR:
+    BRANCH, cur_repo = "main", staticmethod(lambda: "o/r")
+    @staticmethod
+    def gh(*a):
+        if "/compare/" in a[1]: return 0, json.dumps({"sha": "base"})
+        if "/trees/" in a[1]: ref = a[1].split("/trees/")[1].split(":")[0]; return 0, json.dumps({"tree": [{"path": "owner_run.py", "mode": TREE[ref][0], "sha": ref}]})
+        return 0, json.dumps({"encoding": "base64", "content": base64.b64encode(TREE[a[1].rsplit("/", 1)[1]][1].encode()).decode()})
+assert A._texts(FakeR, [RUN], "head") == {RUN: (OLD.encode(), FILTER.encode())}
+for m in ("120000", "100755", "160000"): TREE["head"] = (m, FILTER); assert A._texts(FakeR, [RUN], "head") == {RUN: (None, None)}, m
+assert A._texts(FakeR, [".claude/hooks/test_a.py?ref=main&x=.py"], "head") == {".claude/hooks/test_a.py?ref=main&x=.py": (None, None)}
+for q in ("+# x\rimport os", "+// x\u2028y()"): assert not approver.comment_only("tools/a" + (".py" if "#" in q else ".js"), "@@ -1 +1 @@\n" + q + "\n"), repr(q)
+
 # 4. the merge gate, through the real owner_q and merge_ok
 OQ.CHAT_STATE, OQ.STANDING_STATE = T / "chat.json", T / "standing.json"
 loc = lambda d: OQ.CHAT_STATE.write_text(json.dumps(d), encoding="utf-8"); loc({})
@@ -115,6 +131,7 @@ A.DIR = D; A.switch = lambda was=False: STATE["sw"]
 R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": STATE["head"], "labels": STATE["labels"]}))
 R._approver_files_read = lambda pr, log=None: (STATE["files"], PT(*[f["path"] for f in STATE["files"] or []]), "ok" if STATE["files"] else "failed"); A._texts = lambda R, ps, head: {p: (OLD.encode(), FILTER.encode()) for p in ps}; R.ISSUE_LABELS = lambda n, log=None: STATE["issue"]; R.REVIEW_OK = lambda *a: STATE["review"]; R.approver_head_rejected_why = lambda *a, **k: STATE["rej"]
 put_up = M.card_put_up; M.card_put_up = lambda pr: False
+assert M.gate_state(7, H1, []) == "closed", "a PR with no issue"
 def gate(*qs, head=H1): return M.gate_state(7, head, [5], read=lambda n: ([], list(qs)))
 assert gate() == "closed", "no decision: the card goes to the owner"
 put(); assert gate() == "open", "the manager approved this head"
