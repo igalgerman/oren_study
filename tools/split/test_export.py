@@ -3,7 +3,7 @@ import io, json, os, re, subprocess, sys, tempfile, tomllib, contextlib
 from pathlib import Path
 os.environ["PRIVATE_NAMES"] = "Zorro,זורו"          # fake kid name for the verify step; never a real one
 os.environ["PRIVATE_NAMES_FILE"] = os.devnull
-os.environ["SPLIT_PERSONAL_LIST"] = os.devnull
+os.environ.pop("SPLIT_PERSONAL_LIST", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, guards as G
 if not C.name_check_available():   # game-tree-optional (#1378): the export's verify step runs the GAME's name check; with no game tree there is nothing to export (#797)
@@ -65,6 +65,42 @@ txt = buf.getvalue()
 assert rc == 0 and "17 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
 print("ok dry run")
 
+# ---- verify the shipped personal-path rules with synthetic GAME paths
+personal_tree = tmp / "personal"
+public_paths = (
+    "oren2/cf/public/icon-192.png", "oren2/cf/public/icon-512.png",
+    "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md",
+)
+put(personal_tree, dict.fromkeys(public_paths, "fixture"))
+assert C.verify_tree(personal_tree) == []
+blocked_paths = [
+    "oren2/cf/public/fixture.png", "oren2/docs/fixture.md", "oren2/X.JPG",
+    "shots/fixture.txt", "oren2/REPORTS/nested/fixture.txt", "docs/fixture.txt",
+    "oren2/FiXtUrE-SCREENSHOT.txt",
+]
+blocked_paths += [
+    f"oren2/nested/fixture.{ext}"
+    for ext in ("pdf doc docx odt rtf xls xlsx ods ppt pptx "
+                "png jpg jpeg heic webp gif bmp tif tiff mp4 mov webm").split()
+]
+put(personal_tree, dict.fromkeys(blocked_paths, "fixture"))
+problems = C.verify_tree(personal_tree)
+assert problems == [f"{path}: on the personal list (1)" for path in sorted(blocked_paths)], problems
+print("ok personal paths, case and exceptions")
+
+# ---- verify rejects missing lists and lists without blocking rules
+for i, contents in enumerate((None, "", "# fixture comment\n", "!oren2/index.html\n")):
+    personal_list = tmp / f"personal-{i}.txt"
+    if contents is not None:
+        personal_list.write_text(contents, encoding="utf-8")
+    os.environ["SPLIT_PERSONAL_LIST"] = str(personal_list)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert E.dry_run(infra) == 1
+    assert "VERIFY FAIL (personal paths list): missing or has no blocking patterns" in buf.getvalue()
+os.environ.pop("SPLIT_PERSONAL_LIST")
+print("ok missing or ineffective personal paths list")
+
 # ---- verify: fails closed, prints path + count, never the matched text
 v = tmp / "v"; v.mkdir()
 put(v, {"a.js": "hello Zorro and zorro\n", "b/he.js": "שלום זורו\n", "c.txt": f"mail {OTHER} and {NEUTRAL}\n", "ok.txt": "fine\n", "oren2/x.txt": "see oren2 and oren-game\n",
@@ -77,7 +113,7 @@ assert any(p.startswith("playlog/day1.json: play-log pattern") for p in probs) a
 assert "docs/mine.md: on the personal list (1)" in probs
 assert not any(p.startswith(("ok.txt", "oren2/")) for p in probs), probs            # allowed technical identifiers pass (the list of the CI name check)
 assert "Zorro" not in joined.replace("d/Zorro.txt", "") and "זורו" not in joined and OTHER not in joined          # no matched text
-assert C.verify_tree(v, names=[], personal=[])[0].startswith("(names list)")          # no names configured: fail closed
+assert C.verify_tree(v, names=[], personal=["*.pdf"])[0].startswith("(names list)")          # no names configured: fail closed
 # #1369: ONE allow list. The verify step reads the list of the CI name check (oren2/ci/kidname_check.py), there is no second file,
 # and every entry of it passes the verify step (Latin names: the entry with the name filled in) while a bare occurrence still fails.
 sys.path.insert(0, str(C.ROOT / "oren2" / "ci")); import kidname_check as KC   # game-tree-ok (#1378): the test skips itself without the game tree
@@ -86,13 +122,13 @@ al = tmp / "al"; al.mkdir()
 for i, e in enumerate(KC.ALLOW):
     for ph, form in (("<n>", "zorro"), ("<U>", "ZORRO"), ("<N>", "Zorro")):
         if ph in e: put(al, {f"f{i}{ph[1]}.txt": f"x {e.replace(ph, form)} y\n"})
-assert C.verify_tree(al, personal=[]) == [], C.verify_tree(al, personal=[])           # the CI list is accepted as it is
+assert C.verify_tree(al, personal=["*.pdf"]) == [], C.verify_tree(al, personal=["*.pdf"])           # the CI list is accepted as it is
 bare = tmp / "bare"; bare.mkdir(); put(bare, {"a.txt": "my friend Zorro\n", "b.txt": "zorro-game and zorro here\n", "c.txt": "לזורו\n", "d.txt": "ZORRO2 ok but zorro5\n"})
-bp = C.verify_tree(bare, personal=[])
+bp = C.verify_tree(bare, personal=["*.pdf"])
 assert bp == ["a.txt: private name (1)", "b.txt: private name (1)", "c.txt: private name (1)", "d.txt: private name (1)"], bp   # a new forbidden occurrence still fails
 ok_mail = tmp / "mail"; ok_mail.mkdir(); put(ok_mail, {"m.txt": "a@secret.example b@example.com c@x.test onboarding@resend.dev\n"})
-assert C.verify_tree(ok_mail, personal=[]) == []                                      # reserved test domains are not a person
-put(ok_mail, {"m.txt": "me@gmail.com\n"}); assert C.verify_tree(ok_mail, personal=[]) == ["m.txt: e-mail address other than the neutral author (1)"]
+assert C.verify_tree(ok_mail, personal=["*.pdf"]) == []                                      # reserved test domains are not a person
+put(ok_mail, {"m.txt": "me@gmail.com\n"}); assert C.verify_tree(ok_mail, personal=["*.pdf"]) == ["m.txt: e-mail address other than the neutral author (1)"]
 # the CI job that runs the six game shards on a copy of the exported tree exists and uses the same shard count as tests.yml
 gw_yml = (C.ROOT / ".github/workflows/game-only.yml").read_text(encoding="utf-8"); tw_yml = (C.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
 assert "shard: [1, 2, 3, 4, 5, 6]" in gw_yml and "shard: [1, 2, 3, 4, 5, 6]" in tw_yml and "build_tree" in gw_yml and "SUITES_SHARD: ${{ matrix.shard }}/6" in gw_yml
@@ -102,6 +138,8 @@ print("ok one allow list")
 
 # ---- #1371: the REAL exported tree holds what a game session and its CI need (no fixture: this is the allowlist itself)
 real = tmp / "real"; real.mkdir(); real_paths = set(C.build_tree(C.ROOT, real))
+problems = C.verify_tree(real)
+assert not problems, problems  # verify the real export using the shipped personal paths list
 need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/utf8run.py", "tools/runner/config.toml",
         ".claude/hooks/guard.py", ".claude/hooks/usage_record.py", "CLAUDE.md", "oren2/core.html", "oren2/build_talents.py"}
 assert not need - real_paths, sorted(need - real_paths)
@@ -136,10 +174,9 @@ fb = tmp / "fakebin"; fb.mkdir()
 vr = subprocess.run([sys.executable, "tools/runner/view.py", "issue", "5"], cwd=real, capture_output=True, text=True, env={**os.environ, "PATH": f"{fb}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(tmp / "gh.log")})
 assert vr.returncode == 0 and "issue #5: T" in vr.stdout and "the body" in vr.stdout and "bad" not in vr.stdout and "1 comment(s) from untrusted" in vr.stdout, (vr.stdout, vr.stderr)
 assert "--repo " + rc_cfg["repo"] in (tmp / "gh.log").read_text(), (tmp / "gh.log").read_text()
-assert C.verify_tree(real, personal=[]) == [], C.verify_tree(real, personal=[])      # the real export passes the verify step (fake name here; CI uses the real one)
 print("ok #1371 real tree: name check, issue reader, flow rules, hook scripts, CLAUDE.md")
 
-nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=[]) == ["n.js: private name (1)"]   # with nikud too
+nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=["*.pdf"]) == ["n.js: private name (1)"]   # with nikud too
 print("ok verify")
 
 # ---- fixture repos: INFRA (main + remote) and GAME (empty bare remote + checkout)
