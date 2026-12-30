@@ -134,7 +134,8 @@ def drill(local_key, payload=raw, metadata=meta, ssh_status=0, source=True):
             return real_run(cmd, **kwargs)
         calls.append(cmd)
         assert cmd == ["ssh", "-T", "-a", "-x", "factory", "python3 -B factory/a/tools/backup/drive.py export-test-copy"]
-        assert kwargs == {"stdin": subprocess.DEVNULL, "capture_output": True}
+        assert kwargs == {"stdin": subprocess.DEVNULL, "capture_output": True,
+                          "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
         sent = b" ".join(map(os.fsencode, cmd))
         assert os.fsencode(local_key) not in sent and Path(local_key).read_bytes() not in sent
         return subprocess.CompletedProcess(cmd, ssh_status, json.dumps(metadata).encode("ascii") + b"\n" + payload, b"")

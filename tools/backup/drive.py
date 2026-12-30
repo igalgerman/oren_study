@@ -233,7 +233,8 @@ def export_test_copy(out):
 def test_restore(key):
     try:
         fetched = subprocess.run(["ssh", "-T", "-a", "-x", "factory", EXPORT_COMMAND],
-                                 stdin=subprocess.DEVNULL, capture_output=True)
+                                 stdin=subprocess.DEVNULL, capture_output=True,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         raise Refused("could not start SSH to factory") from None
     header, separator, blob = fetched.stdout.partition(b"\n")
