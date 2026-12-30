@@ -858,12 +858,7 @@ def _later_of(items, waits, now):
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
     return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
-             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he")), ("waits", waits_text(i))) if v}} for i in items]   # #3954: the panel's "do now" card
-
-def waits_text(it):
-    """#6733: what waits for this step, as the card says it; '' when it does not say."""
-    b = (it.get("why") or {}).get("blocks") or {}
-    return str((b.get("titles") or [""])[0]) if b.get("n") else ""
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
 def needs_count(act, waits, now):
     """#6733: THE needs-you number = the to-do steps he can do now + the open question and merge cards that do not wait: the same list as the board's tile and the console's count."""

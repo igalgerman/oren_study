@@ -1,5 +1,5 @@
 """#6733 the 'needs you' number counts only what the owner can and must do now. The six cards of 30 Dec are the cases (one waits for a purchase, one for 1 January,
-two optional, two already run by him), plus: the same number on the tile, the console and the phone ring; the factory-held owner task; the red health check.
+two optional, two already run by him), plus: the same number on the tile, the console and the phone ring. (The factory-held wording and the health tile are #6734.)
 Run: python3 tools/runner/test_needs_you_6733.py"""
 import os, re, sys, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
@@ -122,26 +122,6 @@ out = subprocess.run(["node", "-e", js], capture_output=True, text=True, encodin
 assert out.returncode == 0, out.stderr[-600:]
 console = int(out.stdout.strip())
 assert ring and tile == console == ring[-1] == 3, (tile, console, ring)
-
-# ---- 5. an owner task that waits for the factory says so; never his colour or words ----
-js = f"""import {{layout}} from '{(ROOT / "tools/herdr/factory-board/board.js").as_uri()}';
-const l=layout({{at:{int(NOW)},owner_workers:{{rows:[{{issue:5,state:'parked',blocked:true,title:'t'}}]}}}},{int(NOW)});console.log(JSON.stringify(l.panel.workers.rows[0].pill))"""
-out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, encoding="utf-8")
-assert out.returncode == 0, out.stderr[-600:]
-pill = json.loads(out.stdout)
-assert pill["text"] == "תקועה אצל המפעל" and pill["tone"] != "need" and "שלך" not in pill["text"], pill
-
-# ---- 6. the health tile never says all is well while a health check is red ----
-def health(): b = B.build(RUNS, at); return next(t for t in b["tiles"] if t["key"] == "health"), b
-(RUNS / "health").mkdir(exist_ok=True)
-(RUNS / "health" / "state.json").write_text(json.dumps({"metrics": {f"F{i}": {"c": "r"} for i in range(5)} | {"G1": {"c": "g"}}}), encoding="utf-8")
-t, b = health()
-assert t["value"] == 5 and "5" in t["why"], t
-js = f"""import {{layout}} from '{(ROOT / "tools/herdr/factory-board/board.js").as_uri()}';
-const l=layout({json.dumps(b)},{int(at)});console.log(JSON.stringify([l.panel.tiles.find(x=>x.key==='health'),l.panel.folds[0].summary]))"""
-out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, encoding="utf-8")
-assert out.returncode == 0, out.stderr[-600:]
-assert "הכול תקין" not in out.stdout and '"value":"5"' in out.stdout, out.stdout
 
 # every seed card says what waits for it
 for s in json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8")):

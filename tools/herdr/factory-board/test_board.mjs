@@ -167,8 +167,8 @@ t('4104 review: the running hour with no reading is hatched; 5 minutes reads as 
 t('4105 review: a blocked owner task says blocked, not waiting for the owner; a waiting-for-owner worker whose PR merged stays when its issue is in done', () => {
   const ow = (issue, state, o = {}) => ({ kind: 'owner-worker', issue, state, title: `t${issue}`, where: 'local', pr: null, ...o })
   const w = L({ ...full, done: [4091, 4092], owner_workers: { rows: [ow(4090, 'parked', { blocked: true }), ow(4093, 'parked'), ow(4091, 'waiting-owner', { pr: '#7' }), ow(4092, 'running')] } }).panel.workers
-  const m = Object.fromEntries(w.rows.filter(r => r.pill.text.startsWith('שלך') || r.pill.text.startsWith('תקועה')).map(r => [r.ref, r.pill.text]))   // #6733: a factory-held one is not worded as his
-  assert.deepEqual(m, { '(#4090)': 'תקועה אצל המפעל', '(#4093)': 'שלך · מחכה לך', '(#4091)': 'שלך · מחכה לך' }, 'done hides a running owner row, never a waiting-owner one')
+  const m = Object.fromEntries(w.rows.filter(r => r.pill.text.startsWith('שלך')).map(r => [r.ref, r.pill.text]))
+  assert.deepEqual(m, { '(#4090)': 'שלך · תקוע', '(#4093)': 'שלך · מחכה לך', '(#4091)': 'שלך · מחכה לך' }, 'done hides a running owner row, never a waiting-owner one')
 })
 t('4104 over: more workers than allowed is a third colour (not red, not normal) in the strip, the day list and the now line, with the count; express and owner counted apart', () => {
   const top = new Date(now * 1000); top.setMinutes(0, 0, 0)
@@ -243,9 +243,7 @@ t('3954 / 3401: health: five rows with their words; a failing one says who, sinc
   assert.equal(sum(h), 'בעיה אחת: בדיקות הענף הראשי · אין מטפל רשום')
   assert.equal(h.foot, '4 התראות של סוכנים, לא בשבילך. הסוכנים מטפלים בהן.'); assert.equal(h.footHover, 'שימוש נמוך מאז 09:30 (orchestrator)')
   const w = fold(L(rdBoard()), 'health'); assert.deepEqual(w.rows[0].chips.map(c => c.t), ['מטפל: תקלה #12', 'מאז 14:00', 'צפוי עד 21:00', 'תקלה #12']); assert.equal(sum(w), 'בעיה אחת: בדיקות הענף הראשי · תקלה #12 מטפל · צפוי עד 21:00')
-  const calm = { ...full, tiles: full.tiles.map(x => x.key === 'health' ? tl('health', 'תקין', '') : x) }   // #6733: a red tile number says red, so the calm cases carry a calm tile
-  assert.equal(sum(fold(L({ ...calm, health: withRow('deploy', 'unknown', 'אין רישום') }), 'health')), 'בדיקה אחת בלי נתון'); assert.equal(sum(fold(L({ ...calm, health: HEALTH_OK }), 'health')), 'הכול תקין')
-  assert.equal(sum(fold(L({ ...full, health: HEALTH_OK }), 'health')), 'בדיקה אדומה אחת', '#6733: a red check outside the five rows is never all well')
+  assert.equal(sum(fold(L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום') }), 'health')), 'בדיקה אחת בלי נתון'); assert.equal(sum(fold(L({ ...full, health: HEALTH_OK }), 'health')), 'הכול תקין')
   const none = fold(L({ ...full, health: null, agent_alarms: null }), 'health'); assert.deepEqual([sum(none), none.rows.length, none.foot], ['אין נתוני בריאות', 0, 'אין נתוני התראות סוכנים'])
 })
 t('5768: the voice health line shows all four counts, including zero', () => {

@@ -54,7 +54,7 @@ def steps(todos, gh, repo_url, now):
         waiting = sorted(k for k, i in op.items() if n and here and n in _blockers(i.get("body")))
         at = t.get("at") if isinstance(t.get("at"), (int, float)) else None
         o = {"tap": t.get("auto") is False, "title": _clean(t.get("title") or "צעד פתוח", 120), "at": at, "url": url, "cmd": cmd[:160], "n": n,
-             "waits": f"{_clean(op[waiting[0]].get('title'), 60)} · #{waiting[0]}" + (f", ועוד {len(waiting) - 1}" if len(waiting) > 1 else "") if waiting else _clean(t.get("waits") or "", 100)}
+             "waits": f"{_clean(op[waiting[0]].get('title'), 60)} · #{waiting[0]}" + (f", ועוד {len(waiting) - 1}" if len(waiting) > 1 else "") if waiting else ""}
         do.append(o)
     key = lambda o: (not o["waits"], o["at"] or now)
     return {"do": sorted(do, key=key)}
