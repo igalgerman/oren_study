@@ -917,6 +917,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
             now.bubble.left >= 0 && now.bubble.right <= width && now.buttons.length === 2 && [now.help, now.skip, ...now.buttons].every(clear), JSON.stringify(now));
         if (tap === 3) ok('#6619 the chess hint leaves the scrolled answer box clear at ' + width + '×' + height,
           clear(now.box) && now.box.top >= now.screen.top - 1 && now.box.bottom <= now.screen.bottom + 1, JSON.stringify(now));
+        for (const end of ['top', 'bottom']) {
+          await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
+          const at = await measure();
+          ok('#6619 the chess hint leaves the question, board and hint box clear, scrolled to the ' + end + ', after tap ' + tap + ' at ' + width + '×' + height,
+            at.bubble && at.lines.length && [...at.lines, at.board, ...at.buttons, at.box].filter(Boolean).every(r => !overlaps(at.bubble, r)), JSON.stringify(at));
+        }
       }
     }
     await p.setViewportSize(L.VIEWPORT.viewport);

@@ -83,16 +83,13 @@ FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
    #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
-   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card.
-   #6619 medium-width windows can scroll the help box into that bottom space, so use the upper left of the play area. */
+   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
 let overB=null,overW=null;
 function placeChessBubble(){
-  const phone=matchMedia('(max-width:520px)').matches,side=matchMedia('(760px < width < 900px)').matches;
-  const b=(phone||side)&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
+  const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  bub.classList.toggle('side',!!card&&side);
-  const low=!!card&&phone&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
-  bub.style.top=card&&!low?Math.max(0,side?$('#screens').getBoundingClientRect().top+8:card.getBoundingClientRect().top)+'px':'';
+  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
