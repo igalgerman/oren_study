@@ -61,7 +61,8 @@ RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bu
 RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix",   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
                  "console-watch-key-3503",   # #5798: an agent makes this key now (tools/console_key.py)
                  "console-mail-key", "console-owner-email",   # #5709: the mailed sign-in code is gone (Google session, #3786)
-                 "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381")   # #5668: a duplicate, over, or the agents' own work
+                 "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381",   # #5668: a duplicate, over, or the agents' own work
+                 "hook-python-start-5285")   # #6617: closed as no longer needed
 def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
