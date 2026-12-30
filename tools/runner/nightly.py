@@ -194,7 +194,7 @@ def batchable(issues):
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", *NL.HELD, *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
         t = i.get("title") or ""
         if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
         if blocked_by[i["number"]] or i["number"] in blocking: continue

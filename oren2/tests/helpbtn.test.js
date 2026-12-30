@@ -177,7 +177,6 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
     window.FRIEND = where === 'box' ? null : FR; if (where === 'box') FR.unmount();
     G.playLevel(Object.assign({}, lv, { type: 'game', mode: where === 'pet' ? 'classic' : 'mine', n: 1 }), [want]);
     for (let k = 0; k < 2; k++) await new Promise(r => setTimeout(r, 300));   /* the level's own opening lines (0 and 150 ms timers) come first, as for a kid */
-   
     const pl = G.play; pl.qs[pl.i] = want; pl.choice = null; window.HELP.stop(); pl.help = false;
     const b = document.querySelector('#sPlay .helpbtn'); b.click(); b.click();
     const pic = document.querySelector(sel + ' .hlp-svg'); return { pic: !!pic, timed: pic ? pic.querySelectorAll('[data-t]').length : 0, jumps: pic ? pic.querySelectorAll('path[data-dash]').length : 0, labels: pic ? pic.querySelectorAll('text[data-t]').length : 0 }; }, [q, where, WHERE[where]]);

@@ -3,9 +3,11 @@ Why: the keep-the-PASS rule (mechsync.only_main_moved) knows clean main merges o
 (budget.txt, list files), looked like a change of a model and were reviewed again.
 Record: RUNS/script_heads.jsonl, one row per push of a script: {"ts", "old", "new", "how": "main" | "fix", "all"} (all = the script did EVERY point of the FIX it ran for).
 Only the runner writes it, right after its own push (runner.update_lane, runner.narrow_script); a commit message proves nothing, a head with no row is a model change.
-Read by review_cut (the review PASS) and runner_resume (the PASS comment of an older head). The approver gate and the owner's yes never read it.
+Read by review_cut (the review PASS) and runner_resume (the PASS comment of an older head).
+The ordinary PR's approver start also uses a kept Opus PASS to skip the approver run. Approver-first and owner-labelled PRs cannot skip on the strength
+of that PASS. The owner's yes has its own carry rule.
 CLI: `python3 tools/runner/script_heads.py count [--hours 48] [--runs DIR]`: reviews of a head that only scripts made from a PASSed head (unknown flags: exit 2).
-Tests: test_review_cut.py, test_head_moved.py, test_narrow_fix_runner.py, test_5149_test_carry.py."""
+Tests: test_keep_pass.py (end to end), test_review_cut.py, test_head_moved.py, test_narrow_fix_runner.py, test_5149_test_carry.py."""
 import json, os, sys, time
 from pathlib import Path
 import mechsync, review_log
@@ -53,9 +55,11 @@ def keeps(git, pr, old, new, main_ref, runs=None):
     (a FIX with points left, or an owner question, needs its review)."""
     steps = chain(git, old, new, main_ref, runs)
     if not steps: return False
+    verdicts = {row.get("head"): row["verdict"] for row in review_log.rows(runs)
+                if row.get("pr") == int(pr) and row.get("kind") in ("review", "rereview") and row.get("verdict") not in (None, "", "none")}
     done = False                                             # a complete script fix after the head we look at
     for head, all_points in steps:
-        v = (review_log.last_on_head(pr, head, runs) or {}).get("verdict")
+        v = verdicts.get(head)
         if v == "purple" or (v == "fix" and not done): return False
         if v == "fix": done = False                          # one script fix answers one FIX
         done = done or all_points
@@ -66,7 +70,8 @@ def fix_done(git, judged, new, main_ref, runs=None):
     return any(all_points for _, all_points in chain(git, judged, new, main_ref, runs) or [])
 
 def repeats(runs=None, since=0):
-    """[(pr, head)] of the model reviews since `since` of a head that recorded script pushes alone made from a PASSed head (a carried row is no review)."""
+    """[(pr, head)] of the model reviews since `since` of a head that recorded script pushes alone made from a PASSed head (a carried row is no review; a joined row is the
+    review of another start, which the run only waited for)."""
     known, rows = links(runs), review_log.rows(runs)
     carried, passed, out = {(r.get("pr"), r.get("head")) for r in rows if r.get("kind") == "carry"}, set(), []
     for r in rows:
@@ -77,12 +82,17 @@ def repeats(runs=None, since=0):
         while cur in known and hops < MAX_HOPS:
             cur, hops = known[cur]["old"], hops + 1
             if (r.get("pr"), cur) in passed:
-                if r.get("ts", 0) >= since: out.append(key)
+                if r.get("ts", 0) >= since and not r.get("joined"): out.append(key)
                 break
         if r.get("verdict") in review_log.PASSES: passed.add(key)
     return out
 
 def count(runs=None, since=0): return len(repeats(runs, since))
+
+def line(runs, since, hours):
+    """The count, and which PR and head each one is (the cause can then be looked up)."""
+    got = repeats(runs, since)
+    return f"SCRIPT-ONLY REPEAT REVIEWS: {len(got)} in the last {hours:g} h (#5719)" + "".join(f"\n  PR {pr} {str(head)[:7]}" for pr, head in got)
 
 def main(argv):
     opts = {"--hours": "48", "--runs": None}; rest = list(argv[1:])
@@ -93,7 +103,7 @@ def main(argv):
         opts[k] = rest.pop(0)
     try: hours = float(opts["--hours"])
     except ValueError: print(f"--hours must be a number: {opts['--hours']}"); return 2
-    print(f"SCRIPT-ONLY REPEAT REVIEWS: {count(opts['--runs'], time.time() - hours * 3600)} in the last {hours:g} h (#5719)")
+    print(line(opts["--runs"], time.time() - hours * 3600, hours))
     return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
