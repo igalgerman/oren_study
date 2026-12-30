@@ -235,6 +235,28 @@ const cases = {
     const lost = fixture(said)('2026-12-01', { choices: pick('שלום', 'ספר'), args: ['--pages'],
       env: { FIXTURE_LIVE: 'a'.repeat(64) + '.lv-1' } });
     assert.deepEqual(fixes(lost).map(x => x.t).sort(), [...said].sort());
+
+    // A parent flag changes the review status, but the live clip is still the local repair.
+    const t = said[0], key = narrator + '|0.90|' + t;
+    const localChoice = [{ id: 'שלום', w: 'שלום', s: t, global: true }];
+    const env = { FIXTURE_LIVE: '11111111-2222-4333-8444-555555555555' };
+    const routes = {
+      'none is right': { choose: localChoice, votes: { שלום: { v: '' } } },
+      'note-only mark': { marks: [{ t, ok: false, note: 'fixture note' }] },
+    };
+    for (const [route, choices] of Object.entries(routes)) {
+      const repaired = fixture([t], {}, {
+        items: { [key]: { t, v: narrator, r: 0.9, st: 'fix' } },
+        local: { [key]: { t, st: 'fix' } },
+      });
+      const flagged = repaired('2026-12-01', { choices, env, args: ['--pages'] });
+      assert.equal(flagged.state.items[key].st, 'bad', route);
+      assert.equal(flagged.state.local[key].st, 'fix', route);
+      const restored = repaired('2026-12-02', {
+        choices: { choose: localChoice, votes: { שלום: 'שלום' } }, env, args: ['--pages'],
+      });
+      assert.deepEqual(fixes(restored).map(x => [x.t, x.words]), [[t, { שלום: 'שלום' }]], route);
+    }
   },
 
   checkerInputs() {

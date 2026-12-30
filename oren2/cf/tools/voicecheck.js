@@ -239,7 +239,8 @@ const failedClips = new Set();   // #6715 their recording failed in this run: th
    Another one = in the dictionary, a choice of this cache, a local fix, or a choice's id on the site's clip (the cache may be lost). */
 async function sameAsRecorded(key, plan) {
   const spellings = [...Object.entries(plan.words), ...Object.entries(plan.only)];
-  if (spellings.some(([w, v]) => v !== w || w in DICT) || S.items[key]?.st === 'fix') return false;
+  if (spellings.some(([w, v]) => v !== w || w in DICT) ||
+      S.items[key]?.st === 'fix' || S.local?.[key]?.st === 'fix') return false;
   const made = S.choiceClips[healthKey(key)];
   if (made) return !!made.plain;
   const r = await fetch(candidateUrl(plan.x), { method: 'HEAD', headers: KEY() }).catch(() => null);
