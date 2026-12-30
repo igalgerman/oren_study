@@ -21,7 +21,8 @@ hebrew-only-desktop 2 121
 feel-phone 2 94
 voice-audit-2 2 90
 help-desktop 2 75
-learn 2 62
+learn-desktop 2 31
+learn-phone 2 31
 listen-desktop 2 48
 gaps-desktop 2 45
 timelimit-desktop 2 36
