@@ -14,6 +14,11 @@ assert full - pr == {"tools/runner/test_bench.py"}, "only the nightly-only files
 assert readers < pr and 0 < len(readers) < len(pr) / 2, (len(readers), len(pr))
 assert "tools/test_infra_no_game_tree.py" in readers, "a file that names the game tree stays in the second run"
 assert wk <= full and wk >= readers
+# #5547: the PR run is split into parts that run side by side: together they are the whole list, no file twice, and the parts are even in size
+parts = [lst("--part", f"{i}/2") for i in (1, 2)]
+assert parts[0] | parts[1] == pr and not parts[0] & parts[1] and abs(len(parts[0]) - len(parts[1])) <= 1, [len(x) for x in parts]
+for bad in ("0/2", "3/2", "2", "a/b", "1/0"):
+    p = subprocess.run([sys.executable, "tools/run_tool_tests.py", "--list", "--part", bad], cwd=str(ROOT), capture_output=True); assert p.returncode == 2, bad
 p = subprocess.run([sys.executable, "tools/run_tool_tests.py", "--nope"], cwd=str(ROOT), capture_output=True); assert p.returncode == 2
 # #5547: tools/test_garden.py is the gardener SCRIPT (it reads GitHub and can open an issue), not a test: never run; its test is test_test_garden.py
 assert "tools/test_garden.py" not in full and "tools/test_test_garden.py" in pr

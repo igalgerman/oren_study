@@ -902,10 +902,11 @@ const path = require('path');
         (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
         && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
         && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
-      ok('now api #3410: a task row keeps its reason (w), the health rows and the agent-alarm number are stored and read back; a bad state, a 7th row or a negative number is refused (400)',
+      ok('now api #3410: a task row keeps its reason (w), the health rows and the agent-alarm number are stored and read back; a bad state, a 21st row or a negative number is refused (400)',
         (await badNow({ ...NOW, tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'מוכנה, מחכה לנתיב פנוי' }], health: [{ key: 'main_tests', label: 'בדיקות', state: 'failing', text: 'נכשלו', since_local: '13:20' }], agent_alarms: 4 })) === 200
         && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
-        && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
+        && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(21).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
+        && (await badNow({ ...NOW, health: new Array(20).fill({ key: 'red_a', label: 'x', state: 'failing', text: 'x', since_local: '' }) })) === 200      /* #6749 the red factory checks are rows too */
         && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
       ok('now api #3735: the open PRs, the usage, the credit pace and the topic rows are stored and read back as sent; a bad shape (11 PRs, a text where a number goes, a missing flag) is refused (400); an older push without them has none of the fields',
         (await badNow({ ...NOW, prs: [{ n: 5, t: 'בקשה', w: 'טיוטה', project: 'proj-a' }], open_prs: 3, usage: { five_h: 41, week: 63, five_h_reset: '14:30', week_reset: 'Mon 09:00', age_min: 2 },
@@ -1286,6 +1287,16 @@ const path = require('path');
         sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
         ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1);
       } finally { Date.now = realNow; } }
+    { // #6671 the silent-PC alarm finds its own rows through the index on (project,id), also on a database made by the migrations only
+      const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/FROM notices WHERE project IN/.test(q)) seen.push(q); return prep(q); };
+      sq.exec('DELETE FROM notices'); sq.prepare("UPDATE console_state SET at=?").run(Date.now() - 40 * 6e4);
+      await c('/pc-watch', 'watch-k'); sq.prepare = prep;
+      const plan = (db, q) => db.prepare('EXPLAIN QUERY PLAN ' + q).all(...Array((q.match(/\?/g) || []).length).fill(1)).map(r => r.detail).join(' | ');
+      const uses = db => seen.filter(q => /^SELECT/.test(q)).every(q => /SEARCH notices USING (COVERING )?INDEX idx_notices_project/.test(plan(db, q)));
+      ok('#6671 pc-watch: its notices read uses idx_notices_project (CON_SQL)', seen.some(q => /^SELECT/.test(q)) && uses(sq), seen.map(q => plan(sq, q)).join(' ;; '));
+      const mdir = path.join(L.CON, 'migrations'), m26 = new DatabaseSync(':memory:'), sqlOf = f => require('fs').readFileSync(path.join(mdir, f), 'utf8');
+      m26.exec(sqlOf('0002_console.sql')); m26.exec(sqlOf('0026_notices_project_index.sql')); m26.exec(sqlOf('0026_notices_project_index.sql'));
+      ok('#6671 migration 0026: runs twice and the pc-watch read uses its index', uses(m26), seen.map(q => plan(m26, q)).join(' ;; ')); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the game (#6122)
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };

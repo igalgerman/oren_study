@@ -613,7 +613,7 @@ assert "#7" in p and "lane/7" in p and "FLOW.md" in p and "Fixes #7" in p and "g
 assert "RESULT: DONE" in p and "QUESTION:" in p and "diagnosing-bugs" in p
 assert "diagnosing-bugs" not in r.remote_worker_prompt(7, "core")
 # #297: the cloud prompt ENDS with the mandatory RESULT comment step
-assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("gh pr create"), p
+assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("tools/file.py pr "), p
 assert p.index(r.TOKEN_NOTE) < p.index("LAST STEP (mandatory)")
 # #219: Batch:/spec issues follow implement-spec (local and cloud prompts)
 assert "implement-spec.md" in r.remote_worker_prompt(7, "core") and "Batch:" in r.remote_worker_prompt(7, "core") and "spec" in r.worker_prompt(7, "core")
@@ -1167,6 +1167,7 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         if reply := fakegh.main_ci_reply(a): return reply
+        if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n"       # #6041: the review check reads the diff
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
     _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
     _M._R().GATE = lambda n: gate
@@ -1177,7 +1178,9 @@ def _mg(js, gate="none"):
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
 _H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
-_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
+_rc, _m = _mg(json.dumps({"isDraft": False, "labels": [], "body": "Refs #64", "headRefOid": _H, "files": [{"path": "tools/x.py"}],      # #6041: a reviewed head
+                          "commits": [{"committedDate": "2030-01-01T01:00:00Z"}],
+                          "comments": [{"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T02:00:00Z", "author": {"login": "igalgerman"}}]}), "open")
 assert _rc == 0 and _m == [("pr", "merge", "557", "--squash", "--match-head-commit", _H)], _m
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")
@@ -1867,8 +1870,8 @@ assert W.reap_runs(_rt, {1: 1000.0}, 1000.0 + 599, None) == []                  
 assert W.lock_holder_issue((7, "#3 CI merge", 0)) == 3 and W.lock_holder_issue(None) is None
 _calls, _said = [], []
 _hc = lambda *a, **k: _calls.append(("hc",) + a) or (0, "")
-_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps([{"number": 1, "state": "CLOSED"}, {"number": 4, "state": "OPEN"}]))
-W.closed_seen.clear()
+_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps({"state": "CLOSED" if a[2] == "1" else "OPEN"} if a[:2] == ("issue", "view") else [{"number": 4}]))
+W.closed_seen.clear(); W._reuse.clear()
 assert W.reap_tick(_rt, now=5000.0, gh=_gh, hc=_hc, say=_said.append, holder=None) == []          # first sight: grace starts
 assert W.reap_tick(_rt, now=5000.0 + 601, gh=_gh, hc=_hc, say=_said.append, holder=None) == [("a1", 1)]
 assert ("hc", "kill", "a1") in [c[:3] for c in _calls] and ("gh", "issue", "edit", "1", "--remove-label", "in-progress") in _calls and len(_said) == 1

@@ -61,7 +61,8 @@ RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bu
 RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix",   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
                  "console-watch-key-3503",   # #5798: an agent makes this key now (tools/console_key.py)
                  "console-mail-key", "console-owner-email",   # #5709: the mailed sign-in code is gone (Google session, #3786)
-                 "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381")   # #5668: a duplicate, over, or the agents' own work
+                 "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381",   # #5668: a duplicate, over, or the agents' own work
+                 "hook-python-start-5285")   # #6617: closed as no longer needed
 def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
@@ -353,10 +354,10 @@ def _iso(s):
 def _u(c, p): return c["url"].rstrip("/") + p
 
 _FAILS = []   # #3949: why the last tick failed (what + HTTP status), for the watchdog alarm
-def _note(what, code):
+def _note(what, code, detail=""):
     r = f"{what}: {'HTTP ' + str(code) if code else 'no network'}"
     if r not in _FAILS and len(_FAILS) < 5: _FAILS.append(r)
-    log("call failed, " + r)
+    log("call failed, " + r + (f" {detail}" if detail else ""))      # #6679: the card and the reason travel in the log line, the alarm's reason stays short
 def fail_reason(): return "; ".join(_FAILS)
 
 def fetch(c, state="open"):
@@ -369,14 +370,64 @@ def no_check_line(it):
     if not no_check(it.get("check")) or not it.get("no_check_why"): return ""
     return f"אין בדיקה אוטומטית ({it['no_check_why']}). לחיצה על ״בוצע״ סוגרת את המשימה."
 
+TITLE_MAX, STEP_MAX, STEPS_MAX = 300, 200, 3      # #6679: the console's limits (console_part.js, /api/console/todo): a longer item is HTTP 400 and no card at all
+CHECK_RE = re.compile(r"[\w:.=#/-]{0,80}", re.ASCII)      # its conCheck
+
+def _utf16_len(s):
+    return len(s.encode("utf-16-le", errors="surrogatepass")) // 2
+
+def _split_step(s):
+    """-> (head, tail) of a step over STEP_MAX, cut after a sentence or a ':' only, so a pasted command stays whole; None when there is no such place."""
+    for mark in (". ", ": "):
+        at = [m.end() for m in re.finditer(re.escape(mark), s[:STEP_MAX + 1])
+              if _utf16_len(s[:m.end()].rstrip()) <= STEP_MAX]
+        if at:
+            best = at[-1]
+            return s[:best].rstrip(), s[best:]
+    return None
+
+def fit(it):
+    """#6679: the item within the console's limits. A long step is split into more steps (up to STEPS_MAX) with no word lost; what still does not fit is cut,
+    the card says so (with the issue that holds the full text) and the log names it. A fitting item is returned as it is."""
+    title, steps = it.get("title_he") or "", list(it.get("steps_he") or [])
+    i = 0
+    while i < len(steps) and len(steps) < STEPS_MAX:
+        parts = _split_step(steps[i]) if _utf16_len(steps[i]) > STEP_MAX else None
+        if parts: steps[i:i + 1] = parts
+        else: i += 1
+    ref = f" ב-#{it['issue']}" if it.get("issue") else ""
+    def cut(s, limit, tail):
+        if _utf16_len(s) <= limit: return s
+        remaining = limit - _utf16_len(tail)
+        for i, char in enumerate(s):
+            remaining -= 2 if ord(char) > 0xFFFF else 1
+            if remaining < 0: return s[:i].rstrip() + tail
+    short = [cut(s, STEP_MAX, f"… (קוצר, לא להדביק; הטקסט המלא{ref})") for s in steps[:STEPS_MAX]]
+    new_title = cut(title, TITLE_MAX, f"… (קוצר; הטקסט המלא{ref})")
+    if new_title != title or short != steps: log(f"card {it.get('key')} cut to the console's limits (title {_utf16_len(title)}, steps {[_utf16_len(s) for s in steps]})")
+    if new_title == title and short == list(it.get("steps_he") or []): return it
+    return dict(it, title_he=new_title, steps_he=short)
+
+def refused_why(it):
+    """The console's rules this item breaks (its own answer is only 'bad request')."""
+    out = []
+    title_units = _utf16_len(it.get("title_he") or "")
+    if not 0 < title_units <= TITLE_MAX: out.append(f"title_he {title_units} UTF-16 units (1-{TITLE_MAX})")
+    step_units = [_utf16_len(s) for s in it.get("steps_he") or []]
+    if len(step_units) > STEPS_MAX or any(not 0 < n <= STEP_MAX for n in step_units): out.append(f"steps_he {step_units} UTF-16 units (at most {STEPS_MAX}, each 1-{STEP_MAX})")
+    if it.get("check") is not None and not CHECK_RE.fullmatch(it["check"]): out.append(f"check {it['check'][:80]!r}")
+    if not re.fullmatch(r"[\w.:#-]{1,120}", it.get("key") or "", re.ASCII): out.append("key")
+    return "; ".join(out) or "no known rule broken"
+
 def push(c, it):
     line = no_check_line(it)
     if line:      # #4095: the console has no field for the reason; it travels as the card's 'why it is his' line (the console shows why_you), before the scrub below
         w = dict(it.get("why") or {}); w["why_you"] = (w.get("why_you", "") + " " + line).strip(); it = dict(it, why=w)
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
-    code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
-    if code != 200: _note("save todo", code)
+    it = fit(it)
+    code, d = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)
+    if code != 200: _note("save todo", code, f"card={it.get('key')} console={(d or {}).get('error') or 'no reason given'}: {refused_why(it)}")
     return code == 200
 
 DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
@@ -464,7 +515,8 @@ def not_his(it, his_script=False):
     import owner_why as OW
     if it.get("kind") == "notice": return ""
     e = script_entry(it) or {}
-    if e.get("optional") or OPTIONAL.search(" ".join([it.get("title_he") or "", *map(str, it.get("steps_he") or [])])): return "optional: nothing waits for it"
+    if e.get("optional") or OPTIONAL.search(it.get("title_he") or "") or any(OPTIONAL.match(str(s).lstrip()) for s in it.get("steps_he") or []):
+        return "optional: nothing waits for it"
     if e.get("status") == "retired": return f"obsolete: owner script {e['id']} is retired"
     if e.get("status") == "done" and no_check(it.get("check")): return f"done: owner script {e['id']} has run"
     if e and e.get("kind", "agent") != "owner-only" and e.get("status") != "done" and not his_script: return f"the agents run owner script {e['id']} (script_gate.py)"
@@ -472,13 +524,15 @@ def not_his(it, his_script=False):
     return OW.check(k) or (OW.REFUSAL if k in OW.DECIDED else "")
 
 def _tell(key, text):
-    import alerts; alerts.raise_alarm("OWNER-CARD-RETIRED", key, text, every=1440)
+    import alerts; return alerts.raise_alarm("OWNER-CARD-RETIRED", key, text, every=1440)
 TELL = None      # tests set it; None = the real alarm, and under OREN_TEST nothing
 def tell_orchestrator(key, text):
     try:
         fn = TELL or (None if os.environ.get("OREN_TEST") else _tell)
-        if fn: fn(key, text)
-    except Exception as e: log(f"orchestrator not told: {type(e).__name__}")
+        return fn is None or fn(key, text) != "deferred"
+    except Exception as e:
+        log(f"orchestrator not told: {type(e).__name__}")
+        return False
 
 ISSUE_EVERY_S, ISSUES_PER_TICK = 6 * 3600, 2      # the issue of a card is read at most every 6 h, two reads per tick
 def _dropped_issue(it, ctx):
@@ -489,6 +543,8 @@ def _dropped_issue(it, ctx):
 def retire_pass(c, items, st, now, ctx):
     """Close (dropped, by 'retired') every open card that is not the owner's any more; the orchestrator gets ONE line per card, so nothing is lost. -> True when a close failed."""
     failed, at = False, st.get("issue_at") if isinstance(st.get("issue_at"), dict) else {}
+    # Keep notices across ticks because closed cards disappear from the next open read.
+    untold = st.get("retired_untold") or {}
     ops = [i for i in items if i.get("status", "open") == "open" and i.get("kind") != "notice" and not (i.get("tap_at") and no_check(i.get("check"))) and not retired(i)]      # tapped with no check: his 'done' closes it
     due = sorted((i for i in ops if i.get("issue") and now - at.get(i["key"], 0) >= ISSUE_EVERY_S), key=lambda i: at.get(i["key"], 0))[:ISSUES_PER_TICK]
     st["issue_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in ops}}, **{i["key"]: now for i in due}}
@@ -498,13 +554,19 @@ def retire_pass(c, items, st, now, ctx):
         if not close(c, it, "retired", "dropped"):
             failed = True; st["issue_at"].pop(it["key"], None); continue
         it["status"] = "dropped"; log(f"retired {it['key']}: {why}")
+        untold[it["key"]] = f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again)."
+        st["retired_untold"] = untold
+        _save(st)
         if not it.get("tap_at") and not why.startswith("done:"):
             try:
                 import owner_count
                 _, key, _ = owner_count.of_step(it)
                 owner_count.withdraw(key)
             except Exception: pass       # counting never stops a retirement
-        tell_orchestrator(it["key"], f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again).")
+    for key, message in list(untold.items()):
+        if tell_orchestrator(key, message):
+            del untold[key]
+            _save(st)
     return failed
 
 # ---------- add / seed ----------
@@ -528,7 +590,7 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None, 
     if kind != "notice": it["why"] = {k: OW.plain(v) for k, v in (("why", why), ("keep", keep), ("why_you", why_you or OW.KEEP.get(keep, ""))) if OW.plain(v)}
     bad = OW.REFUSAL if kind != "notice" and not keep else not_his(it, his_script=gate_refused)
     if bad: raise NotOwners(bad)
-    return it
+    return fit(it)      # #6679: fitted here too, so a re-scan compares equal to the saved card
 
 def _norm_title(t):
     """The words of a title for the same-step test: no [bracket] tail (the owner-script label), no punctuation, no case."""
@@ -559,20 +621,31 @@ def by_key(rows):
     """key -> row, for the 'have' read of add() and seed()."""
     return {x["key"]: x for x in (rows or [])}
 
+def _missing_keep(old, new):
+    return bool((new.get("why") or {}).get("keep")) and not (old.get("why") or {}).get("keep")
+
+def _update_existing(c, old, new):
+    if old.get("status", "open") == "open" and (
+        any(old.get(field) != new.get(field) for field in ("title_he", "steps_he", "check"))
+        or _missing_keep(old, new)
+    ):
+        if not push(c, dict(new, key=old["key"])): return "failed"
+    return "exists"
+
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
     if have is None: have = by_key(fetch(c, "full"))   # #2628: "full" = every row (the bounded "all" would forget old done items)
     if it["key"] in have:                      # #4083: the same step asked again (the same key): an OPEN item takes the new words and check, no second item
-        old = have[it["key"]]
-        if old.get("status", "open") == "open" and (old.get("title_he"), old.get("steps_he"), old.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, it)
-        return "exists"
+        return _update_existing(c, have[it["key"]], it)
     old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
-    if old and old.get("title_he") == it["title_he"]: return "exists"
-    dup = duplicate_of(it, have.values())      # #4083: the same step is already open (another key, e.g. a second issue for the same owner script): that item is updated, no second one
-    if dup:
-        if (dup.get("title_he"), dup.get("steps_he"), dup.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, dict(it, key=dup["key"]))
+    if old and old.get("title_he") == it["title_he"]:
+        if old.get("status", "open") == "open" and _missing_keep(old, it):
+            why = dict(old.get("why") or {}, keep=it["why"]["keep"])
+            if not push(c, dict(old, why=why)): return "failed"
         return "exists"
+    dup = duplicate_of(it, have.values())      # #4083: the same step is already open (another key, e.g. a second issue for the same owner script): that item is updated, no second one
+    if dup: return _update_existing(c, dup, it)
     if skip_if and run_check(skip_if, it["repo"], ctx) is True:
         if record_done and not push(c, dict(it, status="done", done_by="skip_if")): return "failed"   # note of PR #2129: the seed saves 'already set', else its Cloudflare check re-runs every tick
         return "done"

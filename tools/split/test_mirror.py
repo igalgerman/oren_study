@@ -336,6 +336,26 @@ assert "PREVIEW: '1'" in deploying["preview-main"] and "PAGES_PROJECT: ${{ vars.
 plan = (C.ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
 assert "if: hashFiles('oren2/ci/deploy_ci.py') != '' && steps.switch.outputs.on == 'true'" in plan and "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in plan
 print("ok #6495 every deploy step of a GAME workflow hangs on the deploy switch")
+# a job with the Cloudflare token can write to production (voicecheck, voice key, database): with the switch off its `if` must be false
+def runs_with_switch_off(body):
+    cond = _re.search(r"(?m)^    if:\s*(.+?)(?:\s+#.*)?$", body)
+    if not cond: return True
+    expr = cond[1].strip().removeprefix("${{").removesuffix("}}")
+    # with the switch off: the variable is not 1, `plan` gives no sha and `deploy` deploys nothing; every other condition may hold
+    off_atoms = r"vars\.DEPLOY_ENABLED == '1'|needs\.deploy\.outputs\.deployed == 'true'|needs\.plan\.outputs\.sha != ''"
+    expr = _re.sub(off_atoms, " False ", expr).replace("!cancelled()", " True ").replace("always()", " True ")
+    expr = _re.sub(r"[\w.]+ [!=]= '[^']*'", " True ", expr).replace("&&", " and ").replace("||", " or ")
+    return eval(expr.strip())
+assert runs_with_switch_off("    steps: []\n") and runs_with_switch_off("    if: github.ref == 'refs/heads/main'\n")
+assert not runs_with_switch_off("    if: vars.DEPLOY_ENABLED == '1'\n")
+open_jobs = []
+for wf in (p for p in C.GAME_FILES if p.startswith(".github/workflows/")):
+    text = (C.ROOT / wf).read_text(encoding="utf-8").split("\njobs:\n")[1]
+    for name, body in _re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", text):
+        if "secrets.CLOUDFLARE_API_TOKEN" in body and name != "preview-main" and runs_with_switch_off(body):   # preview-main: the preview project only, checked above
+            open_jobs.append(f"{wf}:{name}")
+assert not open_jobs, f"these jobs can write to production with DEPLOY_ENABLED off: {open_jobs}"
+print("ok #6495 every GAME job with the Cloudflare token hangs on the deploy switch")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself

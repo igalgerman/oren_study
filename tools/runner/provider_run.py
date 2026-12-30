@@ -270,7 +270,7 @@ def give_back(R, n, skip_until=None):
     """An extra run that did not open a PR: the task is a normal ready task again."""
     end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=[NL.HAND])
 
-CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
+CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing or could not start; Claude takes over this PR with its own fix rounds."
 
 OWN_FIXES = ("codex",)      # codex_auto.py handles fixes while Codex still owns the PR (#6545)
 
@@ -597,7 +597,7 @@ def review(R, n, pr, sha, round1, plan, log):
         return got[0], remote.verdict_from([got[0]])[0], {**plan, **got[1]}
     except Exception as x: _err(R, n, "Codex review", x); return None
 
-TESTED = {}      # issue -> what the last test really ran with, for its one stats line
+TESTED = globals().get("TESTED", {})      # issue -> what the last test really ran with, for its one stats line; kept over a code reload (#4884)
 
 def test(R, n, pr, level, head=""):
     """One tester run on the PR's head -> (comment, TEST line) or None. `tester_wait` tells the no-progress alarm that a test runs, as for a cloud tester."""

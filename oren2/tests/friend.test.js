@@ -878,33 +878,73 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
   // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
-  if (L.variant === 'phone') {
-    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
-    const lightDark = async () => {
-      await p.evaluate(() => {
-        window.__fast = true; window.OREN.save.set.skip = 'all';
-        document.querySelector('#ov').hidden = true;
-        window.TAL.ACT['chess-board'].run(() => {});
-        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
-      });
-      await p.waitForFunction(() => window.__quiz.i === 1);
-      await p.evaluate(() => { window.__fast = false; });
-    };
-    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
-    const measure = () => p.evaluate(() => {
-      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
-      const bubble = document.querySelector('.frb:not([hidden])');
-      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
-      const at = selector => rect(document.querySelector('#sTal ' + selector));
-      const text = document.createRange(); text.selectNodeContents(document.querySelector('#sTal .czb.clr').previousElementSibling.querySelector('.qq'));
-      return { lines: [...text.getClientRects()].map(r => r.toJSON()), bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+  // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+  const lightDark = async (pg = p) => {
+    await pg.evaluate(() => {
+      window.__fast = true; window.OREN.save.set.skip = 'all';
+      document.querySelector('#ov').hidden = true;
+      window.TAL.ACT['chess-board'].run(() => {});
+      window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
     });
-    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    await pg.waitForFunction(() => window.__quiz.i === 1);
+    await pg.evaluate(() => { window.__fast = false; });
+  };
+  // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+  const measure = (pg = p) => pg.evaluate(() => {
+    document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+    const bubble = document.querySelector('.frb:not([hidden])');
+    const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+    const at = selector => rect(document.querySelector('#sTal ' + selector));
+    const text = document.createRange(); text.selectNodeContents(document.querySelector('#sTal .czb.clr').previousElementSibling.querySelector('.qq'));
+    return { lines: [...text.getClientRects()].map(r => r.toJSON()), bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'),
+      answers: at('.cz .chs'), buttons: [...document.querySelectorAll('#sTal .cz .chs .chb')].map(rect), box: at('.helpbox'), screen: rect(document.querySelector('#screens')), bar: rect(document.querySelector('.pbar2')) };
+  });
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  if (L.variant === 'desktop') {
+    // #6674 the same at 900 px and wider; #6675 and from 521 to 760 px
+    for (const [width, height] of [[521, 700], [640, 700], [760, 700], [899, 700], [844, 390], [900, 700], [901, 700], [1024, 768], [1280, 720], [1920, 1080]]) {
+      const wide = width >= 900 || width <= 760, tag = width <= 760 ? '#6675' : '#6674';
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      if (wide) {
+        const open = await measure();
+        const top = await p.evaluate(() => document.querySelector('#screens').scrollTop);
+        const seen = r => r && r.top >= open.screen.top && r.bottom <= open.screen.bottom && r.left >= 0 && r.right <= width;
+        ok(tag + ' the chess light/dark question, the whole board and both answers are on screen without scrolling at ' + width + '×' + height,
+          !top && open.lines.length && open.buttons.length === 2 && [...open.lines, open.board, ...open.buttons].every(seen), JSON.stringify({ top, open }));
+      }
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').click();
+        if (tap === 3) await p.locator('#sTal .helpbox').evaluate(box => {
+          box.getAnimations().forEach(animation => animation.finish());
+          box.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        });
+        const now = await measure();
+        const clear = rect => rect && now.bubble && !overlaps(now.bubble, rect);
+        ok('#6619 the chess hint is shown and leaves help, skip and answers clear after tap ' + tap + ' at ' + width + '×' + height,
+          now.bubble && now.bubble.top >= 0 && now.bubble.bottom <= height &&
+            now.bubble.left >= 0 && now.bubble.right <= width && now.buttons.length === 2 && [now.help, now.skip, ...now.buttons].every(clear), JSON.stringify(now));
+        if (tap === 3) ok('#6619 the chess hint leaves the scrolled answer box clear at ' + width + '×' + height,
+          clear(now.box) && now.box.top >= now.screen.top - 1 && now.box.bottom <= now.screen.bottom + 1, JSON.stringify(now));
+        for (const end of ['top', 'bottom']) {
+          await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
+          const at = await measure();
+          ok('#6619 the chess hint leaves the question, board and hint box clear, scrolled to the ' + end + ', after tap ' + tap + ' at ' + width + '×' + height,
+            at.bubble && at.lines.length && [...at.lines, at.board, ...at.buttons, at.box].concat(wide ? [at.help, at.skip] : []).filter(Boolean).every(r => !overlaps(at.bubble, r)), JSON.stringify(at));
+        }
+      }
+    }
+    await p.setViewportSize(L.VIEWPORT.viewport);
+  }
+  if (L.variant === 'phone') {
     for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
       await p.setViewportSize({ width, height });
       await lightDark();
       const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
       const start = await measure(), bad = [], hidden = [];
+      // #6646 outside try-out the board keeps the size it had before the try-out rules
+      const size = { 844: 327, 780: 263, 750: 233, 667: 215, 640: 188 }[height];
+      ok('#6646 outside try-out the light/dark board keeps its size at ' + width + '×' + height, Math.round(start.board.width) === size, start.board.width + ' not ' + size);
       for (let tap = 1; tap <= 3; tap++) {
         await p.locator('#sTal .helpbtn').tap();
         const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
@@ -922,11 +962,92 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (height >= 690) ok('#6571 chess light/dark: the open hint covers no line of the question after 1, 2 and 3 help taps, at ' + width + '×' + height,
         !hidden.length, 'covered after tap ' + hidden.join(','));
     }
+    // #6646 the parent's try-out, entered the real way: parent card on the start screen, password, "play as parent"
+    for (const tall of [844, 780]) { const c7 = await b.newContext(L.VIEWPORT); await L.fixedClock(c7); // 780: the lowest window with room above the bar
+      await c7.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+      const p7 = await c7.newPage(); p7.on('pageerror', e => errs.push(e.message)); await p7.goto(L.URL); await L.noCoach(p7);
+      await p7.locator('.ucard.par').click(); await p7.fill('#pw1', 'abcd'); await p7.fill('#pw2', 'abcd'); await p7.keyboard.press('Enter');
+      await p7.locator('.pchoice .ucard.kid').click(); await p7.waitForFunction(() => window.OREN.isParentPlay);
+      await p7.setViewportSize({ width: 390, height: tall }); await lightDark(p7);
+      const start = await measure(p7), parts = ['board', 'help', 'skip', 'answers'];
+      const shut = ['lines', 'board', 'help', 'skip', 'buttons'].flatMap(n => [].concat(start[n] || { missing: n }).map(r => [n, r]))
+        .filter(([, r]) => !r || r.missing || r.top < 0 || r.left < 0 || r.right > 390 || r.bottom > tall || !start.bar || overlaps(r, start.bar)).map(([n]) => n);
+      ok('#6646 parent try-out, chess light/dark at 390×' + tall + ': the question, board, answers, help and skip are on screen and above the try-out bar when the question opens',
+        !shut.length && start.lines.length > 0 && start.buttons.length === 2, shut.join() + ' ' + JSON.stringify(start));
+      const hidden = [], bad = [];
+      for (let tap = 1; tap <= 3; tap++) {
+        await p7.locator('#sTal .helpbtn').tap();
+        const now = await measure(p7), bub = now.bubble;
+        if (!bub || !now.lines.length || now.lines.some(line => overlaps(bub, line))) hidden.push(tap);
+        const on = ['board', 'help', 'skip', 'answers', 'bar'].concat(tap === 3 ? ['box'] : []).filter(n => !now[n] || !bub || overlaps(bub, now[n]));
+        const moved = parts.concat('bar').filter(n => Math.abs(now[n].top - start[n].top) > 4);
+        // the hint opening and closing again changes nothing around it
+        await p7.evaluate(() => { document.querySelector('.frb').hidden = true; }); const closed = await measure(p7);
+        await p7.evaluate(() => { document.querySelector('.frb').hidden = false; });
+        const jumped = parts.concat('bar', tap === 3 ? ['box'] : []).filter(n => Math.abs(closed[n].top - now[n].top) > 4);
+        if (on.length || moved.length || jumped.length || bub.top < 0 || bub.bottom > tall || bub.left < 0 || bub.right > 390) bad.push(JSON.stringify({ tap, on, moved, jumped, now }));
+      }
+      ok('#6646 parent try-out: the hint covers no line of the question after 1, 2 and 3 help taps at 390×' + tall, !hidden.length, 'covered after tap ' + hidden.join(','));
+      ok('#6646 parent try-out: the hint covers no board, answer, help, skip, answer box or try-out bar, and nothing moves, at 390×' + tall, !bad.length, bad.join(' | '));
+      await L.shot(p7, { path: L.SHOTDIR + '/chess-colour-tryout-phone-' + tall + '.png' });
+      await c7.close(); }
     // the parent's try-out bar is at the bottom of the window: the hint does not go there
     await p.setViewportSize(L.VIEWPORT.viewport); await lightDark();
     await p.evaluate(() => document.body.classList.add('pplay')); await p.locator('#sTal .helpbtn').tap();
     const parentHint = await measure(); await p.evaluate(() => { document.body.classList.remove('pplay'); document.querySelector('.frb').hidden = true; });
     ok('#6571 in the parent\'s try-out the hint stays off the bar at the bottom', !!parentHint.bubble && parentHint.bubble.bottom <= 844 - 62, JSON.stringify(parentHint.bubble));
+    // --- #6676 the screen is turned while the hint is open: it moves to its place for the new window, both directions ---
+    const PORTRAIT = { width: 390, height: 844 }, LANDSCAPE = { width: 844, height: 390 };
+    const turn = async size => { await p.setViewportSize(size); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+    const inWindow = (r, size) => !!r && r.top >= 0 && r.left >= 0 && r.right <= size.width && r.bottom <= size.height;
+    // count the pushes: both lists are cut to 50 entries, so their lengths stop changing once they are full
+    const spoken = () => p.evaluate(() => {
+      const F = window.FRIEND;
+      if (!F.__n) { F.__n = [0, 0]; [F.log, F.said].forEach((l, i) => { const o = l.push; l.push = function (...x) { F.__n[i]++; return o.apply(this, x); }; }); }
+      return F.__n.slice();
+    });
+    const covered = (m, names) => names.filter(n => [].concat(m[n] || []).some(r => !m.bubble || overlaps(m.bubble, r)));
+    const QUESTION = ['lines', 'board', 'buttons', 'help', 'skip'];
+    const twoTaps = async () => { await lightDark(); for (let tap = 1; tap <= 2; tap++) await p.locator('#sTal .helpbtn').tap(); };
+    // where a phone opened in portrait has the hint: the same left edge and the same distance from the bottom
+    await turn(PORTRAIT); await twoTaps();
+    const native = (await measure()).bubble;
+    await turn(LANDSCAPE); await turn(PORTRAIT); // and back again, for the closed hint below
+    await twoTaps();
+    let said = await spoken();
+    await turn(LANDSCAPE);
+    for (const end of ['top', 'bottom']) {
+      await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
+      const at = await measure();
+      ok('#6676 the open chess hint moves when the phone is turned to landscape, scrolled to the ' + end,
+        inWindow(at.bubble, LANDSCAPE) && at.lines.length && at.buttons.length === 2 && !covered(at, QUESTION).length, covered(at, QUESTION).join() + ' ' + JSON.stringify(at));
+    }
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const third = await measure();
+    ok('#6676 after the third tap in landscape the hint leaves the answer box clear',
+      !!third.bubble && !!third.box && !overlaps(third.bubble, third.box), JSON.stringify(third));
+    ok('#6676 turning the phone and the third tap say no hint line again', String(await spoken()) === String(said), JSON.stringify([said, await spoken()]));
+    await turn(LANDSCAPE); await twoTaps();
+    said = await spoken();
+    await turn(PORTRAIT);
+    const turned = await measure();
+    ok('#6676 the hint turned to portrait stands next to the friend as on a phone opened in portrait',
+      inWindow(turned.bubble, PORTRAIT) && !!native && Math.abs(turned.bubble.left - native.left) <= 1 && Math.abs(turned.bubble.bottom - native.bottom) <= 1 && !covered(turned, QUESTION).length,
+      JSON.stringify({ native, turned }));
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const after = await measure(), onTop = covered(after, QUESTION.concat('box'));
+    ok('#6676 after the third tap in portrait the turned hint overlaps no question, board, button or answer box',
+      inWindow(after.bubble, PORTRAIT) && !!after.box && !onTop.length && String(await spoken()) === String(said), onTop.join() + ' ' + JSON.stringify(after));
+    // a hint that already closed stays closed, and nothing is said
+    await twoTaps();
+    await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+    said = await spoken();
+    await turn(LANDSCAPE); const shutWide = (await measure()).bubble;
+    await turn(PORTRAIT); const shutTall = (await measure()).bubble;
+    ok('#6676 a closed chess hint stays closed after turning the phone, and its line is not said again',
+      !shutWide && !shutTall && String(await spoken()) === String(said), JSON.stringify({ shutWide, shutTall, said }));
     // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
     // Closing does not depend on the screen size, so one phone size is enough.
     await p.setViewportSize(L.VIEWPORT.viewport);

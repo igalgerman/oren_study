@@ -70,6 +70,41 @@ assert [c for c in calls if "comments" in c] == [] and r["exists"] == 2 and r["a
 issues[11]["updated_at"] = "u2"; issues[11]["comments"] = [{"body": "OWNER-ACTION: צעד חדש\nOWNER-KEEP: account-click", "user": OWN}]   # a new comment later: noticed
 calls.clear(); r = A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
 assert len([c for c in calls if "comments" in c]) == 1 and r["added"] == 1, (calls, r)
+# A later page can make a card, even when it must be retried on the next scan.
+first_page = [pr(700, "OWNER-ACTION: first page step\nOWNER-KEEP: settings")]
+first_page += [pr(n, "") for n in range(701, 800)]
+second_page = [pr(800, "OWNER-ACTION: second page step\nOWNER-KEEP: settings")]
+pages, scan_logs = [], []
+def paged(path):
+    if path.startswith("search/issues"):
+        page = int(re.search(r"&page=(\d+)", path).group(1)) if "&page=" in path else 1
+        pages.append(page)
+        if page == 1: return 0, {"items": first_page, "total_count": 101}
+        if page == 2 and fail_page: return 1, None
+        if page == 2: return 0, {"items": second_page, "total_count": 101}
+    return gh_for([], {})(path)
+
+real_log = CM.log
+CM.log = scan_logs.append
+for fail_page in (False, True):
+    rows.clear()
+    pages.clear()
+    scan_logs.clear()
+    seen = {}
+    r = A.scan(C, "o/g", "game", paged, now=NOW, seen=seen)
+    assert pages == [1, 2], pages
+    assert {row["issue"] for row in rows.values()} == ({700} if fail_page else {700, 800}), r
+    if fail_page:
+        assert any("o/g" in line and "page 2" in line for line in scan_logs), scan_logs
+        fail_page = False
+        pages.clear()
+        r = A.scan(C, "o/g", "game", paged, now=NOW, seen=seen)
+        assert pages == [1, 2] and r == {"added": 1, "exists": 100, "none": 0}, (pages, r)
+        assert {row["issue"] for row in rows.values()} == {700, 800}, rows
+    else:
+        assert not scan_logs, scan_logs
+CM.log = real_log
+
 # tick: two ticks inside EVERY make ONE search; a tick after EVERY scans again
 g = gh_for([pr(100, "Fixes #10")], issues); A.OT._gh = g; A.STATE = Path(os.environ["RUNNER_RUNS"]) / "owner_action_test.json"
 calls.clear()
@@ -95,4 +130,15 @@ LIST_MISS.add(10); rows.clear(); sent.clear()
 calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(100, "Fixes #10")], issues), send=sent.append, now=NOW)
 assert r["added"] == 1 and "repos/o/g/issues/10" in calls, (r, calls)
 LIST_MISS.clear()
+# #6679: a card the console did not take is kept and tried again, also after its PR left the scan window: never dropped silently
+rows.clear(); sent.clear(); A.STATE = Path(os.environ["RUNNER_RUNS"]) / "owner_action_6679.json"
+down = lambda method, url, key, body=None: (400, {"error": "bad request"}) if url.endswith("/api/console/todo") else http(method, url, key, body)
+CM.http = down; A.OT._gh = gh_for([pr(100, "Fixes #10")], issues); A.OT.projects = lambda cfg=None, reg=None: {"game": ["o/g"]}
+A.tick(C, send=sent.append, now=NOW)
+assert not rows and not sent
+CM.http = http; A.OT._gh = gh_for([], issues)      # days later: the merged PR is outside the window
+A.tick(C, send=sent.append, now=NOW + 3 * 86400)
+assert len(rows) == 1 and len(sent) == 1, ("the refused card is saved later, with its one notice", rows, sent)
+A.tick(C, send=sent.append, now=NOW + 4 * 86400)
+assert len(rows) == 1 and len(sent) == 1, "once saved it is not tried again"
 print("ok")

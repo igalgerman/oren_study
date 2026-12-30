@@ -25,8 +25,12 @@ class GitHub:
         if a[0] == "api" and s.down and re.search(s.down, a[1]): return 1, "HTTP 502"
         if a[:2] == ("pr", "view"):
             return 0, json.dumps({"number": 7, "state": "OPEN", "isDraft": False, "labels": [], "headRefOid": s.head, "headRefName": "lane/5", "body": "Fixes #5", "mergeable": "MERGEABLE",
-                                  "commits": [], "comments": [], "autoMergeRequest": None, "files": [{"path": f} for f in s.files],
+                                  "commits": [{"committedDate": "2030-01-01T10:00:00Z"}],
+                                  "comments": [{"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T11:00:00Z", "author": {"login": "igalgerman"}}],
+                                  "autoMergeRequest": None, "files": [{"path": f} for f in s.files],
                                   "statusCheckRollup": [{"name": "tests", "workflowName": "tests", "conclusion": s.checks, "status": "COMPLETED" if s.checks else "IN_PROGRESS", "startedAt": "2030-01-01T12:00:00Z"}]})
+        if a[:2] == ("pr", "diff"):
+            return 0, "\n".join(f"diff --git a/{path} b/{path}\n{s.patch}" for path in s.files)
         if a[:2] == ("pr", "merge"):
             assert "--squash" in a and "--match-head-commit" in a, a
             time.sleep(s.slow); s.land(list(s.files)); s.merged.append(a[2]); return 0, ""

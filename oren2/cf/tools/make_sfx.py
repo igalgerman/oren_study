@@ -2,6 +2,7 @@
 """#5766 Renders the six produced feedback sounds of the game into cf/public/sfx/*.mp3, and (#5767) its music loops and background sounds. Our own work: every sound is modelled here (struck wooden bars, bells,
 a soft brass section, warm pads, birds, water, wind, a room), no recording or sample of anybody is used (cf/public/sfx/LICENSE.md). The results are committed; run this only to change a sound.
 Needs numpy and ffmpeg.  Usage: python3 oren2/cf/tools/make_sfx.py [out-folder] [name ...]   (no names = all)"""
+# When changing a saved sound, bump the PAGE cache version in cf/public/sw.js so installed devices refresh it.
 import pathlib, subprocess, sys
 import numpy as np
 SR = 44100

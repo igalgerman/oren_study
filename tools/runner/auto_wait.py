@@ -4,7 +4,7 @@ A ready task that cannot start (running work holds one of its files, or an open 
 orchestrator with no written reason gets the line too. A bare `blocked` label stays bare: ticket_groom / stuck_ladder take it off. A task the pick holds for the core limit, a run cap, a merge-OK or its own PR is marked
 the same way (holds() below: ready_hold.split); this pass then asks the pick's own pr_waits for the end of a PR hold, because the pick no longer sees a marked task.
 Caller: watchdog.blockers_tick. Pure but for the two effects passed in: read(n) -> the live {state, body, labels} or None, edit(n, add, remove, body or None) -> True."""
-import json, re, time
+import hashlib, json, re, time
 import blocker_hygiene as BH, doublework
 import no_lane as NL
 
@@ -159,7 +159,7 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
     return sorted(add - L), sorted(remove & L), None if new == old else new
 
 def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=frozenset(), resumes=lambda n: False, blockers=None, log=lambda t: None, limit=EDITS_MAX,
-         orders=None, held=None, owned=lambda n: False, allow_release=lambda i: True, judge=lambda n: None,
+         orders=None, held=None, owned=lambda n: False, allow_release=lambda i: True, judge=lambda n, issue: None,
          record_release=lambda n: None):
     """One pass over the FULL open list. going = [(n, body)] of the files taken (runner.files_going). -> the issues changed."""
     blockers = blockers or (lambda body: BH.in_line(body))
@@ -177,7 +177,7 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
                "labels": sorted(labels)}
         hold = BH.comment_hold(cur) if BH.comments_read(live) else None
         if hold and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
-            if remember_comment_hold(i["number"], live, hold.end, edit, judge):
+            if remember_comment_hold(i["number"], cur, hold.end, edit, judge):
                 done.append(i["number"])
             continue
         add, remove, body = plan(cur, *args)
@@ -210,9 +210,29 @@ def protected(issue):
         for line in (issue.get("body") or "").splitlines())
 
 
+HOLD_REVIEW = re.compile(r"^[ \t*-]*Hold review(?:ed)?(?: \(#6501\))?"
+                         r"(?:, \d{4}-\d{2}-\d{2} \d{1,2}:\d{2} Israel time)?:", re.I)
+
+
+def hold_review(issue):
+    """Describe the live hold evidence and whether its latest trusted note reviewed it."""
+    from trust import login, only
+
+    comments = [(c.get("createdAt") or "", login(c), c["body"])
+                for c in only(issue.get("comments"))]
+    release, merge = issue.get("last_release", 0), issue.get("last_merge", 0)
+    evidence = [issue.get("body") or "", sorted(BH.names(issue)), comments, release, merge]
+    signature = hashlib.sha256(json.dumps(evidence).encode()).hexdigest()
+    at, _, body = comments[-1] if comments else ("", "", "")
+    reviewed_at = BH.event_time(at)
+    recorded = (reviewed_at is not None and release is not None and merge is not None
+                and reviewed_at >= max(release, merge) and bool(HOLD_REVIEW.match(body)))
+    return {"signature": signature, "reviewed_at": reviewed_at if recorded else None}
+
+
 def remember_comment_hold(n, issue, end, edit, judge):
     """Write the end condition without touching labels or dependencies."""
-    judge(n)
+    judge(n, issue)
     if end is None:
         return False
     body = (issue.get("body") or "").rstrip()
@@ -245,14 +265,47 @@ KINDS = (
 )
 
 
+PERMISSION_LABELS = {"permission", "needs-permission", "needs-approval"}
+RUN_CAP = "parked-final"
+
+
+def refusal(issue):
+    """#6722: 'guard' or 'permission' when such a refusal holds the task, else ''. A `Due:` line that only says "settings" is no refusal."""
+    from due import DUE_RE
+
+    if held_kind(issue) == "guard":
+        return "guard"
+    body = "\n".join(ln for ln in (issue.get("body") or "").splitlines() if not DUE_RE.match(ln))
+    return "permission" if BH.names(issue) & PERMISSION_LABELS or held_kind({**issue, "body": body}) == "permission" else ""
+
+
+def waits_for_day(issue, now=None):
+    """#6722: a held task with a future `Due:`, a clear step and nothing else open waits for its day; it is not stuck.
+    Not: a day the stuck pass wrote, the owner's turn, the run cap, a guard or permission refusal. An open blocker is the caller's line."""
+    from due import SET_BY, due_line, due_of
+
+    labels, body = BH.names(issue), issue.get("body") or ""
+    if labels & (OWNER_HOLD_LABELS | {OWNER_WAIT, RUN_CAP}) or not labels & (NL.HELD | {"needs-orchestrator", "later"}):
+        return False
+    dated = due_of(body)
+    if not dated or dated[1] <= (time.time() if now is None else now):
+        return False
+    line = due_line(body)
+    if SET_BY in line:
+        return False
+    step = (re.search(r"\w", line.split(dated[0][-5:], 1)[-1]) or NEXT_STEP.search(body) or BH.READING.search(body)
+            or re.search(r"(?m)^Waits for\b", body))
+    return bool(step) and not refusal(issue)
+
+
 def held_kind(issue):
     """-> the kind of guard, permission, money, privacy, secrets or owner hold on the task, or ''. It reads labels, hold lines of the body and trusted hold comments; a doubt counts as held."""
-    from due import DUE_RE
+    from due import DUE_RE, SET_BY
     from trust import only
 
     labels = BH.names(issue)
     lines = [ln for ln in (issue.get("body") or "").splitlines()
-             if not LINE.match(ln) and (BH.COMMENT_HOLD.match(ln) or BH.LINE.match(ln) or DUE_RE.match(ln))]
+             if not LINE.match(ln) and SET_BY not in ln and (BH.COMMENT_HOLD.match(ln) or BH.LINE.match(ln) or DUE_RE.match(ln))]
     said = []
     for c in only(issue.get("comments") or []):
         for ln in (c.get("body") or "").splitlines():
@@ -294,7 +347,7 @@ def track_holds(now, waiting, open_numbers, holds, seen_since, moved_before=None
             r["window"] = end[1]        # the first value: a window that is moved is not a fixed one
         inside = bool(reading) and now < r.get("window", 0)
         dated = due.due_of(body)
-        if dated and dated[0] != r.get("due"):
+        if dated and dated[0] != r.get("due") and due.SET_BY not in due.due_line(body):      # #6722: the script's day is no move
             if r.get("due") and not inside: r["moves"] += 1
             r["due"] = dated[0]
         steps = NEXT_STEP.findall(body)
@@ -319,7 +372,7 @@ def due_hold(issue):
 
 def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                   guarded=lambda n: False, prs=frozenset(), log=lambda line: None, trusted=lambda i: True,
-                  judge=lambda n: None, record_release=lambda n: None):
+                  judge=lambda n, issue: None, record_release=lambda n: None):
     """Inbox fast pass. Read the task and every candidate blocker live before releasing."""
     import due
 
@@ -367,7 +420,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if hold:
             if not BH.BODY_HOLD.search(current.get("body") or ""):
                 if hold.end is None:
-                    judge(n)
+                    judge(n, current)
                 elif migrated < EDITS_MAX:
                     remember_comment_hold(n, current, hold.end, edit, judge)
                     migrated += 1
@@ -378,7 +431,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                 or protected({**cached, "comments": current["comments"]})):
             continue
         labels = BH.names(current)
-        if not labels & eligible or due_hold(current):
+        if not labels & eligible or due_hold(current) or due.SET_BY in (current.get("body") or ""):      # #6722: a stuck task is the orchestrator's
             continue
         body, lines, dated = until(current)
         ahead = bool(dated and dated[1] > now and "last_merge" in current)      # #6594: only merged code waits for its date

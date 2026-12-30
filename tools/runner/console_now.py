@@ -39,7 +39,9 @@ MAX_AREAS = 12
 MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
 PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
-STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג", "waiting": "מחכה לך"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
+MAX_RED_ROWS = 15      # #6749 rows of the factory's own red checks; the console takes 5 fixed + this many (console_part.js)
+RED_HE = {"מתקן": "הסוכנים מתקנים", "נפתחה משימה": "נפתחה משימה לתיקון"}      # the panel's words (board.js)
+STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בביקורת", "merging": "מתמזג", "waiting": "מחכה לך"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
 CMDS = ("mode", "freeze", "unfreeze", "undo", "approve")
@@ -118,6 +120,13 @@ def plain_health(text):
     for pat, to in HEALTH_PLAIN: text = re.sub(pat, to, text)
     return text
 
+def red_rows(check, scrub):
+    """#6749 the factory's own red checks as health rows: the health number counts each, so the list names each; over the cap the last row says how many it covers."""
+    reds = (check or {}).get("reds") or []
+    rows = [(x["name"], RED_HE.get(x.get("state"), "אין מטפל רשום")) for x in reds]
+    if len(rows) > MAX_RED_ROWS: rows[MAX_RED_ROWS - 1:] = [("ועוד %d בדיקות אדומות" % (len(rows) - MAX_RED_ROWS + 1), "לא מפורטות כאן")]
+    return [{"key": "red_" + chr(ord("a") + i), "label": CS.cut(scrub(name), 40), "state": "failing", "text": text, "since_local": "", "project": ""} for i, (name, text) in enumerate(rows)]      # letters only: the API's key rule
+
 def area_table(a, scrub):
     """#5333 the snapshot's `areas` -> the status table: per row the name and the six numbers (no task lists, sub rows or goals). None = unknown, never zeros."""
     if not isinstance(a, dict) or not a.get("rows"): return None
@@ -148,6 +157,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     ld = b.get("deploy")
     hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(plain_health(scrub(r["text"])), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
           for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
+    if hl: hl += red_rows(b.get("health_check"), scrub)
     al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
     prs = [{"n": x["n"], "t": t(x, 60), "w": CS.cut(scrub(STEP_HE.get(str(x.get("why")), str(x.get("why") or ""))), 20), "project": CS.cut(str(x.get("project") or ""), 60)}
            for x in b.get("prs") or [] if isinstance(x, dict) and isinstance(x.get("n"), int)][:MAX_PRS] if isinstance(b.get("prs"), list) else None      # #3735 the open PRs of the snapshot, the panel's one-word why

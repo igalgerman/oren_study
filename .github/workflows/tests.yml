@@ -154,6 +154,12 @@ jobs:
     if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' }}
     # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
     # A game-only checkout has no tools/: the steps skip and the job is green.
+    # #5547: two parts side by side (as one job: ~11 min, over the F7 limit of 10). The python tool tests are split (--part), the other steps each run on one part.
+    # Check names are "tools (1)" / "tools (2)"; `needs.tools.result` in `tests` sums them up.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 25      # #2468: now holds the game CI helpers (ci, ~5) and the setup.ps1 dry run (~3) too. #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
     steps:
@@ -177,10 +183,10 @@ jobs:
           python-version: '3.12'
       # #2468: folded in from the former jobs `ci` (game CI helpers) and `setup` (setup.ps1 dry run): one runner start instead of three
       - name: Build check (a fresh build_talents.py on the merged tree changes no built file, #503)
-        if: hashFiles('oren2/ci/buildcheck.py') != ''
+        if: matrix.part == 1 && hashFiles('oren2/ci/buildcheck.py') != ''
         run: python3 oren2/ci/buildcheck.py
       - name: Game CI tests
-        if: hashFiles('oren2/ci/buildcheck.py') != ''
+        if: matrix.part == 1 && hashFiles('oren2/ci/buildcheck.py') != ''
         run: |
           fail=0
           for t in oren2/ci/test_*.py; do
@@ -198,21 +204,21 @@ jobs:
         env:
           NAMES_CHECK_REQUIRED: '1'      # #5724: a missing pyflakes fails instead of skipping the names check
           TYPE_CHECK_REQUIRED: '1'       # #5725: the same for mypy and the type check
-        run: python3 tools/run_tool_tests.py      # #2453: test_bench runs nightly (tests-nightly.yml). #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
+        run: python3 tools/run_tool_tests.py --part ${{ matrix.part }}/2      # #2453: test_bench runs nightly (tests-nightly.yml). #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
       - name: Python tool tests again with the game tree removed (#1378, #797)
         # game-tree-ok: this step DELETES the game tree. INFRA must not read from the game tree: delete it and run every INFRA test once more (tools/test_infra_no_game_tree.py lists the files that read it)
-        if: hashFiles('tools/runner/runner.py') != ''
+        if: matrix.part == 2 && hashFiles('tools/runner/runner.py') != ''
         run: |
           rm -rf oren2
           python3 tools/run_tool_tests.py --game-readers --label "without the game tree"      # #2453: only files that name the game tree; the weekly run (tests-nightly.yml) repeats ALL of them
       - name: Panel tests
-        if: hashFiles('tools/mods/oren-lanes/run-tests.mjs') != ''
+        if: matrix.part == 2 && hashFiles('tools/mods/oren-lanes/run-tests.mjs') != ''
         run: node tools/mods/oren-lanes/run-tests.mjs
       - name: Model status line tests
-        if: hashFiles('tools/mods/oren-model/run-tests.mjs') != ''
+        if: matrix.part == 2 && hashFiles('tools/mods/oren-model/run-tests.mjs') != ''
         run: node tools/mods/oren-model/run-tests.mjs
       - name: Board mod tests (#1119)
-        if: hashFiles('tools/herdr/factory-board/test_board.mjs') != ''
+        if: matrix.part == 2 && hashFiles('tools/herdr/factory-board/test_board.mjs') != ''
         run: |
           node tools/herdr/factory-board/test_board.mjs
           python3 tools/herdr/factory-board/test_board.py
@@ -220,7 +226,7 @@ jobs:
           python3 tools/herdr/factory-board/test_away_view.py
       - name: Did this PR touch the setup files?
         id: touched
-        if: hashFiles('tools/setup/test_setup.ps1') != ''
+        if: matrix.part == 2 && hashFiles('tools/setup/test_setup.ps1') != ''
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
             git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -E '^(tools/setup/|tools/runner/recover\.py$|tools/runner/config\.toml$|tools/recover\.cmd$|\.github/workflows/tests\.yml$)' > /dev/null && echo run=1 >> "$GITHUB_OUTPUT" || echo run=0 >> "$GITHUB_OUTPUT"
@@ -228,7 +234,7 @@ jobs:
             echo run=1 >> "$GITHUB_OUTPUT"
           fi
       - name: setup.ps1 -DryRun and -Check with mocks (pwsh)
-        if: steps.touched.outputs.run == '1' && hashFiles('tools/setup/test_setup.ps1') != ''
+        if: matrix.part == 2 && steps.touched.outputs.run == '1' && hashFiles('tools/setup/test_setup.ps1') != ''
         shell: pwsh
         run: ./tools/setup/test_setup.ps1
   console:

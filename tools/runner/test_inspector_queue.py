@@ -76,6 +76,19 @@ old = Q.wait(runs, timeout_s=60, sleep=takeover)
 assert old == [] and "another reader" in old.stopped, old.stopped
 assert len(take(runs)) == 1
 
+# #6721: the session ends (or a newer waiter starts) between the waiter's check and its read: it hands out nothing
+rdir = Path(tempfile.mkdtemp()); (rdir / Q.READER).touch(); real_read, real_ancestors = Q.read, Q._ancestors
+for end_it, why in ((lambda gone: gone.append(1), "gone"), (lambda gone: (rdir / Q.READER).write_text("another waiter", encoding="utf-8"), "another reader")):
+    gone = []
+    def read_late(r=None):
+        end_it(gone); assert Q.hold("inspector", "[watchdog>inspector ALARM m16] after the check", rdir)
+        return real_read(r)
+    Q.read, Q._ancestors = read_late, lambda: lambda: bool(gone)
+    try: old = Q.wait(rdir, timeout_s=60, sleep=lambda s: None)
+    finally: Q.read, Q._ancestors = real_read, real_ancestors
+    assert old == [] and why in old.stopped, (old, old.stopped)
+    assert len(take(rdir)) == 1, "the line stays for the new reader"
+
 # #5705: an orphaned waiter (real processes, the command the inspector runs): its parent session ends, it stops and reads nothing
 odir = Path(tempfile.mkdtemp()); out = odir / "out.txt"; (odir / Q.READER).touch()
 parent = subprocess.Popen([sys.executable, "-c",
