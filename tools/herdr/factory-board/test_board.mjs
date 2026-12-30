@@ -168,8 +168,8 @@ t('4104 review: the running hour with no reading is hatched; 5 minutes reads as 
 t('4105 review: a blocked owner task says blocked, not waiting for the owner; a waiting-for-owner worker whose PR merged stays when its issue is in done', () => {
   const ow = (issue, state, o = {}) => ({ kind: 'owner-worker', issue, state, title: `t${issue}`, where: 'local', pr: null, ...o })
   const w = L({ ...full, done: [4091, 4092], owner_workers: { rows: [ow(4090, 'parked', { blocked: true }), ow(4093, 'parked'), ow(4091, 'waiting-owner', { pr: '#7' }), ow(4092, 'running')] } }).panel.workers
-  const m = Object.fromEntries(w.waiting.rows.filter(r => r.pill.text.startsWith('שלך')).map(r => [r.ref, r.pill.text]))
-  assert.deepEqual(m, { '(#4090)': 'שלך · תקועה אצל המפעל', '(#4093)': 'שלך · מחכה לך', '(#4091)': 'שלך · מחכה לך' }, 'done hides a running owner row, never a waiting-owner one')
+  const m = Object.fromEntries(w.waiting.rows.map(r => [r.ref, r.pill.text]))
+  assert.deepEqual(m, { '(#4090)': 'תקועה, מחכה למנהל המשמרת','(#4093)': 'שלך · מחכה לך', '(#4091)': 'שלך · מחכה לך' }, 'done hides a running owner row, never a waiting-owner one')
 })
 t('4104 over: more workers than allowed is a third colour (not red, not normal) in the strip, the day list and the now line, with the count; express and owner counted apart', () => {
   const top = new Date(now * 1000); top.setMinutes(0, 0, 0)
@@ -269,6 +269,8 @@ t('#6734: health: a red metric of the factory\'s own check is a row and is in th
   // what board.py writes after a good reading got too old: an unknown tile that carries its last value
   const grey = L({ ...full, health: HEALTH_OK, health_check: null, tiles: full.tiles.map(t => t.key === 'health' ? { ...t, value: null, unknown: true, why: 'בדיקות המפעל', last: { value: 'תקין', why: 'כל הבדיקות תקינות', at: now - 60, at_local: '14:04' } } : t) }).panel.tiles[4]
   assert.deepEqual([grey.value, grey.sub, grey.tone, grey.hover], ['?', 'חלק מהבדיקות לא נקראו', 'mute', 'לא נקראו: בדיקות המפעל.'])
+  // #6749: an unread voice row is not what makes the tile unread
+  assert.equal(L({ ...full, health: HEALTH_OK, health_check: null, voice_health: null }).panel.tiles[4].hover, 'לא נקראו: בדיקות המפעל.')
 })
 t('#6728: open tasks: the total, then three lines that add up to it; what is built is not in the to-do number', () => {
   const k = L().panel.tasks

@@ -259,7 +259,7 @@ function tileRow(b, tiles, needs, health) {
       else if (t.key === 'week') sub = 'מהמכסה נוצלו'
     }
     // #6734: with an unread check there is no "fine", not even as a grey last value (#3602): the rows say which one was not read
-    if (t.key === 'health' && health.unread && t.tone !== 'unknown') return { key: t.key, value: '?', label: t.label, sub: 'חלק מהבדיקות לא נקראו', tone: 'mute', to: JUMP[t.key], hover: `לא נקראו: ${health.rows.filter(r => r.pill.text === 'אין נתון').map(r => r.name).join(', ')}.` }
+    if (t.key === 'health' && health.unread && t.tone !== 'unknown') return { key: t.key, value: '?', label: t.label, sub: 'חלק מהבדיקות לא נקראו', tone: 'mute', to: JUMP[t.key], hover: `לא נקראו: ${health.unreadNames.join(', ')}.` }
     const extra = t.key === 'workers' && !stale && t.tone !== 'unknown' ? extraOf(b) : 0
     if (extra) { const mine = Math.min(extra, ownBusy(b) + ownLoose(b)); sub = `מומלץ: ${cn.allowed}, ועוד ${mine === extra ? `${mine} שלך` : mine ? `${extra} מחוץ לספירה, ${mine} מהן שלך` : `${extra} מחוץ לספירה`}` }   // owner 21 Dec: "what is the +1?"; review of 3984: 'שלך' only for the owner's own rows
     return { key: t.key, value, label: t.label, sub, tone: t.tone === 'plain' ? 'text' : t.tone, to: JUMP[t.key], hover: t.hover }
@@ -364,7 +364,7 @@ function workersSec(b, now) {
   // #4105: the owner's own workers are outside the lanes and the N-of-M count, but they are working now: a marked row each (closed and merged ones are not rows)
   const OWN = { running: ['רץ', 'run'], waiting: ['מחכה לך', 'need'], 'waiting-owner': ['מחכה לך', 'need'], parked: ['מחכה לך', 'need'] }
   const inRun = new Set((Array.isArray(b.running) ? b.running : []).map(r => r.n))   // #5068: a worker already a row of running is not drawn twice
-  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', place: placeOf(r.where), waits: r.state !== 'running', pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקועה אצל המפעל', tone: 'quiet' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
+  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', place: placeOf(r.where), waits: r.state !== 'running', pill: r.state === 'parked' && r.blocked ? { text: 'תקועה, מחכה למנהל המשמרת', tone: 'quiet' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
   for (const { waits, ...r } of own) (waits ? idle : rows).push(r)      // #6734: a stuck or waiting one has no agent on it: not under 'working now'
   const PV = providersOf(b, now)   // #5061: only its move / stuck line is here; the provider rows are in the budget fold
   let missing = null
@@ -440,7 +440,7 @@ function healthFold(b) {
   const A = b.agent_alarms
   const foot = !A || !Array.isArray(A.items) ? 'אין נתוני התראות סוכנים' : A.count ? `${plh(A.count, 'התראה אחת', 'התראות')} של סוכנים, לא בשבילך. הסוכנים מטפלים בהן.` : 'אין התראות של סוכנים'
   const footHover = A && Array.isArray(A.items) ? A.items.slice(0, 5).map(x => `${x.name} מאז ${x.since_local || '?'} (${x.who || 'לא ידוע'})${x.quiet ? ', שקטה' : ''}`).join('; ') : ''
-  if (!Hr) return { summary: [{ t: 'אין נתוני בריאות', tone: 'mute' }], rows: [], foot, footHover, who: null, bad: 0, unread: true, handled: false }
+  if (!Hr) return { summary: [{ t: 'אין נתוני בריאות', tone: 'mute' }], rows: [], unreadNames: [], foot, footHover, who: null, bad: 0, unread: true, handled: false }
   const rows = HEALTH_SHOWN.map(k => Hr.find(r => r.key === k)).filter(Boolean).map(r => {
     const failing = r.state === 'failing', w = who[r.key] || null
     const fix = w && String(w.who).match(/#(\d+)/)
@@ -454,7 +454,7 @@ function healthFold(b) {
   // #6750: `task` = the open task of a check that never files its own (null = none): it beats the ladder's state
   for (const x of check || []) rows.push({ pill: { text: 'אדום', tone: 'bad' }, name: x.name, detail: '', failing: true, handler: '', taken: x.task !== undefined ? !!x.task : x.state === 'מתקן' || x.state === 'נפתחה משימה', chips: [{ t: x.task ? `משימה #${x.task}` : x.task === null ? 'אין משימה פתוחה' : x.state === 'מתקן' ? 'הסוכנים מתקנים' : x.state === 'נפתחה משימה' ? 'נפתחה משימה לתיקון' : 'אין מטפל רשום', tone: 'mute' }] })
   if (!check) rows.push({ pill: { text: 'אין נתון', tone: 'quiet' }, name: 'בדיקות המפעל', detail: 'לא נקראו', chips: [] })
-  const unknown = rows.filter(r => r.pill.text === 'אין נתון').length
+  const unread = rows.filter(r => r.pill.text === 'אין נתון').map(r => r.name), unknown = unread.length   // before the voice row: it does not make the tile unread (#6749)
   const voice = b.voice_health
   const pendingVoice = voice && (voice.missing || voice.unchecked || voice.bad || voice.waiting)
   if ('voice_health' in b) rows.push({
@@ -469,7 +469,7 @@ function healthFold(b) {
   const whoLine = !failing.length ? null : mine.length ? { t: `בשבילך: ${mine.map(r => r.label).join(', ')}`, tone: 'need' } : { t: 'לא בשבילך: הסוכנים מטפלים בזה', tone: 'mute' }
   const summary = bad.length ? [{ t: `${plh(bad.length, 'בעיה אחת', 'בעיות')}:`, tone: 'bad' }, { t: [first.name, first.handler ? `${first.handler} מטפל` : first.taken ? 'נפתחה משימה לתיקון' : 'אין מטפל רשום', first.expected ? `צפוי עד ${first.expected}` : ''].filter(Boolean).join(' · '), tone: 'mute' }]
     : unknown ? [{ t: plh(unknown, 'בדיקה אחת בלי נתון', 'בדיקות בלי נתון'), tone: 'mute' }] : [{ t: 'הכול תקין', tone: 'mute' }]
-  return { summary, rows, foot, footHover, who: whoLine, bad: bad.length, unread: !bad.length && unknown > 0, handled: bad.length > 0 && bad.every(r => r.handler || r.taken) }
+  return { summary, rows, unreadNames: unread, foot, footHover, who: whoLine, bad: bad.length, unread: !bad.length && unknown > 0, handled: bad.length > 0 && bad.every(r => r.handler || r.taken) }
 }
 
 // #6596: the states of GLOSSARY.md by their names; a new part is drawn only when something is in it

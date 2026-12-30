@@ -155,6 +155,15 @@ class T(unittest.TestCase):
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "rung": "חשוב", "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
+    def test_6749_an_owner_task_row_shows_the_issues_hebrew_title(self):
+        row = lambda n: {"kind": "owner-worker", "issue": n, "where": "local", "state": "running", "title": f"English {n}"}
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [row(9001), row(9002)]},
+                "gh_cache.json": {"ts": NOW, "prs": [], "open": [{"number": 9001, "title": "English 9001", "body": "x\n\nשם בעברית: לתקן את הדלת", "labels": []},
+                                                              {"number": 9002, "title": "Renamed since", "body": "", "labels": []}]}})
+        b = B.build(d, NOW)
+        want = {9001: "לתקן את הדלת", 9002: "English 9002"}      # no Hebrew line: the row keeps its own title
+        self.assertEqual({r["n"]: r["title"] for r in b["running"] if r.get("own")}, want)
+        self.assertEqual({r["issue"]: r["title"] for r in b["owner_workers"]["rows"]}, want)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
                                     "warn": "WARNING owner workers: projected week use 120 %"}})
