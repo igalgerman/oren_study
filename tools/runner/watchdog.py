@@ -611,14 +611,15 @@ def check_lanes(ts):
     if not os.environ.get("OREN_TEST"): __import__("provider_run").agy_watch(R, tell)      # #6186: agy enabled but unused, or its usage unknown = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
+    labels = {i["number"]: i["labels"] for i in issues}      # #6427: no live label read for a listed issue
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
-        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
+        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n, labels.get(n)); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
         if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n, labels.get(n)), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -1229,7 +1230,7 @@ def nightly_tick():
     import owner_merge_audit; owner_merge_audit.tick(time.time(), alarm, log)   # #6493: once a day, merged PRs that were the owner's and have no answer of his
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
     import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
-    import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
+    import reviewer_eval; reviewer_eval.tick(alarm)   # #6629: only sends a waiting REVIEWER-EVAL alarm; a run is started by hand
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
@@ -2418,15 +2419,16 @@ def mech_first(a):
     """#5281: before a resolve run, the mechanical main merge (no model): a conflict only in the list files is solved by script and pushed.
     -> True when it pushed (no resolve run). INFRA PRs only (the list files are INFRA's); any failure -> the resolver, as before."""
     if a.get("repo"): return False
-    try: rc, _, new = R.mech_update(a["pr"], a["branch"])
+    try: rc, _, new = R.mech_update(a["pr"], a["branch"], **R.urgent_kw(a.get("n")))
     except Exception as e:
         log(f"#5281 PR #{a['pr']}: mechanical merge failed ({type(e).__name__}: {e}), to the resolver")
         return False
     return not rc and bool(new)
 
 def conflicts_tick(ts):
-    if R.ci_queue_why(): return      # #5915: a resolve run merges main into a PR: none while the CI queue is long
     import conflicts
+    long = R.ci_queue_why()      # read once per tick, here (check_lanes then finds it cached)
+    def held(n): return bool(long and not R.ci_urgent(n))      # #5915: a resolve run merges main into a PR: none while the CI queue is long; #6427: but for an urgent task
     def start(a):
         if mech_first(a): return True
         ok = resolve_start(a)
@@ -2452,7 +2454,7 @@ def conflicts_tick(ts):
     def main_sha():
         rc, out = R.run(["git", "rev-parse", "main"], cwd=R.CFG.get("main_checkout", str(R.ROOT)))   # the local main, fast-forwarded by the main sync (no network call)
         return out.strip() if rc == 0 else ""
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=find, main=main_sha, read_game=lambda: snap(R.repos.GAME))   # #1376; #3807: main_sha = a refused resolve run is asked again when the PR head or main moves; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=find, main=main_sha, read_game=lambda: snap(R.repos.GAME), held=held)   # #1376; #3807: main_sha = a refused resolve run is asked again when the PR head or main moves; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
