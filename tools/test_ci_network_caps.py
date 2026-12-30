@@ -41,6 +41,15 @@ class NetworkCaps(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("dpkg --configure -a", calls.read_text())
 
+    def test_ffmpeg_cap_fits_a_slow_mirror(self):
+        """#6675 CI: ~69 MB of ffmpeg packages from a slow apt mirror did not arrive in 3 x 100 s. apt resumes partial files,
+        so two tries must give >= 360 s and still end inside the shard's install step."""
+        cap = int(re.search(r'capped\s+"ffmpeg install"\s+(\d+)\s', ACTION.read_text()).group(1))
+        tests = (ACTION.parents[2] / "workflows/tests.yml").read_text()
+        step = int(re.search(r"\n  shard:\n(?:.*\n)*?      - name: Install playwright\n(?:        .*\n)*?        timeout-minutes:\s*(\d+)", tests).group(1))
+        self.assertGreaterEqual(2 * cap, 360)
+        self.assertLess(2 * cap, step * 60 - 30)
+
     def test_timeout_names_shard_and_step(self):
         self.assertIn("timed out: shard ${SHARD:-all}, step install", ACTION.read_text())
 

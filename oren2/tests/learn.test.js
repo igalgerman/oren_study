@@ -629,8 +629,8 @@ async function ui(variant) {
       const result = { total: 0, broken: [] };
       for (const [width, height] of sizes) {
         await p.setViewportSize({ width, height });
-        // Open and measure in one browser call so the auto-dismiss timer cannot race the measurement.
-        const checks = await walkScreens(phone && (height === 800 || height === 761) ? tall : ids, () => {}, id => p.evaluate(({ id, questions, phone }) => {
+        // Let the new mission settle, then tap and measure in the same turn before the clue auto-dismisses.
+        const checks = await walkScreens(phone && (height === 800 || height === 761) ? tall : ids, () => {}, id => p.evaluate(async ({ id, questions, phone }) => {
           const problems = [];
           const shown = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
           const onScreen = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
@@ -641,6 +641,7 @@ async function ui(variant) {
             document.getElementById('ov').hidden = true;
             for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true;   // the last mission's clue is not this one's
             window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
+            await new Promise(r => setTimeout(r, 0));
             const help = document.querySelector('#sPlay .helpbtn');
             if (!help) return 'missing help';
             let previous = document.querySelector('#sPlay #bubble')?.innerHTML;
@@ -716,8 +717,24 @@ async function ui(variant) {
       const tip = () => p.evaluate(async () => { const P = window.__oren4.play, wait = ms => new Promise(r => setTimeout(r, ms));
         for (let n = 1; n <= 2; n++) for (let t = 0; t < 60 && P.tries < n; t++) { await wait(25); if (P.lock) continue; P.boxes[P.bi].val = '999'; document.querySelector('.key[data-k="go"]').click(); }
         for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(25); if (!document.querySelector('#sPlay .hlp')) throw new Error('no tip box'); });
-      await walk('1366x768, every keypad row is on screen with the help clue open', pads, async id => { await draw(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') await shot(p, '4-place-value-clue'); }, () => seen('#pad .key'));
-      await walk('1366x768, every keypad row is on screen with the tip and the help clue open', pads, async id => { await draw(id); await tip(); await tapHelp(); await sleep(60); if (id === 'sub-2-2') await shot(p, '4-keypad-tip'); }, () => seen('#pad .key'));
+      const controls = async () => {
+        for (const selector of ['#pad:not([hidden]) .key', '#sPlay .helpbtn', '#sPlay .skipbtn']) {
+          const visibility = await seen(selector);
+          if (visibility !== true) return visibility;
+        }
+        return true;
+      };
+      for (const height of [768, 641]) {
+        await p.setViewportSize({ width: 1366, height });
+        await walk('1366x' + height + ', keypad, help and skip are visible with the help clue open', pads, async id => {
+          await draw(id); await tapHelp(); await sleep(60);
+          if (height === 768 && id === 'num-pv3-1') await shot(p, '4-place-value-clue');
+        }, controls);
+        await walk('1366x' + height + ', keypad, help and skip are visible with the tip and help clue open', pads, async id => {
+          await draw(id); await tip(); await tapHelp(); await sleep(60);
+          if (height === 768 && id === 'sub-2-2') await shot(p, '4-keypad-tip');
+        }, controls);
+      }
       await p.setViewportSize({ width: 1366, height: 641 });
       await p.evaluate(() => {
         const level = window.OREN.ALLLV.find(x => x.id === 'word-8-0');
@@ -733,10 +750,13 @@ async function ui(variant) {
         const visibility = await seen('#sPlay ' + selector);
         ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
       }
-      for (const height of [681, 700, 800, 850]) {
+      for (const height of [625, 641, 680, 681, 700, 800, 850]) {
         await p.setViewportSize({ width: 1366, height });
-        for (const id of ['mul-0-1', 'word-0-1']) {
-          await open(id, 'long');
+        const levels = height === 625 ? ['num-pv3-1', 'add-6-1', 'word-0-1', 'time-h2-1'] :
+          height <= 680 ? ['word-0-1'] : ['mul-0-1', 'word-0-1'];
+        for (const id of levels) {
+          if (id === 'word-0-1' || id === 'mul-0-1') await open(id, 'long');
+          else await draw(id);
           await sleep(400);
           for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
             const visibility = await seen('#sPlay ' + selector);
