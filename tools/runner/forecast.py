@@ -77,10 +77,11 @@ def measure(rows, hist, now, gaps=(), since=None, unseen=0.0):
     tot = sum(shares.values())
     if hours <= 0 or (not fresh and hours < MIN_HOURS) or pts < MIN_POINTS or tot <= 0 or busy < MIN_BUSY: return None
     total_h = pts / hours
-    by = {c: round(total_h * p / tot, 4) for c, p in sorted(shares.items(), key=lambda kv: -kv[1])}
-    lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES) * (1 - (unseen or 0.0))      # #6455: unrecorded use is never worker cost
+    by = {c: round(total_h * p / tot * (1 - (unseen or 0.0)), 4) for c, p in sorted(shares.items(), key=lambda kv: -kv[1])}
+    if unseen: by["unknown"] = round(total_h * unseen, 4)      # #6592: what this PC does not record is shown as unknown, never split over the known causes (so never worker cost, #6455)
+    lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES)
     cost = min(COST_MAX, max(COST_MIN, lane_h / busy))
-    once = by.get("oneoff", 0.0) * (1 - (unseen or 0.0))      # #6488: a one-off run goes on neither with 0 lanes nor with more
+    once = by.get("oneoff", 0.0)      # #6488: a one-off run goes on neither with 0 lanes nor with more
     return {"at": now, "total_h": total_h, "base_h": total_h - lane_h - once, "lane_h": lane_h, "cost": cost, "busy": busy,
             "by_cause": by, "hours": hours, "points": pts, "source": "estimate" if hours < MIN_HOURS else "measured"}
 
@@ -111,6 +112,7 @@ def rates(hist, now, runs=None, save=True, cfg=None):
         s = _load(runs / SAVED)
         good = _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S
         other = good and double is not None and s.get("double_until") != double
+        if good: s = {**s, "causes_unknown": True}      # #6592: the saved split is not of the burn now (the meter moved too little to split, or another window)
         if good and (other or (since is not None and s["at"] < since)):
             if why == "double period ended":      # the size of the change is known
                 cost, base = min(COST_MAX, s["cost"] * L.factor(cfg)), s["base_h"] * L.factor(cfg)
@@ -144,8 +146,9 @@ def view(week_pct, week_reset, now, r, target, kept=0.0):
             "lanes_that_fit": max(0.0, (budget - r["base_h"]) / r["cost"]), "source": r.get("source", "measured")}
 
 def causes_line(r):
-    """pure: 'control 0.23, review 0.12, work 0.09 %/h'."""
-    return ", ".join(f"{c} {v:.2f}" for c, v in (r.get("by_cause") or {}).items()) + " %/h"
+    """pure: 'control 0.23, review 0.12, work 0.09 %/h'; rates that were not measured now have no split: 'unknown (...)' (#6592)."""
+    if r.get("causes_unknown"): return "unknown (no fresh measurement of the meter)"
+    return", ".join(f"{c} {v:.2f}" for c, v in (r.get("by_cause") or {}).items()) + " %/h"
 
 def line(v, r=None):
     """pure: the plain sentence of the view, the same in status, brief and log."""

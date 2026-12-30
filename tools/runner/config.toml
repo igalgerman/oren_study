@@ -25,8 +25,8 @@ freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage s
 auto_lanes = true             # #2412/#2875: weekly pacing via auto_lanes.py. false uses measured-cost pacing. The same owner order limit applies in both modes.
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
-governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501/#4035: 1 h at most, then the floor to the next Israel day or until lifted, #5995) or at the safety stop
-budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for at most 1 h (BRAKE_S, #4035), then the floor worker runs to the next Israel midnight, or until the forecast has room (share >= 1) or an owner boost rule lifts it (#5995, budget_zero.py). false = off, the floor of 1 again
+governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501/#4035: 1 h at most, then the normal rule with the floor instead of a second 0 that day, #6592) or at the safety stop
+budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for at most 1 h (BRAKE_S, #4035), then no second 0 that Israel day: the normal rule goes on, its 0 becomes the floor worker (#5995, #6592, budget_zero.py). false = off, the floor of 1 again
 budget_on_share = 0.45        # #3541: worker off -> start one when the week can pay this share of a nonstop worker (spare / cost of one worker for all hours left)   # #3993: a zero lasts to the end of the Israel day at most; a carried (unmeasured) cost never switches workers off
 budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
@@ -483,8 +483,8 @@ issues = [1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
 
 
-# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off);
-# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch;
+# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off; read only for agy, #6186);
+# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch (not agy: read at a start only, a running task is not cut, #6186);
 # permissions = the unattended setup per mode (providers.PERMISSIONS says what the launcher really uses); a mode without the right one is refused, one alarm;
 # roles = the steps it can do today; models = its efforts; ids = the real model names. Fable is the owner's only: it is not listed and never picked.
 [providers.claude]
@@ -519,7 +519,7 @@ permissions = { local = "never/workspace-write" }      # asks nothing, sandbox o
 enabled = false
 local = true                    # the Linux server, its own user; off by itself where it is not set up
 online = false
-five_hour_limit = 0             # its usage is not read yet: #6186
+five_hour_limit = 90            # #6186: no new task from this use of the five-hour window (`agy usage --json`); no reading = no start
 week_aim = 50
 stop_pct = 50
 limit_pct = 60
