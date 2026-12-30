@@ -743,6 +743,29 @@ async function ui(variant) {
   await p.locator('#sTal .hintbox .bigbtn').click(); await sleep(250);
   ok(await rows() === '3', V + 'ln-math: 3 options in one row, never 2+1 (G3)', await rows()); await shot(p, '15-ln-three');
   await p.evaluate(() => { const C = window.LEARN; C.gen = C._g0; delete C._g0; window.OREN.showMap(); });
+  // #6582 the focus and pace buttons of the "next up" tab save by themselves: a fresh page, the real panel, and only the STORED save is read
+  {
+    const cx = await b.newContext(VP); await cx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(e.message));
+    const openTab = async () => { await q.goto(L.URL); await q.waitForFunction(() => window.TAL && window.TAL.S && window.LEARN); await L.noCoach(q);
+      await q.evaluate(() => { window.OREN.say = () => { }; window.TAL.parentPanel('learn'); }); await q.waitForSelector('#sPar details[open] .lnp-ctl', { state: 'attached' }); };
+    await openTab(); await q.evaluate(() => { window.OREN.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; window.OREN.persist(); });
+    const chipAt = (row, i) => `document.querySelectorAll('#sPar details[open] .lnp-ctl')[${row}].querySelectorAll('.pchip')[${i}]`;
+    const tapAt = async (row, i) => { await q.evaluate(`${chipAt(row, i)}.click()`); await sleep(50); };
+    const stored = () => q.evaluate(() => (JSON.parse(localStorage.getItem('oren4-v1')).lrn || {}).pf || {});
+    const got = []; for (const i of [0, 2, 1]) { await tapAt(1, i); got.push((await stored()).pace); }
+    ok(got.join() === '0,2,1', V + '#6582 each pace button is in the stored save at once', JSON.stringify(got));
+    await tapAt(0, 0); const on = (await stored()).focus; await tapAt(0, 0); const off = (await stored()).focus;
+    ok(JSON.stringify(on) === '["math"]' && JSON.stringify(off) === '[]', V + '#6582 a focus button, on and off, is in the stored save at once', JSON.stringify({ on, off }));
+    await tapAt(0, 0); await tapAt(1, 0); await openTab();
+    const sel = await q.evaluate(() => [...document.querySelectorAll('#sPar details[open] .lnp-ctl')].map(r => [...r.querySelectorAll('.pchip')].map((b, i) => b.classList.contains('on') ? i : -1).filter(i => i >= 0)));
+    ok(JSON.stringify(sel) === '[[0],[0]]', V + '#6582 after a reload the chosen pace and focus show as selected', JSON.stringify(sel));
+    await q.evaluate(() => { const O = window.OREN, o = JSON.parse(JSON.stringify(O.save)); o.set.lim = Object.assign({}, o.set.lim, { daily: 45 }); o.setT = (+O.save.setT || 0) + 100000; O.mergeIn(o); });
+    await tapAt(1, 2);
+    const both = await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('oren4-v1')); return { pace: s.lrn.pf.pace, daily: ((s.set || {}).lim || {}).daily }; });
+    ok(both.pace === 2 && both.daily === 45, V + '#6582 a synced Time setting, then Fast: both are in the stored save', JSON.stringify(both));
+    await cx.close();
+  }
   ok(errs.length === 0, V + 'no page errors', errs.slice(0, 3).join(' | '));
   await b.close();
 }
