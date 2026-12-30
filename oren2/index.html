@@ -648,16 +648,17 @@ function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
   /* a word that is not in ng: by its ending, but not "and ..." or an infinitive (לקנות) */
   const g=noun in ng?ng[noun]:noun.length<4||/^ו/.test(noun)||/^ל.*ות$/.test(noun)?'':/ים$/.test(noun)?'m':/ות$/.test(noun)?'f':'';
   const w=words(d,g==='m',!!g,nk);if(w==null)return x;const q=(p||'').replace(/-\s?$/,'');return q&&nk?pre(q,w):q+w;}).split(END).join('');}
-return {ng,words,text};})();
+return {ng,words,text,OPS};})();
 if(typeof module!=='undefined'&&module.exports)module.exports=NUM;
 /*/NUMBERS*/
 window.__num=NUM;
 const nw=n=>(typeof n==='number'?NUM.words(n,false,false,true):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js; #5800 with nikud) */
-const OPW={'+':'וְעוֹד','−':'פָּחוֹת','×':'כָּפוּל',':':'חֶלְקֵי','=':'שָׁוֶה',',':','};
+const OPW={...NUM.OPS,',':','};/* #6700 the sign words come from numbers.js */
 /* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
    notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
 const NIK_SRC=new Map();window.__nikSrc=NIK_SRC;
-const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src))NIK_SRC.set(out,{src:String(src),how});return out;};window.__nikKeep=nikKeep;
+const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src)){const bare=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().normalize('NFC'),was=NIK_SRC.get(out);
+  NIK_SRC.set(out,was===null||was&&bare(was.src)!==bare(src)?null:{src:String(src),how});}/* #6700 a homograph (two nikud texts, one bare form): neither */return out;};window.__nikKeep=nikKeep;
 const plain=s=>nikKeep(String(s).replace(/<[^>]+>/g,' ').replace(/[֑-ׇ]/g,'').replace(/\s+/g,' ').trim(),s,'\u2062');
 
 /* ---------- sprites ---------- */
@@ -2080,7 +2081,7 @@ function fullSpell(str,keep){
       const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
       return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
   /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
-  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","שְׂמֹאל":"שמאל","שְּׂמֹאל":"שמאל","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
+  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","שְׂמֹאל":"שמאל","שְּׂמֹאל":"שמאל","מִלִּים":"מילים","מִּלִּים":"מילים","תֵּבָה":"תיבה","תֵּבוֹת":"תיבות"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=NUM.text(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'),true,x=>fullSpell(x));/* #122 #5765 numbers are said as words (digits stay on screen), with nikud, then spelled below like any word */const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
   const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
@@ -2778,7 +2779,7 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   const start=()=>{save.seen[u.id]=1;persist();playLevel(lv);};
   const next=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');
   const turn=()=>{next.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';next.onclick=start;if(!next.isConnected)btns.appendChild(next);};
-  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,'$1 חֶלְקֵי $2').replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
+  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,`$1 ${OPW[':']} $2`).replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
   let ex=u.gen(5);
   /* #267: the lesson example is a reading / static one; hands-on clock and pizza questions stay in practice (one "check" button would always win here) */
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
@@ -2822,13 +2823,13 @@ const answersOf=q=>q.k==='rem'?[q.qq,q.r]:[q.ans];
 function qSpeech(q){
   if(q.k==='word')return q.tx;
   if(q.k==='ch'&&q.hand)return plain(q.pr.replace(/<div class="coins"[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,''));
-  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
-  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
+  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
+  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
   if(q.k==='eq')return q.toks.map(t=>t==='?'?'כַּמָּה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
-  if(q.k==='add3')return `${nw(q.a)} וְעוֹד ${nw(q.b)} וְעוֹד ${nw(q.c)}, שָׁוֶה כַּמָּה?`;
-  if(q.k==='rem')return `${nw(q.p)} חֶלְקֵי ${nw(q.d)}, שָׁוֶה כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
+  if(q.k==='add3')return `${nw(q.a)} ${OPW['+']} ${nw(q.b)} ${OPW['+']} ${nw(q.c)}, ${OPW['=']} כַּמָּה?`;
+  if(q.k==='rem')return `${nw(q.p)} ${OPW[':']} ${nw(q.d)}, ${OPW['=']} כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
   if(q.k==='col')return `${nw(q.a)} ${OPW[q.op]} ${nw(q.b)}. פּוֹתְרִים בִּמְאֻנָּךְ, מֵהָאֲחָדוֹת.`;
-  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),'שָׁוֶה',q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
+  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),OPW['='],q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
 /* #402 the math sentence set for pregen: every question of each small math unit (its sentences run out within 150), said exactly
    as the game says it (numbers as words, #122). Bigger units are made on first use and fetched one question ahead. */
 function mathSpeechList(){const S=new Set();for(const u of ALLU){if(u.boss)continue;const s=new Set();let miss=0,t=0;
@@ -10706,7 +10707,7 @@ function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.rando
     play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
 function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
-  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כְּמוֹ בַּמִּלִּים: '+ex.map(w=>plainHe(w.w)).join(', ');
+  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', ');
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
   const row=h('div','gp-exs');ex.forEach(w=>row.appendChild(h('span','gp-ex',`${pic(w)}<span>${hi(w)}</span>`)));card.appendChild(row);s.appendChild(card);
   const br=h('div','btnrow');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>nikRound(r,back);br.appendChild(go);s.appendChild(br);
@@ -17233,10 +17234,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
-function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
-     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,'$1 חֶלְקֵי ')
-     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
+function speech(html){let t=strip(html).replace(EMO,' ');const S=window.__num.OPS;/* #6700 the sign words of numbers.js */
+  t=t.replace(/\?\s+:\s+(?=\d)/g,`כַּמָּה ${S[':']} `).replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,` ${S['+']} `).replace(/\s*−\s*/g,` ${S['−']} `).replace(/\s*×\s*/g,` ${S['×']} `).replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,`$1 ${S[':']} `)
+     .replace(/\s*=\s*\?/g,` ${S['=']} כַּמָּה?`).replace(/\s*=\s*/g,` ${S['=']} `).replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
