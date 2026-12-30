@@ -18,6 +18,7 @@ EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
 COST_TIE = 1.10                                           # #6188: a cost within 10% of the cheapest counts as equal
 COST_S, GIVEN_UP_S = 28 * 86400, 3 * 86400                # costs are measured over 4 weeks; an unmerged task this long without an event was given up
 RATE_POINTS = 0.10                                        # Google may be this much worse in first-pass reviews
+NEEDS_READING = ("agy",)                                  # #6186: no fresh usage reading = no new step on it
 BY_RESULT = ("agy",)                                      # #6188: a provider whose share of a tier follows its measured cost and quality (Google)
 BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10, "unsafe": 60}
 ROLES = ("worker", "reviewer", "tester")
@@ -105,6 +106,13 @@ def over(p, pct, key):
     line = p.get(key) or 0
     return bool(line) and pct is not None and pct >= line
 
+def unread(usage, name, now):
+    """#6186: True when the provider needs a reading and has none that is fresh."""
+    u = usage.get(name) or {}
+    return name in NEEDS_READING and (u.get("pct") is None or now - (u.get("at") or 0) > SHOWN_MAX_S)
+
+def five_over(p, usage, name): return over(p, (usage.get(name) or {}).get("five"), "five_hour_limit")
+
 def grade_of(c, key, live=None):
     """The current grade of 'model.effort': `live` = grades.json (the approved adaptive value) or live_grades() (with the site's score too), else the start value of config.toml."""
     start = ((c.get("grades") or {}).get("start") or {}).get(key)
@@ -163,6 +171,7 @@ def usable(c, st, usage, role, now, live=None, skip=()):
         if e["provider"] in skip or e["model"] == "haiku": continue                 # haiku: the owner's floor (#714)
         if role == "reviewer" and e["model"] not in p.get("review_models", p["models"]): continue
         pct = (usage.get(e["provider"]) or {}).get("pct")
+        if unread(usage, e["provider"], now) or five_over(p, usage, e["provider"]): continue
         if over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
         out.append(e)
     return out
@@ -277,7 +286,14 @@ def codex_usage(runs=None):
         return {"pct": pct, "at": at, "reset": reset}
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
-def agy_usage(runs=None): return {"pct": None, "at": None, "why": "not read yet (#6186)"}
+def agy_usage(runs=None, system=None):
+    """#6186 `agy usage --json` -> {pct, five, at, reset}; pct None = unknown. Off or not set up here = nothing is started."""
+    try:
+        import agy_launch as A
+        if not ((cfg().get("providers") or {}).get("agy") or {}).get("enabled"): return {"pct": None, "at": None, "why": "off, or not set up on this machine"}
+        try: return A.reading(A.load_settings(), system or A.System())
+        except A.Busy: return (state(runs).get("usage") or {}).get("agy") or {"pct": None, "at": None, "why": "another agy run is going"}      # its own age stays
+    except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
 def usage_now(runs=None, now=None, read=True, max_age=300):
     """-> {provider: {pct, at, reset}}, each through its adapter. Claude's is the governor's own file; every other one is read at most once in 5 minutes (kept in providers.json);
@@ -389,8 +405,8 @@ def word(c, st, usage, name, now):
     p = c["providers"][name]; pct = (usage.get(name) or {}).get("pct")
     if not p.get("enabled") or not modes(p): return "off"
     st = {"blocks": {k: b for k, b in (st.get("blocks") or {}).items() if b.get("kind") != "busy"}}      # busy with a task = working
-    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or HN.lacks(name) or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
-    return "no new tasks" if over(p, pct, "stop_pct") else "working"
+    if name in NEEDS_READING and pct is None or over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or HN.lacks(name) or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
+    return "no new tasks" if over(p, pct, "stop_pct") or five_over(p, usage, name) else "working"
 
 SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current
 def shown(usage, now):
@@ -412,7 +428,12 @@ def view(c=None, runs=None, now=None, usage=None):
     usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
     pct = lambda v: v if isinstance(v, (int, float)) and 0 < v <= 100 else None
     why = {k: board_why(c, st, k, now, runs) for k, p in (c.get("providers") or {}).items() if p.get("enabled") and modes(p)}
-    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
+    for k in why:
+        if k in NEEDS_READING and (usage.get(k) or {}).get("pct") is None: why[k] = why[k] or "השימוש לא ידוע"
+    def note(k, p):      # #6186: a plan with a weekly window only: the row says the five-hour line has nothing to act on
+        u = usage.get(k) or {}
+        return "אין מגבלת 5 שעות" if k in NEEDS_READING and p.get("five_hour_limit") and u.get("pct") is not None and u.get("five") is None else ""
+    rows = [{"note": note(k, p), "name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
              "stop": pct(p.get("stop_pct")) or (pct(c.get("governor_week_stop")) if k == "claude" else None), "limit": pct(p.get("limit_pct"))}      # owner 21 Dec: the week's stop (no new task) and end (every run ends) lines; Claude's stop = the governor's week stop
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

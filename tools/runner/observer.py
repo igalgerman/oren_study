@@ -45,13 +45,23 @@ def integrating():
 # ---------- snapshot ----------
 def label_times(n):
     """#2489: {label: time of its latest 'labeled' event} of one issue ({} when the events cannot be read)."""
-    rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/events?per_page=100")
-    t = {}
+    page_size = 100
+    path = f"repos/{R.REPO}/issues/{n}/events?per_page={page_size}"
+    page, times = 1, {}
     try:
-        for e in json.loads(out) if rc == 0 else []:
-            if e.get("event") == "labeled": t[e["label"]["name"]] = max(t.get(e["label"]["name"], 0), ts(e.get("created_at")))
+        while True:
+            rc, out = R.gh("api", path if page == 1 else f"{path}&page={page}")
+            if rc: return {}
+            events = json.loads(out)
+            if not isinstance(events, list): return {}
+            for event in events:
+                if event.get("event") == "labeled":
+                    name = event["label"]["name"]
+                    times[name] = max(times.get(name, 0), ts(event.get("created_at")))
+            if len(events) < page_size: return times
+            page += 1
     except Exception: return {}
-    return t
+
 
 def snapshot(now=None, st=None):
     now = now or time.time(); st = st if st is not None else load_state()
@@ -195,7 +205,7 @@ def rules(snap):
         if "ready-for-human" in L: continue
         if not snap.get("integrating") and not NL.no_lane(L):   # #5711: a relabel would change the labels of a `hand` / `manual` issue
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
-            if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L and "auto-wait" not in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
+            if ("needs-orchestrator" in L or (("blocked" in L or "stuck" in L) and "P0" in L and "auto-wait" not in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
                     and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
             elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design

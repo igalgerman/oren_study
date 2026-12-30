@@ -444,7 +444,8 @@ OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy, work = th
 OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
 OTHER["agy_proof.json"] = "#6184: {key, at} = the last good run of agy_safety.py check, read with a default; a missing, bad or other-version file means 'not proven': agy is not started"
-OTHER["agy_usage.json"] = "#6186: the raw answer of the last `agy usage --json`, private, for reading its field names; nothing reads it back"
+OTHER["agy_trial.json"] = "#6603: new, no older format: {issue, repo, status, pr, reason} of the first agy task; a missing file means no trial yet, a bad one is refused (agy takes no task)"
+OTHER["agy_usage.json"] ="#6186: the raw answer of the last `agy usage --json`, private, for reading its field names; nothing reads it back"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the written rule (private data folder), readers skip a bad line; a missing file means an empty digest"
@@ -598,6 +599,7 @@ OTHER["result.json"] = "#4087: the record of one Codex run, written once in its 
 OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means the new review effort rule on (config [review_effort] decides) and the switch time is written again at the next review"
 OTHER["review_trial.json"] = "#5615: {start, noted, text, off, done}, read with a {} default; a missing or bad file means the 48 h review trial starts again from the next tick, switched on (config decides)"
 OTHER["reviewer_eval_cases.json"] = "#5905: the fixed eval cases, a committed repo file (not under .runs), checked by test_reviewer_eval.py"
+OTHER["reviewer_eval_replies.jsonl"] = APPEND_LOG
 OTHER["rollup.jsonl"] = APPEND_LOG
 OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a missing or bad file means the daily round may go out once more"
 OTHER["rule_acts.jsonl"] = "#5907: append-only {ts, rule}; readers skip a bad line; a missing file or one younger than 30 days shows unknown, not 0"
@@ -645,6 +647,8 @@ OTHER["usage_sessions.jsonl"] = APPEND_LOG
 OTHER["vapid_backup.json"] = OTHER_TOOL
 OTHER["wait.json"] = OTHER_TOOL
 OTHER["wait_checks.json"] = "New in #6593, with no older format; {done: {issue: {asked, at, result}}} read with .get, a missing or bad file checks an overdue task once more"
+OTHER["wait_merges.json"] = "New in #6594, with no older format; {issue: {at, checked}}, merges that left the PR cache; a missing or bad file is read live again"
+OTHER["wait_relabel_undo.json"] ="New in #6594, with no older format; the one-time relabel's undo list [{n, add, remove, line, body}], read only by wait_labels.py --undo"
 OTHER["watchdog.beat"] = LOCK_BEAT
 OTHER["watchdog.lock"] = LOCK_BEAT
 OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"

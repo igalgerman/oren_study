@@ -1610,7 +1610,24 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type!=='prefetch')return;if(d.error){dl.disabled=false;dl.lastChild.textContent='ההורדה נכשלה, נסו שוב';return;}/* #6576 only the final message carries over */dl.lastChild.textContent=d.over==null?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;
+  if(g&&sw&&sw.controller){
+   const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');
+   dl.onclick=()=>{
+    dl.disabled=true;
+    sw.onmessage=e=>{
+     const d=e.data||{};if(d.type!=='prefetch')return;
+     if(d.error){dl.disabled=false;dl.lastChild.textContent='ההורדה נכשלה, נסו שוב';return;}
+     /* #6576 only the final message carries over */
+     if(d.over==null){dl.lastChild.textContent='מוריד… נשארו '+d.left;return;}
+     dl.lastChild.textContent=(d.over||d.fail?'':'✓ ')+d.ok+' קולות שמורים במכשיר'
+      +(d.over?', '+d.over+' לא נכנסו':'')+(d.fail?', '+d.fail+' לא ירדו':'');
+     if(d.fail)dl.disabled=false;
+    };
+    sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});
+   };
+   vc.appendChild(dl);
+  }
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;

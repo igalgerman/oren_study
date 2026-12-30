@@ -148,7 +148,7 @@ def _queue(runs, gh, now, base=""):
                     "rung": PL.rung_name(labels, PL.rung_of(labels, raised=1), hebrew=True), "url": _url(issue, base, "issues", n)})
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
-        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
+        held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress"} | NL.HELD | NL.NO_LANE) and i.get("number") not in order)
     return {"ready": len(order), "held": held, "next": nxt, "open": len(tasks) if gh and gh.get("open_complete") else None}
 
 MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original

@@ -1950,14 +1950,14 @@ try:
              {"number": 11, "comments": [{"body": "QUESTION: a or b?"}, {"body": "HOLD (owner-merge) on PR #557; re-parked."}]},   # #608: the orchestrator's note is no owner answer
              {"number": 9, "comments": [{"body": "QUESTION: a or b?"}]},                           # no answer yet
              {"number": 10, "comments": [{"body": "QUESTION: a or b?"}, {"body": "b"}]}]           # not a cloud run: the old local flow
-    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": []} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]
-    _rr = r.remote.rest      # #2438: the list has no comments; each issue's comments are one REST read
+    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": [{"name": "waiting-owner"}]} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]      # #6594
+    _rr = r.remote.rest     # #2438: the list has no comments; each issue's comments are one REST read
     r.remote.rest = lambda run_, kind, sub, n, *a, **k: (0, json.dumps({"comments": next(i["comments"] for i in _list if i["number"] == int(n))}))
     try: assert r.resume_answered() == [8]
     finally: r.remote.rest = _rr
     assert r.take_answer(8) == "b" and r.take_answer(9) is None and r.take_answer(10) is None and r.take_answer(11) is None
     _la = next(a for a in _gh if a[:2] == ("issue", "list"))
-    assert "blocked" in _la and "ready-for-human" in _la
+    assert "ready-for-human" in _la
     r.gh = lambda *a, **k: (1, "gh down")
     assert r.resume_answered() == []
 finally:
