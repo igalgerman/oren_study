@@ -17,6 +17,7 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 - The inbox reviews waits over 24 hours daily and refills below the larger of 5 and two startable tasks per allowed worker after 10 minutes, using owner orders, waits, then rolling-list batches (#6534: the value gate's daily cap does not apply under that floor).
 
 - #6594: `blocked` stands only while a task names an open task; other holds read `verifying`, `stuck` or `waiting-owner` (`wait_labels.py`, each minute in the watchdog; `docs/agents/triage-labels.md`). The open tasks are relabelled once; `python3 tools/runner/wait_labels.py --check` previews, `--undo` reverts.
+- #6722: the same pass then works the stuck list down (`wait_labels.stuck_pass`, state `.runs/stuck_decide.json`; the rules: `docs/agents/triage-labels.md`). `release_waits` and the `Due reached` reminder leave a script-dated task alone.
 
 The daily `INBOX WAITS` line records ready, blocked, verifying, stuck, waiting for the owner (each apart), waits over 24 hours, oldest wait (counted from the first hold), the three longest waits with how often each date moved, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
 

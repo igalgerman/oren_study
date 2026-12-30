@@ -399,4 +399,52 @@ sto = {"ladder": {"C6": {"stage": "filed", "issue": 7}}}          # old shape: o
 A.ladder(sto, ms_(C6=("r", 3)), T0, {}, lambda *a: ("wait", 7), env={"now": T0, "issue_closed": lambda n: True}, log=lambda *a: None, sleep=lambda s: None)
 assert sto["ladder"]["C6"]["stage"] == "waiting", sto
 print("ok #3657 failed search keeps waiting")
+
+# --- #6750: a red check that never files its own issue names the open task that handles it; no task = said so and the orchestrator is told ONCE
+def iso_(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+pr_ = lambda n, issue, days, **k: {"number": n, "state": "OPEN", "isDraft": False, "labels": [], "headRefName": f"lane/{issue}", "body": "", "createdAt": iso_(T0 - days * 86400), **k}
+issue_ = lambda n, title, *labels: {"number": n, "title": title, "labels": list(labels)}
+def runs6750():
+    d = Path(tempfile.mkdtemp(prefix="h6750-")); (d / "health").mkdir(); return d
+def pass6750(d, now, cache, **reds):
+    (d / "health" / "state.json").write_text(json.dumps({"last": now, "metrics": ms_(**reds)}), encoding="utf-8")
+    told, filed = [], []
+    out = A.run(now, runs=d, gh=lambda *a, **k: {}, alarm=lambda rule, subject, text, **k: told.append((rule, subject, text)), http=lambda *a, **k: (200, {}), conf={}, cache=cache,
+                start_pass=lambda: "", filer=lambda *a: (filed.append(a), ("created", 1))[1], daily=lambda t: None)
+    assert not str(out.get("handlers", "")).startswith("error"), out
+    card = json.loads((d / "health" / "card.json").read_text(encoding="utf-8"))
+    return {r["id"]: r for r in card["reds"]}, [t for t in told if t[0] == "HEALTH-NO-TASK"], filed, told
+cache6750 = {"ts": T0, "open_complete": True, "prs": [pr_(21, 700, 2), pr_(22, 800, 5), pr_(23, 900, 9, isDraft=True)],
+             "open": [issue_(700, "newer"), issue_(800, "Red main: fix lock"), issue_(901, "Every red check names its task: usage alarms (C5) and the oldest PR (S2)")]}
+d = runs6750()
+for i in range(3):
+    reds, nt, filed, told = pass6750(d, T0 + i * 5 * M, cache6750, S2=("r", 7182), C5=("r", 2))
+    assert reds["S2"]["task"] == 800, "S2 = the task of the oldest PR it counts (a draft is not counted)"
+    assert reds["C5"]["task"] == 901, "C5 = the open task that names the check"
+    assert nt == [] and filed == [] and told == [], (told, filed)          # no second alarm, no new issue per reading
+# no open task: the row says so (task None) and the orchestrator is told once, also over later readings
+nobody = {**cache6750, "open": [issue_(700, "newer"), issue_(902, "usage alarms (C5)", "later"), issue_(903, "C50 and Health: C5x")]}
+d, seen, filed_all = runs6750(), [], []
+for i in range(4):
+    reds, nt, filed, told = pass6750(d, T0 + i * 5 * M, {**nobody, "ts": T0 + i * 5 * M}, S2=("r", 7182), C5=("r", 2))
+    seen += nt; filed_all += filed
+    assert reds["S2"]["task"] is None and reds["C5"]["task"] is None and "task" in reds["C5"], reds
+assert sorted(s[1] for s in seen) == ["C5", "S2"] and filed_all == [], (seen, filed_all)
+# a grey or unreadable reading keeps the episode; green ends it, and red again tells once more
+pass6750(d, T0 + 30 * M, {}, S2=("r", 1), C5=("n", 0))
+reds, nt, _, _ = pass6750(d, T0 + 35 * M, {**nobody, "ts": T0 + 35 * M}, S2=("r", 1), C5=("r", 2)); assert nt == [], nt
+pass6750(d, T0 + 40 * M, {**nobody, "ts": T0 + 40 * M}, S2="g", C5="g")
+reds, nt, _, _ = pass6750(d, T0 + 45 * M, {**nobody, "ts": T0 + 45 * M}, C5=("r", 2)); assert [s[1] for s in nt] == ["C5"], nt
+# an unknown list is not 'no task': no tell, and the card claims nothing
+for c in ({}, {**nobody, "ts": T0 - 3600}, {**nobody, "ts": T0, "open_complete": False}):
+    reds, nt, _, _ = pass6750(runs6750(), T0, c, C5=("r", 2)); assert nt == [] and "task" not in reds["C5"], (c, nt, reds)
+# a check that files its own issue gets no `task` field
+reds, nt, _, _ = pass6750(runs6750(), T0, nobody, F2=("r", 120)); assert "task" not in reds["F2"] and nt == [], reds
+# the limits are what they were
+assert [H.SPECS[k].get("th") for k in ("S2", "S1", "S3")] == [(240, 720), H.SPECS["S1"].get("th"), (0.001, 30)]
+al_src = Path(__file__).with_name("alerts.py").read_text(encoding="utf-8")
+assert "HEALTH-NO-TASK" in re.search(r"NO_PUSH = \(([^)]*)\)", al_src)[1], "an agents' gap: never a phone push to the owner"
+import alarm_names
+assert "HEALTH-NO-TASK" in Path(alarm_names.__file__).read_text(encoding="utf-8")
+print("ok #6750 red checks name their task")
 print("test_health_act ok")

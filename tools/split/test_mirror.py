@@ -1,8 +1,11 @@
 # #854: python tools/split/test_mirror.py  (two fixture repos with local remotes, a fake gh; no network)
 import io, json, os, subprocess, sys, tempfile, contextlib
 from pathlib import Path
-os.environ["PRIVATE_NAMES"] = "Zorro,זורו"; os.environ["PRIVATE_NAMES_FILE"] = os.devnull; os.environ["SPLIT_PERSONAL_LIST"] = os.devnull
+os.environ["PRIVATE_NAMES"] = "Zorro,זורו"; os.environ["PRIVATE_NAMES_FILE"] = os.devnull
 tmp = Path(tempfile.mkdtemp(prefix="mirror-test-")); os.environ["RUNNER_RUNS"] = str(tmp / "runs")
+personal_list = tmp / "personal_paths.txt"
+personal_list.write_text("*.pdf\n", encoding="utf-8")
+os.environ["SPLIT_PERSONAL_LIST"] = str(personal_list)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, mirror as M
 if not C.name_check_available():   # game-tree-optional (#1378): the export's verify step runs the GAME's name check; with no game tree there is nothing to export (#797)

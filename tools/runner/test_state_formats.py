@@ -624,6 +624,7 @@ OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing,
 OTHER["stats.jsonl"] = APPEND_LOG
 OTHER["status_comment_log.jsonl"] = "#4486 rule 35: append-only history of status comments (status_comment.py), never read by code"
 OTHER["step_budget.json"] = STEP_BUDGET
+OTHER["stuck_decide.json"] = "New in #6722, with no older format; {orch, tasks, sent_at} read with .get, a missing or bad file takes a standing decision once more and starts the stuck clocks again"
 OTHER["stuck_ladder.json"] = "#5068: {at (the last pass), items: {key: {first, tries, last, alarmed, told, dry, log, issues, cut}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
 OTHER["stuck_lanes.json"] = DISPLAY_ONLY
 OTHER["task_requests.jsonl"] = APPEND_LOG
