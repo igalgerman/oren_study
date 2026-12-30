@@ -36,6 +36,10 @@ DRAFT_CHECK = "tests-draft"       # #2468: tests.yml names its summary job so on
 DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 CONFLICT_POINT = "the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push"   # game-tree-ok: message text only
 
+def is_test_check(c):
+    """Pure (#5547): a check of TEST_CHECKS; a matrix job's check is named "tools (2)"."""
+    return (c.get("name") or c.get("context") or "").split(" (")[0] in TEST_CHECKS
+
 def only_draft_run(pr):
     """Pure (#2468): the head has its draft run (DRAFT_CHECK) and no `tests` check yet."""
     names = {c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []}
@@ -46,12 +50,12 @@ def tests_pending(pr):
     #2468: a head with only its draft run (DRAFT_CHECK, no `tests` yet) is pending too: the full run starts when the PR is marked ready."""
     if only_draft_run(pr): return True
     for c in pr.get("statusCheckRollup") or []:
-        if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
+        if is_test_check(c) and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
 
 def ci_green(pr):
     """Pure (#5600): True when a test check of the head (TEST_CHECKS) succeeded, none is still running and no check failed. No check read = not green."""
-    ran = any((c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
+    ran = any(is_test_check(c) and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
     return ran and not tests_pending(pr) and not failed_names(pr)
 
 def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log", pending_ok=False):
@@ -59,7 +63,7 @@ def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", te
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
     if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new, tests))
     if not pending_ok and only_draft_run(pr): return "wait", "the full test run (game shards) has not finished since the PR was a draft"
-    if not pending_ok and tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
+    if not pending_ok and tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if is_test_check(c)}))
     fails = check(pr, issue, max_lines, info, new, tests)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
