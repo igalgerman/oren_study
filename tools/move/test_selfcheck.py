@@ -222,7 +222,7 @@ b = Box(); b.release = offer("26.04.1 LTS"); b.put("etc/apt/sources.list.d/tails
 def prep(*argv): return said(lambda: U.main(list(argv), run=b.run, root=b.root, runs=b.runs, now=T0))
 code, out = prep("--check")
 assert code == 0 and not any("drive.py" in c for c in b.calls) and not (b.runs / U.PLAN).exists(), (code, out)
-for must in ("26.04.1 LTS", "full backup", "snapshot", "way back", "no downgrade", "may break", "Python 3.12.3", "tailscale.list", "play-data-pull.timer",
+for must in ("26.04.1 LTS", "snapshot", "way back", "no downgrade", "may break", "Python 3.12.3", "tailscale.list", "play-data-pull.timer",
              "factory stands", "2 h", "not measured", "never starts the upgrade", "DRY RUN"):
     assert must in out, (must, out)
 harmless(b.calls)
@@ -231,6 +231,13 @@ assert code == 0 and any("drive.py upload" in c for c in b.calls) and "backup: d
 harmless(b.calls)
 b.drive = 1; code, out = prep()
 assert code == 1 and "NOT READY" in out and "NOT READY" in (b.runs / U.PLAN).read_text(encoding="utf-8"), (code, out)
+drive_run = b.run
+b.run = lambda argv: (0, "on Drive and checked: 1.0 MB\nmuch smaller, nothing was pruned. This run: 2 files\n") if argv[-1] == "upload" else drive_run(argv)
+code, out = prep()
+saved = (b.runs / U.PLAN).read_text(encoding="utf-8")
+assert code == 1 and all("NOT READY" in plan and "much smaller" in plan and "backup: done" not in plan
+                         for plan in (saved, out)), (code, out)
+assert "full backup" not in saved and "Restore logins, tokens and play data by hand on the new server." in saved, saved
 assert said(lambda: U.main(["--upgrade"], run=b.run, root=b.root, runs=b.runs))[0] == 2
 
 # wired into the watchdog, on its own thread

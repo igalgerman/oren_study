@@ -3,7 +3,7 @@
 
 On the server, as the factory user, from the checkout:
     python3 tools/move/upgrade_prep.py --check    dry run: prints the plan, takes no backup, writes nothing
-    python3 tools/move/upgrade_prep.py            takes the full backup (tools/backup/drive.py upload) and writes the plan to .runs/upgrade_prep.md
+    python3 tools/move/upgrade_prep.py            backs up factory files (tools/backup/drive.py upload) and writes the plan to .runs/upgrade_prep.md
 The new version itself is noticed by selfcheck.py (alarm once per version). Test with fakes: tools/move/test_selfcheck.py"""
 import argparse, sys, time
 from pathlib import Path
@@ -39,7 +39,7 @@ def plan(run, root, backup):
         "This script never starts the upgrade. The upgrade waits for the owner's quiet hour.",
         f"Now: {now or 'not known'}. Offered: {'not known' if name is None else name or 'none'}.",
         "",
-        "## 1. The full backup",
+        "## 1. The Drive backup and system snapshot",
         "- Factory files: encrypted, on Drive, read back and checked (tools/backup/drive.py upload).",
         f"- {backup}",
         "- The system: a snapshot of the whole server in the provider's console, taken just before. It is done by hand and may cost money: the owner decides.",
@@ -47,6 +47,7 @@ def plan(run, root, backup):
         "## 2. The way back",
         "- Restore the snapshot. There is no downgrade of an Ubuntu release upgrade.",
         "- Second way back: a new server on the old version, then `drive.py restore` (files only, not the system).",
+        "- Restore logins, tokens and play data by hand on the new server.",
         "- Before: `python tools/backup/drive.py test-restore --key KEY_FILE --from factory` on the PC. Try the upgrade first on a copy made from the snapshot.",
         "",
         "## 3. What may break",
@@ -74,8 +75,14 @@ def main(argv, run=_run, root="/", runs=None, now=None):
     rc, out = run([sys.executable, str(HERE.parent / "backup" / "drive.py"), "upload"])
     at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(time.time() if now is None else now))
     said = " ".join(out.split())
-    line = (f"backup: done {at}: {said}" if rc == 0 else
-            f"backup: FAILED {at}. NOT READY: do not upgrade. Run `python3 tools/backup/drive.py upload` and read its error.")
+    if rc:
+        line = f"backup: FAILED {at}. NOT READY: do not upgrade. Run `python3 tools/backup/drive.py upload` and read its error."
+    # Drive reports a checked but held copy on stdout and still exits successfully.
+    elif any(line.startswith("much smaller, nothing was pruned.") for line in out.splitlines()):
+        rc = 1
+        line = f"backup: held {at}. NOT READY: do not upgrade. {said}"
+    else:
+        line = f"backup: done {at}: {said}"
     text = plan(run, root, line)
     atomic_io.write_text(Path(runs or HERE.parent / "runner" / ".runs") / PLAN, text)
     print(text)

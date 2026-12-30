@@ -53,7 +53,9 @@ class Fake:
         if method == "GET": return (500, {}, b"") if "read" in self.fail else (200, {}, self.files[fid]["data"])
         if method == "PATCH":
             if "mark" in self.fail: return j(500, {})
-            self.files[fid]["appProperties"].update(json.loads(data)["appProperties"]); return j(200, {})
+            self.files[fid]["appProperties"].update(json.loads(data)["appProperties"])
+            if "lost-mark-reply" in self.fail: raise backup.Refused("no reply from Drive")
+            return j(200, {})
         if method == "DELETE":
             if "delete" in self.fail: return j(500, {})
             del self.files[fid]; return 204, {}, b""
@@ -408,8 +410,13 @@ for wrong in ("no-such", older):
 assert drive.pick(drive.checked_copies(drive.access()))["name"] != newest
 g.fail = {"mark"}; rc, out, err = cli("accept", "--copy", newest); g.fail = set()
 assert rc == 1 and json.loads(drive.state_file().read_text()) == st, "Drive did not take the mark: nothing changes here"
-# looked at and accepted: a normal restore takes it, and the next run is measured against it
+# Drive took the mark but its reply was lost. Retry finishes the local update without another PATCH.
+g.fail = {"lost-mark-reply"}; rc, out, err = cli("accept", "--copy", newest); g.fail = set()
+assert rc == 1 and "no reply" in err and json.loads(drive.state_file().read_text()) == st, (rc, out, err)
+assert drive.pick(drive.checked_copies(drive.access()))["name"] == newest
+g.log.clear()
 rc, out, err = cli("accept", "--copy", newest); assert rc == 0 and newest in out, (rc, out, err)
+assert not any(method == "PATCH" for method, _ in g.log), g.log
 new = json.loads(drive.state_file().read_text())
 assert new["counts"] == st["held"] and "held" not in new and "held_alarmed" not in new and new["restore_at"] == A + 72 * H, new
 rc, out, err = cli("restore", "--key", TMP / "usb/acc.pem", "--to", TMP / "accepted"); assert rc == 0 and newest in out and not err, (rc, out, err)
