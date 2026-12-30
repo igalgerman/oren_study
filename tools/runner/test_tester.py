@@ -156,8 +156,13 @@ def run_fixture(cmd, **kwargs):
     # The command boundary models each head's merge base and added lines.
     verb, *args = cmd[1:]
     if verb == "log": return 0, f"{args[-2]} 1893715200\n{tested} 1893456000"
+    if verb == "rev-list":
+        return 0, f"{args[-1].split('..')[1]} rebuild-parent\nrebuild-parent {tested} main-after"
+    if verb == "diff-tree": return 0, "oren2/index.html"
+    if verb == "merge-tree": return 0, "merge-tree-oid"
     if verb == "merge-base": return 0, "main-after" if args[0] != tested else "main-before"
     if verb == "diff":
+        if args[0] == "--name-only": return 0, ""
         if args[-1] == unreadable: return 1, ""
         diff = d("oren2/talents.js", "fixed code") if args[-1] == changed else game_diff
         return 0, diff.replace("@@ -1 +1 @@", "@@ -8 +8 @@") if args[-1] != tested else diff
@@ -289,6 +294,27 @@ with ExitStack() as stack:
         clock.sleep(seconds)
     assert wait(second_answers, life=lambda: "unchanged", dead_s=2)[1] == "TEST: PASS"
     assert len(starts) == 2
+    current = {**snapshot(merged), "number": 23}
+    review = said(f"head {tested}\nTEST: T2\nVERDICT: PASS")
+    current["comments"] = [review, said(f"Tested head {tested}\n{fail}")]
+    starts.clear()
+    assert wait(expected=tested)[1] == fail and not starts
+    current["comments"] = [review]
+
+    def answer_new_head(seconds):
+        current["comments"].append(said(f"Tested head {merged}\nTEST: PASS", merged_at))
+        clock.sleep(seconds)
+
+    go, _, message = _R.tester_gate(7, current["comments"][0]["body"],
+                                     lambda level: wait(answer_new_head, expected=tested), diff=game_diff)
+    assert go == "merge", (go, message)
+    assert len(starts) == 1 and merged in starts[0][1], starts
+    assert _R._count(7, "resumes") == 0
+
+    for head in (changed, unreadable):
+        current = {**snapshot(head), "number": 24, "comments": [review]}
+        assert wait(expected=tested) == ("tester refused: head moved", "")
+        assert len(starts) == 1
 print("ok #6364 tester claim, waiting, retry, resume and merge gates")
 
 # #5842: the command file's own `git log` picks the newest change that changed a game file: not a tooling-only or tests-only one, a squash commit as well as an old merge
