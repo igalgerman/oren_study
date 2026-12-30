@@ -9354,6 +9354,8 @@ function placeChessBubble(){
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
 }
+/* #6676 the window changes size (the screen is turned): an open bubble moves to its place for the new size. It is not said again. */
+addEventListener('resize',()=>{if(bub&&!bub.hidden)placeChessBubble();});
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
