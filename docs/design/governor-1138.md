@@ -1,6 +1,6 @@
 # Governor review (#1138): why it chose 0 lanes on 28 Nov, and the fix
 
-Written 2026-11-28 23:37 (Israel). Code: `tools/runner/runner.py` (`burn_fit`, `lane_plan`, `governor`, `floor_clamp`, `decision_line`),
+Written 2026-11-28 23:37 (Israel). Code: `tools/runner/runner_gov.py` (`burn_fit`, `lane_plan`, `governor`), `tools/runner/runner_gov_pass.py` (`floor_clamp`, `decision_line`),
 `tools/runner/ai_governor.py` (`apply_ai`, `overlay`; the AI overlay was removed in #3380, this review is history). Replay data: `tools/runner/testdata/governor_replay_1128.jsonl`.
 
 ## 1. Inputs

@@ -80,7 +80,7 @@ def add_rule(st, kind, lanes, hours, reason, by, now, week_reset=None, floor=1, 
     if kind != "pause" and not floor <= lanes <= ceiling: return st, None, f"refused: lanes must be between the floor {floor} and the ceiling {ceiling}"
     if not 0 < hours <= max_h: return st, None, f"refused: hours must be above 0 and at most {max_h:g}"
     if not str(reason or "").strip(): return st, None, "refused: a rule needs a reason"
-    if by != OWNER and st["vetoes"].get(kind, 0) > now: return st, None, f"refused: the owner removed a {kind} rule; none again before its old end"
+    if by != OWNER: return st, None, f"refused: a {kind} takes effect only as the owner's order (with their exact words); a governor's {kind} is never read, set a parameter instead"      # #6592
     r = {"id": st["next"], "kind": kind, "lanes": lanes, "start": now, "end": _end(now, hours, by, week_reset), "reason": " ".join(str(reason).split())[:160],
          "by": by, "quote": " ".join(quote.split())[:200]}
     keep = [x for x in st["rules"] if not (x.get("kind") == kind and x.get("by") == by)]      # one rule per kind and author: the new one replaces it
