@@ -758,8 +758,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         pr_was_open = draft_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
         task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or draft_before, labels=labels, tools=_tools_issue(n))
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # #5233: commits / a PR older than this are not this session's
-        marker, receipt_note = token_settlement.receipt()
-        get_status = token_settlement.scoped_status(read_status, marker)
+        get_status, receipt_note = token_settlement.track(n, "worker", read_status)
         s = start(n, prefix + task + receipt_note, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -781,7 +780,6 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
                 pr = pr_info(st.get("line")) if pr_info else None                                                    # #5233
                 note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st, pr, since), **({} if (code := skill_usage.pushed_code(pr, since)) is None else {"code": code}))      # #1597 (#3836: mp-pr only when a new PR was opened; #4630: after the grace, its RESULT comment holds the SKILLS-USED line)
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
-            if st["state"] == "done": token_settlement.PENDING[n, "worker"] = marker
             return st["line"]
         if attempt == 1 and comment:
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
@@ -2268,14 +2266,12 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if TOKEN_NOTE not in text: text += TOKEN_NOTE
     if red and dead_s: dead_s = RED_DEAD_S
     for attempt in (1, 2):
-        marker, receipt_note = token_settlement.receipt()
-        get_status = token_settlement.scoped_status(read_status, marker)
+        get_status, receipt_note = token_settlement.track(n, "resolver", read_status)
         s = start(n, text + receipt_note, cwd or CFG.get("main_checkout", "."))
         if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
         if not (red and st["state"] == "dead"): break      # #5576: one new session at once
     note_tokens(n, "resolver", token_grace(st, get_status, sleep, clock).get("comments") or [])      # #4884: use the last read even on timeout or silence
-    token_settlement.PENDING[n, "resolver"] = marker
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
@@ -2595,12 +2591,13 @@ def fix_lock(n, pr, who):
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, labels=()):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
     a new cloud session that reads the issue thread and continues lane/<n>. -> marker line, like remote_worker."""
+    get_status, receipt_note = token_settlement.track(n, "worker", get_status)      # #4884: a late report of the resumed run is booked too
     text = (f"OWNER ANSWER to your QUESTION on #{n}: {answer}\nContinue the issue with this answer. Report on the issue as before, on its own line: "
-            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE)      # #4884: the resumed run reports tokens too
+            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE + receipt_note)      # #4884: the resumed run reports tokens too
     if not (session and send(session, text).get("ok")):
         cwd, pre, why = resume_where(labels)      # #5832: the checkout of the issue's route, as at its first start
         s = {"error": why} if why else start(n, pre + remote_worker_prompt(n, lane, bug, labels=labels) + f"\nThe owner already answered a QUESTION on this issue (read its comments): {answer}\n"
-                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR).", cwd)
+                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR)." + receipt_note, cwd)
         if not s.get("ok"):
             return f"RESULT: STUCK remote resume start failed: {s.get('error', '?')}"
         if on_start: on_start(s)
