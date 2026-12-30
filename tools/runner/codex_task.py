@@ -345,6 +345,7 @@ def tell(env, n, line, nxt, model, effort):
 
 # a run the factory itself had to end wrote no line of its own (provider_run)
 ENDED = "RESULT: FAILED Codex run did not end. Next: a Claude worker, at the next runner pass."
+TOLD = "(the task was told why)"
 
 class NoChange(Refused):
     """#6755: Codex said DONE and there is nothing to commit."""
@@ -754,7 +755,9 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     env.running = False
     try: return _run(env, cfg, n, mode, model, effort, quote, minutes)
     except Exception:      # #6755: a factory step broke after Codex started: the task still says so
-        if env.running: tell(env, n, public_line("failed", "factory"), next_step("failed", "factory", mode, quote not in ("", STANDING)), model, effort)
+        if env.running:
+            tell(env, n, public_line("failed", "factory"), next_step("failed", "factory", mode, quote not in ("", STANDING)), model, effort)
+            env.say(TOLD)      # provider_run writes no second line when the process then dies
         raise
 
 def _run(env, cfg, n, mode, model, effort, quote, minutes):

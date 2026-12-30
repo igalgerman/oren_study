@@ -415,6 +415,8 @@ for answer in ((None, ""), (1, "Traceback")):
     check(silent_said == [7], f"#6755: {answer}: a run with no RESULT line is told on its task: {silent_said}")
 silent_said.clear(); X.worker(7, OPUS, ON, None, None, None, tmp(), lambda: NOW, {"codex": lambda *a: LIMIT}, USE, silent=silent_said.append)
 check(not silent_said, "#6755: a run that wrote its own result is not told twice")
+X.worker(7, OPUS, ON, None, None, None, tmp(), lambda: NOW, {"codex": lambda *a: (1, f"{codex_task.TOLD}\nTraceback")}, USE, silent=silent_said.append)
+check(not silent_said, "#6755: nor one that told its task before it broke")
 X.RUN.update(real_run6755)
 
 print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))

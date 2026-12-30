@@ -216,7 +216,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
         log(f"{P.label(e)} did not finish ({kind}): {why[:200]}")
-        if silent and e["provider"] == "codex" and not isinstance(answer[0], str) and not _last(answer[1]): silent(n)      # #6755: it was ended before it could say why
+        if silent and e["provider"] == "codex" and not isinstance(answer[0], str) and not _last(answer[1]) and "(the task was told why)" not in (answer[1] or ""): silent(n)      # #6755: it was ended before it could say why
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
         if kind == "task": end_extra(n, runs, now() + SKIP_S)      # this task is not for it: the extra slot leaves it to Claude
         if kind == "task" and NOTHING_LEFT.search(why):      # #6755: it goes to a decision (codex_task labelled it), not to another run
