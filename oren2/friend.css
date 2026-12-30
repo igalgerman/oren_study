@@ -15,6 +15,10 @@ body.pplay .frc{bottom:62px}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
 .frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
+/* #6646 the parent's try-out bar is at the bottom (two rows on a phone): on the light/dark chess task the friend and his hint stand above it */
+@media (max-width:520px) and (min-height:780px){
+  body.pplay:has(#sTal:not([hidden]) .czb.clr) .frc,body.pplay .frb.over.low{bottom:112px}
+}
 /* #6619 #6674 a window wider than 760 px: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
 @media (width > 760px){
   #sTal:has(.czb.clr){padding-left:200px}
