@@ -2,7 +2,7 @@
 """#1914: every network command in the shared playwright action must have a time cap (`timeout N`), so a slow mirror retries
 instead of eating the whole job (a timed-out job leaves no log). Also: the action says `timed out: shard N, step install`.
 python3 tools/test_ci_network_caps.py"""
-import re, subprocess, tempfile, unittest
+import re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 ACTION = Path(__file__).resolve().parents[1] / ".github/actions/playwright/action.yml"
@@ -37,7 +37,7 @@ class NetworkCaps(unittest.TestCase):
                       'sleep(){ :; }\n' + helper.group(0) + "\n"
                       f'install(){{ [ -e {lock} ] && return 100; [ -e {calls} ] && return 0; : > {lock}; return 1; }}\n'
                       'export -f install; timeout(){ shift; "$@"; }\ncapped x 5 install\n')
-            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            r = subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("dpkg --configure -a", calls.read_text())
 
