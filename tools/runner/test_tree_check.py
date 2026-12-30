@@ -44,6 +44,20 @@ CARDS = {31}
 PRS = [{"number": 8001, "state": "OPEN", "headRefName": "lane/101", "body": ""}]
 CLOSED = {56, 900}
 RAISES = {61: {"from": 2, "to": 1, "blocks": [60, 62], "why": "blocks #60 (P1)"}}
+# A closed batch can leave behind tasks that are still deliberately held.
+former = ["In batch #99"]
+held_members = [
+    iss(201, [M], comments=former),
+    iss(202, body="Blocked by: #206", comments=former),
+    iss(203, ["blocked"], body="Waits for the vendor", comments=former),
+    iss(204, ["blocked"], comments=former + ["Blocked by: #206"]),
+    iss(205, ["blocked"], comments=former + ["Hold: waiting for the vendor"]),
+    iss(206, ["ready-for-agent", *LM]),
+    iss(207, ["blocked"], comments=former),
+]
+orphans = TC.check(held_members, closed={99}, now=NOW, raises={})["faults"]["batch-orphan"]
+check("only former members without a real hold are orphans", {e["n"] for e in orphans} == {204, 207}, orphans)
+
 def chk(open_=OPEN, **kw): return TC.check(open_, **{"closed": CLOSED, "cards": CARDS, "open_prs": PRS, "now": NOW, "raises": RAISES, **kw})
 
 R = chk()

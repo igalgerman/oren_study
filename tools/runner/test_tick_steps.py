@@ -2,8 +2,11 @@
 logged once per error text per hour, and the beat file is written every tick. Run: python3 tools/runner/test_tick_steps.py"""
 import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R
+from health_act import daily_due, il_day
 
 # Exercise error handling even when several tick steps overlap on a loaded machine.
 W.MAX_LIVE_STEPS = 99
@@ -29,7 +32,8 @@ STEPS = ["fresh", "ghcache_tick", "windows", "check_windows", "qwin_tick", "resu
          "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick",
          "game_retro_tick", "game_health_weekly_tick",      # #5974: they started two REAL headless claude runs that read the play log
          "game_health_canary_tick",     # #5721: it POSTs to the live site; a failed send adds a log line and fails section 3
-         "console_probe_tick", "d1_meter_tick"]  # skip the live probes and their missing-token diagnostics
+         "console_probe_tick", "d1_meter_tick", "server_tick", "alive_tick", "backup_tick",
+         "game_health_tick", "play_jobs_tick"]  # skip live probes, backups and private play jobs
 def rec(name):
     def f(*a, **k): ran.append(name); return [] if name == "windows" else None
     return f
@@ -41,8 +45,8 @@ W.OQ.answers_tick = lambda *a, **k: ran.append("answers_tick")
 def bad_hc_json(*a, **k): raise OSError("hc gone")               # a failing step whose value later steps need
 R.hc_json = bad_hc_json
 beat = R.RUNS / "watchdog.beat"
-if beat.exists(): beat.unlink()
 logs.clear(); W._step_err.clear()
+W.health_tick = lambda: None
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 for n in ["canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick", "check_control", "cleanup"]:
     assert n in ran, (n, ran)
@@ -50,13 +54,24 @@ assert beat.exists(), "beat not written"
 assert logs.count("step canary_tick failed: RuntimeError('canary broke')") == 1, logs
 assert any(m.startswith("step all_windows failed") for m in logs), logs
 
-# 3. the next tick suppresses repeated errors and writes the beat again.
-# Timing diagnostics can still appear when CI is busy.
-beat.unlink(); ran.clear(); n_logs = len(logs)
-W.tick(); W.join_bg()   # #2803: wait for the background tail groups
-new_logs = [m for m in logs[n_logs:] if not m.startswith(("loop took ", "console views run "))
-            and not (m.startswith("step ") and m.split(" ", 3)[2:3] == ["took"])]
-assert beat.exists() and "orch_idle_tick" in ran and not new_logs, new_logs
+# 3. A repeated error stays quiet whether or not the daily health alarm is due.
+# Simulate the health step with its real schedule and an isolated clock.
+israel = ZoneInfo("Asia/Jerusalem")
+for hour in (7, 8):
+    health_now = datetime(2026, 12, 30, hour, tzinfo=israel).timestamp()
+    daily_log = f"alarm HEALTH-DAILY {il_day(health_now)}: board: daily health"
+    def health_tick():
+        if daily_due(health_now, {}):
+            W.log(daily_log)
+    W.health_tick = health_tick
+    beat.write_text("0")
+    ran.clear()
+    n_logs = len(logs)
+    W.tick(); W.join_bg()
+    new_logs = [m for m in logs[n_logs:] if not m.startswith(("loop took ", "console views run "))
+                and not (m.startswith("step ") and m.split(" ", 3)[2:3] == ["took"])]
+    assert int(beat.read_text()) > 0 and "orch_idle_tick" in ran
+    assert new_logs == ([daily_log] if hour == 8 else []), new_logs
 
 # 3b. a test run's tick never posts to the live site (the daily game canary)
 import game_canary, playlog

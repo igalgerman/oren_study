@@ -14,7 +14,9 @@ runs:
         capped(){ local what="$1" cap="$2"; shift 2; local rc=0
           for i in 1 2 3; do timeout "$cap" "$@" && return 0; rc=$?
             [ "$rc" = 124 ] && echo "timed out: shard ${SHARD:-all}, step install ($what, try $i, ${cap}s)" || echo "$what failed (exit $rc), try $i"
-            [ $i = 3 ] && return 1; sleep $((i*5)); done; }
+            [ $i = 3 ] && return 1
+            # #6671: `timeout` kills npx only: its root apt-get lives on with the dpkg lock and the next try fails at once
+            sudo pkill -x apt-get || true; sleep $((i*5)); sudo timeout 60 dpkg --configure -a || true; done; }
         capped "npm i playwright" 150 npm i --no-save --no-package-lock playwright || exit 1
         # #5764: the shard that runs the `voicelevel` suite also needs ffmpeg and WebKit (clips are played in it too)
         if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
