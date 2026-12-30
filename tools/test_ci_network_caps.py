@@ -2,7 +2,7 @@
 """#1914: every network command in the shared playwright action must have a time cap (`timeout N`), so a slow mirror retries
 instead of eating the whole job (a timed-out job leaves no log). Also: the action says `timed out: shard N, step install`.
 python3 tools/test_ci_network_caps.py"""
-import re, unittest
+import re, subprocess, tempfile, unittest
 from pathlib import Path
 
 ACTION = Path(__file__).resolve().parents[1] / ".github/actions/playwright/action.yml"
@@ -25,6 +25,21 @@ class NetworkCaps(unittest.TestCase):
         self.assertRegex(text, r'timeout\s+"\$cap"\s+"\$@"')
         for cmd in ("npm i --no-save", "npx playwright install"):
             self.assertRegex(text, r"capped\s+\"[^\"]+\"\s+\d+\s+" + re.escape(cmd))
+
+    def test_retry_frees_the_apt_lock(self):
+        """#6671 CI: `timeout` kills npx only; the root apt-get of `--with-deps` lives on with the dpkg lock and every retry fails.
+        Runs the real `capped` helper with a fake sudo that releases the lock when apt-get is killed."""
+        helper = re.search(r"^ *capped\(\)\{.*?done; \}$", ACTION.read_text(), re.M | re.S)
+        self.assertIsNotNone(helper, "no capped() helper in the action")
+        with tempfile.TemporaryDirectory() as d:
+            lock, calls = Path(d, "lock"), Path(d, "calls")
+            script = (f'sudo(){{ echo "$*" >> {calls}; case "$*" in "pkill -x apt-get") rm -f {lock};; esac; }}\n'
+                      'sleep(){ :; }\n' + helper.group(0) + "\n"
+                      f'install(){{ [ -e {lock} ] && return 100; [ -e {calls} ] && return 0; : > {lock}; return 1; }}\n'
+                      'export -f install; timeout(){ shift; "$@"; }\ncapped x 5 install\n')
+            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("dpkg --configure -a", calls.read_text())
 
     def test_timeout_names_shard_and_step(self):
         self.assertIn("timed out: shard ${SHARD:-all}, step install", ACTION.read_text())
