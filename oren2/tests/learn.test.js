@@ -509,7 +509,11 @@ async function ui(variant) {
   // #6108 maths screens: nothing hidden or too small. Each question is chosen, not left to the draw: the longest word problem, a sum with a bundle picture.
   { const { walkScreens, walkLine } = require('./walk'), before = p.viewportSize(), walk = async (name, ids, open, rule) => out.push(walkLine(V + '#6108 ' + name, await walkScreens(ids, open, rule)));
     const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
-      if (pick === 'five') qs = [{ k: 'bin', l: 5, op: '×', r: 5, res: 25, miss: 'res', ans: 25, pre: 'rep', f: [5, 5] }];
+      if (pick === 'hund') qs = [{ k: 'bin', l: 800, op: '+', r: 100, res: 900, miss: 'r', ans: 100 }];   // #6411 the tallest clue picture: 8 + 9 hundred squares
+      else if (pick === 'five') qs = [{ k: 'bin', l: 5, op: '×', r: 5, res: 25, miss: 'res', ans: 25, pre: 'rep', f: [5, 5] }];   // #6411 fixed 5 x 5 (as the core's GM.rep builds it), no random draws
+      else if (pick === 'ones') qs = [{ k: 'bin', l: 69, op: '+', r: 31, res: 100, miss: 'r', ans: 31 }];   // #6411 69 + ? = 100: the clue shows ten rods and loose ones
+      else if (pick === 'add10') qs = [{ k: 'bin', l: 7, op: '+', r: 8, res: 15, miss: 'res', ans: 15 }];   // #6411 make 10: the clue is two ten frames
+      else if (pick === 'sub10') qs = [{ k: 'bin', l: 16, op: '−', r: 9, res: 7, miss: 'res', ans: 7 }];
       else if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
         const q = pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
         if (!q) throw new Error('no such question'); qs = [q]; }
@@ -520,6 +524,21 @@ async function ui(variant) {
       const bad = l.filter(k => { const r = k.getBoundingClientRect(), at = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && k.contains(e); }, cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
         return !(r.height && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= g && at(cx, r.top + 3) && at(cx, r.bottom - 3) && at(r.left + 8, cy) && at(r.right - 8, cy)); });
       return !l.length ? 'missing ' + sel : bad.length ? bad.map(k => k.dataset.k || k.className).join(' ') + ' hidden' : true; }, sel);
+    // one tap on help, no scroll: the clue bubble lies over no key, no help/skip button and not over the question (it lets taps through, so compare the boxes)
+    const clueClear = async (id, height) => {
+      // #6637 tap and look in one turn of the page: the test clock closes the bubble after 467 ms (D(7000)), a loaded machine sleeps past that
+      const clue = await p.evaluate(() => { document.querySelector('#sPlay .helpbtn').click(); document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); });   // the bubble has popped in
+        const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
+        const keys = [...document.querySelectorAll('#pad .key')].filter(shown); if (!c || !c.textContent.trim()) return { missing: 'no clue bubble' };
+        const r = c.getBoundingClientRect(), hit = sel => { const l = [...document.querySelectorAll(sel)].filter(shown); return !l.length ? 'missing ' + sel : l.filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }).map(k => k.dataset.k || k.id || k.className).join(' '); };
+        const size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; };
+        return { one: size('.ones .one'), rod: size('.rod i'), pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
+      ok(!clue.missing && clue.onScreen && clue.pad, V + '#6411 390x' + height + ' ' + id + ': the help clue is shown and the number pad stays', JSON.stringify(clue));
+      ok(clue.keys === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers no key', JSON.stringify(clue));
+      ok(clue.buttons === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers neither help nor skip', JSON.stringify(clue));
+      ok(clue.question === '', V + '#6411 390x' + height + ' ' + id + ': the help clue does not cover the question', JSON.stringify(clue));
+      return clue;
+    };
     if (variant === 'phone') {
       await p.setViewportSize({ width: 360, height: 640 });
       const words = await p.evaluate(() => window.OREN.ALLLV.filter(l => /^word-\d+-[12]$/.test(l.id)).map(l => l.id));
@@ -527,6 +546,7 @@ async function ui(variant) {
       // #6405 before any scroll the number pad covers none of the hint, help and skip buttons
       for (const height of [844, 761, 720, 667]) {   // 761 and 720: a phone with the browser's bars, both sides of the 760 px step
         await p.setViewportSize({ width: 390, height });
+        await p.evaluate(() => { for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true; });   // #6438 a clue still up from the last height is not this mission's
         await open('mul-0-1', 'five'); await sleep(400);   // #6411 5 x 5: the tallest question, the least room above it
         ok(await p.evaluate(() => [window, ...document.querySelectorAll('#screens, #sPlay, #sPlay *')].every(e => !(e.scrollTop || e.scrollY))), V + '#6405 390x' + height + ': the screen is not scrolled');
         for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled']) {
@@ -536,6 +556,20 @@ async function ui(variant) {
         const keypad = await seen('#pad:not([hidden]) .key');
         ok(keypad === true, V + '#6405 390x' + height + ' mul-0-1: the number pad is fully visible and clickable', keypad);
         await shot(p, '4-mul-0-1-390x' + height);
+        await clueClear('mul-0-1', height);
+        await shot(p, '4-mul-0-1-clue-390x' + height);
+        await open('add-12-1', 'ones'); await sleep(400);   // #6411 a loose one is drawn as big as one unit of a ten rod
+        const unit = await clueClear('add-12-1', height);
+        ok(!!unit.one && unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify([unit.one, unit.rod]));
+        await shot(p, '4-add-12-1-clue-390x' + height);
+        await open('add-14-1', 'hund'); await sleep(400);
+        await clueClear('add-14-1', height);
+        await shot(p, '4-add-14-1-clue-390x' + height);
+        for (const [id, pick] of [['add-2-1', 'add10'], ['sub-2-1', 'sub10']]) {
+          await open(id, pick); await sleep(400);
+          await clueClear(id, height);
+          await shot(p, '4-' + id + '-clue-390x' + height);
+        }
       }
       // Use the same questions at every height. Draw across round indices as well
       // as seeds so mixed missions can supply their picture questions.
@@ -800,24 +834,33 @@ async function ui(variant) {
     ok(rr[0] && rr[0].c === want && rr[1].c === want && rr[2].c === want - 1, V + `#395 ${id}: starts at its own top (${want} choices, even if the saved level is higher), 2 wrong → ${want - 1}`, JSON.stringify(rr.map(x => x && x.c))); }
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #216 the ln-math question card: one instruction line, strategy only behind the help button, 2×2 / one-row options, "הַמְשֵׁךְ"
-  await p.evaluate(() => { const C = window.LEARN; C._g0 = C.gen; C._n = 0; C.gen = () => { const q = C._g0('mm-comp', 2); q.key += Math.random();
+  // #6637 the sum is random: the answers of 18 − 9 and 19 − 9 are numbers of their own strategy tip, so help says a general hint instead
+  // (#1561, never the answer). Each check picks the kind of sum it needs, and waits for the state it reads, not for a fixed time.
+  const until = (f, a) => p.waitForFunction(f, a, { timeout: 5000 }).then(() => true, () => false);
+  const lnRound = async leak => { await p.evaluate(leak => { const C = window.LEARN; C._g0 = C._g0 || C.gen; C._n = 0; window.__learn = null; C.gen = () => { let q, i = 0; do q = C._g0('mm-comp', 2); while (window.HELP.leaks(q.tip, String(q.v)) !== leak && ++i < 5000); q.key += Math.random();
       if (C._n++ >= 1) { const keep = q.opts.filter((o, k) => k === q.ans || k === (q.ans + 1) % 4 || k === (q.ans + 2) % 4); q.ans = keep.indexOf(q.opts[q.ans]); q.opts = keep; } return q; };
-    window.LEARN.run('ln-math', window.OREN.showMap); }); await sleep(300);
+    window.LEARN.run('ln-math', window.OREN.showMap); }, leak); await until(() => !!(window.__learn && window.__learn.wrap.querySelector('.chs .chb') && window.__learn.wrap.querySelector('.helpbtn'))); };
+  const helpLine = async () => { await p.evaluate(() => { window.FRIEND.hinted = ''; }); await p.locator('#sTal .helpbtn').click(); await until(() => !!window.FRIEND.hinted);
+    return p.evaluate(() => ({ sum: window.__learn.q.html.replace(/<[^>]+>/g, ''), v: window.__learn.q.v, line: String(window.FRIEND.hinted || '').replace(/<[^>]+>/g, ''), answer: window.HELP.leaks(window.FRIEND.hinted, String(window.__learn.q.v)) })); };
+  await lnRound(false);
   const rows = () => p.evaluate(() => { const t = {}; window.__learn.wrap.querySelectorAll('.chs .chb').forEach(b => { const y = Math.round(b.getBoundingClientRect().top); t[y] = (t[y] || 0) + 1; }); return Object.keys(t).sort((a, b) => a - b).map(k => t[k]).join('+'); });
   const c1 = await p.evaluate(() => { const L = window.__learn, d = document.createElement('div'); d.innerHTML = L.q.tip; const tip = d.textContent.trim();
     const vis = e => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0;
     return { qq: L.wrap.querySelectorAll('.qq').length, boxes: [...L.wrap.querySelectorAll('.hintbox,.helpbox,.lnintro')].filter(vis).length, tipShown: L.wrap.innerText.includes(tip), bulb: /💡/.test(L.wrap.innerText), say: L.wrap.querySelectorAll('.sl,.rdb,.saybtn').length, tip }; });
   ok(c1.qq <= 1 && c1.boxes === 0 && !c1.tipShown && !c1.bulb && c1.say === 0, V + 'ln-math card: one instruction line, no second box, the strategy is not shown by default (G4)', JSON.stringify(c1));
   ok(await rows() === '2+2', V + 'ln-math: 4 options in 2×2 (G3)', await rows()); await shot(p, '14-ln-card');
-  await p.locator('#sTal .helpbtn').click(); await sleep(150);
-  ok(await p.evaluate(t => { const F = window.FRIEND; return !!F && String(F.hinted || '').replace(/<[^>]+>/g, '').includes(t); }, c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', c1.tip);
-  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await sleep(150);
-  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await sleep(200);
+  const h1 = await helpLine();
+  ok(h1.line.includes(c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', JSON.stringify([c1.tip, h1]));
+  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await until(() => !!window.__learn.wrap.querySelector('.chs .chb.bad'));
+  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await until(() => !!window.__learn.wrap.querySelector('.hintbox:not([hidden]) .bigbtn'));
   const ex1 = await p.evaluate(() => { const L = window.__learn, b = L.wrap.querySelector('.hintbox:not([hidden])'), d = document.createElement('div'); d.innerHTML = L.q.tip; const nb = b && b.querySelector('.bigbtn');
     return { bulb: !!b && /💡/.test(b.innerText) , tip: !!b && b.querySelector('.cap') ? b.querySelector('.cap').innerText.includes(d.textContent.trim()) : false, nb: nb ? nb.innerText.trim() : '', icon: !!(nb && nb.querySelector('svg')) }; });
   ok(!ex1.bulb && !ex1.tip && ex1.nb === 'הַמְשֵׁךְ' && ex1.icon, V + 'ln-math: the explanation after a mistake has no strategy line; one "▶ הַמְשֵׁךְ" (G2)', JSON.stringify(ex1));
-  await p.locator('#sTal .hintbox .bigbtn').click(); await sleep(250);
+  await p.locator('#sTal .hintbox .bigbtn').click(); await until(() => window.__learn.i === 1 && window.__learn.wrap.querySelectorAll('.chs .chb').length === 3);
   ok(await rows() === '3', V + 'ln-math: 3 options in one row, never 2+1 (G3)', await rows()); await shot(p, '15-ln-three');
+  await p.evaluate(() => window.OREN.showMap()); await lnRound(true);
+  const h2 = await helpLine();
+  ok((h2.v === 9 || h2.v === 10) && h2.line.length > 0 && !h2.answer, V + 'ln-math: a sum whose answer is in its own tip (19 − 9) still gets a help line, without the answer (#6637)', JSON.stringify(h2));
   await p.evaluate(() => { const C = window.LEARN; C.gen = C._g0; delete C._g0; window.OREN.showMap(); });
   // #6582 the focus and pace buttons of the "next up" tab save by themselves: a fresh page, the real panel, and only the STORED save is read
   {

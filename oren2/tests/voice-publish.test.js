@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 let passed = 0;
-after(() => console.log(`RESULT voice-publish ${passed} ${4 - passed}`));
+after(() => console.log(`RESULT voice-publish ${passed} ${5 - passed}`));
 
 const worker = import(process.env.VOICE_TEST_WORKER || '../cf/dist/_worker.js').then(m => m.default);
 function database() {
@@ -42,7 +42,7 @@ async function fixture(t, shards = false) {
     req,
     audio: text => req('?t=' + text, undefined, ''),
     stage: texts => req('/pregen', { texts }),
-    fix: (text, audio) => { next = audio; return req('/fix', { t: text }); },
+    fix: (text, audio, choices) => { next = audio; return req('/fix', { t: text, ...choices }); },
     candidate: async text => (await req('/candidate?t=' + text)).headers.get('x-voice-candidate'),
     publish: (text, candidate, verdict) => req('/publish', { t: text, candidate, verdict }),
   };
@@ -72,6 +72,32 @@ test('a recording made ahead or again stays private until the exact one passes o
   assert.equal(await (await f.audio('hello')).text(), 'first recording');
   assert.equal((await f.publish('hello', second, 'parent')).status, 200);
   assert.equal(await (await f.audio('hello')).text(), 'approved replacement');
+  passed++;
+});
+
+test('a chosen reading keeps old audio live and retries reuse the exact replacement', async t => {
+  const f = await fixture(t);
+  const text = 'שָׁלוֹם חבר';
+  const audio = () => f.audio(encodeURIComponent(text));
+  assert.equal(await (await audio()).text(), 'first recording');
+  const repair = 'a'.repeat(64);
+  const fix = () => f.fix(text, 'chosen reading', { words: { שלום: 'שאלום' }, only: { שלום: 'שלום' }, repair });
+  const result = await (await fix()).json();
+  assert.ok(result.candidate);
+  assert.equal(result.sent, 'שלום חבר');
+  assert.equal((await (await fix()).json()).reused, true);
+  const status = () => f.req('/candidate?t=' + encodeURIComponent(text), undefined, 'parent', 'HEAD');
+  assert.equal((await status()).headers.get('x-voice-candidate'), result.candidate);
+  assert.equal((await status()).headers.get('x-voice-live'), null);
+  assert.equal(await (await audio()).text(), 'first recording');
+  assert.equal((await f.publish(text, result.candidate, 'fail')).status, 400);
+  assert.equal((await f.publish(text, result.candidate, 'parent')).status, 200);
+  assert.equal((await status()).headers.get('x-voice-live'), result.candidate);
+  assert.equal(await (await audio()).text(), 'chosen reading');
+  assert.equal((await (await fix()).json()).reused, true);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
+  assert.equal((await f.req('/fix', { t: 'missing clip', repair })).status, 404);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
   passed++;
 });
 

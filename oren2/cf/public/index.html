@@ -7149,7 +7149,24 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type!=='prefetch')return;if(d.error){dl.disabled=false;dl.lastChild.textContent='ההורדה נכשלה, נסו שוב';return;}/* #6576 only the final message carries over */dl.lastChild.textContent=d.over==null?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;
+  if(g&&sw&&sw.controller){
+   const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');
+   dl.onclick=()=>{
+    dl.disabled=true;
+    sw.onmessage=e=>{
+     const d=e.data||{};if(d.type!=='prefetch')return;
+     if(d.error){dl.disabled=false;dl.lastChild.textContent='ההורדה נכשלה, נסו שוב';return;}
+     /* #6576 only the final message carries over */
+     if(d.over==null){dl.lastChild.textContent='מוריד… נשארו '+d.left;return;}
+     dl.lastChild.textContent=(d.over||d.fail?'':'✓ ')+d.ok+' קולות שמורים במכשיר'
+      +(d.over?', '+d.over+' לא נכנסו':'')+(d.fail?', '+d.fail+' לא ירדו':'');
+     if(d.fail)dl.disabled=false;
+    };
+    sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});
+   };
+   vc.appendChild(dl);
+  }
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
@@ -11717,11 +11734,10 @@ R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out
    C('d2',['cat','owl','whale'],1,[['הוּא לֹא גָּר בַּיָּם.','הוא לא גר בים.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
    C('d3',['bird','cat','turtle'],1,[['הוּא רָץ מַהֵר.','הוא רץ מהר.',[2]],['אֵין לוֹ כְּנָפַיִם.','אין לו כנפיים.',[0]],['הוּא אוֹמֵר מְיָאוּ.','הוא אומר מיאו.',[]]]),
    C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
-  const clueAfter=(it,n)=>{const c=it.c.clues;return c[Math.max(0,Math.min(c.length-1,n|0))].t;};
   /* idx = a case number (tests) or random; fx = the page's formatters {ans, nk} */
   function item(idx,fx){fx=Object.assign({ans:a=>a,nk:t=>t},fx||{});const i=Number.isInteger(idx)?idx:Math.floor(Math.random()*cases.length),c=cases[i];
     const o=c.clues[0];return {c,pr:`<div class="qq">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
-  return {cases,item,clueAfter};})();
+  return {cases,item};})();
 R.register=function(){const O=window.OREN,T=window.TAL;if(!O||!T||!T.BUILD||R._reg)return false;R._reg=true;
 const {h,$,pick,shuffle,ICON,SPR}=O;const sfx=O.sfx,D=O.D;const UI=R.UI;
 const TL=id=>(T.S().tl[id]||{});const st=id=>TL(id).s|0;const nn=id=>TL(id).n|0;const alone=id=>!TL(id).l;
@@ -12283,8 +12299,8 @@ function instrument(back){O.setScreen('sTal','final',back);const s=$('#sTal');s.
   INSTR.parts.forEach((p,k)=>{const r=h('div','m2irow');p.opts.forEach(o=>{const b=h('button','bigbtn blue sm',`<span aria-hidden="true">${o.pic}</span><span>${o.name}</span>`);b.dataset.id=o.id;
     b.onclick=()=>{if(busy)return;pick[k]=o.id;draw();hit(instrVoice(pick));};r.appendChild(b);});rows.appendChild(r);});
   const bump=()=>{view.classList.remove('hit');void view.offsetWidth;view.classList.add('hit');};
-  go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),mine=window.__instr;window.__instr.plan=pl;
-    pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();mine.played.push(x.at);},x.at*sp*1000));
+  go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),testHook=window.__instr;testHook.plan=pl;
+    pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();testHook.played.push(x.at);},x.at*sp*1000));
     T.stay(wrap,()=>{busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
   draw();window.__instr={pick,plan:null,played:[],go:()=>go.click()};}
 /* ---------- registration + parent info ---------- */
@@ -16949,7 +16965,7 @@ function circle(n,d){const R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Mat
   for(let k=0;k<d;k++){const a0=-Math.PI/2+k*2*Math.PI/d,a1=-Math.PI/2+(k+1)*2*Math.PI/d;
     s+=`<path class="frpart${k<n?' on':''}" d="M50 50L${P(a0)}A${R} ${R} 0 0 1 ${P(a1)}Z"/>`;}
   return `<svg class="frsvg frcircle" viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;}
-function bar(n,d){const W=200,w=W/d;let s='';
+function bar(n,d){const W=200;let s='';
   for(let k=0;k<d;k++)s+=`<rect class="frpart${k<n?' on':''}" x="${(2+k*(W-4)/d).toFixed(1)}" y="4" width="${((W-4)/d).toFixed(1)}" height="32"/>`;
   return `<svg class="frsvg frbar" viewBox="0 0 200 40" aria-hidden="true">${s}</svg>`;}
 function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill" x1="${X(0)}" y1="30" x2="${X(n)}" y2="30"/><line class="frrule" x1="${X(0)}" y1="30" x2="${X(d)}" y2="30"/>`;
