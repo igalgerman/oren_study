@@ -104,6 +104,7 @@ def checked_merge(pr, gh, *, auto=False, sha=None, repo=None):
     """The command boundary for squash merges and auto-merge arming."""
     if why := pr_stale_ci(pr, gh, repo):
         raise StaleCI(why)
+    if sha and not repo and (why := __import__("manager_answer").taken_back(pr, sha)): raise GateUnreadable(why)      # the last look, after every wait: tried again next pass, then his card goes up
     flags = ["--auto"] if auto else []
     pin = ["--match-head-commit", sha] if sha else []
     return gh("pr", "merge", str(pr), *flags, "--squash", *pin)

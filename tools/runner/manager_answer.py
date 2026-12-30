@@ -8,7 +8,7 @@ Off = delete the file, or "enabled": false. Read on every decision, so it counts
 A decision is one file per PR head, DIR/<pr>-<head>.json, written by the manager's Linux user:
   {"pr": 7, "head": "<40 hex>", "kind": "tool-fix", "decision": "approve", "power": "no", "checker": "<who checked>", "why": "..."}
 "power" is the answer of a separate check of this head to "does it let any agent do more than today?": only "no" counts ("yes", "unclear" or nothing = the owner).
-"decision": "ask" = the owner's card goes up now. The file's owner in the kernel is the proof of who wrote it: another user cannot create a file owned by the manager.
+"decision": "ask" = the owner's card goes up now; it may replace an approval that is not merged yet (one rename), and counts up to the merge call itself. The file's owner in the kernel is the proof of who wrote it: another user cannot create a file owned by the manager.
 
 The only kind, 'tool-fix', is read from the parsed code before and after, not from words in the diff: a python file of the owner's list (approver.APPROVAL_PATHS, never this file) where only comments
 or layout changed, or where only the bodies of the REPORT functions (what a reminder lists and says) changed and use nothing but plain values and SAFE names. Nothing else in the PR is the owner's or the approver's.
@@ -199,6 +199,19 @@ def approves(pr, head, issues, was=False):
         return d
     except (Unread, ValueError, KeyError): return "error"
     except Exception: return None
+
+def taken_back(pr, head):
+    """'' or why this head must not merge now: the manager's approval opened its gate earlier (_note's mark) and no longer stands (replaced by "ask", switched off, too old), and the owner has not approved it either.
+    Asked right before the merge call, because the gate was read minutes before. Costs one local file read for every other PR."""
+    import runner as R
+    if not (Path(R.RUNS) / "manager_approved" / f"{int(pr)}-{head}").exists(): return ""
+    try:
+        sw = switch()
+        if sw and decision(pr, head, sw): return ""
+        body = json.loads(_gh(R, "pr", "view", str(pr), "--json", "body")).get("body")
+        if R.MERGE_OK(pr, head, R.pr_issues(body)) == "open": return ""
+    except Exception: pass
+    return f"PR #{pr} head {head[:7]}: the manager's approval was taken back before the merge"
 
 def card_waits(pr, head, issues, now=None):
     """What the owner's card of this head does: False = it goes up, "" = never (the manager approved: the gate is open), None = not now. It waits for a kind the switch names with no decision file yet,

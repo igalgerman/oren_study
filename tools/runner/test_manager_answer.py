@@ -178,6 +178,17 @@ import owner_merge_audit as AU
 R.OWNER_GATE_NOTE = lambda *a: True; at = (D / f"7-{H1}.json").stat().st_ctime; R.pr_issues = lambda b: [5]
 assert AU.judge(7, H1, "", at + 60) == "" and "only after the merge" in AU.judge(7, H1, "", at - 60), "an approval written after the merge explains nothing"
 (D / f"7-{H1}.json").unlink(); assert AU.judge(7, H1, "", at + 60), "merged with no record = the alarm"; put()
+# the last look, inside the merge call: an approval taken back after the gate was read never merges
+import merge as MG
+calls, g, stale = [], R.gh, MG.pr_stale_ci; MG.pr_stale_ci = lambda *a: ""
+def go(head=H1):
+    calls.clear()
+    try: MG.checked_merge(7, lambda *a: calls.append(a) or (0, ""), sha=head); return len(calls)
+    except MG.GateUnreadable: return 0
+assert gate() == "open" and go() == 1 and go(H2) == 1, "stands; and a head he never approved is not looked at"
+new = put({**GOOD, "decision": "ask"}, "x"); os.replace(new, D / f"7-{H1}.json"); assert go() == 0 and gate() == "closed" and item()[1] == 1, "ask replaced the approval: no merge, his card"
+ok_, R.MERGE_OK = R.MERGE_OK, lambda *a: "open"; assert go() == 1, "the owner himself approved it since"; R.MERGE_OK = ok_
+put(); STATE["sw"] = None; assert go() == 0, "switched off"; STATE["sw"] = SW; assert go() == 1; MG.pr_stale_ci = stale
 A.switch = real_switch; A.SWITCH = T / "missing"; assert gate() == "closed" and item()[1] == 1, "off by default"
 
 # 6. a long path of the PR's own file is no key; a key beside it still is
