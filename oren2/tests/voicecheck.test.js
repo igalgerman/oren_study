@@ -53,6 +53,7 @@ global.fetch = async (url, opts) => {
   }
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
   if (route === '/api/tts/respell') return json({ ok: true, res: JSON.parse(process.env.FIXTURE_RESPELL || 'null') });
+  if (route === '/api/tts/candidate' && process.env.FIXTURE_LIVE) return new Response(null, { status: 404, headers: { 'x-voice-live': process.env.FIXTURE_LIVE } });
   if (route === '/api/tts/candidate') {
     const text = new URL(url).searchParams.get('t');
     let candidate;
@@ -173,6 +174,67 @@ const cases = {
     assert.deepEqual(followUp.vars.slice(0, 3), ['שלוום', 'שאלום', 'שא-לום']);
     assert.ok(!followUp.vars.includes('שלום') && !followUp.vars.includes('שָׁלוֹם'));
     assert.ok(!followUp.vars.includes('שלב'), 'an ordinary word of the note is not a spelling');
+  },
+
+  // #6715 a word of the parent's note is a spelling only when it is offered as one
+  noteSpelling() {
+    const t = 'ספר על שלום';
+    const followUp = note => {
+      const choices = {
+        choose: [{ id: 'שלום', w: 'שלום', s: t, want: 'שָׁלוֹם', vars: ['שלום'], global: true }],
+        votes: { שלום: { v: '', note, at: 1 } },
+      };
+      const result = fixture([t])('2026-12-01', { choices, args: ['--pages'] });
+      assert.equal(result.calls.find(x => x.route === '/api/tts/respell').body.note, note);
+      const next = result.calls.find(x => x.route === '/api/tts/listen/q').body.choose.find(c => c.id === 'שלום#100');
+      return next ? next.vars : [];
+    };
+    // 'שלם' differs from 'שלום' only in a vowel letter, but here it is just a word of the explanation.
+    for (const note of ['זה לא נשמע שלם, צריך לבדוק', 'לא צריך, שלם']) assert.ok(!followUp(note).includes('שלם'), note);
+    for (const note of ['צריך שלוום', 'צריך להיות שלוום', 'לכתוב שלוום', 'תכתוב: שלוום', 'צריך לכתוב שלוום',
+      'שלוום', ' שלוום. ', 'אולי "שלוום" יותר טוב', 'כמו ״שלוום״', "כמו 'שלוום'"]) assert.equal(followUp(note)[0], 'שלוום', note);
+  },
+
+  // #6715 a clip that fails for its own reason is tried once a run, also when the sweep applies the choices again
+  brokenOncePerRun() {
+    const said = Array.from({ length: 21 }, (_, i) => 'שלום ' + (i + 1));
+    const choices = { votes: { שלום: 'שאלום' } };
+    const run = fixture(said);
+    const env = { FIXTURE_BROKEN_TEXT: said[0] };
+    const first = run('2026-12-01', { choices, env });
+    assert.ok(first.calls.filter(x => x.route === '/api/tts/listen/data').length >= 2, 'the sweep applied the choices again');
+    const tries = result => fixes(result).filter(x => x.t === said[0]).length;
+    assert.equal(tries(first), 4, 'one recording call with its retries');
+    assert.equal(new Set(fixes(first).map(x => x.t)).size, said.length);
+    assert.equal(tries(run('2026-12-02', { choices, env })), 4, 'the next run tries it again');
+  },
+
+  // #6715 the plain spelling of a clip that never had another one needs no new recording
+  plainChoice() {
+    const said = ['שלום אחד', 'ספר על חתול'];
+    const choices = { choose: [{ id: 'ספר#1', w: 'ספר', s: said[1], global: false }],
+      votes: { שלום: 'שלום', 'ספר#1': { v: 'ספר', at: 1 } } };
+    const run = fixture(said);
+    for (const day of ['2026-12-01', '2026-12-02']) {
+      const result = run(day, { choices, args: ['--pages'] });
+      assert.deepEqual(fixes(result), []);
+      assert.match(result.output, /2 words applied.*0 clips made again.*0 choices still to record.*0 clips without/);
+    }
+  },
+
+  // #6715 the plain spelling after another one (a guard: passes without the fix too)
+  plainAfterOther() {
+    const said = ['שלום אחד', 'ספר על חתול'];
+    const choose = [{ id: 'ספר#1', w: 'ספר', s: said[1], global: false }];
+    const pick = (word, one) => ({ choose, votes: { שלום: word, 'ספר#1': { v: one, at: 1 } } });
+    const run = fixture(said);
+    run('2026-12-01', { choices: pick('שאלום', 'סאפר'), args: ['--pages'] });
+    const back = run('2026-12-02', { choices: pick('שלום', 'ספר'), args: ['--pages'] });
+    assert.deepEqual(fixes(back).map(x => x.t).sort(), [...said].sort());
+    // The cache was lost: the site's clip still carries the id of an earlier choice.
+    const lost = fixture(said)('2026-12-01', { choices: pick('שלום', 'ספר'), args: ['--pages'],
+      env: { FIXTURE_LIVE: 'a'.repeat(64) + '.lv-1' } });
+    assert.deepEqual(fixes(lost).map(x => x.t).sort(), [...said].sort());
   },
 
   checkerInputs() {

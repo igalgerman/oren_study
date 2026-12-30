@@ -5,7 +5,7 @@
    one stopped (daily limit, full voice store, time). Audio and sentences are never written to a file or a log; the output is counts only.
    Usage: VOICE_KEY=... node oren2/cf/tools/voicelevel.js        (SITE=... for another site; needs ffmpeg) */
 const fs = require('fs'), { createHash } = require('crypto'), { spawnSync } = require('child_process');
-/* loudness of the speech (RMS in dBFS). Near the median of the recorded clips: a run whose first clips are MEDIAN_OFF dB away publishes nothing */
+/* loudness of the speech (RMS in dBFS). Near the median of the recorded clips: a run whose first passing clips are MEDIAN_OFF dB away publishes nothing */
 const TARGET = -20;
 const TOLERANCE = 1.5, PEAK = -1, EDGE = 0.1, SR = 24000, MEDIAN_OFF = 3, MEDIAN_OF = 40, MEDIAN_MIN = 20, MAX_MIN = 40;
 const FRAME = SR / 200; /* 5 ms */
@@ -118,12 +118,13 @@ async function run({ site = process.env.SITE || 'https://oren-game.pages.dev', k
   }
   const download = async it => { const r = await call(it.url, { headers: { 'x-cache-only': '1' } });
     return { status: r.status, bin: r.status === 200 ? Buffer.from(await r.arrayBuffer()) : null }; };
-  // the guard of the target: the loudness of the first clips
+  // the guard of the target: the loudness of the first clips that pass the checks (#6715 the failing ones stay to do on every run)
   const first = new Map(), levels = [];
   for (const it of todo) {
     if (levels.length >= MEDIAN_OF) break;
     const d = await download(it); first.set(it, d);
-    const x = d.bin && decode(d.bin); if (x && sound(x)) levels.push(speechDb(x));
+    if (!d.bin || !(d.made = processClip(d.bin)).out) continue;
+    levels.push(speechDb(decode(d.bin)));
   }
   if (levels.length >= MEDIAN_MIN) {
     const median = levels.sort((a, b) => a - b)[levels.length >> 1];
@@ -138,7 +139,7 @@ async function run({ site = process.env.SITE || 'https://oren-game.pages.dev', k
     const d = first.get(it) || await download(it); first.delete(it);
     if (d.status === 404) { n.missing++; continue; }
     if (!d.bin) { errors++; continue; }
-    const r = processClip(d.bin);
+    const r = d.made || processClip(d.bin);
     if (!r.out) { n.failed++; continue; }
     const src = createHash('sha256').update(d.bin).digest('hex');
     const up = await call('/api/tts/level?' + it.q + '&src=' + src, { method: 'POST', headers: { 'content-type': 'audio/mpeg' }, body: r.out });
