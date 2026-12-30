@@ -36,6 +36,8 @@ button{font:inherit;border:0;border-radius:14px;cursor:pointer;color:#fff}button
 .done{text-align:center;font-size:21px;padding:30px 0}.top{background:#fff3c4;border-radius:10px;padding:6px 10px;font-size:15px;color:#555}
 .var .half{background:#f5a623;font-size:16px;padding:13px 10px}.var .half.on{background:#b36b00}.hint{background:#e8f3fb;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:16px}
 textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid #ccc;border-radius:10px;padding:8px;margin-top:10px;min-height:56px}
+#blind-note{display:block;min-height:88px;resize:vertical;overflow-wrap:anywhere}
+.blind-sample audio{display:block;max-width:100%;min-height:44px}
 .nx{background:#888;font-size:18px;padding:13px;width:100%;margin-top:8px}
 .vs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.v{background:#3a8fc4;font-size:17px;padding:12px 2px;min-height:58px}.v.h{background:#7fb3d3}.v.cur{outline:4px solid #f5a623}.best{background:#eee;color:#222;font-size:18px;padding:13px;width:100%;margin-top:8px}.best.on{background:#ffd34d}.go{font-size:18px;padding:13px;width:100%;margin-top:8px}.er{color:#c0392b;font-size:16px;min-height:22px;margin-top:6px}</style><main id="m">טוען…</main>
 <script>
@@ -102,7 +104,7 @@ async function blindResult(){
   const q=await fetch(BU+'/result?k='+encodeURIComponent(BK));if(!q.ok)throw 0;
   const r=await q.json();
   if(r.pending){m.textContent='בדיקת הקול עדיין בעבודה.';return;}
-  m.innerHTML='<h1>'+esc(r.label)+'</h1>'+(r.unknown?'<p>'+r.unknown+' מתוך 80 הקלטות ללא הכרעה</p>':'')+r.samples.map((n,i)=>'<p>דוגמה '+(i+1)+' <audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
+  m.innerHTML='<h1>תוצאת מבחן הקולות: '+esc(r.label)+'</h1>'+(r.unknown?'<p>'+r.unknown+' מתוך 80 הקלטות ללא הכרעה</p>':'')+r.samples.map((n,i)=>'<p class="blind-sample"><span>דוגמה '+(i+1)+'</span><audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
     (r.objected?'<p>ההתנגדות נשמרה.</p>':'<button class="ok go" id="object">יש לי התנגדות</button><p id="objection" role="status"></p>');
   if(!r.objected)document.getElementById('object').onclick=async e=>{const b=e.target;b.disabled=true;
     try{const response=await fetch(BU+'/object',{method:'POST',body:JSON.stringify({k:BK})});if(!response.ok)throw 0;await blindResult();}
@@ -119,7 +121,7 @@ function blindDraw(){const r=R,c=r.c[r.cur],left=r.c.length-r.h.size;
    '<div class="sent">'+r.x.t.split(' ').map((w,i)=>c?'<span class="w'+(c.w.includes(i)?' on':'')+'" data-i="'+i+'">'+esc(w)+'</span>':esc(w)).join(' ')+'</div>'+
    (c?'<button class="best'+(r.best===c.n?' on':'')+'" id="best">★ קול '+(r.cur+1)+' הכי נעים</button>':'')+
    '<button class="best'+(r.none?' on':'')+'" id="none" aria-pressed="'+r.none+'">אף קול לא טוב</button>'+
-   '<p><label for="blind-note">הערה (לא חובה)</label> <input id="blind-note" maxlength="400"></p>'+
+   '<p><label for="blind-note">הערה (לא חובה)</label><textarea id="blind-note" maxlength="400"></textarea></p>'+
    '<button class="ok go" id="nx"'+(left?' disabled':'')+'>'+(left?'נשארו '+left+' קולות לשמוע':'המשפט הבא')+'</button></div>';
   m.querySelectorAll('.v').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(a)a.pause();r.cur=i;r.er='';blindDraw();a=new Audio(BU+'/clip?k='+BK+'&n='+r.c[i].n);
     a.play().then(()=>{r.h.add(i);if(R===r)blindDraw();}).catch(e=>{if(R===r&&r.cur===i&&!(e&&e.name==='AbortError')){r.er='ההקלטה לא התנגנה. נסו שוב.';blindDraw();}});});
