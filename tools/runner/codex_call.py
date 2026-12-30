@@ -60,6 +60,7 @@ def run(env, cfg, prompt, a, t0):
     used = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     env.stat(0, "codex_call", harness="codex", model=a.model, effort=a.effort, step=a.entity, plan_week_before=before, plan_week_after=use["week_pct"], **used)
     if stopped: res = {**res, "status": stopped[0], "why": stopped[1]}
+    T.note_limit(env, res)      # #6755
     text, why = ("", res["why"]) if stopped else whole(res)
     if not text: env.say(("RESULT: LIMIT" if res["status"] == "limit" else "RESULT: FAILED") + f" {why}"); return 1
     if any(v in text for v in T.known_secrets(env, cfg)): raise L.Refused("a secret value is in the answer: not used")      # a step may write its answer to GitHub
