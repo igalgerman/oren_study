@@ -1,4 +1,4 @@
-# CI shard list (#846): suite shard seconds. Regenerate: python3 tests/shards.py regen 6 times-*/times.tsv (the latest times-<i> artifacts)
+# CI shard list (#846): suite shard seconds. Regenerate: python3 tests/shards.py regen 6 times-*/times.tsv (add nightly timing files when available)
 activities 1 208
 feel-desktop 1 131
 voice-stats 1 94
@@ -8,10 +8,12 @@ cue 1 63
 backgammon-desktop 1 58
 qa-fix-desktop 1 53
 fuzz 1 45
+english2-phone 1 43
 chess3-desktop 1 35
 shots 1 35
 runner-phone 1 34
 loops-phone 1 31
+music2-phone 1 30
 parent-phone 1 28
 typelog-phone 1 27
 jump-phone 1 22
@@ -31,9 +33,10 @@ typeladder 1 3
 think 1 2
 famrestore 1 1
 morepos 1 1
-rcpt 1 1
+voice-publish 1 1
 family-sync 2 192
 arcade-phone 2 134
+explore2-phone 2 109
 regressions 2 97
 nikud 2 89
 instructions-desktop 2 78
@@ -64,11 +67,12 @@ questflow 2 3
 polish3257 2 2
 cmp-first 2 1
 fresh-rotate 2 1
-spell 2 1
+rcpt 2 1
 friend-phone 3 144
 arcade-desktop 3 135
 voice-audit-2 3 101
 health-desktop 3 91
+gaps-phone 3 90
 learn-desktop 3 84
 help-desktop 3 75
 routes-phone 3 63
@@ -97,11 +101,12 @@ met 3 3
 universe 3 3
 variety-desktop 3 2
 idle4063 3 1
-tts-cap 3 1
+spell 3 1
 day-path-phone 4 142
 feel-phone 4 136
 fit 4 104
 helpbtn-desktop 4 90
+health-phone 4 85
 norepeat-desktop 4 83
 edge-cases 4 72
 lockask 4 63
@@ -131,12 +136,13 @@ unlock-desktop 4 3
 blindrating 4 1
 dotact 4 1
 kidtokens 4 1
-voice-bump 4 1
+tts-cap 4 1
 friend-desktop 5 140
 voice-audit-1 5 137
 eventlog 5 116
 walk 5 90
 levelup-desktop 5 81
+help-phone 5 67
 routes-desktop 5 67
 arcwalk-phone 5 61
 kidcmd 5 53
@@ -165,7 +171,7 @@ unlock-tablet 5 3
 clockday 5 1
 drop 5 1
 localpreview 5 1
-voice-move 5 1
+voice-bump 5 1
 day-path-desktop 6 139
 hebrew-only-desktop 6 138
 explore2-desktop 6 107
@@ -173,6 +179,7 @@ helpbtn-phone 6 90
 reading 6 82
 savesafe 6 72
 resume-desktop 6 63
+chess-phone 6 60
 resume-phone 6 54
 timelimit-phone 6 52
 chess4-desktop 6 39
@@ -199,4 +206,4 @@ deferral 6 2
 sudokutap-desktop 6 2
 famdev 6 1
 mcp 6 1
-voice-publish 6 1
+voice-move 6 1
