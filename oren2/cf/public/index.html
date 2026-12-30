@@ -4140,6 +4140,7 @@ body.pplay .frc{bottom:62px}
 .frb[hidden]{display:none}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
+.frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -4223,9 +4224,15 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
-/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
-#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
-@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
+/* #6206 #6571 on home: a row of no height between the scrolling part and the ground, in view at any scroll place. The scrolling part ends above the strip (a clear border) and #sHome gives up the same 66px of its 72px bottom padding,
+   so no button is ever under it and nothing moves when it comes or goes; on a wide window it is in the empty bottom corner */
+#app>.lkq{position:relative;z-index:2;flex:none;left:auto;bottom:auto;transform:none;align-self:center;box-sizing:border-box;height:62px;margin:-65px 0 3px}
+@media (max-width:899.98px){#app:has(>.lkq) .screens{border-bottom:66px solid transparent}#app:has(>.lkq) #sHome{padding-bottom:6px}}
+/* a lower window: a 44px bar over the ground (28px high, 12px on a small screen: core.html), so the big play button above it stays free */
+@media (max-width:899.98px) and (max-height:760px){#app{--gr:28px}#app>.lkq{height:44px;padding:0 10px;border:0;box-shadow:inset 0 0 0 2px #e0d3a8;margin:calc(var(--gr) - 45px) 0 calc(1px - var(--gr))}#app>.lkq .lkb{min-height:44px}
+#app:has(>.lkq) .screens{border-bottom-width:calc(46px - var(--gr))}#app:has(>.lkq) #sHome{padding-bottom:calc(26px + var(--gr))}}
+@media (max-width:780px) and (max-height:760px),(max-width:899.98px) and (max-height:560px){#app{--gr:12px}}
+@media (min-width:900px){#app>.lkq{margin:-72px 16px 10px auto}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -4584,9 +4591,12 @@ button.shake{animation:holdshake .5s}
 .actc .ai .czp{width:54px;height:54px}
 @media (max-width:760px){.cz .czsub{font-size:16px}.czbig .czp{width:90px;height:90px}.czhead .czp{width:48px;height:48px}.czhead b{font-size:24px}.czb{border-width:4px}}
 @media (prefers-reduced-motion:reduce){.czb .cq.hint,.czb .cq.bad{animation:none}}
-/* #6406 phone, light/dark task: the board leaves room for answers, help, skip and the help box on a short screen; help and skip share a row */
-@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}
-.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}}
+/* #6406 #6571 light/dark task: the board leaves room for answers, help, skip and the help box, on a phone also for the friend's hint under them; help and skip share a row */
+.czb.clr{width:min(92vw,calc(100vh - 480px),520px);width:min(92vw,calc(100dvh - 480px),520px);min-width:230px}
+.fitshort .czb.clr{width:min(92vw,calc(100vh - 290px),520px);min-width:260px}/* a short window: core.html scales the whole screen to fit, so the board is not made small twice */
+.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}
+@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}}
+@media (max-width:520px) and (min-height:690px){.czb.clr{width:min(92vw,calc(100vh - 525px));width:min(92vw,calc(100dvh - 525px))}}
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -9171,12 +9181,15 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
-/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+/* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
+   #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
+   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
@@ -9334,14 +9347,24 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
    The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
 const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
-let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+let likeEl=null;const likeOff=ev=>{if(likeEl){const x=likeEl;likeEl=null;x.remove();if(x._undo)x._undo(ev!==undefined);}};
 O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
   const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
-O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
+    const hm=document.getElementById('sHome');
+    /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
+      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
+      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
+      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+    else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap
@@ -9411,7 +9434,7 @@ const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',
 const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
 /* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
-const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🅰️',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
 FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
@@ -17553,7 +17576,7 @@ const TOPICS=[
  {id:'add',e:'➕',n:'חִבּוּר',dm:'math',w:'add'},{id:'sub',e:'➖',n:'חִסּוּר',dm:'math',w:'sub'},
  {id:'mul',e:'✖️',n:'כֶּפֶל',dm:'math',w:'mul'},{id:'div',e:'➗',n:'חִלּוּק',dm:'math',w:'div'},
  {id:'time',e:'🕐',n:'שָׁעוֹן',dm:'math',w:'time'},{id:'read',e:'📖',n:'קְרִיאָה',dm:'read',b:['read','stories']},
- {id:'eng',e:'🇬🇧',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
+ {id:'eng',e:'🅰️',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
 TP.TOPICS=TOPICS;
 const worldOff=w=>!!((T.S().set||{}).offW||{})[w];
 /* the activities of a topic that the kid can play now */
