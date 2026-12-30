@@ -526,15 +526,18 @@ async function ui(variant) {
       return !l.length ? 'missing ' + sel : bad.length ? bad.map(k => k.dataset.k || k.className).join(' ') + ' hidden' : true; }, sel);
     // one tap on help, no scroll: the clue bubble lies over no key, no help/skip button and not over the question (it lets taps through, so compare the boxes)
     const clueClear = async (id, height) => {
-      await tapHelp(); await sleep(400);   // the bubble pops in (.25 s)
-      const clue = await p.evaluate(() => { const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
+      // #6637 tap and look in one turn of the page: the test clock closes the bubble after 467 ms (D(7000)), a loaded machine sleeps past that
+      const clue = await p.evaluate(() => { document.querySelector('#sPlay .helpbtn').click(); document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); });   // the bubble has popped in
+        const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
         const keys = [...document.querySelectorAll('#pad .key')].filter(shown); if (!c || !c.textContent.trim()) return { missing: 'no clue bubble' };
         const r = c.getBoundingClientRect(), hit = sel => { const l = [...document.querySelectorAll(sel)].filter(shown); return !l.length ? 'missing ' + sel : l.filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }).map(k => k.dataset.k || k.id || k.className).join(' '); };
-        return { pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
+        const size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; };
+        return { one: size('.ones .one'), rod: size('.rod i'), pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
       ok(!clue.missing && clue.onScreen && clue.pad, V + '#6411 390x' + height + ' ' + id + ': the help clue is shown and the number pad stays', JSON.stringify(clue));
       ok(clue.keys === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers no key', JSON.stringify(clue));
       ok(clue.buttons === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers neither help nor skip', JSON.stringify(clue));
       ok(clue.question === '', V + '#6411 390x' + height + ' ' + id + ': the help clue does not cover the question', JSON.stringify(clue));
+      return clue;
     };
     if (variant === 'phone') {
       await p.setViewportSize({ width: 360, height: 640 });
@@ -555,9 +558,8 @@ async function ui(variant) {
         await clueClear('mul-0-1', height);
         await shot(p, '4-mul-0-1-clue-390x' + height);
         await open('add-12-1', 'ones'); await sleep(400);   // #6411 a loose one is drawn as big as one unit of a ten rod
-        await clueClear('add-12-1', height);
-        const unit = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.getClientRects().length), size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; }; return { one: size('.ones .one'), rod: size('.rod i') }; });
-        ok(unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify(unit));
+        const unit = await clueClear('add-12-1', height);
+        ok(!!unit.one && unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify([unit.one, unit.rod]));
         await shot(p, '4-add-12-1-clue-390x' + height);
         await open('add-14-1', 'hund'); await sleep(400);
         await clueClear('add-14-1', height);
@@ -724,24 +726,33 @@ async function ui(variant) {
     ok(rr[0] && rr[0].c === want && rr[1].c === want && rr[2].c === want - 1, V + `#395 ${id}: starts at its own top (${want} choices, even if the saved level is higher), 2 wrong → ${want - 1}`, JSON.stringify(rr.map(x => x && x.c))); }
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #216 the ln-math question card: one instruction line, strategy only behind the help button, 2×2 / one-row options, "הַמְשֵׁךְ"
-  await p.evaluate(() => { const C = window.LEARN; C._g0 = C.gen; C._n = 0; C.gen = () => { const q = C._g0('mm-comp', 2); q.key += Math.random();
+  // #6637 the sum is random: the answers of 18 − 9 and 19 − 9 are numbers of their own strategy tip, so help says a general hint instead
+  // (#1561, never the answer). Each check picks the kind of sum it needs, and waits for the state it reads, not for a fixed time.
+  const until = (f, a) => p.waitForFunction(f, a, { timeout: 5000 }).then(() => true, () => false);
+  const lnRound = async leak => { await p.evaluate(leak => { const C = window.LEARN; C._g0 = C._g0 || C.gen; C._n = 0; window.__learn = null; C.gen = () => { let q, i = 0; do q = C._g0('mm-comp', 2); while (window.HELP.leaks(q.tip, String(q.v)) !== leak && ++i < 5000); q.key += Math.random();
       if (C._n++ >= 1) { const keep = q.opts.filter((o, k) => k === q.ans || k === (q.ans + 1) % 4 || k === (q.ans + 2) % 4); q.ans = keep.indexOf(q.opts[q.ans]); q.opts = keep; } return q; };
-    window.LEARN.run('ln-math', window.OREN.showMap); }); await sleep(300);
+    window.LEARN.run('ln-math', window.OREN.showMap); }, leak); await until(() => !!(window.__learn && window.__learn.wrap.querySelector('.chs .chb') && window.__learn.wrap.querySelector('.helpbtn'))); };
+  const helpLine = async () => { await p.evaluate(() => { window.FRIEND.hinted = ''; }); await p.locator('#sTal .helpbtn').click(); await until(() => !!window.FRIEND.hinted);
+    return p.evaluate(() => ({ sum: window.__learn.q.html.replace(/<[^>]+>/g, ''), v: window.__learn.q.v, line: String(window.FRIEND.hinted || '').replace(/<[^>]+>/g, ''), answer: window.HELP.leaks(window.FRIEND.hinted, String(window.__learn.q.v)) })); };
+  await lnRound(false);
   const rows = () => p.evaluate(() => { const t = {}; window.__learn.wrap.querySelectorAll('.chs .chb').forEach(b => { const y = Math.round(b.getBoundingClientRect().top); t[y] = (t[y] || 0) + 1; }); return Object.keys(t).sort((a, b) => a - b).map(k => t[k]).join('+'); });
   const c1 = await p.evaluate(() => { const L = window.__learn, d = document.createElement('div'); d.innerHTML = L.q.tip; const tip = d.textContent.trim();
     const vis = e => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0;
     return { qq: L.wrap.querySelectorAll('.qq').length, boxes: [...L.wrap.querySelectorAll('.hintbox,.helpbox,.lnintro')].filter(vis).length, tipShown: L.wrap.innerText.includes(tip), bulb: /💡/.test(L.wrap.innerText), say: L.wrap.querySelectorAll('.sl,.rdb,.saybtn').length, tip }; });
   ok(c1.qq <= 1 && c1.boxes === 0 && !c1.tipShown && !c1.bulb && c1.say === 0, V + 'ln-math card: one instruction line, no second box, the strategy is not shown by default (G4)', JSON.stringify(c1));
   ok(await rows() === '2+2', V + 'ln-math: 4 options in 2×2 (G3)', await rows()); await shot(p, '14-ln-card');
-  await p.locator('#sTal .helpbtn').click(); await sleep(150);
-  ok(await p.evaluate(t => { const F = window.FRIEND; return !!F && String(F.hinted || '').replace(/<[^>]+>/g, '').includes(t); }, c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', c1.tip);
-  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await sleep(150);
-  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await sleep(200);
+  const h1 = await helpLine();
+  ok(h1.line.includes(c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', JSON.stringify([c1.tip, h1]));
+  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await until(() => !!window.__learn.wrap.querySelector('.chs .chb.bad'));
+  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await until(() => !!window.__learn.wrap.querySelector('.hintbox:not([hidden]) .bigbtn'));
   const ex1 = await p.evaluate(() => { const L = window.__learn, b = L.wrap.querySelector('.hintbox:not([hidden])'), d = document.createElement('div'); d.innerHTML = L.q.tip; const nb = b && b.querySelector('.bigbtn');
     return { bulb: !!b && /💡/.test(b.innerText) , tip: !!b && b.querySelector('.cap') ? b.querySelector('.cap').innerText.includes(d.textContent.trim()) : false, nb: nb ? nb.innerText.trim() : '', icon: !!(nb && nb.querySelector('svg')) }; });
   ok(!ex1.bulb && !ex1.tip && ex1.nb === 'הַמְשֵׁךְ' && ex1.icon, V + 'ln-math: the explanation after a mistake has no strategy line; one "▶ הַמְשֵׁךְ" (G2)', JSON.stringify(ex1));
-  await p.locator('#sTal .hintbox .bigbtn').click(); await sleep(250);
+  await p.locator('#sTal .hintbox .bigbtn').click(); await until(() => window.__learn.i === 1 && window.__learn.wrap.querySelectorAll('.chs .chb').length === 3);
   ok(await rows() === '3', V + 'ln-math: 3 options in one row, never 2+1 (G3)', await rows()); await shot(p, '15-ln-three');
+  await p.evaluate(() => window.OREN.showMap()); await lnRound(true);
+  const h2 = await helpLine();
+  ok((h2.v === 9 || h2.v === 10) && h2.line.length > 0 && !h2.answer, V + 'ln-math: a sum whose answer is in its own tip (19 − 9) still gets a help line, without the answer (#6637)', JSON.stringify(h2));
   await p.evaluate(() => { const C = window.LEARN; C.gen = C._g0; delete C._g0; window.OREN.showMap(); });
   // #6582 the focus and pace buttons of the "next up" tab save by themselves: a fresh page, the real panel, and only the STORED save is read
   {

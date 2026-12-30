@@ -566,7 +566,7 @@ def adopt_hand(env, n):
         return
     data = json.loads(_sh(env.sh, ["gh", "issue", "view", n, "--repo", env.repo, "--json", "labels"]))
     labels = {x["name"] for x in data.get("labels") or []}
-    if NL.HAND not in labels or "blocked" in labels:
+    if NL.HAND not in labels or NL.held(labels):
         return
     events = _hand_events(env, n)
     latest = events[-1] if events else {}

@@ -21,6 +21,14 @@ NO_LANE = frozenset((OWNER_STEP, HAND))      # labels that keep a lane away from
 
 def _set(labels): return {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
 
+# #6594: `blocked` = waits for another open task. A reading, a refusal or failed runs, and the owner's turn have their own labels (wait_labels.py sets them).
+WAIT_STATES = ("verifying", "stuck", "waiting-owner")
+HELD = frozenset(("blocked", *WAIT_STATES))      # no lane starts any of these: every test of `blocked` that means "parked" reads this set
+
+def held(labels):
+    """True when the task carries `blocked` or one of the wait states (#6594)."""
+    return bool(HELD & _set(labels))
+
 def is_task(issue):
     """#5344: THE rule of what counts as work: every number the owner sees counts these only. A marker label says no; else a `ready-for-agent` issue is work
     (a polish list promoted to be worked); else the kind of the issue (label or title) decides."""
