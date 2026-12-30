@@ -1328,13 +1328,16 @@ def _tiles(runs, now, c):
                f"הפריסה האחרונה ב-{_when(dep['ts'], now)} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_when(dep['ts'], now)} ישנה מהמיזוג האחרון)"
         out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
     # 5 health (#3401: the fixed list of six rows, never the alarms)
-    rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the tile counts the five rows the panel and the console list; no_worker is the strip's red mark
+    rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the panel and the console list five rows; no_worker is the strip's red mark
     bad = [r for r in rows if r["state"] == "failing"]; unk = [r for r in rows if r["state"] == "unknown"]
+    ms =(_raw(runs, "health/state.json") or {}).get("metrics") or {}
+    red = sum(1 for m in ms.values() if isinstance(m, dict) and m.get("c") == "r")
+    if not bad and not red: bad = [r for r in c["health"] if r["state"] == "failing"]      # #6733: never "all well" while any check is red, the sixth row included
     at_h = c["health_at"]
-    if not bad and unk: out.append(_unknown("health", "מקורות הבריאות: " + ", ".join(r["label"] for r in unk[:3]), None if c["health_at"] is None else c["health_at"]))
+    if not bad and not red and unk: out.append(_unknown("health", "מקורות הבריאות: " + ", ".join(r["label"] for r in unk[:3]), None if c["health_at"] is None else c["health_at"]))
     else:
-        why = "; ".join(f"{r['label']}: {r['text']}" for r in bad) + (f"; {len(unk)} לא ידועים" if bad and unk else "") if bad else "כל ששת הבדיקות תקינות"
-        out.append(_known("health", len(bad) or "תקין", why, at_h))
+        parts = [f"{r['label']}: {r['text']}" for r in bad] + ([f"{red} מדדי בריאות אדומים"] if red else []) + ([f"{len(unk)} לא ידועים"] if unk and (bad or red) else [])
+        out.append(_known("health", len(bad) + red or "תקין", "; ".join(parts) or "כל ששת הבדיקות ומדדי הבריאות תקינים", at_h))
     # 6 week
     u = c["usage"]
     if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "קובץ השימוש", _last_at(runs, "usage.json")))

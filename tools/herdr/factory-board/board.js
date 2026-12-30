@@ -253,7 +253,7 @@ function tileRow(b, tiles, needs, health) {
       else if (t.key === 'workers') sub = !W ? 'רצים' : W.under ? `${plh(W.under, 'חסר אחד', 'חסרים')}: ${W.short}` : W.over ? `${W.over} מעל המומלץ` : cn.allowed === 0 ? 'מומלץ: אפס' : 'כמו המומלץ'
       else if (t.key === 'start') sub = 'משימות מוכנות'
       else if (t.key === 'done') { const src = (b.tiles || []).find(x => x && x.key === 'done_today'), y = src && String(src.why || '').match(/אתמול (\d+)/); sub = y ? `אתמול ${y[1]}` : 'אתמול: לא ידוע' }
-      else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : 'הכול תקין'; if (t.tone === 'done') value = '0' }
+      else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : t.tone === 'done' ? 'הכול תקין' : 'בדיקות אדומות'; if (t.tone === 'done') value = '0' }
       else if (t.key === 'week') sub = 'מהתקציב נוצלו'
     }
     if (t.key === 'workers' && !stale && t.tone !== 'unknown' && cn.extra > 0) { const mine = Math.min(cn.extra, ownBusy(b)); sub = mine === cn.extra ? `+${cn.extra} שלך, מחוץ למכסה` : mine ? `+${cn.extra} מחוץ למכסה, ${mine} מהן שלך` : `+${cn.extra} מחוץ למכסה` }   // owner 21 Dec: "what is the +1?"; review of 3984: 'שלך' only for the owner's own rows, a held run outside the lanes is not his
@@ -359,7 +359,7 @@ function workersSec(b, now) {
   // #4105: the owner's own workers are outside the lanes and the N-of-M count, but they are working now: a marked row each (closed and merged ones are not rows)
   const OWN = { running: ['רץ', 'run'], waiting: ['מחכה לך', 'need'], 'waiting-owner': ['מחכה לך', 'need'], parked: ['מחכה לך', 'need'] }
   const inRun = new Set((Array.isArray(b.running) ? b.running : []).map(r => r.n))   // #5068: a worker already a row of running is not drawn twice
-  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', place: placeOf(r.where), pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקוע', tone: 'bad' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
+  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', place: placeOf(r.where), pill: r.state === 'parked' && r.blocked ? { text: 'תקועה אצל המפעל', tone: 'quiet' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
   rows.push(...own)
   const PV = providersOf(b, now)   // #5061: only its move / stuck line is here; the provider rows are in the budget fold
   let missing = null
@@ -457,8 +457,9 @@ function healthFold(b) {
   // #5061: the block says whom a failing row is for (#5068 prefixes the row's text with 'בשבילך: ' when it is the owner's)
   const failing = Hr.filter(r => r.state === 'failing' && HEALTH_SHOWN.includes(r.key)), mine = failing.filter(r => String(r.text).startsWith('בשבילך: '))
   const whoLine = !failing.length ? null : mine.length ? { t: `בשבילך: ${mine.map(r => r.label).join(', ')}`, tone: 'need' } : { t: 'לא בשבילך: הסוכנים מטפלים בזה', tone: 'mute' }
-  const summary = bad.length ? [{ t: `${plh(bad.length, 'בעיה אחת', 'בעיות')}:`, tone: 'bad' }, { t: [first.name, first.handler ? `${first.handler} מטפל` : 'אין מטפל רשום', first.expected ? `צפוי עד ${first.expected}` : ''].filter(Boolean).join(' · '), tone: 'mute' }]
-    : unknown ? [{ t: plh(unknown, 'בדיקה אחת בלי נתון', 'בדיקות בלי נתון'), tone: 'mute' }] : [{ t: 'הכול תקין', tone: 'mute' }]
+  const tv = (Array.isArray(b.tiles) ? b.tiles : []).find(x => x && x.key === 'health'), red = tv && typeof tv.value === 'number' ? tv.value : 0   // #6733: red checks outside the five rows
+  const summary = bad.length ?[{ t: `${plh(bad.length, 'בעיה אחת', 'בעיות')}:`, tone: 'bad' }, { t: [first.name, first.handler ? `${first.handler} מטפל` : 'אין מטפל רשום', first.expected ? `צפוי עד ${first.expected}` : ''].filter(Boolean).join(' · '), tone: 'mute' }]
+    : red ? [{ t: plh(red, 'בדיקה אדומה אחת', 'בדיקות אדומות'), tone: 'bad' }] : unknown ? [{ t: plh(unknown, 'בדיקה אחת בלי נתון', 'בדיקות בלי נתון'), tone: 'mute' }] : [{ t: 'הכול תקין', tone: 'mute' }]
   return { summary, rows, foot, footHover, who: whoLine, bad: bad.length, handled: bad.length > 0 && bad.every(r => r.handler) }
 }
 

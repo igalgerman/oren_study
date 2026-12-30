@@ -30,10 +30,11 @@ def _ask_owner(t):
 def _todo(t):
     p = [x.strip() for x in t.split("|")]
     head = p[0].split()      # #5668: <project> <keep>
-    if not 3 <= len(p) <= 5 or not all(p[:3]) or len(head) != 2: return None
+    if not 3 <= len(p) <= 6 or not all(p[:3]) or len(head) != 2: return None
     a = {"project": head[0], "keep": head[1], "title": p[1], "steps": p[2]}
     if len(p) > 3 and p[3]: a["why"] = p[3]
     if len(p) > 4 and p[4]: a["why_you"] = p[4]
+    if len(p) > 5 and p[5]: a["waits"] = p[5]      # #6733: what waits for the step; without it the card is listed as waiting
     return a
 def _none(t): return {} if not t else None
 def _card(t): return {"number": _num(t)} if _num(t) is not None else None
@@ -41,7 +42,7 @@ def _ci(t): return {} if not t else {"number": _num(t)} if _num(t) is not None e
 TYPED = {"COMMENT": ("issue_comment", "COMMENT <issue> <text>", _issue_text), "LABEL": ("issue_label", "LABEL <issue> <label>", _issue_label),
          "UNLABEL": ("issue_unlabel", "UNLABEL <issue> <label>", _issue_label), "TELL ORCHESTRATOR": ("task_orchestrator", "TELL ORCHESTRATOR <text>", _tell),
          "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>", _ask_owner),
-         "TODO ADD": ("owner_todo_add", "TODO ADD <project> <keep> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
+         "TODO ADD": ("owner_todo_add", "TODO ADD <project> <keep> | <title> | <steps> [| <why> [| <why_you> [| <waits>]]]", _todo),
          "CI": ("ci_state", "CI [<pr>]", _ci), "CARD": ("task_card", "CARD <issue>", _card), "BUGS": ("open_bugs", "BUGS", _none),
          "QUESTIONS": ("owner_questions_open", "QUESTIONS", _none), "USAGE": ("usage_line", "USAGE", _none), "THROUGHPUT": ("throughput", "THROUGHPUT", _none),
          "CUTOVER": ("cutover_state", "CUTOVER", _none)}

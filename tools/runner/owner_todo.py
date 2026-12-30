@@ -52,7 +52,8 @@ import console_mirror as CM
 
 DAY = 86400
 SEED = HERE / "owner_todo_seed.json"
-NOTICE_SEED = HERE / "owner_notice_seed.json"     # #4074: decision notices a cloud session queued (no console there); the tick posts each once
+SEED_WAITS = HERE / "owner_todo_waits.json"       # #6733: slug -> {waits, later} of the seed cards
+NOTICE_SEED = HERE / "owner_notice_seed.json"    # #4074: decision notices a cloud session queued (no console there); the tick posts each once
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
@@ -338,7 +339,7 @@ def pings_at_once(it):
 
 def run_item(it, ctx):
     if retired(it): return True
-    if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
+    if no_check(it.get("check")): return True if it.get("tap_at") or (script_entry(it) or {}).get("status") == "done" else None    # #4083: no automatic check: only the owner's 'done' tap closes it; #6733: or the recorded run of the script it names
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
         if rc or not isinstance(d, list): return None
@@ -426,6 +427,7 @@ def push(c, it):
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     it = fit(it)
+    it = {k: v for k, v in it.items() if k != "later"}      # #6733: the later moment is kept on this machine (owner_waits.json), the console has no field for it
     code, d = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)
     if code != 200: _note("save todo", code, f"card={it.get('key')} console={(d or {}).get('error') or 'no reason given'}: {refused_why(it)}")
     return code == 200
@@ -477,6 +479,21 @@ class NotOwners(ValueError):
     """The step is not the owner's (no KEEP kind, optional, obsolete, or the agents can do it): the orchestrator handles it."""
 
 OPTIONAL = re.compile(r"\boptional\b|nice to have|אופציונלי|לא חובה", re.I)
+IF_YOU_WANT = re.compile(r"אם (אתה |את )?(רוצה|תרצה)|only if you (want|like)|if you want", re.I)     # #6733: anywhere in the card, not only at a step's start
+_MONTHS = "ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
+LATER_WORDS = re.compile(rf"כשיש|כשיהיה|כשתקנה|(אחרי|לאחר) (ה)?(רכישה|רכישת|קנייה|קניית|שתקנה)|(ב|מ|אחרי )-?\d{{1,2}} ב({_MONTHS})|once you (have|buy)|after (you )?buy", re.I)
+
+class NoMoment(NotOwners):
+    """#6733: a card for a later moment (a purchase, a date, a merge that is not there yet) does not name it."""
+
+def _later_ok(later):
+    """-> the `later` dict of a card: {on, and ONE of until (date) / issue (N: an issue or PR) / check (a done check that passes when the moment came)}."""
+    if not later: return None
+    d = {k: v for k, v in later.items() if v}
+    if not str(d.get("on") or "").strip() or sum(k in d for k in ("until", "issue", "check")) != 1:
+        raise ValueError("a later moment is named as: on = what it waits for, and exactly one of until (date), issue (N) or check")
+    return d
+
 SCRIPT_REF = re.compile(r"owner_run\.py (?:--only|--cmd) ([\w-]+)|ONE_COMMAND:([\w.-]+)|owner_scripts/([\w-]+\.py)")
 SCRIPT_KEEP = {"force-push": "delete", "gate": "settings"}      # registry reasons that are not KEEP words: a force push cannot be undone; a script the gate refused needs his permission
 CHECK_KEEP = {**dict.fromkeys(("secret", "pages-secret", "cf-read-token", "app-key-present", "drop-key-stored", "factory-key-shown"), "secret"),
@@ -515,7 +532,8 @@ def not_his(it, his_script=False):
     import owner_why as OW
     if it.get("kind") == "notice": return ""
     e = script_entry(it) or {}
-    if e.get("optional") or OPTIONAL.search(it.get("title_he") or "") or any(OPTIONAL.match(str(s).lstrip()) for s in it.get("steps_he") or []):
+    if e.get("optional") or OPTIONAL.search(it.get("title_he") or "") or any(OPTIONAL.match(str(s).lstrip()) for s in it.get("steps_he") or []) \
+            or any(IF_YOU_WANT.search(str(s)) for s in [it.get("title_he") or "", *(it.get("steps_he") or [])]):
         return "optional: nothing waits for it"
     if e.get("status") == "retired": return f"obsolete: owner script {e['id']} is retired"
     if e.get("status") == "done" and no_check(it.get("check")): return f"done: owner script {e['id']} has run"
@@ -570,8 +588,10 @@ def retire_pass(c, items, st, now, ctx):
     return failed
 
 # ---------- add / seed ----------
-def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why="", keep="", gate_refused=False):
-    """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError.
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why="", keep="", gate_refused=False, waits_for="", later=None):
+    """#6733: `waits_for` = what waits for this step (shown on the card); a step with none, and no open task 'Blocked by:' its issue, goes to the waiting list. `later` = the moment it becomes possible (_later_ok); a card
+    whose words name a later moment and no `later` = NoMoment.
+    #4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError.
     #5668: `keep` = the KEEP kind that makes it his (an owner-only script of the registry brings its own); not his = NotOwners. gate_refused = the script gate refused this script."""
     reason = " ".join((no_check_why or "").split())[:120]
     if no_check(check) and not reason: reason = " ".join(check.strip()[len(NONE) + 1:].split())[:120]      # #4431: `none:<reason>` is the written form; the console gets only `none` (its check rule has no spaces), the reason travels apart
@@ -588,8 +608,13 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None, 
     import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
     keep = keep or script_keep(script_entry(it)) or ("settings" if gate_refused else "")
     if kind != "notice": it["why"] = {k: OW.plain(v) for k, v in (("why", why), ("keep", keep), ("why_you", why_you or OW.KEEP.get(keep, ""))) if OW.plain(v)}
+    if kind != "notice" and OW.plain(waits_for): it["why"]["blocks"] = {"n": 1, "titles": [OW.plain(waits_for, 100)]}
+    moment = _later_ok(later)
+    if moment: it["later"] = moment
     bad = OW.REFUSAL if kind != "notice" and not keep else not_his(it, his_script=gate_refused)
     if bad: raise NotOwners(bad)
+    if kind != "notice" and not moment and any(LATER_WORDS.search(str(s)) for s in [title, *steps]):
+        raise NoMoment("it is for a later moment: name it (later = on + until / issue / check)")
     return fit(it)      # #6679: fitted here too, so a re-scan compares equal to the saved card
 
 def _norm_title(t):
@@ -621,13 +646,14 @@ def by_key(rows):
     """key -> row, for the 'have' read of add() and seed()."""
     return {x["key"]: x for x in (rows or [])}
 
-def _missing_keep(old, new):
-    return bool((new.get("why") or {}).get("keep")) and not (old.get("why") or {}).get("keep")
+def _missing_why(old, new):
+    """A field of `why` (the KEEP kind, #6733 what waits for it) the open card does not have yet."""
+    return any((new.get("why") or {}).get(f) and not (old.get("why") or {}).get(f) for f in ("keep", "blocks"))
 
 def _update_existing(c, old, new):
     if old.get("status", "open") == "open" and (
         any(old.get(field) != new.get(field) for field in ("title_he", "steps_he", "check"))
-        or _missing_keep(old, new)
+        or _missing_why(old, new)
     ):
         if not push(c, dict(new, key=old["key"])): return "failed"
     return "exists"
@@ -636,12 +662,13 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
     if have is None: have = by_key(fetch(c, "full"))   # #2628: "full" = every row (the bounded "all" would forget old done items)
+    if it.get("later"): set_later(it["key"], it["later"], ctx)      # #6733: saved before the card reaches the console, so no tick counts it early
     if it["key"] in have:                      # #4083: the same step asked again (the same key): an OPEN item takes the new words and check, no second item
         return _update_existing(c, have[it["key"]], it)
     old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
     if old and old.get("title_he") == it["title_he"]:
-        if old.get("status", "open") == "open" and _missing_keep(old, it):
-            why = dict(old.get("why") or {}, keep=it["why"]["keep"])
+        if old.get("status", "open") == "open" and _missing_why(old, it):
+            why = {**it["why"], **{k: v for k, v in (old.get("why") or {}).items() if v}}
             if not push(c, dict(old, why=why)): return "failed"
         return "exists"
     dup = duplicate_of(it, have.values())      # #4083: the same step is already open (another key, e.g. a second issue for the same owner script): that item is updated, no second one
@@ -655,6 +682,12 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+def set_later(key, later, ctx):
+    """#6733: a card for a later moment waits in owner_wait's explicit list until it comes. A moment that already passed (the date, a closed issue) sets no wait."""
+    import owner_wait as OW
+    try: OW.set_wait(CM.R.RUNS, key, later["on"], later.get("issue"), later.get("until", ""), check=later.get("check", ""), lookup=_issue_of(ctx))
+    except ValueError as e: log(f"no wait for {key}: {e}")
+
 CLOSED_MAX = 2000
 def closed_record(rows):
     """#4562 the keys the console has as done / dropped, remembered on the PC (owner_todo.json `closed`) from every full read: a console list that comes back EMPTY (a new or wiped database) must not
@@ -666,7 +699,10 @@ def closed_record(rows):
 
 def seed_item(s, repo):
     """#4431 the item a seed entry becomes (ValueError when it has no done check): the same build the seed pushes, so a test can run every entry through the console's rules."""
-    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", ""))
+    try: extra = json.loads(SEED_WAITS.read_text(encoding="utf-8")).get(s["slug"], {})      # #6733: what waits for each seed card (and its later moment)
+    except (OSError, ValueError): extra = {}
+    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", ""),
+                 waits_for=s.get("waits") or extra.get("waits", ""), later=s.get("later") or extra.get("later"))
 
 def held_script(s):
     """#4431 pure-ish: True when the seed entry's owner script (`... owner_run.py --only <id>` in a step) is HELD in the registry (status blocked): no card for a step he cannot take yet."""
@@ -707,8 +743,9 @@ def seed(c, ctx, cfg=None):
         if not old and it["key"] in closed: n["exists"] += 1; continue      # #4562: the console had this card closed (it is missing from the list now): never open it again
         if not old and not no_check(it["check"]) and any(r.get("status") == "dropped" and same_step(r, it) for r in rows): n["exists"] += 1; continue      # #5668: the same step under another key was dropped: not again
         if held_script(s) and not old: n["held"] += 1; continue      # #4431: its owner script is held: no card until the registry releases it
+        if old and old.get("status") == "open" and it.get("later"): set_later(it["key"], it["later"], ctx)
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
-                                                    or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
+                                                    or (it["check"] and not old.get("check")) or _missing_why(old, it)):   # new text (#3972), a check the seed got later or what waits for it (#6733): it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
         first = s.get("after") and make_key(s["project"], repo, s["after"])      # #6184: a card that comes only when another one is done
         if first and not old and (have[first].get("status") != "done" if first in have else first not in closed): n["held"] += 1; continue
@@ -821,7 +858,17 @@ def _later_of(items, waits, now):
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
     return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
-             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he")), ("waits", waits_text(i))) if v}} for i in items]   # #3954: the panel's "do now" card
+
+def waits_text(it):
+    """#6733: what waits for this step, as the card says it; '' when it does not say."""
+    b = (it.get("why") or {}).get("blocks") or {}
+    return str((b.get("titles") or [""])[0]) if b.get("n") else ""
+
+def needs_count(act, waits, now):
+    """#6733: THE needs-you number = the to-do steps he can do now + the open question and merge cards that do not wait: the same list as the board's tile and the console's count."""
+    listed = CM.listed_snapshot(now) or []
+    return len(act) + sum(1 for q in listed if isinstance(q, dict) and q.get("key") not in waits)
 
 def daily_text(items, now, min_age=DAY):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over `min_age` s (#5654: 0 = every open item)."""
@@ -984,7 +1031,8 @@ def waits_pass(c, items, now, st, ctx=None):
         import owner_wait as OW
         listed = CM.listed_snapshot(now)
         cards = None if listed is None else [{"key": q["key"], "repo": q.get("repo") or CM.R.REPO} for q in listed if isinstance(q, dict) and q.get("key")]
-        rows = OW.update(items, cards, CM.R.REPO, CM.R.RUNS, now, lookup=_issue_of(ctx))
+        rows = OW.update(items, cards, CM.R.REPO, CM.R.RUNS, now, lookup=_issue_of(ctx),
+                         check=lambda chk, rp: run_check(chk, rp or CM.R.REPO, ctx or Ctx(now=now)) is True)
     except Exception as e:
         log(f"waits failed: {type(e).__name__}: {e}"); return waiting_now()
     try:        # sending never stops the pass: a lost send is made again next tick
@@ -1088,7 +1136,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                         kind, key, keep = owner_count.of_step(i)
                         owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
             except Exception: pass       # counting never delays the notification
-            if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({len(act)})")
+            if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({needs_count(act, waits, now)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
@@ -1143,6 +1191,9 @@ def main(argv=None, conf=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--keep", default="", help="the KEEP kind that makes it his: money|secret|privacy|delete|account-click|settings (#5668); none = refused, unless its owner script is registered owner-only")
     a.add_argument("--gate-refused", action="store_true", help="#5668: the script gate refused this script, so the agents cannot run it")
+    a.add_argument("--waits", default="", help="#6733: what waits for this step (one Hebrew line); without it the card goes to the waiting list")
+    a.add_argument("--later-on", default="", help="#6733: what the later moment is, with one of --later-until / --later-issue / --later-check")
+    a.add_argument("--later-until", default=""); a.add_argument("--later-issue", type=int); a.add_argument("--later-check", default="")
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     nt = sub.add_parser("notice", help="#4074 record a decision notice (ONE Hebrew line + issue) for the weekly owner round; no console here = queued in owner_notice_seed.json (commit it)")
@@ -1218,7 +1269,8 @@ def main(argv=None, conf=None):
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
-    try: it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you, no_check_why=args.no_check_why, keep=args.keep, gate_refused=args.gate_refused)
+    try: it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you, no_check_why=args.no_check_why, keep=args.keep, gate_refused=args.gate_refused,
+                    waits_for=args.waits, later={"on": args.later_on, "until": args.later_until, "issue": args.later_issue, "check": args.later_check} if (args.later_on or args.later_until or args.later_issue or args.later_check) else None)
     except ValueError as e: print(f"not added: {e}", file=sys.stderr); return 2
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 

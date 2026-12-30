@@ -1766,7 +1766,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
         self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("מגבלת משימות הליבה", by["workers"]["why"]); self.assertNotIn("core limit", by["workers"]["why"])
         self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
-        self.assertEqual(by["health"]["value"], "תקין"); self.assertNotIn("עובד כשיש עבודה", by["health"]["why"]); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
+        self.assertEqual(by["health"]["value"], 1); self.assertIn("עובד כשיש עבודה", by["health"]["why"]); self.assertEqual(by["week"]["value"], 41)      # #6733: a red check is never 'all well'; self.assertIn("בקצב", by["week"]["why"])
         self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])
 
     def test_every_visible_text_is_hebrew(self):
@@ -1831,7 +1831,7 @@ class Snapshot3397(unittest.TestCase):
         d = self.fixture(); self.lane_line(d)
         b = B.build(d, NOW); rows = {r["key"]: r["state"] for r in b["health"]}
         self.assertEqual(rows["no_worker"], "failing"); self.assertTrue(all(v == "ok" for k, v in rows.items() if k != "no_worker"))
-        h = {x["key"]: x for x in b["tiles"]}["health"]; self.assertEqual(h["value"], "תקין"); self.assertNotIn("עובד כשיש עבודה", h["why"])
+        h = {x["key"]: x for x in b["tiles"]}["health"]; self.assertEqual(h["value"], 1); self.assertIn("עובד כשיש עבודה", h["why"])      # #6733: five green rows but a red check is never 'all well'
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests / game"}), encoding="utf-8")
         h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]; self.assertEqual(h["value"], 1, "main tests failing + no_worker failing = ONE problem")
     def test_red_main_ci_names_the_check_since_when_and_the_fix_issue_with_its_state(self):

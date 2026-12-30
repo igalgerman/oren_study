@@ -205,7 +205,8 @@ function tf(k){
  const t=tileOf(k);if(!projFilter||k==='week'||!t||t.unknown)return t;
  const bp=nowD.by_project&&nowD.by_project[projFilter];let v;
  if(k==='needs_you')v=bp&&bp.needs_you!=null?bp.needs_you:openN();      /* the tile counts the inspector's cards (by_project.needs_you adds up to it), not the cards the console holds */
- else if(k==='health'){if(!nowD.health)return {...t,value:null,unknown:true};const b=nowD.health.filter(inH).filter(r=>r.state==='failing').length;v=b||'תקין';}
+ else if(k==='health'){if(!nowD.health)return {...t,value:null,unknown:true};const b=nowD.health.filter(inH).filter(r=>r.state==='failing').length,
+   red=Number.isInteger(t.value)?Math.max(0,t.value-nowD.health.filter(r=>r.state==='failing').length):0;v=b+red||'תקין';}      /* #6733 the health metrics that are red belong to every project */
  else v=bp?({workers:bp.working,can_start:bp.can_start,done_today:bp.done_today})[k]:null;
  const est=k==='workers'&&v!=null?estNote():'';      /* #3885 an estimated count stays an estimate for a project: the mark and the note are not lost */
  return {key:k,value:v==null?null:est?'≈'+v:v,why:v==null?'אין פירוט לפי פרויקט':est,unknown:v==null,at:t.at};}
@@ -993,7 +994,8 @@ function healthHead(){
  if(!nowD)return SCREENS.health;const h=nowD.health&&nowD.health.filter(inH);if(!h)return 'אין נתונים';
  const b=h.filter(r=>r.state==='failing').length,u=h.filter(r=>r.state==='unknown').length;
  const fo=h.filter(r=>r.state==='failing'&&/^בשבילך:/.test(r.text)).length,no=h.filter(r=>r.state==='failing'&&/^לא בשבילך:/.test(r.text)).length,who=!b?'':fo?(fo===b?', בשבילך':', '+fo+' מהן בשבילך'):no===b?', לא בשבילך':'';      /* #5061 a problem says whom it is for (the row's own prefix) */
- return b?(b===1?'בעיה אחת':b+' בעיות')+who:u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
+ const t=tf('health'),red=!b&&t&&!t.unknown&&Number.isInteger(t.value)?t.value:0;      /* #6733 a red check outside the listed rows: never 'all is well' */
+ return b?(b===1?'בעיה אחת':b+' בעיות')+who:red?(red===1?'בדיקה אדומה אחת':red+' בדיקות אדומות'):u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
 }
 /* #5124 who handles a row that is not ok, read from the row's own sentence (board.py _health): his PC = he does; a fix task = that task, and when it is closed to work or missing nobody does; the watchdog when the sentence names it. Anything else is not recorded: said, never guessed */
 function handler(t){t=String(t||'');
