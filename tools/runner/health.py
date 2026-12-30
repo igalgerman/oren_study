@@ -557,8 +557,12 @@ def _waits_on_stack(ca, n):
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not _owner_waiting(ca, p) and iso(p.get("createdAt"))]
+    ages = [a for a, _ in s2_ages(ca, c["now"])]
     return max(ages) if ages else 0.0
+
+def s2_ages(ca, now):
+    """[(minutes, PR)] of the PRs S2 counts: open, no draft, not held for the owner (#6750 names the task of the oldest)."""
+    return [(PD.up_age(iso(p.get("createdAt")), now, PD.load()) / 60, p) for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not _owner_waiting(ca, p) and iso(p.get("createdAt"))]
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
 def s3(c):
