@@ -2860,16 +2860,21 @@ function trainingSet(){const done=ALLU.filter(u=>!u.boss&&stars(u.id+'-0'));cons
 const bdPaid=k=>{const b=save.bd;return !!b&&b.d===today()&&Array.isArray(b.ids)&&b.ids.includes(k);};
 function bdMark(k){let b=save.bd;if(!b||typeof b!=='object'||!Array.isArray(b.ids)||b.d!==today())b=save.bd={d:today(),ids:[]};if(!b.ids.includes(k))b.ids.push(k);}
 function startTraining(){const u={id:'train',name:'אִמּוּן יוֹמִי',w:{id:'train',bg:'meadow',name:'אִמּוּן יוֹמִי'}};playLevel({id:'train',type:'train',u,w:u.w,n:12},trainingSet());}
+/* #6729: the later levels (game, challenge) opened and left before any answer, on this device only: only they start next time with the easy opener */
+const LEFT='oren4-left';
+function leftAll(){try{return JSON.parse(localStorage.getItem(LEFT)||'null')||{};}catch(e){return {};}}
+function leftPut(id,on){if(kidSave)return;const m=leftAll();if(!!m[id]===on)return;if(on)m[id]=1;else delete m[id];try{localStorage.setItem(LEFT,JSON.stringify(m));}catch(e){}}
 function playLevel(lv,preset){
   hush();const u=lv.u;const train=lv.type==='train';
   setScreen('sPlay',lv.w.bg,train?showMap:()=>showWorld(lv.w));evMission(u&&u.id||lv.id,lv.id);
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
   const laterOpener=lv.type==='game'||lv.type==='chal'?u.first:null;
   const savedQs=back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null;
-  const gen=laterOpener?(i=>i===0?laterOpener():lv.gen(i)):lv.gen;
+  const gen=laterOpener&&leftAll()[lv.id]?(i=>i===0?laterOpener():lv.gen(i)):lv.gen;
   const qs=savedQs||preset||uniq(gen,lv.n);
   /* #6729: update the first card of a saved round left at its opening. Keep the rest of the saved round. */
   if(savedQs&&laterOpener&&back4.i===0&&!back4.errors&&!back4.hints&&!back4.skips&&!qs[0].say)qs[0]=laterOpener();
+  if(laterOpener&&!preset&&!(savedQs&&(back4.i||back4.errors||back4.skips)))leftPut(lv.id,true);/* the first answer or skip takes the mark off */
   const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
   play={lv,u,qs,i:0,errors:0,hints:0,skips:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
@@ -2951,7 +2956,7 @@ function showAns(){const p=play,ch=p.choice;const q=p.qs[p.i];if(q&&q.hand)retur
 function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HELP.button)return;
   HB=HELP.button($('#sPlay .left'),{before:$('#hint'),first:()=>p.i===0,
     /* #616 the kid skipped it: no error, no requeue today, the level gives 2 stars at most (#6115); the help layer has it due again tomorrow (else the review list) */
-    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;p.skips++;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
+    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;p.skips++;leftPut(p.lv.id,false);if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
     topic:'math',ansText:()=>ansText(q),
     clue:()=>{if(p.hint<1)p.hint=1;p.hints++;if(q.pv){const hb=$('#hint');if(hb){hb.hidden=false;hb.innerHTML=pvBridge(q.pv);}return PVB.line;}/* #2263 the bridge stays in the hint box (the friend bubble is not tappable and closes) */return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
     /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
@@ -2982,7 +2987,7 @@ function sceneAdvance(){const p=play;if(p.done>=p.N)return;const k=p.done++;
   if(p.mode==='mine'){const b=$('#mb'+k);if(b){b.classList.add('br');sfx.crack();}if(p.done>=p.N){const c=$('#chest');if(c){c.innerHTML=SPR.chestO;c.classList.add('open');}}}
   if(p.mode==='run'){const r=$('#runner');const o=$('#ob'+k);if(r){r.classList.remove('jump');void r.offsetWidth;r.classList.add('jump');r.style.right=(8+(k+1)*(84/p.N))+'%';sfx.jump();}if(o)o.classList.add('done');}
   if(p.mode==='build'){const pl=$('#pl'+k);if(pl){pl.classList.add('on');sfx.plank();}if(p.done>=p.N){const w=$('#walker');if(w)setTimeout(()=>{w.style.right='calc(100% - 40px)';},300);}}}
-function onCorrect(){const p=play,q=p.qs[p.i];evAns(1,{tr:p.tries});p.lock=true;p.streak++;if(p.help&&window.HELP){const r=HELP.right();p.help=false;if(r&&!r.star)p.hint=Math.max(p.hint,1);}
+function onCorrect(){const p=play,q=p.qs[p.i];leftPut(p.lv.id,false);evAns(1,{tr:p.tries});p.lock=true;p.streak++;if(p.help&&window.HELP){const r=HELP.right();p.help=false;if(r&&!r.star)p.hint=Math.max(p.hint,1);}
   sfx.ok();burst(...center($('#qa')),22);
   praise(p.streak>=5&&p.streak%5===0?`${p.streak} בִּרְצִיפוּת!`:pick(PRAISE));if(window.FRIEND&&p.mode!=='speed')window.FRIEND.onCorrect({tries:p.tries});
   if(q.f&&p.tries===0&&p.hint===0&&!p.revealed)markFact(q.f[0],q.f[1],q.op===':'?2:1);
@@ -2995,7 +3000,7 @@ function onCorrect(){const p=play,q=p.qs[p.i];evAns(1,{tr:p.tries});p.lock=true;
   if(p.mode==='speed'){p.score++;speedHud();p.i++;setTimeout(()=>{if(play!==p)return;nextSpeedQ();},D(450));return;}
   p.i++;hudPlay();
   setTimeout(()=>{if(play!==p)return;if(p.i>=p.qs.length)finishLevel();else showQ();},D(q.k==='word'?1300:1100));}
-function onWrong(el){const p=play;evAns(0,{tr:p.tries});p.tries++;p.errors++;p.streak=0;hudPlay();if(p.help&&window.HELP)HELP.wrong();sfx.no();if(window.FRIEND&&p.mode!=='speed')window.FRIEND.onWrong({final:p.tries>=3});
+function onWrong(el){const p=play;leftPut(p.lv.id,false);evAns(0,{tr:p.tries});p.tries++;p.errors++;p.streak=0;hudPlay();if(p.help&&window.HELP)HELP.wrong();sfx.no();if(window.FRIEND&&p.mode!=='speed')window.FRIEND.onWrong({final:p.tries>=3});
   if(el){el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');}
   const c=$('#pet');if(c){c.classList.remove('hop','tilt');void c.offsetWidth;c.classList.add('tilt');}
   const g=$('#giant');if(g){g.classList.remove('hit','laugh');void g.offsetWidth;g.classList.add('laugh');}}
