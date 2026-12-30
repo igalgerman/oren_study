@@ -68,8 +68,8 @@ def limit_s(rule, rules):
 
 def readable(facts):
     """The rules whose sources could all be read this pass (facts['ok'][source] true). An unreadable source gives no claim and no action."""
-    ok = (facts or {}).get("ok") or {}
-    return {r for r, srcs in SOURCES.items() if all(ok.get(s) is True for s in srcs)}
+    ok, only = (facts or {}).get("ok") or {}, (facts or {}).get("only")      # only (#6061): the rules this machine looks after; the others are not read, so their items are never 'resolved' here
+    return {r for r, srcs in SOURCES.items() if (only is None or r in only) and all(ok.get(s) is True for s in srcs)}
 
 def guard_of(labels, n):
     """The SAFETY reason why an item may only get a line, else ''."""
@@ -368,7 +368,7 @@ def build_facts(src, now):
     terms = {t.get("name"): t for t in src["terms"] if t.get("state") == "live"} if src.get("terms") is not None else None
     ok = {"gh": gh is not None, "working": w is not None and gh is not None, "terms": terms is not None, "cards": src.get("cards") is not None, "roles": src.get("roles") is not None,
           "labels": src.get("labels") is not None, "tree": src.get("tree") is not None, "asked": src.get("asked") is not None}
-    f = {"ok": ok, "frozen": bool(src.get("frozen")), "workers": [], "prs": list(src.get("prs_green") or []) + list(src.get("prs_red") or []), "lanes": {}, "roots": [], "chains": [],
+    f = {"ok": ok, "only": src.get("only"), "frozen": bool(src.get("frozen")), "workers": [], "prs": list(src.get("prs_green") or []) + list(src.get("prs_red") or []), "lanes": {}, "roots": [], "chains": [],
          "cards": src.get("cards") or [], "labels": src.get("labels") or {}, "roles": src.get("roles") or [], "tree": src.get("tree") or {}}
     from owner_task import open_items
     own = {i["number"]: i for i in (gh or {}).get("open") or []}
