@@ -203,11 +203,10 @@ def actionable(items, waiting):
     key = lambda i: i.get("key") or (i.get("q") or {}).get("key")
     return [i for i in items if key(i) not in waiting], [{**i, "wait": waiting[key(i)]} for i in items if key(i) in waiting]
 
-def yours_now(wk, part_of, asks):
-    """(#3954) the panel's second "waiting for you" numbers follow the top one: of the issues labelled as his, those something asks him about now. Notes that count
-    on the work part (`asked`, the tasks line) and returns part_of for the table, the others as parked. The work breakdown itself keeps counting labels (the console)."""
+def yours_now(part_of, asks):
+    """(#3954) the panel's second "waiting for you" numbers follow the top one: of the issues labelled as his, those something asks him about now.
+    Returns part_of for the table and the tasks line, the others as parked. The work breakdown itself keeps counting labels (the console)."""
     if asks is None: return part_of
-    wk["parts"]["waits_for_you"]["asked"] = sum(1 for n, k in part_of.items() if k == "waits_for_you" and n in asks)
     return {n: "parked" if k == "waits_for_you" and n not in asks else k for n, k in part_of.items()}
 
 def asked_issues(items, base):
@@ -1075,6 +1074,22 @@ def _real_holds(n, open_blk, gh, runs):
     stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
 
+def _stage(n, k, f, idle):
+    """#6728: how far task n (in state k) got: "now" = an agent works on it, "built" = its code is written (merged, or an open PR), whatever its state (owner's rule), else "todo".
+    A ready task is to do even after a merge: it was opened again for more work."""
+    if k == "working": return "built" if n in idle else "now"
+    return "built" if k in ("merging", "verifying") or (k != "can_start" and n in f["open_pr"] | f["merged"]) else "todo"
+
+def _split(stage, yours, by, game):
+    """#6728: the open tasks in three numbers that add up to all of them: to do (by state with its reasons; `game` = how many of them are the game project's), an agent on it now, built. stage = {n: (_stage, state, item)} from _work;
+    yours = part_of after yours_now: a task of the owner's that asks nothing now is set aside. A built row that only waits for its check is merging."""
+    todo, built = {}, {}
+    for n, (s, k, x) in stage.items():
+        if k == "waits_for_you" and yours.get(n) == "parked": k, x = "parked", {**x, "why": "שלך, אבל אין כרגע מה לעשות"}
+        if s == "todo": todo.setdefault(k, []).append(x)
+        elif s == "built": k = "merging" if k == "working" else k; built[k] = built.get(k, 0) + 1
+    return {"todo": {k: {"n": len(v), "why": _groups(v, by)[:REASONS_MAX]} for k, v in todo.items()}, "game": sum(s == "todo" and bool(game) and x["project"] == game for s, _, x in stage.values()), "now": sum(s == "now" for s, _, _ in stage.values()), "built": built}
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None, now=None, record=()):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of the nine states of GLOSSARY.md (#6596, task_state.py, the console and the topics table read the same function),
     so they sum to the open count. Each part: n, its top reasons with counts, and the first items.
@@ -1120,7 +1135,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     all_held = {n for v in held.values() for n in v or []}
     held_n = sum(1 for x in parts["can_start"] if x["n"] in all_held)
     tops = sorted(((c, w) for c, w in ((len(parts["blocked"]), "חסומות"), (len(parts["stuck"]), "תקועות"), (held_n, "מעוכבות לפני ההתחלה"), (len(parts["waits_for_you"]), "מחכות לך")) if c), reverse=True)[:3]
-    return {"total": len(op) + len(extra), "parts": out, "no_card": no_card, "stops": [f"{c} {w}" for c, w in tops], "blocked": len(rv["blocked"]), "free": rv["free"]}, part_of      # #5067: why the rest cannot start, the top 3; #5068: the blocked count and the free count come from blocker_hygiene.review, the alarm's own source
+    return {"total": len(op) + len(extra), "parts": out, "no_card": no_card, "stops": [f"{c} {w}" for c, w in tops], "stage": {x["n"]: (_stage(x["n"], k, f, idle), k, x) for k, items in parts.items() for x in items}, "blocked": len(rv["blocked"]), "free": rv["free"]}, part_of      # #5067: why the rest cannot start, the top 3; #5068: the blocked count and the free count come from blocker_hygiene.review, the alarm's own source
 
 def _tree(runs, now):
     """#5068 h: the task tree's two numbers from .runs/tree_state.json (tree_check.tick writes it every watchdog pass; board_check reads the same file): every open issue is in the tree or OUT of it by a fault. None = unknown
@@ -1386,7 +1401,7 @@ def stale_tiles(b, now):
 
 DONE_FILE = "area_done.json"   # #3957: beside board.json: the closed issues of the last 8 days (the gh cache reaches only a few days back)
 
-def _areas(runs, gh, part_of, now, prev):
+def _areas(runs, gh, part_of, now, prev, todo=()):
     """#3957: the per-tag rows (mission.py holds the list and the counting). -> (rows block, the ledger to save); (None, None) = unknown: no complete open list."""
     if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, None
     try:
@@ -1395,7 +1410,7 @@ def _areas(runs, gh, part_of, now, prev):
         cfg = mission._config(); known = mission.areas(cfg)
         if not known: return None, None
         ledger = mission.done_ledger(prev, gh, now, known)
-        return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg), mission.sub_list(cfg)), ledger
+        return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg), mission.sub_list(cfg), todo), ledger
     except Exception: return None, None
 
 def _redesign(runs, b, gh, now, todos):
@@ -1510,9 +1525,11 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     if wk and counts["can_start"] is not None:      # #6596: a task with an open PR is "merging", not "ready": the can-start number and the ready part stay one number
         counts["can_start"] = max(0, counts["can_start"] - sum(1 for n in ready_set or () if part_of.get(n) == "merging"))
     if wk: wk["tree"] = _tree(runs, now)     # #5068 h: the work line also says how many tasks stand in the tree and how many are outside it
-    yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
+    yours = part_of if wk is None else yours_now(part_of, asked_issues(ny, base))
+    stage = wk.pop("stage") if wk else {}
+    if wk: wk["split"] = _split(stage, yours, _by_number(gh), (_project_names(reg) + [""])[1:2][0] if reg else "")
     est_note = " (ספירה לפי המקומות לעובדים והמנעולים: שורת המקומות לא התעדכנה)" if working_est else ""
-    areas, area_done = _areas(runs, gh, yours, now, prev_done)
+    areas, area_done = _areas(runs, gh, yours, now, prev_done, {n for n, x in stage.items() if x[0] == "todo"})
     today = _today(events, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)

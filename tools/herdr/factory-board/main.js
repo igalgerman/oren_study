@@ -55,7 +55,7 @@ class BoardPart extends View {
   render() { return OWNER ? OWNER.draw(this.name) : div(); }
 }
 const ROWS_MAX = 26, TODO_CHUNK = 4, TODO_CHUNKS = 8, AREAS_MAX = 14;
-const PARTS = ["head", "tiles", "fold-server", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
+const PARTS = ["head", "tiles", "fold-server", "tasks", "fold-tasks", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-health", "fold-budget", "dayhead",
   ...Array.from({ length: ROWS_MAX }, (_, i) => "row" + i), "thead", ...Array.from({ length: AREAS_MAX }, (_, i) => "tr" + i), "tfoot", "foot"];
 
 export default class FactoryBoard extends View {
@@ -150,8 +150,8 @@ export default class FactoryBoard extends View {
   }
   jumpTo(to) {
     const fold = ["health", "tasks", "budget"].includes(to);
-    if (fold) { this.ui.open = { ...this.ui.open, [to]: true }; this.save(); }
-    this.jump(fold ? "fold-" + to : to === "day" ? "dayhead" : to);
+    if (fold) { this.ui.open = { ...this.ui.open, [to]: true }; this.save(); this.order = this.sections(this.layoutNow()); }
+    this.jump(fold && to !== "tasks" ? "fold-" + to : to === "day" ? "dayhead" : to);
   }
   jumpHour(ts) {
     const L = this.layoutNow(), rows = L.panel ? L.panel.day.rows : [];
@@ -176,7 +176,7 @@ export default class FactoryBoard extends View {
     const P = L.panel;
     if (!P) return ["head", "foot", "fold-server"];
     const todos = Math.min(TODO_CHUNKS, Math.ceil(P.needs.todo.length / TODO_CHUNK));
-    return ["head", "tiles", ...(P.server ? ["fold-server"] : []), "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
+    return ["head", "tiles", ...(P.server ? ["fold-server"] : []), "tasks", ...(P.tasks.open ? ["fold-tasks"] : []), "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), "fold-health", "fold-budget", "dayhead",
       ...P.day.rows.slice(0, ROWS_MAX).map((_, i) => "row" + i), "thead", ...P.table.rows.slice(0, AREAS_MAX).map((_, i) => "tr" + i), "tfoot"];
   }
 
@@ -390,10 +390,23 @@ export default class FactoryBoard extends View {
       return done(col_([...needsEnd(last), ["pt", 6]], ...N.todo.slice(i * TODO_CHUNK, (i + 1) * TODO_CHUNK).map(todoItem), last ? S(div(), ["w_full"], ["mt", 6], ["child", laterBox() || div()]) : null));
     }
 
-    // ---- the folded lines: health, all tasks, budget
+    // ---- #6728: all open tasks: the total, then three lines that add up to it; the first opens "fold-tasks" under it
+    if (name === "tasks") {
+      const K = P.tasks;
+      const line = (x) => {
+        const el = row_([["w_full"], ["items_center"], ["gap", 8], ["py", 6]], sq(x.tone), grow(S(div(), ["child", rich([{ t: `${x.name}: ${x.n}`, bold: true, s: 15 }, { t: x.note ? `(${x.note})` : "", c: C.mute, s: 13 }], inner - 50, 15)])), x.key === "todo" && x.n ? chev(K.open) : null);
+        return x.key === "todo" && x.n ? clickable(el, "tasks-todo", () => this.toggle("tasks", K.open)) : el;
+      };
+      return done(section([], row_([["w_full"], ["items_baseline"], ["gap", 10]], S(div(), ["flex_none"], ["child", h2(K.title)]), S(div(), ["flex_none"], ["child", T(K.n == null ? "אין נתוני משימות" : String(K.n), { s: K.n == null ? 13 : 22, bold: K.n != null })])),
+        K.bar.length ? row_([["w_full"], ["h", 12], ["rounded", 6], ["overflow_hidden"]], ...K.bar.map((p) => S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 12], ["bg", col(p.tone)]))) : null,
+        K.lines.length ? col_([["w_full"]], ...K.lines.map(line)) : null));
+    }
+
+    // ---- the folded lines: health, why tasks wait, budget
     if (name.startsWith("fold-")) {
       const f = P.folds.find((x) => "fold-" + x.id === name);
-      const head = clickable(row_([["w_full"], ["items_center"], ["gap", 10], ["py", 10]], S(div(), ["flex_none"], ["child", T(f.title, { s: 13.5, bold: true })]),
+      if (f.id === "tasks" && !f.open) return null;
+      const head = f.id === "tasks" ? null : clickable(row_([["w_full"], ["items_center"], ["gap", 10], ["py", 10]], S(div(), ["flex_none"], ["child", T(f.title, { s: 13.5, bold: true })]),
         grow(S(div(), ["child", rich(f.summary.map((s) => ({ t: s.t, c: col(s.tone), s: 12.5 })), inner - 130, 12.5)])), chev(f.open)), "fold-" + f.id, () => this.toggle(f.id, f.open));
       let body = null;
       const subTitle = (s) => S(div(), ["w_full"], ["mt", 6], ["child", T(s, { s: 12, c: C.mute, bold: true })]);
@@ -420,14 +433,14 @@ export default class FactoryBoard extends View {
         f.who ? T(f.who.t, { s: 12.5, c: col(f.who.tone), w: inner }) : null,
         tip(S(div(), ["w_full"], ["child", T(f.foot, { s: 12.5, c: C.dim, w: inner })]), f.footHover)];
       else if (f.open && f.id === "tasks") body = [
-        f.bar.length ? row_([["w_full"], ["h", 12], ["rounded", 6], ["overflow_hidden"]], ...f.bar.map((p) => S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 12], ["bg", col(p.tone)]))) : null,
-        f.legend.length ? legend(f.legend) : null,
-        ...(f.held || []).map((t) => T(t, { s: 12.5, c: C.bad, w: inner })),
+        subTitle("למה הן עוד לא התחילו"),
+        ...f.states.map((r) => row_([["w_full"], ["items_start"], ["gap", 8]], sq(r.tone), grow(S(div(), ["child", rich([{ t: `${r.name}: ${r.n}`, bold: true }, { t: r.why, c: C.mute, s: 12.5 }], inner - 40, 13.5)])))),
+        ...(f.topics.length ? [subTitle("לפי נושא"), S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 4], ...kids(f.topics.map((c) => chip(c, inner - 30))))] : []),
+        ...f.held.map((t) => T(t, { s: 12.5, c: C.bad, w: inner })),
         ...(f.next ? [subTitle(f.next.title), col_([["w_full"]],
           ...f.next.rows.map((r, i) => linked(row_([["w_full"], ["items_center"], ["gap", 8], ["py", 4], ["border_t_1"], ["border_color", C.line]], grow(S(div(), ["child", rich([{ t: r.title }, { t: r.ref, c: C.dim, s: 12 }], inner - 100, 13)])), r.chip ? chip({ t: r.chip }, 90) : null), r.url, "next" + i)),
           f.next.more || f.next.link ? row_([["w_full"], ["items_center"], ["justify_between"], ["py", 4], ["border_t_1"], ["border_color", C.line]], S(div(), ["child", T(f.next.more, { s: 13, c: C.mute })]),
-            f.next.link ? linked(out(f.next.link.t, { s: 12.5, c: C.run, bold: true }), f.next.link.url, "all-ready", false) : null) : null)] : []),
-        ...f.reasons.flatMap((g) => [subTitle(g.title), S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 4], ...kids(g.chips.map((c) => chip({ t: c }, inner - 30))))])];
+            f.next.link ? linked(out(f.next.link.t, { s: 12.5, c: C.run, bold: true }), f.next.link.url, "all-ready", false) : null) : null)] : [])];
       else if (f.open && f.id === "budget") body = [
         ...(f.prov && f.prov.length ? [col_([["w_full"], ["gap", 6]], ...f.prov.map(prov))] : []),
         ...f.lines.map((x) => T(x.t, { s: 13, c: col(x.tone), w: inner })),
