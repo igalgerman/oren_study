@@ -593,6 +593,37 @@ def note_all_refused(issues, now=None):
 
 PASS_LOCK_GRACE_S = 60      # #5527: a run-pass window just started has not taken pass.lock yet
 
+# #6591: a step's read is kept while the item's stamp (from a shared open list) is the same, never past `ttl`. No stamp or no answer = always read.
+# Never for a read right before a merge or a review start.
+REUSE_S = 600
+PR_WAIT_REUSE_S = 300      # a PR's checks and an owner answer move no stamp
+_reuse = {}                # key -> (stamp, read at, value)
+
+def reused(key, stamp, read, ttl=REUSE_S):
+    """-> (value, True when it is a kept one)."""
+    now, kept = time.time(), _reuse.get(key)
+    if stamp is not None and kept and kept[0] == stamp and now - kept[1] < ttl: return kept[2], True
+    value = read()
+    if value is None or stamp is None: _reuse.pop(key, None)
+    else: _reuse[key] = (stamp, now, value)
+    return value, False
+
+def open_rows(kind, fields):
+    """One shared open list (`gh issue|pr list`) by number; {} when unreadable."""
+    rc, out = _gh_read(kind, "list", "--state", "open", "--limit", "5000" if kind == "issue" else "100", "--json", fields)
+    try: return {} if rc else {r["number"]: r for r in json.loads(out)}
+    except (ValueError, KeyError, TypeError): return {}
+
+def wait_stamp(n, issue, prs):
+    """What can change the answer of pr_waits(n): the issue, the PRs that name it, the files of its run folder. None (no PR list, no issue time) = read."""
+    if not prs or not issue.get("updatedAt"): return None
+    named = re.compile(rf"#{n}(?!\d)")
+    mine = sorted((p, r.get("headRefOid"), r.get("updatedAt"), bool(r.get("isDraft"))) for p, r in prs.items()
+                  if re.match(rf"(?:lane/|claude/github-issue-){n}(?!\d)", r.get("headRefName") or "") or named.search(r.get("body") or ""))
+    try: files = sorted((f.name, f.stat().st_mtime_ns) for f in (R.RUNS / str(n)).iterdir())
+    except OSError: files = []
+    return issue.get("updatedAt"), tuple(mine), tuple(files)
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
@@ -613,14 +644,18 @@ def check_lanes(ts):
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     labels = {i["number"]: i["labels"] for i in issues}      # #6427: no live label read for a listed issue
+    import startup
+    by, prs = {i["number"]: i for i in issues}, {p["number"]: p for p in (startup._cache() or {}).get("prs") or [] if p.get("state", "OPEN") == "OPEN"}      # the shared cache: no gh call of its own
+    def pr_waits(n):      # #6591: only a "waits" is kept (the pass checks its picks live, and a start never comes from a kept answer)
+        return bool(reused(("waits", n), wait_stamp(n, by.get(n, {}), prs), lambda: R.pr_waits(n) or None, PR_WAIT_REUSE_S)[0])
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
-        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n, labels.get(n)); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
+        pr = guard or pr_waits(n); w = pr or R.queue_holds(n, labels.get(n)); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
         if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n, labels.get(n)), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: pr_waits(n) or R.queue_holds(n, labels.get(n)), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -782,13 +817,26 @@ def review_passed(nums, events=None, ever=False):
         elif e.get("event") == "review_pass" and n in start: ok.add(n)
     return ok
 
+def window_issues(nums):
+    """#6591: (closed, blocked, ready-for-human) of the issues that live windows name, from the shared open list; only a number missing
+    from it is read on its own, live, before its window is closed. None = GitHub unreadable."""
+    if not nums: return set(), set(), set()
+    open_ = open_issue_labels()
+    if open_ is None: return None
+    labels, closed = {n: open_[n] for n in nums if n in open_}, set()
+    for n in nums - set(open_):
+        rc, out = R.gh("issue", "view", str(n), "--json", "number,state,labels")
+        if rc: return None
+        i = json.loads(out)
+        labels[n] = [l["name"] for l in i["labels"]]
+        if i["state"] == "CLOSED": closed.add(n)
+    return closed, {n for n, ls in labels.items() if NL.held(ls)}, {n for n, ls in labels.items() if "ready-for-human" in ls}
+
 def cleanup(ts):
-    rc, out = R.gh("issue", "list", "--state", "all", "--limit", "300", "--json", "number,state,labels")
-    if rc: return
-    iss = json.loads(out)
-    closed = {i["number"] for i in iss if i["state"] == "CLOSED"}
-    blocked = {i["number"] for i in iss if NL.held(i["labels"])}
-    human = {i["number"] for i in iss if any(l["name"] == "ready-for-human" for l in i["labels"])}
+    nums = {int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^(?:issue|review|run|intake)-(\d+)", t.get("name") or "")] if m}
+    known = window_issues(nums)
+    if known is None: return
+    closed, blocked, human = known
     rows, now, stale, old = [], time.time(), set(), set()
     for t in ts:
         name = t.get("name") or ""
@@ -800,8 +848,11 @@ def cleanup(ts):
         else: quiet_since.pop(name, None)
         if t.get("state") == "live" and not re.match(r"^(issue|review|run|intake)-\d+", name): continue   # never touch live watchdog etc.
         mk = "VERDICT:" if name.startswith("review-") else "RESULT:"
-        marker = t.get("state") == "live" and t.get("status") in ("done", "idle") and bool(R.find_marker(screen_tail(name, 40), mk))
-        waiting = t.get("state") == "live" and name.startswith("intake-") and R.waiting_now(t.get("status"), screen_tail(name, 40))
+        idle = t.get("state") == "live" and t.get("status") in ("done", "idle")
+        intake = t.get("state") == "live" and name.startswith("intake-")
+        tail = screen_tail(name, 40) if idle or intake else ""      # #6591: one read of the screen, only when it can matter
+        marker = idle and bool(R.find_marker(tail, mk))
+        waiting = intake and R.waiting_now(t.get("status"), tail)
         rows.append({**t, "name": name, "marker": marker, "waiting": waiting})
     nums = {int(m.group(1)) for t in rows for m in [re.match(r"^\w+-(\d+)", t["name"])] if m}
     busy = {n for n in nums if R.FileLock(f"issue-{n}").held_by_other()}
@@ -3026,13 +3077,22 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     path = seen_path or REVIEW_GAP_SEEN
     try:                                                                      # #4720: FIRST, before the slow whole-PR-list read: settle only the PRs with a pending hand start (one small read each)
         import hand_review
+        stamps = {}      # #6591: a new comment or head moves updatedAt: an unchanged pending PR / issue is not read again
+        def _stamp(kind, n):
+            if kind not in stamps: stamps[kind] = open_rows(kind, "number,updatedAt,headRefOid" if kind == "pr" else "number,labels,updatedAt")
+            r = stamps[kind].get(n)
+            return (r.get("updatedAt"), r.get("headRefOid")) if r and r.get("updatedAt") else None
         def _one(n):
-            rc, out = R.gh("pr", "view", str(n), "--json", "comments,headRefOid")
-            if rc: return None
-            d = json.loads(out); return d.get("comments"), d.get("headRefOid")
+            def read():
+                rc, out = R.gh("pr", "view", str(n), "--json", "comments,headRefOid")
+                if rc: return None
+                d = json.loads(out); return d.get("comments"), d.get("headRefOid")
+            return reused(("settle pr", n), _stamp("pr", n), read)[0]
         def _notes(n):
-            rc, out = R.gh("issue", "view", str(n), "--json", "comments")
-            return [] if rc else json.loads(out).get("comments")
+            def read():
+                rc, out = R.gh("issue", "view", str(n), "--json", "comments")
+                return None if rc else json.loads(out).get("comments")
+            return reused(("settle issue", n), _stamp("issue", n), read)[0] or []
         k = hand_review.settle_pending(_one, runs=R.RUNS, issue_read=_notes)
         if k: log(f"#4720 review log: {k} verdict(s) of a cloud review start logged before the PR list read")
     except Exception as e: log(f"#4720 review log settle failed: {e!r}")
@@ -3649,11 +3709,22 @@ def blockers_tick():
     if R.DRY: return
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): w = None
+    stamps = {i["number"]: i.get("updatedAt") for i in (c or {}).get("open") or []}      # not in the open list = no stamp = read live
+    kept = set()      # #6591: answered from an earlier pass: no edit is made from those
     def read(n):
-        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author,updatedAt")
-        try: return json.loads(out) if rc == 0 else None
-        except ValueError: return None
+        def live():
+            rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author,updatedAt")
+            try: return json.loads(out) if rc == 0 else None
+            except ValueError: return None
+        value, old = reused(("blockers", n), stamps.get(n), live)
+        (kept.add if old else kept.discard)(n)
+        return value
+    def stale(n):      # an edit is wanted: drop the kept read, the next pass reads live and edits
+        if n not in kept: return False
+        _reuse.pop(("blockers", n), None)
+        return True
     def write(n, body):
+        if stale(n): return False
         with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
@@ -3670,7 +3741,7 @@ def blockers_tick():
                 trusted, _ = BH.with_readings(c)
                 groom.observe_wait_reholds(now, trusted, state, trusted=R.trust.ok)
                 try:
-                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state)
+                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state, stale=stale)
                 except Exception as e:
                     log(f"auto-wait: failed: {type(e).__name__}: {e}")
                 claims = R.RUNS / "codex"
@@ -3694,7 +3765,7 @@ def blockers_tick():
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
+def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=lambda n: False):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile, wait_labels as WL; importlib.reload(AW); importlib.reload(WL)
     found, unknown = WL.recall(c, R.RUNS, lambda n: WL.merge_time(R, n), time.time())      # #6594: a merge older than the 100-PR cache
@@ -3719,6 +3790,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
             wait_state.setdefault("releases", {})[str(n)] = {"at": int(now), "reheld": False}
 
     def edit(n, add, remove, body, *, dependency=False):
+        if stale(n): return False      # #6591
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
