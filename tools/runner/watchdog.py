@@ -226,8 +226,11 @@ def windows():
 def _seam_run(timeout):
     """#4998: a run(argv)->rc for owner_task, whose argv starts with term_adapter.CMD: the rest goes to runner.hc."""
     return lambda c: R.hc(*c[1:], timeout=timeout)[0]
+def _send_linked(who, text):
+    """#5323: an alarm to a control role that is on another machine: over the link. -> rc"""
+    import msg; return msg.send("watchdog", who, "ALARM", text)["rc"]
 def _send_orch(text):
-    if _place.get("here") is False: import msg; return msg.send("watchdog", "orchestrator", "ALARM", text)["rc"]      # #5323: it is on another machine: over the link
+    if _place.get("here") is False: return _send_linked("orchestrator", text)
     return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
@@ -363,7 +366,8 @@ def _alarm_send(rule, subject, text, info, every):
         notes.board(text)
         log(f"alarm {rule} {subject}: board: " + text[:160])
         return "board"
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every, **({"orch_state": "live", "health": {}, "digest_h": 0} if _place.get("here") is False else {}))   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    away = {"orch_state": "live", "health": {}, "digest_h": 0, "inspector": lambda t: _send_linked("inspector", t)} if _place.get("here") is False else {}      # #6061: the inspector (STUCK-ITEM) is on the other machine too
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every, **away)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 

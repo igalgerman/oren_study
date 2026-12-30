@@ -164,7 +164,7 @@ def sources(W, now, mem, workers_only=False):
     prs = pr_rows(W, gh, now, mem, terms) if gh and not workers_only else []
     labels = None if workers_only else label_state(W, gh, now)
     import tree_check as TC
-    return {"tree": None if workers_only else TC.load_state(R.RUNS, now), "gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
+    return {"only": ("idle", "stalled") if workers_only else None, "tree": None if workers_only else TC.load_state(R.RUNS, now), "gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
             "asked": W.asked_issues(qs) if qs is not None else None, "allowed": gv["lanes"], "waiting": "budget zero" if gv.get("budget_zero") else "governor stop" if gv.get("stop") or gv.get("limit_hit") else "",
             "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
             "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}

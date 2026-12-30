@@ -165,7 +165,7 @@ def on(me, groups=ALL, record=None, names=("pc", "server"), down=False):
         if down: raise OSError("GitHub does not answer")
         return json.dumps({"groups": record or groups})
     P.read_record = read
-alarms = []; alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject)) or "told"
+alarms = []; whole_raise = alerts.raise_alarm; alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject)) or "told"
 W.log = lambda m: None
 
 # 3 + 4. the watchdog's restarts and recover: a role of the other machine is not missing, also with the link and GitHub down
@@ -226,6 +226,25 @@ def ladder():
 PROGRESS = "## Open\n- [ ] a step\n"; assert OT.open_items(PROGRESS)
 import owner_q; real_open, owner_q.open_list = owner_q.open_list, lambda *a, **k: []
 got = ladder(); assert got == [("continue", "owner-task-9")], got
+# ... and when its actions did not help, the ONE alarm is stored for the inspector's machine (the real alarm, message and link code; no tab here is written to); an item of the control block left in the state is not 'resolved' by it
+import link
+def ladder_again():
+    """The next pass, an hour later: the same worker is still idle."""
+    f = R.RUNS / SL.STATE; st = json.loads(f.read_text(encoding="utf-8"))
+    for e in st["items"].values(): e["first"] -= 3600; e["last"] -= 3600
+    st["items"].setdefault("pr_red:77", {"first": 1, "tries": 2, "last": 1, "alarmed": True, "told": False, "log": []})
+    f.write_text(json.dumps(st), encoding="utf-8"); W._stuckl["last"] = 0.0; W.turn()
+    return json.loads(f.read_text(encoding="utf-8"))["items"]
+sent, quiet_hc = [], R.hc; R.hc = lambda *a, **k: sent.append(a) or (1, "no such tab") if a[0] == "send" else quiet_hc(*a, **k)
+kept_link, link.load_cfg = link.load_cfg, lambda: cfg("server", split); fake_raise, alerts.raise_alarm = alerts.raise_alarm, whole_raise
+os.environ.pop("OREN_TEST")      # msg.send stores nothing under it; every outside channel is faked here
+try: items = [ladder_again() for _ in range(3)][-1]
+finally: os.environ["OREN_TEST"] = "1"
+left = [e for e in link.waiting() if "STUCK owner-task-9" in e["text"]]
+assert got == [("continue", "owner-task-9"), ("restart", "owner-task-9")] and not sent, (got, sent)
+assert [(e["to"], e["dest"], e["kind"]) for e in left] == [("inspector", "pc", "ALARM")], left
+assert items["pr_red:77"]["alarmed"], items
+link.load_cfg, alerts.raise_alarm = kept_link, fake_raise
 SW.acts, SW.note_on_item, SW.pr_rows, SW.label_state = kept_sw; owner_q.open_list = real_open; R.DRY = kept_dry
 R.hc = lambda *a, **k: (hc_calls.append(a), (0, '{"terminals": []}'))[1]
 W.step = lambda name, fn, *a, **k: steps.append(name); startup._cache = lambda *a: {"open": [], "closed": [], "prs": []}

@@ -268,7 +268,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
         if (draining or moved) and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
             info = restart_info(runs)
             if not info or info[0] == pid: _restart(runs).unlink(missing_ok=True)
-            jr("exit", "over its memory limit (#5847), lanes finished" if said_heavy[0] else f"moved: {moved}" if moved else "restart: asked to exit on old code, lanes finished"); clear_state(runs, pid); return served
+            jr("exit", "over its memory limit (#5847), lanes finished" if said_heavy[0] else f"no new pick on this machine: {moved}" if moved else "restart: asked to exit on old code, lanes finished"); clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             jr("exit", "idle: nothing to do"); clear_state(runs, pid)
