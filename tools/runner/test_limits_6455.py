@@ -90,6 +90,15 @@ assert F.rates(new[1:], NOW, RUNS, save=False, cfg=CFG)["source"] != "measured"
 # a plan change (other bucket kinds, seen twice) is a new epoch too
 week_only = [{**x, "buckets": [{"kind": "seven_day"}]} for x in new[:3]]
 assert L.epoch(week_only + new[3:], NOW, CFG) == (il("2026-12-28 20:00"), "plan change")
+# #6711: after a 5-hour reset the reading holds only the weekly window for some minutes: no plan change, also not when the full set comes back
+def w(t, kinds=BUCKETS): return {"at": il("2026-12-28 00:00") + t * 60, "buckets": kinds}
+WEEK = [{"kind": "seven_day"}]
+gap = [w(0), w(40), w(151, WEEK), w(152, WEEK), w(157), w(200), w(300)]
+assert L.plan_changed(gap, NOW) is None and L.plan_changed(gap[:4], NOW) is None
+assert L.plan_changed([w(0, WEEK), w(2, WEEK), w(8), w(90)], NOW) is None      # a history that starts inside the gap
+# a set that lasts 30 minutes is a plan change, dated from its first reading
+assert L.plan_changed([w(0), w(40), w(60, WEEK), w(89, WEEK)], NOW) is None
+assert L.plan_changed([w(0), w(40), w(60, WEEK), w(90, WEEK)], NOW) == w(60)["at"]
 # unrecorded use (his own chats, another user) is never worker cost
 table(split={"calibrated": True, "burn": 7.0, "unexplained": 3.5})
 half = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)

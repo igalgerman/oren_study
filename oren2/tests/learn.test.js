@@ -12,7 +12,10 @@ const strip = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(
 const NIK = /[ְ-ׇ]/;
 // seeded random for repeatable simulations
 const seeded = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const KN = require('../cf/tools/kidname.js');   // #791: a part source holds the kid-name tokens; the page has the dummy name
 
+// #6672 the node-only checks run once, not again in the phone half (`learn` is two suites on one budget).
+if (process.argv[2] !== 'phone') {
 /* ---------- independent solvers ---------- */
 const norm = s => strip(s).replace(/−/g, '-').replace(/×/g, '*').replace(/:/g, '/');
 // "a + ? = c", "a + b - c = ?" (one unknown, + and - only on the side with '?')
@@ -145,7 +148,6 @@ ok(gk.length === 0, 'Hebrew: verbs/pronouns agree with each name (m/f), numbers 
 const withPerson = C.WT.filter(t => /x\.v\(/.test(t.g.toString())).map(t => t.id);
 ok(withPerson.every(id => both.has(id + 'm') && both.has(id + 'f')), 'templates with a person come out for boys and for girls', withPerson.filter(id => !(both.has(id + 'm') && both.has(id + 'f'))).join(','));
 // #416 story word problems: the thing of every story scene (story.js THING + CH_THING), every story template, every level
-const KN = require('../cf/tools/kidname.js');   // #791: a part source holds the kid-name tokens; the page has the dummy name
 const storySrc = KN.fill(fs.readFileSync(path.join(ROOT, 'story.js'), 'utf8'), KN.dummy());
 const lit = name => { const m = new RegExp('const ' + name + '=([\\s\\S]*?);\\n').exec(storySrc); return Function('return ' + m[1])(); };
 const THINGS = [...Object.values(lit('THING')), ...lit('CH_THING')];
@@ -427,6 +429,7 @@ C.setNow(null); C.setRandom(null);
   r = C.bandRound('t-p', { n: 5, ok: 5, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 3, base0: 3, base1: 3, lv: 3, bonus: 1 });
   ok(r.to === 3, '#3394 the bonus question stops at the top level', JSON.stringify(r));
 }
+}
 
 async function ui(variant) {
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ok(true, 'UI skipped (no playwright)'); return; }
@@ -571,6 +574,9 @@ async function ui(variant) {
           await shot(p, '4-' + id + '-clue-390x' + height);
         }
       }
+    }
+    {   // #6438 the phone and #6624 the desktop: one walk over every mission with a number pad
+      const phone = variant === 'phone';
       // Use the same questions at every height. Draw across round indices as well
       // as seeds so mixed missions can supply their picture questions.
       const fixtures = await p.evaluate(() => {
@@ -615,14 +621,16 @@ async function ui(variant) {
         }
         return fixtures;
       });
-      const heights = [844, 800, 761, 720, 667], ids = Object.keys(fixtures);
+      const sizes = phone ? [844, 800, 761, 720, 667].map(h => [390, h]) : [[1366, 768], [1366, 641], [1920, 1080]], ids = Object.keys(fixtures);
+      // #6624 the tester's repro: add-8-1 with 55 + 7
+      if (!phone) fixtures['add-8-1'] = [{ k: 'bin', l: 55, op: '+', r: 7, res: 62, miss: 'res', ans: 62 }, ...(fixtures['add-8-1'] || [])];
       // 761 and 800 (a phone with the browser's bars, the keypad still three rows): only the tallest missions, for the suite's time budget
       const tall = ['add-2-2', 'sub-2-2', 'mul-0-0', 'mul-0-1', 'mul-0-2', 'time-q2-1'];
       const result = { total: 0, broken: [] };
-      for (const height of heights) {
-        await p.setViewportSize({ width: 390, height });
-        // Open and measure in one browser call so the auto-dismiss timer cannot race the measurement.
-        const checks = await walkScreens(height === 800 || height === 761 ? tall : ids, () => {}, id => p.evaluate(({ id, questions }) => {
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
+        // Let the new mission settle, then tap and measure in the same turn before the clue auto-dismisses.
+        const checks = await walkScreens(phone && (height === 800 || height === 761) ? tall : ids, () => {}, id => p.evaluate(async ({ id, questions, phone }) => {
           const problems = [];
           const shown = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
           const onScreen = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
@@ -633,6 +641,7 @@ async function ui(variant) {
             document.getElementById('ov').hidden = true;
             for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true;   // the last mission's clue is not this one's
             window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
+            await new Promise(r => setTimeout(r, 0));
             const help = document.querySelector('#sPlay .helpbtn');
             if (!help) return 'missing help';
             let previous = document.querySelector('#sPlay #bubble')?.innerHTML;
@@ -659,11 +668,12 @@ async function ui(variant) {
               // The keypad is sticky: what does not fit above it lies under it. The line under the question matters on a column sum.
               for (const animation of document.getElementById('hint')?.getAnimations() || []) animation.finish();
               const padTop = document.getElementById('pad').getBoundingClientRect().top;
-              for (const [label, el] of [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
+              // on the desktop the keypad may stand beside the question, so only the phone compares these with its top
+              for (const [label, el] of !phone ? [] : [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
                 ['line under the question', q.k === 'col' ? document.getElementById('hint') : null]]) {
                 if (shown(el) && el.getBoundingClientRect().bottom > padTop + 1) report('keypad covers ' + label + ' by ' + Math.round(el.getBoundingClientRect().bottom - padTop));
               }
-              if (id === 'add-12-1' && tap === 1) {
+              if (phone && id === 'add-12-1' && tap === 1) {
                 const group = clue.querySelector('.btn10:has(.ones)');
                 const rods = [...(group?.querySelectorAll('.rod') || [])];
                 const ones = [...(group?.querySelectorAll('.ones .one') || [])].map(el => el.getBoundingClientRect());
@@ -677,12 +687,14 @@ async function ui(variant) {
             }
           }
           return problems.length ? problems.join('; ') : true;
-        }, { id, questions: fixtures[id] }));
+        }, { id, questions: fixtures[id], phone }));
         result.total += checks.total;
-        result.broken.push(...checks.broken.map(entry => '390x' + height + ' ' + entry));
+        result.broken.push(...checks.broken.map(entry => width + 'x' + height + ' ' + entry));
       }
-      out.push(walkLine(V + '#6438 both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
+      out.push(walkLine(V + (phone ? '#6438' : '#6624') + ' both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
       await p.setViewportSize(before);
+    }
+    if (variant === 'phone') {
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
       await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
@@ -705,8 +717,24 @@ async function ui(variant) {
       const tip = () => p.evaluate(async () => { const P = window.__oren4.play, wait = ms => new Promise(r => setTimeout(r, ms));
         for (let n = 1; n <= 2; n++) for (let t = 0; t < 60 && P.tries < n; t++) { await wait(25); if (P.lock) continue; P.boxes[P.bi].val = '999'; document.querySelector('.key[data-k="go"]').click(); }
         for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(25); if (!document.querySelector('#sPlay .hlp')) throw new Error('no tip box'); });
-      await walk('1366x768, every keypad row is on screen with the help clue open', pads, async id => { await draw(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') await shot(p, '4-place-value-clue'); }, () => seen('#pad .key'));
-      await walk('1366x768, every keypad row is on screen with the tip and the help clue open', pads, async id => { await draw(id); await tip(); await tapHelp(); await sleep(60); if (id === 'sub-2-2') await shot(p, '4-keypad-tip'); }, () => seen('#pad .key'));
+      const controls = async () => {
+        for (const selector of ['#pad:not([hidden]) .key', '#sPlay .helpbtn', '#sPlay .skipbtn']) {
+          const visibility = await seen(selector);
+          if (visibility !== true) return visibility;
+        }
+        return true;
+      };
+      for (const height of [768, 641]) {
+        await p.setViewportSize({ width: 1366, height });
+        await walk('1366x' + height + ', keypad, help and skip are visible with the help clue open', pads, async id => {
+          await draw(id); await tapHelp(); await sleep(60);
+          if (height === 768 && id === 'num-pv3-1') await shot(p, '4-place-value-clue');
+        }, controls);
+        await walk('1366x' + height + ', keypad, help and skip are visible with the tip and help clue open', pads, async id => {
+          await draw(id); await tip(); await tapHelp(); await sleep(60);
+          if (height === 768 && id === 'sub-2-2') await shot(p, '4-keypad-tip');
+        }, controls);
+      }
       await p.setViewportSize({ width: 1366, height: 641 });
       await p.evaluate(() => {
         const level = window.OREN.ALLLV.find(x => x.id === 'word-8-0');
@@ -722,10 +750,13 @@ async function ui(variant) {
         const visibility = await seen('#sPlay ' + selector);
         ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
       }
-      for (const height of [681, 700, 800, 850]) {
+      for (const height of [625, 641, 680, 681, 700, 800, 850]) {
         await p.setViewportSize({ width: 1366, height });
-        for (const id of ['mul-0-1', 'word-0-1']) {
-          await open(id, 'long');
+        const levels = height === 625 ? ['num-pv3-1', 'add-6-1', 'word-0-1', 'time-h2-1'] :
+          height <= 680 ? ['word-0-1'] : ['mul-0-1', 'word-0-1'];
+        for (const id of levels) {
+          if (id === 'word-0-1' || id === 'mul-0-1') await open(id, 'long');
+          else await draw(id);
           await sleep(400);
           for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
             const visibility = await seen('#sPlay ' + selector);

@@ -1286,6 +1286,16 @@ const path = require('path');
         sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
         ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1);
       } finally { Date.now = realNow; } }
+    { // #6671 the silent-PC alarm finds its own rows through the index on (project,id), also on a database made by the migrations only
+      const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/FROM notices WHERE project IN/.test(q)) seen.push(q); return prep(q); };
+      sq.exec('DELETE FROM notices'); sq.prepare("UPDATE console_state SET at=?").run(Date.now() - 40 * 6e4);
+      await c('/pc-watch', 'watch-k'); sq.prepare = prep;
+      const plan = (db, q) => db.prepare('EXPLAIN QUERY PLAN ' + q).all(...Array((q.match(/\?/g) || []).length).fill(1)).map(r => r.detail).join(' | ');
+      const uses = db => seen.filter(q => /^SELECT/.test(q)).every(q => /SEARCH notices USING (COVERING )?INDEX idx_notices_project/.test(plan(db, q)));
+      ok('#6671 pc-watch: its notices read uses idx_notices_project (CON_SQL)', seen.some(q => /^SELECT/.test(q)) && uses(sq), seen.map(q => plan(sq, q)).join(' ;; '));
+      const mdir = path.join(L.CON, 'migrations'), m26 = new DatabaseSync(':memory:'), sqlOf = f => require('fs').readFileSync(path.join(mdir, f), 'utf8');
+      m26.exec(sqlOf('0002_console.sql')); m26.exec(sqlOf('0026_notices_project_index.sql')); m26.exec(sqlOf('0026_notices_project_index.sql'));
+      ok('#6671 migration 0026: runs twice and the pc-watch read uses its index', uses(m26), seen.map(q => plan(m26, q)).join(' ;; ')); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the game (#6122)
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };

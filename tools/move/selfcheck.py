@@ -131,11 +131,34 @@ def logins(c, st):
     if c["now"] - at > WATCH_LATE_S: found["login-watch"] = "the login watch is not running, so unexpected logins are not seen"
     return found
 
+def _cloudflared_group(root, group):
+    """Look up the process name when ss cannot see another user's socket owner."""
+    if not group.startswith("/") or group == "/" or ".." in Path(group).parts:
+        return False
+    try:
+        pids = (root / "sys/fs/cgroup" / group.lstrip("/") / "cgroup.procs").read_text().split()
+    except OSError:
+        return False
+    for pid in pids:
+        if not pid.isdecimal():
+            continue
+        try:
+            if (root / "proc" / pid / "comm").read_text(errors="replace").strip() == "cloudflared":
+                return True
+        except OSError:
+            continue  # the process may have exited
+    return False
+
 def ports(c, st):
     try: lines = (c["root"] / MARK / "open_ports").read_text(encoding="utf-8").splitlines()
     except OSError: lines = ["22"]
     known = [(int(w.split(":")[0]), int(w.split(":")[-1])) for l in lines if not l.startswith("#") for w in l.split()]
     bad, udp = {}, []
+    try:
+        low, high = map(int, (c["root"] / "proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+    except (OSError, ValueError):
+        low, high = 1, 0
+    tunnel_groups = {}
     rc, out = c["run"](["ip", "-o", "addr", "show", "dev", TAILNET])
     tailnet = set() if rc else {w[3].split("/")[0] for w in (l.split() for l in out.splitlines()) if len(w) > 3}
     for proto, flag in (("tcp", "-ltn"), ("udp", "-lun")):
@@ -154,6 +177,13 @@ def ports(c, st):
             key = f"port-{port}"
             if proto == "udp":
                 if port in ("68", "546"): continue          # the DHCP client
+                # #6670: infer hidden tunnel ownership only for ephemeral UDP sockets.
+                if low <= int(port) <= high and not any(x.startswith("users:") for x in w[5:]):
+                    group = next((x.removeprefix("cgroup:") for x in w[5:] if x.startswith("cgroup:")), "")
+                    if group not in tunnel_groups:
+                        tunnel_groups[group] = _cloudflared_group(c["root"], group)
+                    if tunnel_groups[group]:
+                        continue
                 udp.append(port); key = f"port-udp-{port}"
                 if port not in st.get("udp", []): continue   # a program's short-lived socket: told when it is there twice
             bad[key] = f"something listens on {proto} port {port} to the outside, which the hardening did not record"

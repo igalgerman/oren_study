@@ -49,7 +49,10 @@ class Box:
             if not self.tailnet: return 1, ""             # no tailscale0 on this server
             return 0, "".join(f"3: tailscale0    {'inet6' if ':' in a else 'inet'} {a} scope global tailscale0\\       valid_lft forever\n" for a in self.tailnet)
         if argv[0] == "ss": assert "--cgroup" in argv and "-p" in argv, "ss names the owner of a socket only when asked"
-        if argv[0] == "ss": return 0, "".join(f"LISTEN 0 128 {a} 0.0.0.0:*\n" for a in (self.listen if argv[-1] == "-ltn" else self.udp))
+        if argv[0] == "ss":
+            sockets = self.listen if argv[-1] == "-ltn" else self.udp
+            return 0, "".join(f"LISTEN 0 128 {addr} 0.0.0.0:* {metadata}\n"
+                              for addr, _, metadata in (a.partition(" ") for a in sockets))
         if "diskwatch.py" in line: self.calls.append("SWEEP"); return 0, ""
         raise AssertionError(f"unknown command: {line}")
     def alarm(self, rule, subject, text):
@@ -128,6 +131,24 @@ for line in ("0.0.0.0:9002", "0.0.0.0:9002" + proc("nginx"), "0.0.0.0:9002" + pr
 for line, key in (("0.0.0.0:9003" + proc("cloudflared"), "port-9003"), ("0.0.0.0:41641", "port-41641")):
     b = Box(); b.listen.append(line); assert b.tick() == [key], (line, b.got)
 
+# #6670: ss omits the process name for another user's tunnel.
+b = Box()
+tunnel_group = "/user.slice/user-1001.slice/user@1001.service/app.slice/manager-t3.service"
+b.put("proc/sys/net/ipv4/ip_local_port_range", "32768\t60999\n", T0)
+b.put("sys/fs/cgroup" + tunnel_group + "/cgroup.procs", "991\n", T0)
+b.put("proc/991/comm", "cloudflared\n", T0)
+b.udp.append("0.0.0.0:34801 cgroup:" + tunnel_group)
+assert b.tick() == [] and b.tick() == [], b.got
+b.listen.append("0.0.0.0:34802 cgroup:" + tunnel_group)
+b.udp.append("0.0.0.0:9004 cgroup:" + tunnel_group)
+b.udp.append("0.0.0.0:34803 cgroup:" + tunnel_group + proc("nginx"))
+other_group = tunnel_group.replace("user-1001.slice", "user-1002.slice")
+b.put("sys/fs/cgroup" + other_group + "/cgroup.procs", "992\n", T0)
+b.put("proc/992/comm", "cloudflared-x\n", T0)
+b.udp.append("0.0.0.0:34804 cgroup:" + other_group)
+assert b.tick() == ["port-34802"], b.got
+assert b.tick() == ["port-34802", "port-udp-9004", "port-udp-34803", "port-udp-34804"], b.got
+
 # backup age: none set up, or old and the backup step has not told it itself
 b = Box(); b.backup = {}; assert b.tick() == ["backup"], b.got
 b = Box(); b.backup = {"checked_at": T0 - 3 * 86400}; assert b.tick() == ["backup"], b.got
@@ -201,7 +222,7 @@ b = Box(); b.release = offer("26.04.1 LTS"); b.put("etc/apt/sources.list.d/tails
 def prep(*argv): return said(lambda: U.main(list(argv), run=b.run, root=b.root, runs=b.runs, now=T0))
 code, out = prep("--check")
 assert code == 0 and not any("drive.py" in c for c in b.calls) and not (b.runs / U.PLAN).exists(), (code, out)
-for must in ("26.04.1 LTS", "full backup", "snapshot", "way back", "no downgrade", "may break", "Python 3.12.3", "tailscale.list", "play-data-pull.timer",
+for must in ("26.04.1 LTS", "snapshot", "way back", "no downgrade", "may break", "Python 3.12.3", "tailscale.list", "play-data-pull.timer",
              "factory stands", "2 h", "not measured", "never starts the upgrade", "DRY RUN"):
     assert must in out, (must, out)
 harmless(b.calls)
@@ -210,6 +231,13 @@ assert code == 0 and any("drive.py upload" in c for c in b.calls) and "backup: d
 harmless(b.calls)
 b.drive = 1; code, out = prep()
 assert code == 1 and "NOT READY" in out and "NOT READY" in (b.runs / U.PLAN).read_text(encoding="utf-8"), (code, out)
+drive_run = b.run
+b.run = lambda argv: (0, "on Drive and checked: 1.0 MB\nmuch smaller, nothing was pruned. This run: 2 files\n") if argv[-1] == "upload" else drive_run(argv)
+code, out = prep()
+saved = (b.runs / U.PLAN).read_text(encoding="utf-8")
+assert code == 1 and all("NOT READY" in plan and "much smaller" in plan and "backup: done" not in plan
+                         for plan in (saved, out)), (code, out)
+assert "full backup" not in saved and "Restore logins, tokens and play data by hand on the new server." in saved, saved
 assert said(lambda: U.main(["--upgrade"], run=b.run, root=b.root, runs=b.runs))[0] == 2
 
 # wired into the watchdog, on its own thread

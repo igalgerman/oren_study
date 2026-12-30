@@ -209,6 +209,19 @@ def merge_pr(pr, gh=None, block=None, sha=None):
     why = "" if block else _R().merge_block(pr, sha=sha)
     if why:
         return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+    if not block:                                              # #6041: hand merges need the verdict and tester result for the pinned head
+        with _R().ghcache.live_prs(), _R().ghcache.merge_reads():
+            rc, out = gh("pr", "view", str(pr), "--json", PR_FIELDS)
+            try: reviewed = json.loads(out) if rc == 0 else None
+            except (ValueError, TypeError): reviewed = None
+            if not isinstance(reviewed, dict) or not reviewed.get("headRefOid"):
+                return refuse(pr, f"REFUSED: PR #{pr}: cannot read the PR for review checks", gh)
+            if reviewed["headRefOid"] != sha:
+                return refuse(pr, f"REFUSED: PR #{pr}: head changed since it was pinned", gh)
+            drc, diff = gh("pr", "diff", str(pr))
+            why = MR.review_refusal(reviewed, diff if drc == 0 else "")
+        if why and not why.startswith("the tests are not green"):
+            return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
     if not block:                                              # #3809
         rc_, o = gh("pr", "view", str(pr), "--json", "autoMergeRequest,body,files,statusCheckRollup")
         try: pv = json.loads(o) if rc_ == 0 else {}

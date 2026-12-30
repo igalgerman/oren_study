@@ -318,16 +318,18 @@ def has_own_live_line(comments):
     """#4037 (pure): True when one comment has a `LIVE:` line that is NOT the game-site smoke line (a line measuring the issue's own Acceptance point)."""
     return any(LIVE_RE.match(l) and not SMOKE_LINE.match(l) for c in comments for l in (c or "").splitlines())
 
-def merged_is_game(n):
+def merged_is_game(n, *, strict=False):
     """#4037: True when issue n's merged PR changed a game-project file (projects.toml paths); the smoke of the game site proves only those.
     Unknown (no PR found, unreadable) = True: the old rule."""
     try:
         import projects
-        p = remote.find_pr(n, run=run, state="merged", fields="number,files")
+        p = merged_pr_for_gate(n, "number,files", strict=strict)
         paths = [f.get("path") or "" for f in (p or {}).get("files") or [] if isinstance(f, dict)]
         if not paths: return True
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
-    except Exception: return True
+    except Exception:
+        if strict: raise
+        return True
 
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
@@ -377,20 +379,11 @@ def merged_proof(n):
     except remote.ReadRefused as e: log_line(f"#{n}: merged_proof unreadable, no PR line (#4267): {e}"); return ""    # a refused read costs only this cosmetic line, never the after-merge step
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
-def issue_closed_live(n, cached):
-    """#4416: is issue n CLOSED, read fresh (one REST read of the INFRA issue repo REPO, never the PR repo; no tick memo; the shared snapshot never knows a close GitHub made at merge).
-    `cached` (the view's state) only when the live read fails."""
-    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
-    try: rc, out = gh("api", f"repos/{REPO}/issues/{n}", "--jq", ".state")
-    finally: ghcache._TICK.nomemo = prev
-    st = (out or "").strip().lower() if not rc else ""
-    return st == "closed" if st in ("open", "closed") else cached
-
 def reopen_note(n, closed):
     """#4416: reopen n when closed; '' when it is open now, else the note that replaces 'The issue stays open' (the failure is logged)."""
     if not closed: return ""
     rc, out = gh("issue", "reopen", str(n))
-    if not rc: return stats.mark_reopen(n, RUNS) or ""
+    if after_ok(n, rc == 0): return stats.mark_reopen(n, RUNS) or ""
     log_line(f"#{n}: reopen failed (rc {rc}): {str(out)[:200]}")
     return f"The runner's reopen failed (rc {rc}): this issue is CLOSED but is not done; reopen it. "
 
@@ -399,7 +392,7 @@ def stays(note, body):
     return note + body.replace("The issue stays open", "It must stay open") if note else body
 
 @after_step      # #5562: notes that the step ran, unless a write below failed (after_ok)
-def finish_issue(n, text, live=None):
+def finish_issue(n, text, live=None, *, expected_close=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
     No proof: the issue stays open. A failed check sends it back to a worker; one that could not run (ok None, after the retries, #1343) keeps it open
@@ -407,11 +400,17 @@ def finish_issue(n, text, live=None):
     The issue may already be closed by GitHub (`Fixes #n` in the PR body closes it at merge, #1343): with no proof it is reopened first;
     with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing). Returns True when closed."""
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state,body")
+    if rc: return after_ok(n, False)
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return after_ok(n, False)
-    closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
+    if expected_close and not {"comments", "body", "state"} <= d.keys(): return after_ok(n, False)
+    cached_closed = str(d.get("state", "")).upper() == "CLOSED"
+    closed = issue_closed_live(n, cached_closed, **({"expected_close": expected_close} if expected_close else {}))
+    if expected_close and (not closed or labels & {"canary", "main-red"}):
+        return after_ok(n, False)
     if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
-    again = "" if "canary" in labels else reopened_at(n)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
+    strict = {"strict": True} if expected_close else {}
+    again = "" if "canary" in labels else reopened_at(n, **strict)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
     if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
         note = reopen_note(n, closed)
         gh("issue", "comment", str(n), "--body", stays(note, ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
@@ -422,12 +421,12 @@ def finish_issue(n, text, live=None):
             after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
             tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
-    game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
-    why = smoke_why(n, d.get("body"), live) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
+    game = bool(labels & LIVE_EXEMPT) or merged_is_game(n, **strict)
+    why = smoke_why(n, d.get("body"), live, **strict) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game and not why else has_own_live_line(comments)):
         return True if closed else after_ok(n, gh("issue", "close", str(n), "--comment", text)[0] == 0)
     if not game or why:      # #4037, #6659: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
-        ok_c, line_c = (None, why) if why else pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
+        ok_c, line_c = (None, why) if why else pr_live_check(n, **strict)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
         log_line(f"#{n}: {line_c[:200]}")
         if ok_c is True:
             body_c = redact(text + "\n" + line_c)
@@ -537,7 +536,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + remote.EDIT_TOOLS + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; #2468: on a draft PR CI runs no game shards (check `tests-draft`), they start when it is ready; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with the one command `python3 tools/file.py pr --wait --draft --head lane/{n} --title \"<title>\" --body-file <file>` (#6743: write the body to that file with the Edit or Write tool, never a heredoc; it prints the PR's URL, also when the branch already has an open PR) (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; #2468: on a draft PR CI runs no game shards (check `tests-draft`), they start when it is ready; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    + TOKEN_NOTE + f"LAST STEP (mandatory), after the PR is open: post `RESULT: DONE <PR url>` and the printed TOKENS line together with `gh issue comment {n} --repo {REPO} --body-file <file>`. "
@@ -724,8 +723,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         pr_was_open = draft_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
         task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or draft_before, labels=labels, tools=_tools_issue(n))
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # #5233: commits / a PR older than this are not this session's
-        marker, receipt_note = token_settlement.receipt()
-        get_status = token_settlement.scoped_status(read_status, marker)
+        get_status, receipt_note = token_settlement.track(n, "worker", read_status)
         s = start(n, prefix + task + receipt_note, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -748,7 +746,6 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
                 pr = pr_info(st.get("line")) if pr_info else None                                                    # #5233
                 note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st, pr, since), **({} if (code := skill_usage.pushed_code(pr, since)) is None else {"code": code}))      # #1597 (#3836: mp-pr only when a new PR was opened; #4630: after the grace, its RESULT comment holds the SKILLS-USED line)
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
-            if st["state"] == "done": token_settlement.PENDING[n, "worker"] = marker
             return st["line"]
         if attempt == 1 and comment:
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
@@ -2030,7 +2027,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
              f"{CFG['shots_dir']}/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
              f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `{GIT_PUSH} -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
-             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `{precheck.close_word(n, gh, 'Closes')} {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
+             f"the one command `python3 tools/file.py pr --wait --head lane/{n} --title \"<title>\" --body-file <file>` (#6743: write the body to that file with the Edit or Write tool, never a heredoc) whose body contains `{precheck.close_word(n, gh, 'Closes')} {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
              "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
     if review_text:
@@ -2236,8 +2233,7 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if TOKEN_NOTE not in text: text += TOKEN_NOTE
     if red and dead_s: dead_s = RED_DEAD_S
     for attempt in (1, 2):
-        marker, receipt_note = token_settlement.receipt()
-        get_status = token_settlement.scoped_status(read_status, marker)
+        get_status, receipt_note = token_settlement.track(n, "resolver", read_status)
         s = start(n, text + receipt_note, cwd or CFG.get("main_checkout", "."))
         if not s.get("ok"):
             if attempt == 1:
@@ -2248,7 +2244,6 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
         if not (red and st["state"] == "dead" and attempt == 1): break
         note_restart(n, "resolve", st["minutes"], clock)      # #5576: one new session at once
     note_tokens(n, "resolver", token_grace(st, get_status, sleep, clock).get("comments") or [])      # #4884: use the last read even on timeout or silence
-    token_settlement.PENDING[n, "resolver"] = marker
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
@@ -2577,12 +2572,13 @@ def fix_lock(n, pr, who):
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, labels=()):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
     a new cloud session that reads the issue thread and continues lane/<n>. -> marker line, like remote_worker."""
+    get_status, receipt_note = token_settlement.track(n, "worker", get_status)      # #4884: a late report of the resumed run is booked too
     text = (f"OWNER ANSWER to your QUESTION on #{n}: {answer}\nContinue the issue with this answer. Report on the issue as before, on its own line: "
-            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE)      # #4884: the resumed run reports tokens too
+            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE + receipt_note)      # #4884: the resumed run reports tokens too
     if not (session and send(session, text).get("ok")):
         cwd, pre, why = resume_where(labels)      # #5832: the checkout of the issue's route, as at its first start
         s = {"error": why} if why else start(n, pre + remote_worker_prompt(n, lane, bug, labels=labels) + f"\nThe owner already answered a QUESTION on this issue (read its comments): {answer}\n"
-                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR).", cwd)
+                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR)." + receipt_note, cwd)
         if not s.get("ok"):
             return f"RESULT: STUCK remote resume start failed: {s.get('error', '?')}"
         if on_start: on_start(s)
@@ -4199,7 +4195,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"), heavy=lambda: (procs.rss_mb() or 0) > int(CFG.get("poller_max_rss_mb", 600)))    # #5847; #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"), heavy=lambda: (procs.rss_mb() or 0) > int(CFG.get("poller_max_rss_mb", 600)), placed=not_here)    # #6061: asked again before every pick; #5847; #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -4231,7 +4227,7 @@ def blocker_open(m):
     if known is not None: return m in known
     t = time.time(); hit = _BLOCKER_CACHE.get(m)
     if hit and t - hit[0] < BLOCKER_TTL_S: return hit[1]
-    rc, out = gh("issue", "view", str(m), "--json", "state,labels,title")
+    rc, out = gh("issue", "view", str(m), "--json", "state,labels,title,body")
     try: d = json.loads(out)
     except ValueError: return False
     if rc != 0: return False

@@ -4,29 +4,79 @@ description: 'One shared step (tests, deploy, game-only) - playwright + chromium
 runs:
   using: composite
   steps:
-    - shell: bash
+    # #5764: the shard that runs the `voicelevel` suite also needs ffmpeg and WebKit (clips are played in it too)
+    - id: need
+      shell: bash
       working-directory: oren2
+      run: |
+        if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
+          echo "webkit=1" >> "$GITHUB_OUTPUT"
+          echo "key=pw-webkit-${ImageOS:-linux}" >> "$GITHUB_OUTPUT"
+        fi
+    # #6721: WebKit and its system packages from the last live install, so a slow apt mirror is not needed
+    - if: steps.need.outputs.webkit == '1'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/pw-webkit-debs
+          ~/.cache/ms-playwright/webkit-*
+        key: ${{ steps.need.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ${{ steps.need.outputs.key }}-
+    - id: install
+      shell: bash
+      working-directory: oren2
+      env:
+        WEBKIT: ${{ steps.need.outputs.webkit }}
       run: |
         # #1760: npm i sometimes hangs until the job timeout: cap each try and retry
         # #1914: the same for `playwright install` (a slow mirror ate 10-12 min of the 12 min job and the job ended as a bare 'cancelled'):
         # every network command here has a `timeout` (checked by tools/test_ci_network_caps.py) and a time-out names the step and the shard.
-        # Normal install: 20-60 s, so 100 s per try x 3 tries leaves the job time for the suites. SHARD comes from the calling step's env.
-        capped(){ local what="$1" cap="$2"; shift 2; local rc=0
-          for i in 1 2 3; do timeout "$cap" "$@" && return 0; rc=$?
+        # Normal install: 20-60 s. TRIES = how many tries (default 3). SHARD comes from the calling step's env.
+        capped(){ local what="$1" cap="$2"; shift 2; local rc=0 i tries="${TRIES:-3}"
+          for i in $(seq "$tries"); do timeout "$cap" "$@" && return 0; rc=$?
             [ "$rc" = 124 ] && echo "timed out: shard ${SHARD:-all}, step install ($what, try $i, ${cap}s)" || echo "$what failed (exit $rc), try $i"
-            [ $i = 3 ] && return 1; sleep $((i*5)); done; }
+            # #6671: `timeout` kills npx only: its root apt-get lives on with the dpkg lock and the next apt user fails at once
+            sudo pkill -x apt-get || true; if [ "$i" != "$tries" ]; then sleep $((i*5)); fi; sudo timeout 60 dpkg --configure -a || true; done
+          return 1; }
         capped "npm i playwright" 150 npm i --no-save --no-package-lock playwright || exit 1
-        # #5764: the shard that runs the `voicelevel` suite also needs ffmpeg and WebKit (clips are played in it too)
-        if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
-          if ! command -v ffmpeg; then
-            capped "apt update" 60 sudo apt-get update || true
-            capped "ffmpeg install" 100 sudo apt-get install -y ffmpeg || exit 1
-          fi
-          capped "playwright install webkit" 150 npx playwright install --with-deps webkit || exit 1
+        # Chromium first. #1852 the apt mirror sometimes stalls on the font packages of --with-deps: after ONE failed or hung try (#6721,
+        # three tries used the whole step) install the browser alone (the runner image already has its libraries) and check that it launches.
+        if ! TRIES=1 capped "playwright install --with-deps" 100 npx playwright install --with-deps chromium; then
+          echo "::warning::playwright install --with-deps failed or hung (apt mirror?); installing chromium without system deps"
+          capped "playwright install" 100 npx playwright install chromium || exit 1
+          timeout 60 node -e "require('playwright').chromium.launch().then(b => b.close())"
         fi
-        # #1852: the apt mirror sometimes stalls on the font packages of --with-deps: if it fails or hangs,
-        # install the browser alone (the runner image already has chromium's libraries) and check that it launches.
-        capped "playwright install --with-deps" 100 npx playwright install --with-deps chromium && exit 0
-        echo "::warning::playwright install --with-deps failed or hung (apt mirror?); installing chromium without system deps"
-        capped "playwright install" 100 npx playwright install chromium || exit 1
-        timeout 60 node -e "require('playwright').chromium.launch().then(b => b.close())"
+        [ "${WEBKIT:-}" = 1 ] || exit 0
+        # #6721: ffmpeg from PyPI (a static build, no apt); the distro package only if that fails.
+        # #6675: ~69 MB; a slow mirror needed more than 3 x 100 s. apt resumes partial files, so two 180 s tries.
+        if ! command -v ffmpeg; then
+          if TRIES=2 capped "ffmpeg from PyPI" 60 pip install --quiet imageio-ffmpeg; then
+            sudo ln -sf "$(python3 -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
+          else
+            TRIES=1 capped "apt update" 60 sudo apt-get update || true
+            TRIES=2 capped "ffmpeg install" 180 sudo apt-get install -y ffmpeg || exit 1
+          fi
+          ffmpeg -version >/dev/null
+        fi
+        capped "playwright install webkit" 100 npx playwright install webkit || exit 1
+        debs="$HOME/pw-webkit-debs"
+        launch_webkit(){ timeout 60 node -e "require('playwright').webkit.launch().then(b => b.close())"; }
+        # cached packages: offline, never a downgrade (-G). Anything wrong = the live install below.
+        if compgen -G "$debs/*.deb" >/dev/null && sudo timeout 90 dpkg -i -E -G "$debs"/*.deb && launch_webkit; then
+          echo "WebKit system packages from the Actions cache"
+        else
+          sudo apt-get clean || true
+          printf 'APT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99keep-debs >/dev/null
+          TRIES=2 capped "playwright install-deps webkit" 110 npx playwright install-deps webkit || {
+            echo "::error::WebKit system packages: the apt mirror failed twice and there is no usable cached copy (shard ${SHARD:-all})"; exit 1; }
+          launch_webkit
+          mkdir -p "$debs"
+          if cp /var/cache/apt/archives/*.deb "$debs"/; then echo "live=1" >> "$GITHUB_OUTPUT"; fi
+        fi
+    - if: steps.install.outputs.live == '1'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/pw-webkit-debs
+          ~/.cache/ms-playwright/webkit-*
+        key: ${{ steps.need.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}

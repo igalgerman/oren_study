@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the python tool tests in parallel and print seconds per file (#2127).
 
-Usage: python3 tools/run_tool_tests.py [--label TEXT] [--all] [--moved DAYS]
+Usage: python3 tools/run_tool_tests.py [--label TEXT] [--all] [--moved DAYS] [--part i/N]
+#5547: `--part i/N` runs every N-th file from the i-th (tests.yml splits the PR run into parallel parts).
 Runs tools/runner/test_*.py, tools/split/test_*.py, tools/move/test_*.py, tools/ci/test_*.py, tools/test_*.py,
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
@@ -43,6 +44,11 @@ def timed_out_only(rc, secs, out):
     """#5600: True when the run failed by its time limit and nothing else: it was stopped at FILE_TIMEOUT, or it passed but took over FILE_BUDGET_S."""
     if rc: return rc == KILLED and "Traceback (most recent call last)" not in out
     return secs > FILE_BUDGET_S
+
+
+def part_of(paths, part):
+    """#5547: part (i, n) of the list, every n-th file from the i-th: the n parts together are the whole list. None = all of it."""
+    return paths if part is None else paths[part[0] - 1::part[1]]
 
 
 def files(all_files=False, game_readers=False):
@@ -131,7 +137,7 @@ def moved_run(days, paths):
 
 def main(argv):
     label, all_files, readers, list_only = "", False, False, False
-    moved = None
+    moved, part = None, None
     argv = list(argv)
     while argv:
         a = argv.pop(0)
@@ -140,11 +146,18 @@ def main(argv):
         elif a == "--game-readers": readers = True
         elif a == "--list": list_only = True
         elif a == "--moved" and argv and argv[0].isdigit(): moved = int(argv.pop(0))
+        elif a == "--part" and argv:
+            i, _, n = argv.pop(0).partition("/")
+            if not (i.isdigit() and n.isdigit() and 1 <= int(i) <= int(n)):
+                print("--part takes i/N with 1 <= i <= N")
+                return 2
+            part = (int(i), int(n))
         else:
             print("unknown argument", a)
             return 2
-    if list_only: print("\n".join(files(all_files, readers))); return 0
-    if moved is not None: return moved_run(moved, files(all_files, readers))
+    paths = part_of(files(all_files, readers), part)
+    if list_only: print("\n".join(paths)); return 0
+    if moved is not None: return moved_run(moved, paths)
     t0 = time.time()
     fails, times = [], []
     def record(path, rc, secs):
@@ -153,7 +166,7 @@ def main(argv):
             fails.append(path)
             print("FAILED%s: %s" % (label, path), flush=True)
     with ThreadPoolExecutor(JOBS) as ex:
-        results = ex.map(run_one, files(all_files, readers))
+        results = ex.map(run_one, paths)
         slow = []
         for path, rc, secs, out in results:
             show(path, secs, out)

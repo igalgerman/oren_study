@@ -1,9 +1,9 @@
 {
  "id": "4119",
  "file": "4119_pc_setting_rule.py",
- "status": "pending",
+ "status": "standing",
  "kind": "owner-only",
  "reason": "settings",
  "added": "2026-12-14T23:01:10Z",
- "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
+ "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge) #6617: The owner said not now. Wait until he reopens the task."
 }

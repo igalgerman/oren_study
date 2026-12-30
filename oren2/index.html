@@ -648,16 +648,17 @@ function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
   /* a word that is not in ng: by its ending, but not "and ..." or an infinitive (לקנות) */
   const g=noun in ng?ng[noun]:noun.length<4||/^ו/.test(noun)||/^ל.*ות$/.test(noun)?'':/ים$/.test(noun)?'m':/ות$/.test(noun)?'f':'';
   const w=words(d,g==='m',!!g,nk);if(w==null)return x;const q=(p||'').replace(/-\s?$/,'');return q&&nk?pre(q,w):q+w;}).split(END).join('');}
-return {ng,words,text};})();
+return {ng,words,text,OPS};})();
 if(typeof module!=='undefined'&&module.exports)module.exports=NUM;
 /*/NUMBERS*/
 window.__num=NUM;
 const nw=n=>(typeof n==='number'?NUM.words(n,false,false,true):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js; #5800 with nikud) */
-const OPW={'+':'וְעוֹד','−':'פָּחוֹת','×':'כָּפוּל',':':'חֶלְקֵי','=':'שָׁוֶה',',':','};
+const OPW={...NUM.OPS,',':','};/* #6700 the sign words come from numbers.js */
 /* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
    notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
 const NIK_SRC=new Map();window.__nikSrc=NIK_SRC;
-const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src))NIK_SRC.set(out,{src:String(src),how});return out;};window.__nikKeep=nikKeep;
+const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src)){const bare=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().normalize('NFC'),was=NIK_SRC.get(out);
+  NIK_SRC.set(out,was===null||was&&bare(was.src)!==bare(src)?null:{src:String(src),how});}/* #6700 a homograph (two nikud texts, one bare form): neither */return out;};window.__nikKeep=nikKeep;
 const plain=s=>nikKeep(String(s).replace(/<[^>]+>/g,' ').replace(/[֑-ׇ]/g,'').replace(/\s+/g,' ').trim(),s,'\u2062');
 
 /* ---------- sprites ---------- */
@@ -1424,8 +1425,10 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save),mineRem=(save.set||{}).rem;
   if(o.set&&(+o.setT||0)>(+save.setT||0)){setTake(o.set);save.setT=o.setT;lastSetJ=setJ();}
+  /* #6647 the message / reminder and its "seen" mark are one field (set.rem): joined before the receipts below read it, so a newer set from a device that had not seen the answer never brings it back */
+  const rem=remJoin(mineRem,(o.set||{}).rem);if(save.set&&rem&&JSON.stringify(rem)!==JSON.stringify(save.set.rem)){const took=setJ()===lastSetJ;save.set.rem=rem;if(clean||took)lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
   /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
@@ -1498,6 +1501,8 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6647 the parent's message or reminder of two copies: the newer one (larger t) wins; for the same one, "said" (s), "answered" (ok) and the face (f) of either copy are kept */
+function remJoin(a,b){if(!a||!b)return a||b;const ta=+a.t||0,tb=+b.t||0;if(ta!==tb)return ta>tb?a:b;const n=Object.assign({},a);for(const k of ['s','ok','f'])if(!n[k]&&b[k])n[k]=b[k];return n;}
 /* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
    two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
 const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
@@ -2076,7 +2081,7 @@ function fullSpell(str,keep){
       const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
       return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
   /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
-  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","שְׂמֹאל":"שמאל","שְּׂמֹאל":"שמאל","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
+  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","שְׂמֹאל":"שמאל","שְּׂמֹאל":"שמאל","מִלִּים":"מילים","מִּלִּים":"מילים","תֵּבָה":"תיבה","תֵּבוֹת":"תיבות"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=NUM.text(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'),true,x=>fullSpell(x));/* #122 #5765 numbers are said as words (digits stay on screen), with nikud, then spelled below like any word */const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
   const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
@@ -2774,7 +2779,7 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   const start=()=>{save.seen[u.id]=1;persist();playLevel(lv);};
   const next=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');
   const turn=()=>{next.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';next.onclick=start;if(!next.isConnected)btns.appendChild(next);};
-  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,'$1 חֶלְקֵי $2').replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
+  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,`$1 ${OPW[':']} $2`).replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
   let ex=u.gen(5);
   /* #267: the lesson example is a reading / static one; hands-on clock and pizza questions stay in practice (one "check" button would always win here) */
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
@@ -2818,13 +2823,13 @@ const answersOf=q=>q.k==='rem'?[q.qq,q.r]:[q.ans];
 function qSpeech(q){
   if(q.k==='word')return q.tx;
   if(q.k==='ch'&&q.hand)return plain(q.pr.replace(/<div class="coins"[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,''));
-  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
-  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
+  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
+  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':OPW['=']}[o]||o)).join(', ');
   if(q.k==='eq')return q.toks.map(t=>t==='?'?'כַּמָּה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
-  if(q.k==='add3')return `${nw(q.a)} וְעוֹד ${nw(q.b)} וְעוֹד ${nw(q.c)}, שָׁוֶה כַּמָּה?`;
-  if(q.k==='rem')return `${nw(q.p)} חֶלְקֵי ${nw(q.d)}, שָׁוֶה כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
+  if(q.k==='add3')return `${nw(q.a)} ${OPW['+']} ${nw(q.b)} ${OPW['+']} ${nw(q.c)}, ${OPW['=']} כַּמָּה?`;
+  if(q.k==='rem')return `${nw(q.p)} ${OPW[':']} ${nw(q.d)}, ${OPW['=']} כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
   if(q.k==='col')return `${nw(q.a)} ${OPW[q.op]} ${nw(q.b)}. פּוֹתְרִים בִּמְאֻנָּךְ, מֵהָאֲחָדוֹת.`;
-  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),'שָׁוֶה',q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
+  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),OPW['='],q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
 /* #402 the math sentence set for pregen: every question of each small math unit (its sentences run out within 150), said exactly
    as the game says it (numbers as words, #122). Bigger units are made on first use and fetched one question ahead. */
 function mathSpeechList(){const S=new Set();for(const u of ALLU){if(u.boss)continue;const s=new Set();let miss=0,t=0;
@@ -4141,6 +4146,15 @@ body.pplay .frc{bottom:62px}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
 .frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
+/* #6646 the parent's try-out bar is at the bottom (two rows on a phone): on the light/dark chess task the friend and his hint stand above it */
+@media (max-width:520px) and (min-height:780px){
+  body.pplay:has(#sTal:not([hidden]) .czb.clr) .frc,body.pplay .frb.over.low{bottom:112px}
+}
+/* #6619 #6674 #6675 a window wider than 520 px (below it placeChessBubble in friend.js places the bubble): the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
+@media (width > 520px){
+  #sTal:has(.czb.clr){padding-left:200px}
+  body:has(#sTal:not([hidden]) .czb.clr) .frb{box-sizing:border-box;max-width:180px}
+}
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -4512,6 +4526,15 @@ button.shake{animation:holdshake .5s}
 /* rhymes: the picture above the word */
 .gp-rhy{display:flex;flex-direction:column;align-items:center;gap:4px}.gp-rhy .pic svg{width:96px;height:96px}
 
+/* #6639: use the desktop width for the two rows of the detective's answer reveal. */
+@media (min-width:900px) and (max-height:900px) and (pointer:fine){
+  .tq:has(.det-question):has(.helpq.done .helpbox:not([hidden])){
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    justify-items:center;
+  }
+}
+
 /* ===== MUSIC 2 (music2.js) ===== */
 .m2 .m2staff{display:block;height:auto;background:#fff;max-width:100%}
 .m2 .prq>.m2staff{width:min(340px,80vw)}
@@ -4597,6 +4620,7 @@ button.shake{animation:holdshake .5s}
 .czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}
 @media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}}
 @media (max-width:520px) and (min-height:690px){.czb.clr{width:min(92vw,calc(100vh - 525px));width:min(92vw,calc(100dvh - 525px))}}
+@media (max-width:520px) and (min-height:780px){body.pplay .czb.clr{width:min(92vw,calc(100vh - 625px));width:min(92vw,calc(100dvh - 625px))}}/* #6646 room for the hint above the try-out bar */
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -5114,6 +5138,40 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .play:has(>.pad:not([hidden])):not(:has(.helpq.sim)){grid-template-columns:minmax(0,1fr) auto}
  #sPlay .pad{grid-template-columns:repeat(3,62px);align-self:start;top:8px;bottom:auto}
 }
+/* Compact base-ten pictures for the corner clue and the mission's own clue on short phones. */
+@media (max-width:520px),(min-width:1280px) and (min-height:600px) and (max-height:960px){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{
+  & .flat{grid-template-columns:repeat(10,2px)}
+  & .flat i{width:2px;height:2px}
+  & .rod i,& .ones .one{width:6px;height:var(--clue-unit-height,2px)}
+  & .ones{grid-template-columns:repeat(var(--clue-ones-columns,2),6px);gap:var(--clue-ones-gap,1px)}
+  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
+ }
+}
+/* #6624 with the keypad beside the question it stands where the corner friend's bubble opens: the bubble moves to the free strip
+   on the other side. The strip is 50vw - 487px wide next to the widest question, so from 1280 px up. Its pictures are small. */
+@media (min-width:1280px) and (min-height:600px) and (max-height:960px){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{
+  position:fixed;top:80px;right:8px;left:auto;width:min(280px,calc(50vw - 503px));max-width:none;box-sizing:border-box;margin:0;padding:4px 8px;
+  &::after{display:none}
+  & .cap{font-size:17px;line-height:1.3}
+  & .steps{font-size:20px;line-height:1.3}
+  & .bt{gap:4px 8px}
+  & .btn10{gap:3px}
+  --clue-unit-height:4px;--clue-ones-columns:3;--clue-ones-gap:2px;
+  & .mblk{min-height:0;flex-wrap:wrap;gap:6px;padding:5px 8px}
+  & .mbt{flex-wrap:wrap;gap:3px}
+  & .mbc:empty{display:none}
+  & .skip b{min-width:26px;height:24px;padding:0 3px}
+  & .tfh{padding:4px 6px}
+  & .tfh .tf{gap:8px;flex-wrap:wrap;justify-content:center}
+  & .tfh .frame{grid-template-columns:repeat(5,19px)}
+  & .tfh .frame i{width:19px;height:19px}
+  & .tfh .tfs:empty{display:none}
+  & .tfc{font-size:16px;margin-top:4px;padding-block:2px}
+  & .hlp-svg{width:100%;height:auto;max-height:200px}
+ }
+}
 /* #6405 on a phone the corner friend's bubble sat on the number keys: with the keypad up it is at the top, over the scene */
 @media (max-width:520px){
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{position:fixed;top:calc(env(safe-area-inset-top) + 88px);left:10px;right:10px;width:fit-content;max-width:calc(100vw - 20px);margin:0 auto}
@@ -5122,12 +5180,6 @@ svg.tl{width:60px;height:60px;display:block}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb>b+.cap{display:inline}
  /* #6411 the hundreds picture (800 + ? = 900) is drawn small in the bubble, or it reaches down over the keys */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .bt{gap:4px 14px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat{grid-template-columns:repeat(10,2px)}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat i{width:2px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .rod i{width:6px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones{grid-template-columns:repeat(2,6px);gap:1px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones .one{width:6px;height:2px}
- body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .btlbl{font-size:16px;margin-top:0;line-height:1.2}
  /* #6411 the ten frames (make 10, add-2-1 and sub-2-1) too: small cells, side by side */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh{padding:4px 6px}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .tf{gap:8px}
@@ -5164,17 +5216,22 @@ svg.tl{width:60px;height:60px;display:block}
   &>b+.cap{display:inline}
   & .bt{gap:4px 10px}
   & .btn10{gap:3px}
-  & .flat{grid-template-columns:repeat(10,2px)}
-  & .flat i{width:2px;height:2px}
-  & .rod i,& .ones .one{width:6px;height:4px}
-  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
   & .ones .one{box-shadow:inset -1px -1px 0 rgba(0,0,0,.2)}
-  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
   & .mblk{min-height:0;flex-wrap:wrap;gap:6px;padding:5px 8px}
   & .mbt{flex-wrap:wrap;gap:3px}
   & .mbc:empty{display:none}
   & .skip b{min-width:26px;height:24px;padding:0 3px}
   & .hlp-svg{height:auto;max-height:120px}
+ }
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{
+  --clue-unit-height:4px;--clue-ones-columns:3;--clue-ones-gap:2px;
+ }
+ #sPlay:has(#pad:not([hidden])) #bText{
+  & .flat{grid-template-columns:repeat(10,2px)}
+  & .flat i{width:2px;height:2px}
+  & .rod i,& .ones .one{width:6px;height:4px}
+  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
+  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
  }
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) #screens{overflow-anchor:none}
  #sPlay:has(#pad:not([hidden])) .talk>.bubble{max-width:calc(100% - 52px)}
@@ -9285,12 +9342,13 @@ FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
    #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
-   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
+   a window under 690 px leaves no room there: over the question card. #6646 in the parent's try-out it stands above the try-out bar (friend.css),
+   from 780 px up. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  const low=!!card&&matchMedia(document.body.classList.contains('pplay')?'(min-height:780px)':'(min-height:690px)').matches;bub.classList.toggle('low',low);
   bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
@@ -10614,7 +10672,7 @@ function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.rando
     play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
 function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
-  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כְּמוֹ בַּמִּלִּים: '+ex.map(w=>plainHe(w.w)).join(', ');
+  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', ');
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
   const row=h('div','gp-exs');ex.forEach(w=>row.appendChild(h('span','gp-ex',`${pic(w)}<span>${hi(w)}</span>`)));card.appendChild(row);s.appendChild(card);
   const br=h('div','btnrow');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>nikRound(r,back);br.appendChild(go);s.appendChild(br);
@@ -11776,7 +11834,7 @@ R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out
    C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
   /* idx = a case number (tests) or random; fx = the page's formatters {ans, nk} */
   function item(idx,fx){fx=Object.assign({ans:a=>a,nk:t=>t},fx||{});const i=Number.isInteger(idx)?idx:Math.floor(Math.random()*cases.length),c=cases[i];
-    const o=c.clues[0];return {c,pr:`<div class="qq">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
+    const o=c.clues[0];return {c,pr:`<div class="qq det-question">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
   return {cases,item};})();
 R.register=function(){const O=window.OREN,T=window.TAL;if(!O||!T||!T.BUILD||R._reg)return false;R._reg=true;
 const {h,$,pick,shuffle,ICON,SPR}=O;const sfx=O.sfx,D=O.D;const UI=R.UI;
@@ -17141,10 +17199,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
-function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
-     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,'$1 חֶלְקֵי ')
-     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
+function speech(html){let t=strip(html).replace(EMO,' ');const S=window.__num.OPS;/* #6700 the sign words of numbers.js */
+  t=t.replace(/\?\s+:\s+(?=\d)/g,`כַּמָּה ${S[':']} `).replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,` ${S['+']} `).replace(/\s*−\s*/g,` ${S['−']} `).replace(/\s*×\s*/g,` ${S['×']} `).replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,`$1 ${S[':']} `)
+     .replace(/\s*=\s*\?/g,` ${S['=']} כַּמָּה?`).replace(/\s*=\s*/g,` ${S['=']} `).replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 

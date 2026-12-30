@@ -1,7 +1,8 @@
 """#5562: #6583 also: a task whose own PR was merged outside a run gets the after-merge step on the next pass, with no worker.
 Run: python3 tools/runner/test_5562_after_merge.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5562-"); os.environ["OREN_TEST"] = "1"
-import json, shutil, time
+import json, time
+from pathlib import Path
 import fakegh; fakegh.install()
 import runner as r, review_log
 REAL_PR_FOR, REAL_FIND, REAL_REOPENED, REAL_VIEW = r.remote.pr_for, r.remote.find_pr_repo, r.reopened_at, r.ghcache.view
@@ -14,14 +15,14 @@ class W:
     """The outside world of one case."""
     def __init__(self, labels=("ready-for-agent", "pack"), body="## Acceptance\n- [ ] x\n", open_pr=False, verdict="pass", game=False, live=(True, "LIVE: LIVE-CHECK ok on main"),
                  reopened="", down=False):
-        shutil.rmtree(r.RUNS, ignore_errors=True); r.RUNS.mkdir(parents=True); r.AFTER_SEEN.clear(); r.DUE_HOLDS.clear()
+        r.RUNS = Path(tempfile.mkdtemp(prefix="case-5562-", dir=os.environ["RUNNER_RUNS"])); r.AFTER_SEEN.clear(); r.DUE_HOLDS.clear()
         self.open_pr, self.game, self.live, self.reopened, self.down, self.merged = open_pr, game, live, reopened, down, {"number": 88, "mergedAt": MERGED, "headRefName": "lane/7"}
         self.labels, self.state, self.comments, self.calls, self.refuse = list(labels), "OPEN", [], [], ()
         self.issue = {"number": 7, "labels": self.labels, "body": body, "title": "t", "createdAt": "2026-12-01T00:00:00Z"}
         (r.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 7, "ts": NOW - 9000}) + "\n", encoding="utf-8")
         if verdict: review_log.record(88, "a" * 40, "opus", "medium", "review", verdict, r.RUNS)
-        r.gh, r.merged_is_game, r.reopened_at = self.gh, lambda n: self.game, self.reopened_at
-        r.pr_live_check = lambda n: self.live
+        r.gh, r.merged_is_game, r.reopened_at = self.gh, lambda n, **kw: self.game, self.reopened_at
+        r.pr_live_check = lambda n, **kw: self.live
         r.live_proof_retry = lambda: self.live
         r.merged_proof = lambda n: ""
         r.tell_orchestrator = lambda *a, **k: None
@@ -49,9 +50,15 @@ class W:
         if self.down: return 1, "HTTP 503"
         self.calls.append(a)
         if a[:2] in self.refuse: return 1, "HTTP 502"
+        if a[:2] == ("api", "graphql"):
+            assert "-F" in a and "number=7" in a
+            assert any("timelineItems(last:1,itemTypes:[CLOSED_EVENT])" in arg for arg in a)
+            return 0, json.dumps({"data": {"repository": {"issue": self.close_event}}})
         if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": l} for l in self.labels], "comments": self.comments, "state": self.state, "body": self.issue["body"]})
         if a[:2] == ("issue", "close"): self.state = "CLOSED"
         if a[:2] == ("issue", "reopen"): self.state = "OPEN"
+        if a[-1] == "[.state, .closed_at] | @tsv":
+            return 0, self.state.lower() + "\t" + self.close_event["closedAt"]
         if a[0] == "api": return 0, self.state.lower()
         return 0, ""
     def step(self): r.after_merge_step([self.issue])
@@ -219,6 +226,9 @@ def closed_case(game=True, live=SMOKE, body=TASK_5763, closed_after=2, age=600, 
     w.merged = {"number": 88, "mergedAt": iso(at), "headRefName": "claude/some-other-name", "closingIssuesReferences": [{"number": 7}] if refs else []}
     cache = {"open": [], "prs": [{**w.merged, "state": "MERGED"}],
              "closed": [{"number": 7, "closedAt": iso(at + closed_after), "labels": [{"name": l} for l in labels], "title": "t"}]}
+    w.close_event = {"state": "CLOSED", "closedAt": iso(at + closed_after), "timelineItems": {"nodes": [
+        {"createdAt": iso(at + closed_after), "closer": {"__typename": "PullRequest", "mergedAt": iso(at)}}
+    ]}}
     r.ghcache.view = lambda: cache
     if mark: (r.RUNS / "7").mkdir(); (r.RUNS / "7" / "after_merge").write_text(mark)
     return w
@@ -227,6 +237,12 @@ assert [i["number"] for i in r.after_pending([])] == [7], "the watchdog starts a
 r.after_merge_step([])
 assert ("issue", "reopen") == w.calls[[c[:2] for c in w.calls].index(("issue", "reopen"))][:2] and w.state == "OPEN" and "blocked" in w.labels, w.calls
 assert not r.starts.count(7) and r.after_pending([]) == [], "once, with no model start"
+# #6664: on real merge closes the close event is often 1 s after closedAt; an event far from closedAt is another closure
+for gap, state in ((1, "OPEN"), (60, "CLOSED")):
+    w = closed_case(); w.close_event["timelineItems"]["nodes"][0]["createdAt"] = iso(NOW - 600 + 2 + gap)
+    r.after_merge_step([])
+    assert w.state == state and bool(w.wrote()) is (state == "OPEN"), (gap, w.calls)
+w = closed_case(); r.after_merge_step([])
 # Q5: that reopen is the tool's own
 import health, stats
 ev = stats.read_events(r.RUNS / "stats.jsonl")
@@ -248,5 +264,46 @@ for kw in (dict(closed_after=3600, age=7200), dict(refs=False), dict(labels=("do
 # a LIVE line already there: nothing is written
 w = closed_case(body=NO_POINT); w.comments = [{"body": "LIVE: read (2026-12-30)", "author": {"login": r.trust.OWNER}}]
 r.after_merge_step([]); assert not w.wrote(), w.calls
+# A close by hand or by the groomer can occur within the same merge window.
+for actor in ("maintainer", "groomer"):
+    w = closed_case()
+    w.close_event["timelineItems"]["nodes"][0].update(closer=None, actor={"login": actor})
+    r.after_merge_step([])
+    assert w.state == "CLOSED" and not w.wrote(), (actor, w.calls)
+
+# The issue can be manually reclosed while a game live check runs.
+w = closed_case()
+def reclose_during_smoke():
+    w.close_event["closedAt"] = iso(NOW)
+    return w.live
+r.live_proof_retry = reclose_during_smoke
+r.after_merge_step([])
+assert w.state == "CLOSED" and not w.wrote(), w.calls
+
+# A refused decision read leaves the issue alone and is retried.
+w = closed_case()
+for refused in (("api", "graphql"), ("issue", "view"), ("api", f"repos/{r.REPO}/issues/7")):
+    w = closed_case()
+    w.refuse = (refused,)
+    r.after_merge_step([])
+    assert w.state == "CLOSED" and not w.wrote(), (refused, w.calls)
+    w.refuse = ()
+    r.after_merge_step([])
+    assert w.state == "OPEN", (refused, w.calls)
+
+w = closed_case()
+def refused_pr(*a, **k):
+    raise r.remote.ReadRefused("HTTP 503")
+r.remote.find_pr_repo = refused_pr
+r.after_merge_step([])
+assert w.state == "CLOSED" and not w.wrote(), w.calls
+r.remote.find_pr_repo = w.find_pr_repo
+r.after_merge_step([])
+assert w.state == "OPEN", w.calls
+
+# Old closures are skipped without reading GitHub.
+w = closed_case(age=3 * 86400)
+r.after_merge_step([])
+assert not w.calls, w.calls
 r.ghcache.view = REAL_VIEW
 print("ok test_5562_after_merge")

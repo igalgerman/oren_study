@@ -39,15 +39,22 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         return True
     except (OSError, ValueError, TypeError): return False
 
+_ROWS = {}      # #6591: path -> ((inode, mtime, size), rows): watchdog steps ask per PR; an unchanged log is parsed once
+
 def rows(runs=None):
-    try: lines = (_runs(runs) / "review_log.jsonl").read_text(encoding="utf-8").splitlines()
+    path = _runs(runs) / "review_log.jsonl"
+    try:
+        st = os.stat(path); sign = (st.st_ino, st.st_mtime_ns, st.st_size)
+        kept = _ROWS.get(str(path))
+        if not kept or kept[0] != sign:
+            out = []
+            for l in path.read_text(encoding="utf-8").splitlines():
+                try: r = json.loads(l)
+                except ValueError: continue
+                if isinstance(r, dict): out.append(r)
+            kept = _ROWS[str(path)] = (sign, out)
     except OSError: return []
-    out = []
-    for l in lines:
-        try: r = json.loads(l)
-        except ValueError: continue
-        if isinstance(r, dict): out.append(r)
-    return out
+    return [dict(r) for r in kept[1]]      # the caller's own rows
 
 def _review_rows(pr, rs, head=None, passes=False):
     """#3902: the review / rereview rows of this PR in `rs` (only EXACTLY `head` when given; only PASS / PASS-NOTES rows when passes). The one filter."""

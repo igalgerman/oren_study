@@ -41,6 +41,7 @@ global.fetch = async (url, opts) => {
   const json = (obj, status = 200) => Response.json(obj, { status });
   if (route === '/api/tts/fix') {
     if (body && body.t === process.env.FIXTURE_STOP_TEXT) return json({ why: process.env.FIXTURE_LIMIT }, 429);
+    if (body && body.t === process.env.FIXTURE_BROKEN_TEXT) return json({ ok: false, why: 'google 400' }, 502);
     const file = process.env.HOME + '/dictionary.json';
     let dict = {};
     try { dict = JSON.parse(readFileSync(file, 'utf8')); } catch {}
@@ -51,6 +52,7 @@ global.fetch = async (url, opts) => {
     return json({ ok: true, candidate: 'fixture-candidate', changed });
   }
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
+  if (route === '/api/tts/respell') return json({ ok: true, res: JSON.parse(process.env.FIXTURE_RESPELL || 'null') });
   if (route === '/api/tts/candidate') {
     const text = new URL(url).searchParams.get('t');
     let candidate;
@@ -137,6 +139,40 @@ const cases = {
       assert.deepEqual(fixes(next).map(x => x.t), said.slice(1));
       assert.deepEqual(fixes(run('2026-12-03', { choices, args: ['--pages'] })), []);
     }
+  },
+
+  brokenClip() {
+    const said = ['שלום אחד', 'שלום שתיים'];
+    const choices = { votes: { שלום: 'שאלום' } };
+    const run = fixture(said);
+    const env = { FIXTURE_BROKEN_TEXT: said[0] };
+    const first = run('2026-12-01', { choices, args: ['--pages'], env });
+    assert.ok(fixes(first).some(x => x.t === said[1]), 'the clip after the broken one is made');
+    assert.match(first.output, /0 words applied.*1 clips made again.*1 choices still to record/);
+    const next = run('2026-12-02', { choices, args: ['--pages'], env });
+    assert.ok(fixes(next).some(x => x.t === said[0]), 'the broken clip is tried again');
+    // The storage limit still stops the run.
+    const full = fixture(said)('2026-12-01', { choices, args: ['--pages'],
+      env: { FIXTURE_STOP_TEXT: said[0], FIXTURE_LIMIT: 'voice store full' } });
+    assert.deepEqual(fixes(full).map(x => x.t), [said[0]]);
+  },
+
+  noneRight() {
+    const t = 'ספר על שלום';
+    const tried = ['שלום', 'שאלום', 'שָׁלוֹם'];
+    const choices = {
+      choose: [{ id: 'שלום', w: 'שלום', s: t, want: 'שָׁלוֹם', vars: tried, global: true }],
+      votes: { שלום: { v: '', half: ['שאלום'], note: 'שלב ראשון נשמע טוב, צריך שלוום', at: 1 } },
+    };
+    const result = fixture([t])('2026-12-01', { choices, args: ['--pages'],
+      env: { FIXTURE_RESPELL: JSON.stringify(['שָׁלוֹם', 'שלום', 'שא-לום']) } });
+    const asked = result.calls.find(x => x.route === '/api/tts/respell').body;
+    assert.deepEqual([asked.w, asked.tried, asked.note], ['שלום', tried, choices.votes.שלום.note]);
+    const followUp = result.calls.find(x => x.route === '/api/tts/listen/q').body.choose.find(c => c.id === 'שלום#100');
+    // His own spelling first, then the half-right one, then new ones; never a rejected one.
+    assert.deepEqual(followUp.vars.slice(0, 3), ['שלוום', 'שאלום', 'שא-לום']);
+    assert.ok(!followUp.vars.includes('שלום') && !followUp.vars.includes('שָׁלוֹם'));
+    assert.ok(!followUp.vars.includes('שלב'), 'an ordinary word of the note is not a spelling');
   },
 
   checkerInputs() {

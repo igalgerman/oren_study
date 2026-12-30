@@ -103,8 +103,9 @@ def posted(pr, verdict):
     br = f"lane/{pr}"; G("checkout", "-q", "-B", br, "origin/main"); put(f"pr{pr}.txt", "x\n"); A = commit("the PR", br)
     HR.note(pr, A, pr, "opus", "medium", "gap", since="2026-12-29T04:50:00Z", runs=R.RUNS)
     G("checkout", "-q", "main"); put("other.txt", f"{pr}\n"); commit("main moves", "main"); G("checkout", "-q", br)
-    B = R.update_lane(str(dev), br, None)[2]
-    COMMENTS[pr] = [{"author": {"login": "igalgerman"}, "createdAt": "2026-12-29T05:04:50Z", "body": f"Review of PR #{pr}, head {A[:7]}. Read-only.\n{verdict}"}] if verdict else []
+    rc, out, B = R.update_lane(str(dev), br, None)
+    assert rc == 0 and B, (pr, rc, out)      # #6672: an empty head failed once on CI only as `AssertionError: [5]` below; say why here
+    COMMENTS[pr] = [{"author": {"login": "igalgerman"}, "createdAt": "2026-12-29T05:04:50Z", "body": f"Review of PR #{pr}, head {A}. Read-only.\n{verdict}"}] if verdict else []
     HEAD[pr] = B; return A, B
 COMMENTS, HEAD, reads = {}, {}, []
 def live_view(pr, repo, fields, call, **k): reads.append(pr); return 0, json.dumps({"comments": COMMENTS[pr], "headRefOid": HEAD[pr]})
