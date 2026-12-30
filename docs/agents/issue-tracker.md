@@ -4,7 +4,9 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Long texts** (issue, comment, PR): write the text to a file with the Edit or Write tool, never with a heredoc, and pass the file (`--body-file <file>`).
+- **Create an issue**: `gh issue create --title "..." --body-file <file>`.
+- **Open a PR** (#6743): `python3 tools/file.py pr --wait --draft --head lane/<n> --title "..." --body-file <file>` (`--draft` only for a draft). A branch with an open PR gets its address printed, no second PR.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
