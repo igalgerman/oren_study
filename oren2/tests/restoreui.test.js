@@ -128,6 +128,18 @@ const until = async (f, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if 
   }
   ok('no upload tried to raise the stamp by itself', RAISED === 0, String(RAISED));
 
+  // ---------- #6419 versions saved in the same minute (or the same second) are told apart, on the list and in the question ----------
+  const M = new Date(2026, 0, 5, 14, 7).getTime(), twins = [M + 5000, M + 40000, M + 50000, M + 50000].map(at => ({ h: NEXTH++, at, data: JSON.stringify({ v: 4, gems: 1 }) }));
+  HIST.push(...twins);
+  await A.evaluate(() => window.TAL.parentPanel('back')); await until(() => A.evaluate(n => document.querySelectorAll('#sPar .pbk').length === n, HIST.length));
+  const labels = [], asked = [];
+  for (const t of twins) {
+    const sel = '#sPar .pbk[data-h="' + t.h + '"]', label = (await A.textContent(sel)).trim(); labels.push(label);
+    await A.click(sel); asked.push((await A.textContent('#sPar .pbkconf')).includes(label + '?'));
+  }
+  ok('#6419 earlier versions of one minute have different labels on the list', new Set(labels).size === 4, JSON.stringify(labels));
+  ok('#6419 the confirm question names the label that was tapped', asked.every(Boolean), JSON.stringify(asked));
+
   // #5828 start an independent family with progress and no restore stamp on either device.
   await A.context().close(); await B.context().close();
   RST = 0; HIST.length = 0;

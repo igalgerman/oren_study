@@ -955,11 +955,10 @@ R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out
    C('d2',['cat','owl','whale'],1,[['הוּא לֹא גָּר בַּיָּם.','הוא לא גר בים.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
    C('d3',['bird','cat','turtle'],1,[['הוּא רָץ מַהֵר.','הוא רץ מהר.',[2]],['אֵין לוֹ כְּנָפַיִם.','אין לו כנפיים.',[0]],['הוּא אוֹמֵר מְיָאוּ.','הוא אומר מיאו.',[]]]),
    C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
-  const clueAfter=(it,n)=>{const c=it.c.clues;return c[Math.max(0,Math.min(c.length-1,n|0))].t;};
   /* idx = a case number (tests) or random; fx = the page's formatters {ans, nk} */
   function item(idx,fx){fx=Object.assign({ans:a=>a,nk:t=>t},fx||{});const i=Number.isInteger(idx)?idx:Math.floor(Math.random()*cases.length),c=cases[i];
-    const o=c.clues[0];return {c,pr:`<div class="qq">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
-  return {cases,item,clueAfter};})();
+    const o=c.clues[0];return {c,pr:`<div class="qq det-question">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
+  return {cases,item};})();
 R.register=function(){const O=window.OREN,T=window.TAL;if(!O||!T||!T.BUILD||R._reg)return false;R._reg=true;
 const {h,$,pick,shuffle,ICON,SPR}=O;const sfx=O.sfx,D=O.D;const UI=R.UI;
 const TL=id=>(T.S().tl[id]||{});const st=id=>TL(id).s|0;const nn=id=>TL(id).n|0;const alone=id=>!TL(id).l;

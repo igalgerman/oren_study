@@ -3,6 +3,7 @@ Run: python3 tools/runner/test_live_cmd.py"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-livecmd-"); os.environ["OREN_TEST"] = "1"
 import json, sys
+from unittest.mock import patch
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
 import live_cmd as L
@@ -89,14 +90,12 @@ try:
 finally:
     for k, v in saved.items(): setattr(r, k, v)
 
-# ---- pr_live_check: only a trusted author's merged PR; its body line is run in the main checkout
+# ---- pr_live_check: only a trusted author's merged PR
 sv = (r.remote.find_pr, r.run)
 try:
     ran = []
     r.run = lambda a, cwd=None, timeout=None, **k: (ran.append((a, cwd)), (0, "1:x"))[1]
-    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "x\nLIVE-CHECK: grep -n x tools/a.py\n", "author": {"login": r.trust.OWNER}}
-    okc, line = r.pr_live_check(7); assert okc is True and ran and ran[-1][1] == str(r.MAIN_CHECKOUT), (okc, line, ran)
-    ran.clear(); r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "LIVE-CHECK: grep -n x tools/a.py", "author": {"login": "someone-else"}}
+    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "LIVE-CHECK: grep -n x tools/a.py", "author": {"login": "someone-else"}}
     assert r.pr_live_check(7)[0] is None and not ran, "an untrusted PR's line is never run"
     r.remote.find_pr = lambda *a, **k: None; assert r.pr_live_check(7)[0] is None
     def refused(*a, **k): raise RuntimeError("read refused")
@@ -104,6 +103,166 @@ try:
 finally:
     r.remote.find_pr, r.run = sv
 
+# ---- #5376: the check runs only on a main checkout that holds the PR's merge commit (a temporary git repo)
+import subprocess
+def git(d, *a): return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], capture_output=True, text=True, check=True).stdout.strip()
+repo = tempfile.mkdtemp(prefix="main-livecmd-"); git(repo, "init", "-q")
+def commit(text):
+    pathlib.Path(repo, "a.txt").write_text(text); git(repo, "add", "a.txt"); git(repo, "commit", "-qm", text); return git(repo, "rev-parse", "HEAD")
+old_head = commit("old"); merge_sha = commit("fixed"); git(repo, "reset", "-q", "--hard", old_head)
+sv = (r.remote.find_pr, r.run, r.MAIN_CHECKOUT, dict(r.CFG), r.gh)
+real_run = r.run
+r.gh = lambda *a, **k: (0, '{"body": ""}')      # #6628: a passing grep also reads the task text
+try:
+    checks, naps, head_reads = [], [], []
+    def run_spy(a, cwd=None, timeout=None, **k):
+        if a[0] == "git":
+            if a[1] == "rev-parse":
+                head_reads.append(a)
+            return real_run(a, cwd=cwd, timeout=timeout, **k)
+        assert pathlib.Path(cwd) == r.MAIN_CHECKOUT
+        checks.append(a); return (0 if pathlib.Path(cwd, "a.txt").read_text() == "fixed" else 1), ""
+    r.run, r.MAIN_CHECKOUT = run_spy, pathlib.Path(repo)
+    r.CFG.update(live_merge_tries=4, live_merge_wait_s=7)
+    def pr(sha, **extra):
+        d = {"number": 5, "body": "LIVE-CHECK: grep -n fixed a.txt", "author": {"login": r.trust.OWNER}, **extra}
+        if sha: d["mergeCommit"] = {"oid": sha}
+        def find(*a, **k):
+            assert "mergeCommit" in k["fields"].split(","), k
+            return d
+        r.remote.find_pr = find
+    # behind (the merge is known, or not fetched yet): every try, then "not run", the command never runs
+    for sha in (merge_sha, "b" * 40):
+        pr(sha); checks.clear(); naps.clear(); head_reads.clear()
+        okc, line = r.pr_live_check(7, sleep=naps.append)
+        assert okc is None and not checks and naps == [7, 7, 7], (okc, line, checks, naps)
+        assert len(head_reads) == r.CFG["live_merge_tries"], head_reads
+        assert line.startswith("LIVE-CHECK not run") and sha[:12] in line and old_head[:12] in line and "4 tries" in line, line
+    # catches up during the wait
+    pr(merge_sha); checks.clear(); naps.clear()
+    def catch_up(s):
+        naps.append(s)
+        if len(naps) == 2: git(repo, "reset", "-q", "--hard", merge_sha)
+    okc, line = r.pr_live_check(7, sleep=catch_up)
+    assert okc is True and line.startswith("LIVE: ") and naps == [7, 7] and len(checks) == 1, (okc, line, naps, checks)
+    # already holds it (HEAD is the merge, or later): no wait; a really failing command is still "failed"
+    def no_sleep(s): raise AssertionError("slept")
+    assert r.pr_live_check(7, sleep=no_sleep)[0] is True
+    commit("broken later"); checks.clear()
+    okc, line = r.pr_live_check(7, sleep=no_sleep)
+    assert okc is False and line.startswith("LIVE-CHECK failed") and len(checks) == 1, (okc, line)
+    # no / unreadable merge commit, or a git error: not run, with the reason
+    for sha, extra in ((None, {}), (None, {"mergeCommit": None}), ("--help", {})):
+        pr(sha, **extra); checks.clear()
+        okc, line = r.pr_live_check(7, sleep=no_sleep)
+        assert okc is None and not checks and "not run" in line and "no merge commit" in line, (okc, line)
+    pr(merge_sha); checks.clear(); r.MAIN_CHECKOUT = pathlib.Path(tempfile.mkdtemp(prefix="nogit-"))
+    okc, line = r.pr_live_check(7, sleep=no_sleep)
+    assert okc is None and not checks and "git error" in line, (okc, line)
+    r.MAIN_CHECKOUT = pathlib.Path(repo)
+    # finish_issue with a checkout that stays behind: the issue comment names the merge commit and the HEAD, the issue stays open
+    git(repo, "reset", "-q", "--hard", old_head); pr(merge_sha); checks.clear()
+    r.CFG.update(live_merge_tries=2, live_merge_wait_s=0)
+    keep = {k: getattr(r, k) for k in ("gh", "tell_orchestrator", "merged_is_game", "reopened_at", "set_labels")}
+    try:
+        posted = []
+        r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; r.tell_orchestrator = lambda t: None; r.set_labels = lambda *a, **k: None
+        def g(*a, **k):
+            posted.append(a)
+            return (0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN", "body": ""})) if a[:2] == ("issue", "view") else (0, "")
+        r.gh = g
+        assert r.finish_issue(7, "Merged.") is False and not checks
+        said = [a[-1] for a in posted if a[:2] == ("issue", "comment")]
+        assert said and "LIVE-CHECK not run" in said[0] and merge_sha[:12] in said[0] and old_head[:12] in said[0] and "failed" not in said[0], said
+        assert not any(a[:2] == ("issue", "close") for a in posted), posted
+        posted.clear()
+        real_sleep, waits = r.time.sleep, []
+        def nap(seconds):
+            if seconds != 0: return real_sleep(seconds)   # subprocess polls with its own tiny sleeps when a timeout is set
+            waits.append(seconds); git(repo, "reset", "-q", "--hard", merge_sha)
+        with patch.object(r.time, "sleep", side_effect=nap):
+            assert r.finish_issue(7, "Merged.") is True and len(checks) == 1
+            assert waits == [0], waits
+        assert any(a[:2] == ("issue", "close") and "\nLIVE: LIVE-CHECK ok" in a[-1] for a in posted), posted
+    finally:
+        for k, v in keep.items(): setattr(r, k, v)
+finally:
+    r.remote.find_pr, r.run, r.MAIN_CHECKOUT, r.gh = *sv[:3], sv[4]; r.CFG.clear(); r.CFG.update(sv[3])
+
+# ---- #5376: the shipped defaults wait at least one watchdog sync; the REST PR reader answers mergeCommit
+assert int(r.CFG["live_merge_tries"]) >= 2 and (int(r.CFG["live_merge_tries"]) - 1) * int(r.CFG["live_merge_wait_s"]) >= int(r.CFG.get("watchdog_seconds", 60)) * int(r.CFG.get("sync_minutes", 1))
+import pr_read
+def api(c):
+    one = {"number": 5, "merged_at": "2026-12-23T04:45:00Z", "merge_commit_sha": "c" * 40, "state": "closed"}
+    return 0, json.dumps(one if c[2].endswith("/pulls/5") else [one, {"number": 6, "state": "open", "merge_commit_sha": "d" * 40}])
+for cmd, pick in ((["gh", "pr", "view", "5", "--json", "mergeCommit"], lambda d: [d]), (["gh", "pr", "list", "--state", "all", "--json", "mergeCommit"], lambda d: d)):
+    res = pr_read.read(cmd, api, "o/r")
+    assert res and res[0] == 0, (cmd, res)
+    got = pick(json.loads(res[1]))
+    assert got[0] == {"mergeCommit": {"oid": "c" * 40}} and all(x == {"mergeCommit": None} for x in got[1:]), got   # an open PR's test-merge sha is no merge commit
+
+# ---- #5376: a merged PR read by GraphQL (#5758) answers mergeCommit too
+import budget, ghcache, pr_rest
+def gql(c):
+    assert c[:3] == ["gh", "api", "graphql"] and "mergeCommit{oid}" in " ".join(c), c
+    p = {"number": 5, "url": "u", "title": "t", "body": "b", "state": "MERGED", "isDraft": False, "mergeable": "UNKNOWN", "createdAt": "", "updatedAt": "",
+         "mergedAt": "2026-12-23T04:45:00Z", "closedAt": "", "mergeCommit": {"oid": "c" * 40}, "headRefName": "lane/7", "headRefOid": "a" * 40,
+         "baseRefName": "main", "headRepository": None, "baseRepository": None, "author": None, "labels": {"nodes": []}}
+    return 0, json.dumps({"data": {"repository": {"pullRequest": p}, "viewer": {"login": "x"}, "rateLimit": {"cost": 1}}})
+with patch.object(budget, "graphql_room", return_value=True), patch.object(ghcache, "is_limited", return_value=False), \
+        patch.object(ghcache, "observe_gql"), patch.object(ghcache, "log_cost"):
+    rc, out = pr_rest.view("5", "o/r", ["mergeCommit"], gql)
+assert rc == 0 and json.loads(out) == {"mergeCommit": {"oid": "c" * 40}}, out
+
+# ---- #6628: a check that only reads repo files is no live proof while a live point is open (the #6441 texts)
+PR_6441 = ("LIVE-PROOF: point 1 on the real server (`ss` is not installed in the cloud container): the three alarms stay gone after a tailscaled restart.\n"
+           "LIVE-PROOF: the next failed play-data run (if any) names its reason in `journalctl -u play-data-digest.service`.\n\n"
+           "Refs #6441\n\nLIVE-CHECK: grep -n TAILSCALED tools/move/selfcheck.py\n")
+TASK_6441 = "## Acceptance\n1. A socket bound to the loopback interface raises no alarm (test).\n2. A failed play-data job's journal line names a fixed reason (test).\n"
+GREP = "LIVE-CHECK: grep -n TAILSCALED tools/move/selfcheck.py\n"
+keep = {k: getattr(r, k) for k in ("gh", "run", "tell_orchestrator", "merged_is_game", "reopened_at", "set_labels")}
+sv_find = r.remote.find_pr
+try:
+    def finish(pr_body, task_body, body_rc=0):
+        posted, labelled = [], []
+        def g(*a, **k):
+            posted.append(a)
+            if a[:2] != ("issue", "view"): return 0, ""
+            if a[-1] == "body": return body_rc, json.dumps({"body": task_body})
+            return 0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN"})
+        def run(a, cwd=None, timeout=None, input=None, **k):
+            if a[:2] == ["git", "rev-parse"]: return 0, "a" * 40
+            if a[:2] == ["git", "cat-file"]: return 0, input.strip() + " commit"
+            return 0, ""
+        r.gh, r.run = g, run
+        r.set_labels = lambda n, add=(), remove=(): labelled.append(list(add))
+        r.remote.find_pr = lambda *a, **k: {"number": 6446, "body": pr_body, "author": {"login": r.trust.OWNER}, "mergeCommit": {"oid": "c" * 40}}
+        closed = r.finish_issue(6441, "Merged.")
+        assert closed == any(a[:2] == ("issue", "close") for a in posted), posted
+        return closed, "\n".join(a[-1] for a in posted if a[:2] in (("issue", "comment"), ("issue", "close"))), labelled
+    r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; r.tell_orchestrator = lambda t: None
+
+    open_point = TASK_6441 + "- [ ] LIVE: the job passes on the server.\n"
+    for pr_body, task_body, rc in ((PR_6441, TASK_6441, 0),
+                                   ("6. Says Refs. LIVE-PROOF: `the reading`\n" + GREP, TASK_6441, 0),
+                                   (GREP, open_point, 0), (GREP, TASK_6441, 1)):      # the last: the task text cannot be read
+        closed, said, labelled = finish(pr_body, task_body, rc)
+        assert not closed and "on main, not yet proven live" in said and "LIVE: <what was read" in said and labelled, (pr_body, task_body, said)
+        assert not r.has_live_line([said]), said
+    # a check that reads something live closes as today, and so does a task with no live point
+    for cmd in ("curl -sf https://oren-game.pages.dev/", "python3 tools/owner_scripts/a.py --check"):
+        closed, said, _ = finish(PR_6441.replace("grep -n TAILSCALED tools/move/selfcheck.py", cmd), open_point)
+        assert closed and "\nLIVE: LIVE-CHECK ok" in said, (cmd, said)
+    for pr_body, task_body in ((GREP, TASK_6441), (GREP, TASK_6441 + "- [x] LIVE: read on 29 Dec.\n"),
+                               ("The task has no `LIVE-PROOF:` line.\n```\nLIVE-PROOF: an example\n```\n" + GREP, TASK_6441)):
+        closed, said, _ = finish(pr_body, task_body)
+        assert closed and "\nLIVE: LIVE-CHECK ok" in said, (pr_body, task_body, said)
+finally:
+    for k, v in keep.items(): setattr(r, k, v)
+    r.remote.find_pr = sv_find
+
 # ---- the instructions name it (worker and reviewer prompts share LIVE_NOTE)
+for text in (r.LIVE_NOTE, pathlib.Path(__file__).parents[2].joinpath("docs/agents/worker-sheet.md").read_text(encoding="utf-8")):
+    assert "A `grep` check does not close a task with a live point" in text
 assert "LIVE-CHECK:" in r.LIVE_NOTE and "LIVE-CHECK:" in r.ACCEPT and "LIVE-CHECK:" in r.REVIEW_REPORT
 print("test_live_cmd ok")

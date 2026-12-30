@@ -2,6 +2,7 @@
 classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (idle_tick)."""
 import json, time
 from pathlib import Path
+import no_lane as NL
 
 MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min idle window, idle_kind.STARVE_MIN, so that alarm still reads it)
 
@@ -64,6 +65,8 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if unread and not (busy is not None and isinstance(gv.get("lanes"), int) and busy >= gv["lanes"]): return {"code": "TIME-LIMIT", "text": "not read, time limit of the start checks: " + " ".join(f"#{n}" for n in unread), "issues": unread}
     kinds = set(refused.values())
     lanes = gv.get("lanes")
+    if "ci-queue" in kinds and not (busy is not None and isinstance(lanes, int) and busy >= lanes):      # #5915: it holds every new start, other ready issues or not
+        return out("CI-QUEUE", "the CI queue is long, no new start: " + " ".join(f"#{n}" for n in iss))
     if refused and busy is not None and isinstance(lanes, int):      # #3643: refusal codes only when no other startable issue is hidden behind them
         if busy >= lanes: return out("GOV-LANES", (gv.get("why") or "no free lane") + f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else ""))
         if ready > len(refused): kinds = set()               # free lane + other ready issues: the refused ones are not the reason
@@ -122,13 +125,14 @@ def log_blocker(runs, now=None, max_age=MAX_AGE_S, tail_bytes=65536):
     except OSError: pass
     return ""
 
-def alarm_why(runs, fallback="", now=None, pass_expected=True):
+def alarm_why(runs, fallback="", now=None, pass_expected=True, startable=None):
     """The reason text of a stall alarm. #3136: no pass for 15+ min -> 'no runner pass for N min' (never an old reason); else the saved code (+ issues) with its age."""
     age = age_s(runs, now)
     if age is not None and age >= MAX_AGE_S:
         if not pass_expected: return f"nothing startable, so no pass is expected (last pass {int(age // 60)} min ago; work waits on written rules)"      # #4384: a pass starts only when something is startable
         return f"no runner pass for {int(age // 60)} min"
     code, iss = saved(runs, now)
+    if startable is not None and iss and not set(iss) & set(startable): code = ""      # #5263: the saved reason is about other tasks only
     if not code: return fallback or log_blocker(runs, now)      # #3626: no saved code, no given reason: the first blocker runner.log names
     st = saved_step(runs, now)
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
@@ -141,7 +145,7 @@ def refused_all(why, refused):
 
 def cap_refused(issues, capped, free):
     """#5056: {issue: rule} of the tasks the run cap left out before the picks; {} with no free lane (then the lanes, not the cap, hold them)."""
-    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])}
+    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not ({"in-progress"} | NL.HELD) & set(i["labels"])}
 
 def refused_alarm(runs, now=None):
     """#5056: the alarm text when every pick of the runner passes has been refused for over 30 min (pass.json refused_since), naming the rule per pick; else ''."""

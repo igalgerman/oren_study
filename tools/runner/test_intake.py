@@ -64,7 +64,7 @@ assert "disable-model-invocation" not in _tri.split("---")[1], "mp-triage must s
 import contextlib, io, json as _json, re, shlex
 sys.path.insert(0, os.path.join(_cmds, "..", "..", "tools"))
 import file as FILE
-FILE.issue_list = lambda repo, run=None: ([], "cache")
+FILE.issue_list = lambda repo, run=None, timing=None: ([], "cache")
 for f, kind in (("bug.md", "bug"), ("task.md", "")):
     t = open(os.path.join(_cmds, f), encoding="utf-8").read()
     cmd = re.findall(r"`python3 tools/file\.py (issue --wait [^`]*)`", t)

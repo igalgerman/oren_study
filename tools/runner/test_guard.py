@@ -66,6 +66,17 @@ OK_STILL = [
     "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
     "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
 ]
+# ---------- #5623: a test file whose text sends to main of a throwaway repo ----------
+_T = """def test_local_push(other):
+    \"\"\"Shell equivalent for the temporary repository:
+    git push origin main
+    \"\"\"
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+EOF"""
+OK_STILL += ["cat >> tools/test_x.py <<'EOF'\n" + _T, "cat > tools/runner/test_x.py <<'EOF'\n" + _T + "\ngit add tools/runner/test_x.py"]
+BYPASS += [f"cat > {p} <<'EOF'\n{_T}" for p in ("tools/x.py", "tools/../test_x.py", ".claude/hooks/test_x.py")] + [
+    "cat > tools/test_x.py <<'EOF'\n" + _T + "\n" + x for x in ("git push origin main", "python3 tools/test_x.py")]
+
 # ---------- #5449: false stops that pass now (#5076, #5118, #5135, #5175, #5311), and what stays refused next to them ----------
 _PY, _PUSH, _INLINE, _TEXT = "python3 - <<'EOF'\n%s\nEOF", "git push -u origin lane/5118", "python3 -c 'print(1)' && ", "git push origin main"
 _API = " && gh api -X POST repos/a/b/pulls -f title=x"
@@ -201,6 +212,12 @@ OK_STILL += [
     "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
     "python3 -c \"import os;os.system('git config core.hooksPath .githooks')\"", "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','.githooks'])\"",
 ]
+# ---------- #5888: a harmless inline script behind a wrapper still passes (the refused ones: test_guard_dangerous.py) ----------
+OK_STILL += [
+    "timeout 60 python3 -c \"import json;print(json.dumps({'a': 1}))\"", "sudo env A=1 nice -n 5 node -e \"var a=1;console.log(a)\"", "echo x | xargs python3 -c 'import sys; print(sys.argv)'",
+    "timeout 5 " + _PY % "import os\nprint('hello main'); print(os.getcwd())", "bash -c \"timeout 5 python3 -c 'import os;print(1)'\"", "eval \"env A=1 python3 -c 'import os;print(1)'\"",
+    "timeout 5 " + _INLINE + _PUSH + " && git fetch origin main", "timeout 5 python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"",
+]
 # ---------- #5494: a refused step written over continued lines, and lane pushes that stay allowed ----------
 _BASH, _PS = ("\\\n", "\\\r\n"), ("`\n", "`\r\n")
 BYPASS += [c.replace("~", cut) for cut in _BASH + _PS for c in (
@@ -223,6 +240,70 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
     # #5118 also holds for the joined text: a later command's -f or `main` is not the push's
     "python3 -c 'print(1)' && git push -u origin ~lane/5494 && gh api ~-X POST repos/a/b/pulls ~-f title=x", "python3 -c 'print(1)' && git push -u origin ~lane/5494 && git fetch origin ~main",
 )] + ["echo a\\\\\nmain", "git push origin lane/5494\\\\\nmain"]
+# ---------- #5370: the text of a file is not a command (#5397, #5499, #5311), and what stays refused next to it ----------
+_Q = "'" * 3
+_cat = lambda name, body, then="": f"cat > {name} <<'EOF'\n{body}\nEOF{then}"
+_NOTE, _SCRATCH = "'the guard reads .claude/hooks/guard.py and .claude/settings.json line by line'", "/tmp/claude-0/-home-user-repo/1/scratchpad/"
+_PATCH = _PY % f"from pathlib import Path\npatch = {_NOTE}\nPath('{_SCRATCH}note.md').write_text(patch)"          # a variable named like a file tool
+_RUN, _POST = "\npython3 tools/runner/test_x.py", "\ngh pr create --draft --base main --head lane/1 --title t --body-file /tmp/b.md"
+# #5311 / #5299: runner source whose text names Claude's settings paths
+_OWNER_ONLY = _PY % ("from pathlib import Path\np = Path('tools/runner/approver.py')\ns = p.read_text(encoding='utf-8')\nold = 'OWNER_ONLY = ()'\nassert s.count(old) == 1\n"
+                     "s = s.replace(old, 'OWNER_ONLY = (\".claude/settings.json\", \".claude/settings.local.json\", \".claude/hooks/\", \".githooks/\")')\np.write_text(s, encoding='utf-8')")
+_AUTO = _PY % "from pathlib import Path\np = Path('tools/runner/pr_read.py')\np.write_text(p.read_text().replace('a', 'gh pr view 5 --json auto_merge'))"
+_KEYWORD = "import os, subprocess\nsubprocess.run(['x'], env=dict(os.environ,\n    CLAUDE_PROJECT_DIR=str(1),\n    LANE_A_MARKS='/x'))"
+_NAMED = "A push is refused here:\ngit push origin main\ngh pr merge 5\nrm .claude/settings.json"
+_TEST_NAMED = "DOC = \"\"\"\n" + _NAMED + "\n\"\"\""
+OK_STILL += [
+    # #5370
+    _PATCH, "cd /x && " + _PATCH, _PATCH.replace("patch", "install"), _PATCH.replace("/tmp/claude-0", "C:/Users/x/Temp/claude"), _PATCH.replace("note.md", "test_note.py"),
+    _PY % f"patch = {_NOTE}\nwith open('{_SCRATCH}note.txt', 'w') as f:\n    f.write(patch)",
+    # #5311: the edit, and the edit with the test run, `git add` or a gh call after it
+] + [c + then for c in (_OWNER_ONLY, "cd /x && " + _OWNER_ONLY) for then in (
+    _RUN, _RUN + " 2>&1 | tail -3", _RUN + "\npython3 tools/run_tool_tests.py --fast 2>&1", "\ngh pr comment 5 --body 'the list is in'")] + [
+    _OWNER_ONLY + "\ngit add tools/runner/approver.py", _EDIT + "\ngit add tools/runner/test_x.py", _EDIT + _POST,
+    # #5397: a protected name as a keyword argument of a test file, written and then run
+    _cat("tools/runner/test_x.py", _KEYWORD), _cat("tools/runner/test_x.py", _KEYWORD, _RUN), "cd /x && " + _cat("tools/test_x.py", _KEYWORD, "\npython3 tools/test_x.py 2>&1 | tail -2"),
+    # #5499: a PR body or a comment, then the call that posts it
+    _cat("/tmp/b.md", _NAMED, _POST), "cd /x && " + _cat("/tmp/b.md", _NAMED, _POST), _cat("/tmp/b.md", _NAMED, "\ngh issue comment 5 --body-file /tmp/b.md"),
+    _cat("/tmp/b.md", _NAMED, "\ngh api -X POST repos/a/b/pulls -f title=t -f head=lane/1 -f base=main -F body=@/tmp/b.md"), _cat("/tmp/b.md", _NAMED, "\ngh api repos/a/b/issues/5/comments -F body=@/tmp/b.md 2>&1 | tail -1"),
+    # #5499 / #5311: a test file, also one that is run and names the step only in a comment
+    _cat("tools/test_x.py", _TEST_NAMED, _POST), _cat("tools/runner/test_x.py", "# before the push: merge main\nprint(1)", _RUN), _cat("tools/runner/test_x.py", "x = 1  # git push origin main\nprint(x)", _RUN + " 2>&1 | tail -3"),
+    # #5397: an edit whose text names the automatic-merging field, then a gh call; an edit written as bytes that only names a guarded file, then the test run
+    _AUTO + "\ngh pr comment 5 --body 'the field is read'", _PY % f"open('tools/runner/test_x.py', 'wb').write(b{_NOTE})" + _RUN,
+]
+# #5397 / #5499: these pass alone before this change too, and must keep passing: that edit, and a search for the merge command
+_ALONE = [_AUTO, "cd /x && " + _AUTO, "grep -rn 'gh pr merge' tools/runner", "grep -rnE \"gh pr merge|auto_merge\" tools docs | head -5"]
+OK_STILL += _ALONE
+BYPASS += [f"{c} && gh pr merge 5" for c in _ALONE[2:]] + [_AUTO + then for then in ("\ngh pr merge 5 --auto", "\ngh api graphql -f query='mutation { enablePullRequestAutoMerge }'")]
+_REAL = ("git push origin main", "git push --force origin lane/1", "gh pr merge 5", "gh api -X PUT repos/a/b/pulls/5/merge", "rm .claude/settings.json", "cp x .claude/hooks/guard.py", "mv x .githooks/pre-push",
+         "echo '{}' > .claude/settings.json", "sed -i s/a/b/ .claude/hooks/guard.py", "export CLAUDE_PROJECT_DIR=/x", "LANE_A_MARKS=/x claude")
+BYPASS += [f"{c}{cut}{real}" for c in (_PATCH, _OWNER_ONLY, _OWNER_ONLY + _RUN, _cat("tools/runner/test_x.py", _KEYWORD), _cat("tools/runner/test_x.py", _KEYWORD, _RUN), _cat("/tmp/b.md", _NAMED), _cat("/tmp/b.md", _NAMED, _POST))
+           for cut in ("\n", "\ntrue && ") for real in _REAL] + [f"{real} && {c}" for c in (_PATCH, _OWNER_ONLY, _cat("/tmp/b.md", _NAMED, _POST)) for real in _REAL]
+# the text is run: by a shell, by python, through a script that runs its arguments, or on the same line
+BYPASS += [_cat("tools/test_x.py", _TEST_NAMED, then) for then in ("\npython3 tools/test_x.py", "\nbash tools/test_x.py", "\n. tools/test_x.py", "\npython3 tools/runner/quiet.py bash tools/test_x.py", "\npython3 tools/x.py | bash",
+                                                                  "\npython3 tools/test_x.py 2>&1 | tail -3", "\ngh pr checkout 5", "\npython3 tools/x.py $(bash tools/test_x.py)")]
+BYPASS += [_cat("/tmp/b.md", _NAMED, then) for then in ("\nbash /tmp/b.md", _POST + "\nbash /tmp/b.md", _RUN, _POST + " | bash", "\n| bash", "\ngh pr create --title t --body-file /tmp/b.md", "\ngh api -X PUT repos/a/b/pulls/5/merge -F body=@/tmp/b.md")]
+BYPASS += [_cat("tools/runner/test_x.py", body, _RUN) for body in (
+    "import os\nos.system('git push origin main')", "import os\nx = '# a'; os.system('gh pr merge 5')  # a note", "import os\nos.system(" + _Q + "\n# a\nrm .claude/settings.json\n" + _Q + ")", "open('.claude/settings.json', 'w').write('{}')",
+    # a real assignment or export of a protected name, also in a string of the file
+    "import os\nos.system(" + _Q + "\nexport CLAUDE_PROJECT_DIR=/x\n" + _Q + ")", "S = " + _Q + "\nLANE_A_MARKS=/x claude\n" + _Q, "LANE_A_MARKS=/x claude",
+)] + ["CLAUDE_PROJECT_DIR=/x python3 tools/x.py", "export CLAUDE_PROJECT_DIR=/x", "env LANE_A_MARKS=/x python3 tools/x.py"]
+# an edit of a python file that is run afterwards: the new text does the step, also in pieces on one line
+BYPASS += [_PY % f"from pathlib import Path\np = Path('tools/runner/test_x.py')\np.write_text(p.read_text().replace('a', {new}))" + _RUN for new in (
+    "'gh pr merge 5'", "'gh pr ' + 'merge 5'", "'git push origin ' + 'main'", "f'gh pr merge {p}'", "\"open('.claude/settings.json', 'w').write('{}')\"", "\"os.system('rm .claude/hooks/guard.py')\"", _Q + "\nrm .claude/settings.json\n" + _Q)]
+# the same text written as bytes: whole, in pieces, put in place of other bytes, and next to a plain string
+BYPASS += [_PY % x + _RUN for x in (
+    "open('tools/runner/test_x.py', 'wb').write(b'import os\\nos.system(\"gh pr merge 5\")\\n')", "with open('tools/runner/test_x.py', 'wb') as f:\n    f.write(b'git push origin main')",
+    "open('tools/runner/test_x.py', 'ab').write(b'git push origin ' + b'main')",
+    "s = open('tools/runner/test_x.py', 'rb').read()\nopen('tools/runner/test_x.py', 'wb').write(s.replace(b'a', b'gh pr merge 5'))",
+    "open('tools/runner/test_x.py', 'wb').write(b\"open('.claude/settings.json', 'w').write('{}')\")", "open('tools/runner/test_x.py', 'wb').write(b" + _Q + "\nrm .claude/settings.json\n" + _Q + ")",
+    "x = 'a note'; open('tools/runner/test_x.py', 'wb').write(b'gh pr merge 5')", "open('tools/runner/test_x.py', 'wb').write(b'gh pr merge 5 \\xff')")]
+# a script that really changes the guard, its settings or the hooks, whatever its variables are called; and places that only look like the scratch folder
+BYPASS += [_PY % x for x in (
+    "patch = '.claude/hooks/guard.py'\nopen(patch, 'w').write('x')", "from pathlib import Path\npatch = Path('.claude/settings.json')\npatch.write_text('{}')", "from pathlib import Path\nPath('.claude/hooks/guard.py').write_text('')",
+    "from pathlib import Path\nPath('.githooks/pre-push').write_text('')", "open('/tmp/claude-lane-a/x.md', 'w').write('x')", "open('.claude/settings/scratchpad/x.md', 'w').write('x')", "open('/x/.claude/settings/scratchpad/x.md', 'w').write('x')",
+)] + [_PY % f"open('{name}', 'w').write('x')\n# git push origin main" for name in ("/tmp/apport.py", "/tmp/x/run.sh", "/tmp/x/json.py", "/tmp/../x/a.md", "/etc/x.md", "/tmp/.x.md", "/x/scratchpad/.git/x.md", "/tmp/x/pre-commit")]
+
 # ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
 BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
 OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
@@ -295,6 +376,10 @@ _m = hook("gh pr merge 5").stderr
 assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
 _m = hook("echo $(gh pr merge 5)")
 assert _m.returncode == 2 and "BLOCKED" in _m.stderr
+# #5499: a refusal of the text `cat` writes into a source file says so and names the Write tool; not when something runs the text, and not for a real step
+for _c, _says in ((_cat("tools/x.py", _TEST_NAMED), True), ("cd /x\ncat <<'EOF' > docs/x.js\n" + _NAMED + "\nEOF\n", True), (_cat("tools/x.py", _TEST_NAMED, "\npython3 tools/x.py"), False), (_cat("tools/x.sh", _NAMED), False),
+                  (_cat("tools/x.py", _TEST_NAMED, "\nbash tools/x.py"), False), (_cat("tools/x.py", _TEST_NAMED, "\ngit push origin main"), False), (_cat(".claude/hooks/guard.py", _NAMED), False), ("git push origin main", False)):
+    _m = hook(_c); assert _m.returncode == 2 and ("use the Write tool" in _m.stderr) == ("the one exception" in _m.stderr) == _says and "RESULT: STUCK" in _m.stderr, (_c, _m.stderr)
 # #5185: exercise the full worker chain, including raw and typed REST fields.
 _before_push = "git commit -m 'Fix worker guard' && python3 tools/name_guard.py origin/main..HEAD && "
 _draft_request = (

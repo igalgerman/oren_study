@@ -252,12 +252,21 @@ def a_rerun_main(env):
     if not _once(env, f"run:{r['id']}"): return False, f"run {r['id']} was already re-run"
     _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']}"
 
+def _pr_head(env, number):
+    """#6547: the PR's current head sha, read now ('' = unreadable)."""
+    try: return (env["gh"](f"repos/{env['repo']}/pulls/{number}") or {}).get("head", {}).get("sha") or ""
+    except Exception: return ""
+
 def a_rerun_pr(env):
-    """Q2: a failed `tests` run of a PR -> rerun its failed jobs once per PR; never a PR held for the owner (Tier R) or one we cannot place."""
-    known = {p.get("headRefName") for p in (env.get("cache") or {}).get("prs") or []}; tier = _tier_r_branches(env)
+    """Q2: a failed `tests` run of a PR's CURRENT head -> rerun its failed jobs once; never a PR held for the owner (Tier R) or one we cannot place.
+    A run of an older commit is never run again (#6547: it cancels the new commit's run)."""
+    known = {p.get("headRefName"): p.get("number") for p in (env.get("cache") or {}).get("prs") or []}; tier = _tier_r_branches(env); heads = {}
     for r in _runs(env, H.TEST_WORKFLOW, event="pull_request"):
         b = r.get("head_branch")
         if r.get("conclusion") != "failure" or (r.get("run_attempt") or 1) >= 2 or b in tier or b not in known: continue
+        if f"run:{r['id']}" in env["st"].get("reran", {}): continue
+        if b not in heads: heads[b] = _pr_head(env, known[b])
+        if r.get("head_sha") != heads[b]: continue
         if _once(env, f"run:{r['id']}"):
             _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']} ({b})"
     return False, "no re-runnable failed PR run"
@@ -380,6 +389,8 @@ def daily_line(ms, st, now, d):
     try:      # #2654: the owner workers' daily and weekly usage (owner_task.py keeps the line), numbers only
         import owner_task; ul = owner_task._load(owner_task.RUNS).get("usage_line")
         if ul: parts.append(ul)
+    except Exception: pass
+    try: parts.append(__import__("d1_meter_tick").health_line(now))      # #6442 rows read and written, percent of the daily limit
     except Exception: pass
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))

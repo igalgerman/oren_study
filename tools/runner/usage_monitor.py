@@ -3,7 +3,7 @@ Pure functions: totals() per role (a session counts by its highest token reading
 unknown_pct(), meter_check() (hook total vs the account week meter), red_alarm() (ONE alarm naming ONE fix), report() (daily page:
 top 5, change since yesterday, did the last cut save what it promised), screen() (the one-screen view).
 The cut log .runs/usage_cuts.jsonl ({ts, entity, promised_pct}) is appended by record_cut() whenever a cut is made.
-Usage: python3 usage_monitor.py [screen|report|alarm]"""
+Usage: python3 usage_monitor.py [screen|report|alarm|zero [<since, YYYY-MM-DDTHH:MM:SSZ>]]   (zero: the ZERO-TOKEN-RUNS reading, exit 1 over the limit)"""
 import json, os, re, sys, time
 from pathlib import Path
 from usage_entities import NO_MODEL_VIA      # #4870: imported once, not per event
@@ -16,6 +16,9 @@ FIX = {"consumer": "that session loops or carries too much: hand it off and rest
        "pace": "slow down for a while (governor.py rule cap <n> --for 6h --reason ..) or let the governor agent decide (gov_agent.py run)"}
 
 def jsonl(name, since=0, runs=None):
+    if name == "stats.jsonl":
+        from stats import read_events
+        return [e for e in read_events((runs or RUNS) / name) if isinstance(e, dict) and e.get("ts", 0) >= since]
     out = []
     try:
         for l in ((runs or RUNS) / name).read_text(encoding="utf-8").splitlines():
@@ -288,6 +291,10 @@ def tick(tell=print, log=print, now=None, alarm=None):
     the checked total. Never raises, never calls a model."""
     now = now or time.time()
     try:
+        from token_settlement import settle
+        try:
+            if said := settle(RUNS, now=now): log(said)      # #4884: late runs booked, and the reads GitHub refused
+        except Exception as e: log(f"token settlement: {e!r}")
         lines = records_with_cloud(now - 2 * DAY)
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
         st = _read("usage_monitor.json", {})
@@ -324,6 +331,10 @@ def live_screen(now=None):
 
 if __name__ == "__main__":
     cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()
+    if cmd == "zero":      # #4884: the live reading of ZERO-TOKEN-RUNS; the raw stats.jsonl keeps the zeros of rows that were booked later
+        from stats import _epoch
+        ok, why = zero_token_check(jsonl("stats.jsonl"), _epoch(sys.argv[2]) if len(sys.argv) > 2 else now - DAY)
+        print(why); sys.exit(0 if ok else 1)
     lines = records_with_cloud(now - 2 * DAY)
     if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now, jsonl("stats.jsonl", now - 7 * DAY)))
     elif cmd == "alarm":

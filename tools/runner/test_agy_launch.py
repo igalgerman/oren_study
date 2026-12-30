@@ -16,6 +16,9 @@ home.mkdir()
 class Sys(A.System):
     """The real lock and the real scripts of the check (on a temp home); agy itself is a fake that refuses a start without the fixed environment."""
     signed, broken, uid = True, (), 4242
+    models = b"gemini-4-neon-medium gemini-4-neon-high gemini-4-hydrogen-medium gemini-4-hydrogen-high"
+    usage_rc, usage = 0, json.dumps({"account": "someone@example.com", "weekly": {"usedPct": 73, "resetsAt": "2031-01-02T03:04:05Z"}, "models": [{"name": "m-secret", "left": 0.5}, {"name": "m2", "left": None, "off": True}],
+                                     "by": {"other@example.com": 9}}).encode()
     def __init__(self): self.ran = []
     def account(self, user): return (self.uid, str(home)) if user == "agy" else None
     def boot(self): return self.boot_id
@@ -32,6 +35,9 @@ class Sys(A.System):
         if rest[1:] == ["login", "--status"]:
             if v in self.broken: return 1, b"", b"", False
             return (0 if self.signed else 1), b"Signed in as someone@example.com\n", b"", False
+        if rest[1:] == ["models"]: return 0, self.models, b"", False
+        if rest[1:] == ["usage", "--help"]: return 0, b"Usage: agy usage [--json]\n", b"", False
+        if rest[1:] == ["usage", "--json"]: return self.usage_rc, self.usage, b"boom someone@example.com\n" if self.usage_rc else b"", False
         raise AssertionError(f"unknown agy call {rest}")
     def terminal(self, argv, cwd): self.ran.append(("terminal", argv)); self.signed = True; token(); return 0
 
@@ -78,6 +84,85 @@ assert "AGY_CLI_DISABLE_AUTO_UPDATE=true" in s.ran[-1][1] and s.ran[-1][1][:5] =
 rc, out = go(s, "check"); assert rc == 0 and "no restart since the login" in out, out
 s.boot_id = "boot-2"; rc, out = go(s, "check"); assert rc == 0 and "kept over a restart" in out, out
 
+# #6603 exact non-model command and a missing configured model.
+assert A.run(A.load_settings(), s, ["models"])[0] == 0
+for args in (["models", "--help"], ["models", "-p", "hi"], ["--models"]):
+    calls = len(s.ran)
+    try: A.run(A.load_settings(), s, args)
+    except A.Refused: assert len(s.ran) == calls
+    else: raise AssertionError(args)
+assert go(s, "models") == (0, "model names: ready (all configured names listed)")
+s.models = s.models.replace(b"gemini-4-neon-high", b"gemini-4-neon-high-extra")
+assert go(s, "models") == (1, "model names: missing (agy models did not list gemini-4-neon-high)")
+del s.models
+
+# #6603 report all prerequisites even when setup is missing, with no repair writes.
+import agy_safety as S
+ready_cfg = A.load_settings()
+work = box / "work"
+work.mkdir()
+cfgp.write_text(json.dumps({**ready_cfg, "work": str(work)}))
+cfg = A.load_settings()
+s.usage = json.dumps({"command": {"data": {"groups": [{"buckets": [
+    {"window": "weekly", "remaining_fraction": 0.9},
+    {"window": "5h", "remaining_fraction": 0.8},
+]}]}}}).encode()
+
+class ReadinessSys(Sys):
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        if S.LOCKED in line:
+            assert line[-1] == "read-only"
+            gd = S.guard_dir(cfg)
+            texts = {str(home / p): t for p, t in S.files(str(home), gd.parent).items()}
+            texts.update({str(gd / p): t for p, t in S.parts().items()})
+            return 0, json.dumps({p: ["locked", texts.get(p, "")] for p in json.loads(line[-2])}).encode(), b"", False
+        if S.ASK in line:
+            asked = json.loads(line[-1])
+            return 0, json.dumps({"got": ["deny"] * (len(asked) - 1) + ["allow"]}).encode(), b"", False
+        if "/usr/bin/test" in line:
+            return 0, b"", b"", False
+        return super().run_as(user, password, line, app, cwd, stdin, timeout, echo)
+
+rs = ReadinessSys()
+rs.usage = s.usage
+proof_file = A.scrub.HOME / S.PROOF
+proof_file.write_text(json.dumps({"key": S._key(cfg, rs), "at": "2026-12-29"}))
+before = {p: p.read_bytes() for p in A.scrub.HOME.iterdir()}
+rc, out = go(rs, "readiness")
+assert rc == 0 and [line.split(":")[0] for line in out.splitlines()] == list(A.READY_ITEMS), out
+assert out.count(": ready (") == 6 and "@" not in out, out
+assert {p: p.read_bytes() for p in A.scrub.HOME.iterdir()} == before
+assert not S.guard_dir(cfg).exists()
+rs.boot_id = "another boot"
+rs.signed = False
+rs.usage = b"unreadable"
+rc, out = go(rs, "readiness")
+assert rc == 1 and all(f"{name}: missing (" in out for name in ("login", "sandbox proof", "usage reading")), out
+assert "model names: ready" in out and "work folder: ready" in out
+os.environ["AGY_SETTINGS"] = str(box / "absent.json")
+rc, out = go(rs, "readiness")
+assert rc == 1 and out.count(": missing (") == 6, out
+os.environ["AGY_SETTINGS"] = str(cfgp)
+cfgp.write_text(json.dumps(ready_cfg))
+del s.usage
+
+# #6186 the usage reading: exactly `usage --help` and `usage --json` run without a model gate; the output is kept private, only key paths and types are printed
+for args in (["usage", "--help"], ["usage", "--json"]): assert A.run(A.load_settings(), s, args)[0] == 0 and s.ran[-1][1][-2:] == args
+for args in (["usage"], ["usage", "-h"], ["usage", "--json", "--help"], ["usage", "--json", "-p", "hi"], ["--json", "usage"], ["-p", "usage"], ["usage", "--reset"]):
+    s.ran.clear()
+    try: A.run(A.load_settings(), s, args); raise SystemExit(f"FAIL: agy started with {args}")
+    except A.Refused: assert not s.ran, (args, s.ran)
+s.ran.clear(); rc, out = go(s, "usage"); assert rc == 0 and [line[-2:] for _, line in s.ran] == [["usage", "--help"], ["usage", "--json"]], (out, s.ran)
+assert out.splitlines()[1:-1] == ["account: string", "weekly: object", "weekly.usedPct: number", "weekly.resetsAt: string", "models: array", "models[]: object", "models[].name: string",
+                                "models[].left: number", "models[].left: null", "models[].off: boolean", "by: object", "by.<key>: number"], out
+assert not any(v in out for v in ("@", "73", "2031", "m-secret", "0.5")), out
+kept_help, kept_json = A.scrub.HOME / "agy_usage_help.txt", A.scrub.HOME / "agy_usage.json"
+assert "agy usage [--json]" in kept_help.read_text() and kept_json.read_bytes() == s.usage and all(f.stat().st_mode & 0o777 == 0o600 for f in (kept_help, kept_json))
+s.usage = b"Weekly: 73% someone@example.com"; rc, out = go(s, "usage"); assert rc == 1 and "not JSON" in out and "73" not in out and "@" not in out and kept_json.read_bytes() == s.usage, out
+s.usage_rc = 2; rc, out = go(s, "usage"); assert rc == 1 and "exit code 2" in out and "@" not in out and "73" not in out, out
+assert b"boom" in kept_json.read_bytes(), "the error text is kept private too"
+s.usage_rc = 0
+
 # its own user: root, the factory's own user, an admin group = refused / FAIL
 for uid in (0, os.getuid()): s.uid = uid; rc, out = go(s, "check"); assert rc == 1 and "refused" in out and "Codex" not in out, out
 s.uid = 4242; keep = A.probe; A.probe = lambda c, y: {**keep(c, y), "groups": ["agy", "docker"]}
@@ -85,12 +170,36 @@ rc, out = go(s, "check"); assert rc == 1 and "docker" in out, out
 A.probe = lambda c, y: {**keep(c, y), "open": True}; rc, out = go(s, "check"); assert rc == 1 and "auto-update" in out, out
 A.probe = keep
 
+# ---- #6186 the plan limits, from the real field names (agy_launch.limits): a missing, old or unreadable reading is not a number
+NOW = 1_900_000_000.0
+def bucket(window, left, reset="2031-01-02T03:04:05Z"): return {"id": "x", "name": "x", "description": "", "window": window, "remaining_fraction": left, "reset_time": reset}
+def said(*groups): return {"status": "SUCCESS", "command": {"name": "usage", "data": {"description": "", "groups": [{"name": "g", "description": "", "buckets": list(b)} for b in groups]}}}
+got = A.limits(said([bucket("weekly", 0.75), bucket("5h", 1)]), NOW)
+assert got["pct"] == 25 and got["five"] == 0 and got["reset"] == 1925089445, got
+got = A.limits(said([bucket("weekly", 0.9), bucket("FIVE_HOUR", 0.5)], [bucket("WEEK", 0.4), bucket("five-hour", 0.8), bucket("daily", 0)]), NOW)
+assert got["pct"] == 60 and got["five"] == 50, f"the fullest group counts; a window we do not know is not one of the two: {got}"
+# a plan with a weekly window only (the real reply, 30 Dec): the weekly reading counts, there is no five-hour number, and the output says so
+weekly = said([{**bucket("weekly", 0.75), "id": "gemini-weekly"}])
+got = A.limits(weekly, NOW); assert got["pct"] == 25 and got["five"] is None and got["reset"] == 1925089445 and not got.get("why"), got
+s = Sys(); setting(exe("1.6.0")); s.usage = json.dumps(weekly).encode()
+rc, out = go(s, "usage"); assert rc == 0 and "the weekly limit: read" in out and "no five-hour window" in out and "25" not in out, out
+for bad in (None, [], {}, said(), said([bucket("5h", 0.5)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z")]), said([bucket("weekly", 0.5), bucket("5h", None)]), said([bucket("weekly", 0.5), bucket("5h", 0.5, "2001-01-01T00:00:00Z")]),said([bucket("weekly", None), bucket("5h", 1)]), said([bucket("weekly", 1.5), bucket("5h", 1)]),
+            said([bucket("weekly", True), bucket("5h", 1)]), said([{"window": "weekly"}, bucket("5h", 1)]), said([bucket("weekly", 0.5, "2001-01-01T00:00:00Z"), bucket("5h", 1)]),
+            {"command": {"data": {"groups": [{"buckets": "x"}]}}}):
+    got = A.limits(bad, NOW); assert got["pct"] is None and got["why"], (bad, got)
+s = Sys(); setting(exe("1.6.0")); s.usage = json.dumps(said([bucket("weekly", 0.75), bucket("5h", 1)])).encode()
+got = A.reading(A.load_settings(), s); assert got["pct"] == 25 and got["at"] and [l[-2:] for _, l in s.ran] == [["usage", "--json"]], got
+rc, out = go(s, "usage"); assert rc == 0 and "weekly and five-hour limits: read" in out and "25" not in out, out
+s.usage = b"nope"; assert A.reading(A.load_settings(), s)["pct"] is None
+s.usage = json.dumps(said()).encode(); rc, out = go(s, "usage"); assert rc == 0 and "not read" in out, out
+s.usage_rc = 2; assert A.reading(A.load_settings(), s)["pct"] is None; s.usage_rc = 0
+
 # one run at a time: another process holds the lock -> refused, nothing started (exit 3); a start inside the held turn goes on
 code = "import sys, time; sys.path.insert(0, sys.argv[1]); import agy_launch as A\nwith A.one_at_a_time(A.System()): print('held', flush=True); sys.stdin.read()"
 other = subprocess.Popen([sys.executable, "-B", "-c", code, str(Path(A.__file__).parent)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 assert other.stdout.readline().strip() == b"held"
 s.ran.clear()
-for mode in ("check", "status", "login", "credits-off"): rc, out = go(s, mode); assert rc == 3 and "one at a time" in out and not s.ran, (mode, out)
+for mode in ("check", "status", "login", "credits-off", "usage"): rc, out = go(s, mode); assert rc == 3 and "one at a time" in out and not s.ran, (mode, out)
 with contextlib.suppress(A.Refused): A.run(A.load_settings(), s, ["login", "--status"]); raise SystemExit("FAIL: a run started next to another one")
 
 # ---- the daily update

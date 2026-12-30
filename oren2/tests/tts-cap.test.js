@@ -19,14 +19,15 @@ const SRC = fs.readFileSync(path.join(L.ROOT, 'cf', 'tools', 'make_worker.py'), 
 const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).formatToParts(d);
   return p.find(x => x.type === 'year').value + '-' + p.find(x => x.type === 'month').value; };
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = await import(require('url').pathToFileURL((process.env.VOICE_TEST_WORKER || path.join(L.ROOT, 'cf', 'dist', '_worker.js'))).href);
   const kvm = new Map(); const KV = { get: async k => kvm.get(k) || null, put: async (k, v) => { kvm.set(k, v); }, delete: async k => { kvm.delete(k); }, list: async () => ({ keys: [] }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', GOOGLE_TTS_KEY: 'k', SAVES: KV, DB: D1 };
   const pend = []; const ctx = { waitUntil: p => pend.push(p) };
   // #5772 the voice routes need the parent key (who is refused: oren2/ci/test_site_routes.py)
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, { ...o, headers: { 'x-admin-key': 'sekret', ...((o || {}).headers || {}) } }), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
-  globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
+  globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); b.url = String(u); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
+    if (b.audioConfig.audioEncoding === 'MP3_64_KBPS' && !/\/v1beta1\/text:synthesize$/.test(b.url)) return new Response('{}', { status: 400 });   // as Google: that format is v1beta1 only
     if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });
     return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const MK = () => 'ttsuse:' + ptMonth(new Date());
@@ -57,6 +58,11 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const gf = globalThis.fetch; globalThis.fetch = async (u, o) => /generativelanguage/.test(String(u)) ? new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"heard":"x","ok":true}' }] } }] })) : gf(u, o);
     await f('/api/tts/verify', { method: 'POST', body: JSON.stringify({ t: 'וֵרִיפַיי טָרִי', fresh: true }) }); globalThis.fetch = gf; delete env.GEMINI_KEY; });
 
+  // #5764 new clips are MP3 64 kbps; voice, speed, monthly cap and the counted characters are as before
+  { const S = 'אֵיכוּת טוֹבָה', u0 = used(), c0 = calls.length; const r = await f('/api/tts?t=' + T(S)); const b = calls[c0];
+    ok('#5764 a new clip is asked as MP3 64 kbps', r.status === 200 && b.audioConfig.audioEncoding === 'MP3_64_KBPS', r.status + ' ' + JSON.stringify(b.audioConfig));
+    ok('#5764 same voice and speed, and the count is still the characters sent', b.voice.name === 'he-IL-Chirp3-HD-Kore' && b.voice.languageCode === 'he-IL' && b.audioConfig.speakingRate === 0.9 && used() - u0 === b.input.text.length); }
+
   // 2. the count is the text actually sent (digits become words, emoji go, the dictionary respells), not the raw text
   { const raw = '🍎 3 תפוחים 👍'; const u0 = used(), c0 = calls.length; await f('/api/tts?t=' + T(raw) + '&r=0.9');
     const sent = calls[c0].input.text; ok('sent text differs from the raw text (digits in words, no emoji)', sent !== raw && !/[0-9]|🍎/.test(sent), sent);
@@ -72,6 +78,31 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     ok('try, fix, pregen also refused at the cap with no Google call', (await f('/api/tts/try?t=' + T('לֹא יוֹצֵא') + '&r=0.9')).status === 429 &&
       (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'לֹא יוֹצֵא תִּקּוּן', words: {} }) })).status === 429 &&
       (await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['לֹא יוֹצֵא פְּרֶגֶן'] }) })).json()).res.join() === 'cap' && calls.length === c1 && used() === CAP); }
+
+  // A parent's fix shares both limits and keeps the existing clip live while stopped.
+  { const text = 'שלום חתול', body = JSON.stringify({ t: text, words: { שלום: 'שאלום' }, repair: 'b'.repeat(64) });
+    const fix = () => f('/api/tts/fix', { method: 'POST', body });
+    setUsed(0);
+    const old = await (await f('/api/tts?t=' + T(text))).text();
+    const before = calls.length;
+    const dictionaryBefore = await (await f('/api/tts/fix')).text();
+    setUsed(CAP);
+    const monthly = await fix();
+    ok('choice recording stops at the monthly cap without a Google call or dictionary change',
+      monthly.status === 429 && (await monthly.json()).why === 'monthly cap' &&
+      calls.length === before && used() === CAP && await (await f('/api/tts/fix')).text() === dictionaryBefore);
+    setUsed(0);
+    env.TTS_DAY_BUDGET = '1';
+    const daily = await fix();
+    delete env.TTS_DAY_BUDGET;
+    ok('choice recording stops at the daily limit and keeps the old audio playable',
+      daily.status === 429 && (await daily.json()).why === 'daily budget' &&
+      calls.length === before && await (await f('/api/tts?t=' + T(text))).text() === old);
+    const later = await fix();
+    ok('a later choice recording uses the same cap and stages one new clip',
+      later.status === 200 && !!(await later.json()).candidate &&
+      calls.length === before + 1 && used() === calls.at(-1).input.text.length);
+  }
 
   // 4. atomic: many calls at once near the cap; exactly the ones that fit go through (a read-then-write counter lets them all pass)
   { const S = i => 'מִשְׁפָּט ' + 'אבגדהוזחטיכלמנסעפצקרשת'[i] + ' מַקְבִּיל'; const per = S(0).length; setUsed(CAP - per * 7); const c0 = calls.length; gDelay = 5;
@@ -127,8 +158,8 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const C = ['פְּרֶגֶן חֵלֶק אֶחָד', 'פְּרֶגֶן חֵלֶק שְׁנַיִם', 'פְּרֶגֶן חֵלֶק שָׁלוֹשׁ']; setUsed(0); c0 = calls.length;
     const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
     j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
-    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'new' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'new' || x === 'hit') && gn === 2, JSON.stringify(j.res));
-    ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
+    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'staged' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'staged' || x === 'hit') && gn === 2, JSON.stringify(j.res));
+    ok('#4077 a repeat call reads pending for the first text (staged)', j2.res[0] === 'pending', JSON.stringify(j2.res));
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
 
@@ -141,16 +172,39 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
       for (let i = 0; i < 8; i++) await visit(); D1.down = null; globalThis.fetch = gf; return { name, nb, ng, left: await left() }; };
     const js = o => () => new Response(JSON.stringify(o)), good = (u, o) => gf(u, o);
     for (const [name, bad, answer, stop] of [['empty audio', 'תּוֹר רֵיק', js({ audioContent: '' })], ['an answer without audio', 'תּוֹר בְּלִי קוֹל', js({})], ['an answer that is not json', 'תּוֹר שָׁבוּר', () => new Response('oops')],
-      ['Google 500', 'תּוֹר חָמֵשׁ מֵאוֹת', () => new Response('{}', { status: 500 })], ['a thrown fetch', 'תּוֹר זוֹרֵק', () => { throw new Error('network'); }],
       ['a clip the store refuses', 'תּוֹר לֹא נִשְׁמָר', good, (sql, a) => { if (/INSERT INTO tts_audio/.test(sql) && Buffer.from(a[1]).toString().endsWith('לֹא נִשְׁמָר')) throw new Error('too big'); }]]) {
       const r = await run(name, bad, answer, stop); ok('#6123 queue, ' + name + ': the second sentence is made, the first tried 3 times and dropped', r.ng === 1 && r.nb === 3 && r.left === 0, JSON.stringify(r)); }
+    for (const [name, first, fail] of [
+      ['Google 500', 'תּוֹר חָמֵשׁ מֵאוֹת', () => new Response('{}', { status: 500 })],
+      ['a thrown fetch', 'תּוֹר זוֹרֵק', () => { throw new Error('network'); }],
+    ]) {
+      const queued = [first, first + ' טוֹב'];
+      const attempted = [];
+      setUsed(0);
+      globalThis.fetch = async (u, o) => { attempted.push(JSON.parse(o.body).input.text); return fail(); };
+      await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(queued) });
+      for (let i = 0; i < 7; i++) await visit();
+      ok('#6551 queue, ' + name + ': both sentences wait through the outage, tried in turn', (await left()) === 2 && attempted.length === 7 && attempted.every((t, i) => t === queued[i % 2]), JSON.stringify(attempted));
+      globalThis.fetch = gf;
+      const before = calls.length;
+      await visit();
+      ok('#6551 queue, ' + name + ': both are recorded after recovery', (await left()) === 0 && calls.slice(before).map(c => c.input.text).sort().join('|') === queued.slice().sort().join('|'));
+      const only = first + ' לְבַד', others = [first + ' ב', first + ' ג', first + ' ד'];
+      let made = 0;
+      globalThis.fetch = async (u, o) => { const t = JSON.parse(o.body).input.text; if (t === only) return fail(); if (others.includes(t)) made++; return gf(u, o); };
+      await f('/api/tts/queue', { method: 'POST', body: JSON.stringify([only, ...others]) });
+      for (let i = 0; i < 5; i++) await visit();
+      ok('#6551 queue, ' + name + ' for one sentence only: the others are made, it waits', made === 3 && (await left()) === 1, 'made ' + made);
+      globalThis.fetch = gf;
+      await visit();
+    }
     { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
       await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }
     { let n = 0; globalThis.fetch = async () => { n++; return new Response('{}', { status: 500 }); }; await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר זְמַן']) }); await visit();
-      const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
+      const w2 = (await import(require('url').pathToFileURL((process.env.VOICE_TEST_WORKER || path.join(L.ROOT, 'cf', 'dist', '_worker.js'))).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
       ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
     { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
-      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,new', JSON.stringify(j.res)); }
+      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,staged', JSON.stringify(j.res)); }
     Date.now = Date0; }
 
   globalThis.fetch = realFetch; L.finish('tts-cap', res);

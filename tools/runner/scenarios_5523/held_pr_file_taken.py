@@ -4,7 +4,7 @@ def scenario():
     The real watchdog pass, pick rules and pr_waits: the mark stays through both and goes when the gate opens."""
     global R, REAL_WAITS, json, Path
     import watchdog as W
-    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x"}}
+    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x", "comments": []}}
     pr = {"number": 9, "state": "OPEN", "headRefName": "lane/702", "labels": [], "body": ""}
     def gh(*a):
         if a[0] == "label": return 0, ""
@@ -22,7 +22,7 @@ def scenario():
         gate[0] = state; hold.write_text(json.dumps({"pr": 9, "sha": sha}), encoding="utf-8"); (R.RUNS / "auto_wait_pr.json").unlink(missing_ok=True)
         W.auto_wait_pass({"open": json.loads(json.dumps(list(by.values()))), "prs": [pr]}, by.get, lambda t: None)
         return set(by[702]["labels"])
-    held = {"blocked", "auto-wait"}
+    held = {"waiting-owner", "auto-wait"}      # #6594: `blocked` only names a task
     assert one("closed") == held, by
     by[703] = {"number": 703, "state": "OPEN", "labels": ["in-progress"], "body": "Files: tools/a.py"}
     assert one("closed") == held, "a run took its file: still held for the merge OK"

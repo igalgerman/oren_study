@@ -19,7 +19,7 @@ OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 
 # how a Codex run ended
-for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 60%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 51% (no new task from 50%): refused", "limit"),
+for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 80%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 76% (no new task from 75%): refused", "limit"),
                       (1, "RESULT: FAILED another Codex run is going: one at a time", "busy"), (1, "RESULT: FAILED the Codex user check fails: codex login", "login"), (None, "", "timeout"), (1, "Traceback", "error"),
                       (1, "RESULT: FAILED codex exit 1: stream disconnected", "outage"), (1, "RESULT: FAILED the Codex user check fails: a run starts with its sandbox on", "error"),
                       (1, "RESULT: FAILED Codex reported DONE but changed nothing", "task"), (1, "QUESTION: which login?", "task"), (1, "RESULT: DONE x", "task"),
@@ -91,7 +91,7 @@ check(lane_count.working([run2]) == [] and lane_count.hand_started([run2]) == []
 check(nums(one_pass([run2, iss(3), iss(4)], r)) == [3], "while Codex works the Claude lane still starts its own task, and no second extra run")
 busy = {**iss(1), "labels": iss(1)["labels"] + ["in-progress"]}
 check(nums(one_pass([busy, iss(3)], tmp())) == [3], "the Claude lane is busy: the extra slot still takes one")
-check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 50}})) == [], "Codex at its stop line (50%): nothing extra")
+check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 75}})) == [], "Codex at its stop line (75%): nothing extra")
 check(nums(one_pass([busy, iss(3, "core", "model:opus")], tmp())) == [], "no core task while Claude may start")
 check(nums(one_pass([busy, {**iss(3), "body": iss(3)["body"] + "\nBlocked by: #4"}, iss(4, "core", "model:opus")], tmp())) == [], "a task behind an open blocker waits, also when the blocker is not for Codex")
 got = one_pass([iss(1), iss(2, *OPUS, "provider:codex")], r2 := tmp()); check(nums(got) == [1, 2], f"the owner's provider:codex task: {nums(got)}")
@@ -194,11 +194,16 @@ result = X.hook(f, {**issue, "body": "Files: CLAUDE.md"}, "opus", "medium", Fals
 check(result.get("text", "").startswith("WAITING: no provider") and tried == [9, 9]
       and (9, (), ("in-progress",)) in f.labels, "a protected task waits while Claude is blocked")
 row = C["providers"]["codex"]
-check(row["stop_pct"] == 50 and row["limit_pct"] == 60, "the configured stop and running limit stay at 50% and 60%")
+check(row["stop_pct"] == 75 and row["limit_pct"] == 80, "#6599: the configured stop and running limit are 75% and 80%")
 lim = codex_task.limits(types.SimpleNamespace(limits={"start_pct": row["stop_pct"], "max_pct": row["limit_pct"]}))
-check(not codex_task.check_plan("fix", 59, clock, clock, lim)
-      and "stops at 60%" in codex_task.check_plan("fix", 60, clock, clock, lim), "a Codex fix is refused at the unchanged running limit")
-for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (60, clock + 3 * 86400)):
+check(not codex_task.check_plan("run", 74, clock, clock, lim)
+      and "no new task from 75%" in codex_task.check_plan("run", 75, clock, clock, lim), "#6599: a start is allowed at 74% and refused at 75%")
+check(not codex_task.check_plan("fix", 79, clock, clock, lim)
+      and "stops at 80%" in codex_task.check_plan("fix", 80, clock, clock, lim), "#6599: a task goes on at 79% and ends at 80%")
+P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": 50, "reset": clock + 1.5 * 86400}}
+f = fake(share)
+check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", ""), "#6599: behind the pace at 50%: the sampled task is offered to Codex")
+for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (75, clock + 3 * 86400)):
     P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": pct, "reset": reset}}
     f = fake(share)
     check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet", f"Claude starts at Codex usage {pct}% and reset {reset}")
@@ -213,9 +218,9 @@ for name, row_ in unsure.items():
     X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
     f = fake(share)
     check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", "") and tried == [9], f"{name}: the sampled task is offered to Codex")
-    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 55% (no new task from 50%): refused"))[1]
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 76% (no new task from 75%): refused"))[1]
     f = fake(share)
-    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 50% refusal gives it to Claude")
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 75% refusal gives it to Claude")
 X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
 tried[:] = [9, 9]
 P.usage_now = lambda *a, **k: behind
@@ -276,8 +281,58 @@ f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hoo
 
 plan = {"model": "opus", "effort": "high", "light": False}
 for cfg in (C, ON, share):
-    f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
+    f = fake(cfg); check(X.tester(f, 9, "sonnet") == "sonnet", "a tester of Claude keeps its model")
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
+
+# #6174 a review or a tester run on Codex: which ones, what the runner gets back, and every failure = Claude does it
+import remote, review_log, tester as TT, runner as RR
+HEAD6, JR = "a" * 40, []
+def jfake(cfg=ON, say=(0, ""), text="", unsafe=(), **k):
+    X.HN.unsafe = lambda name: list(unsafe)
+    f = fake(cfg); f.told = []; f.tell_orchestrator = f.told.append; f.REPO = "o/r"; f.VIA = {}; f.noted = []; f.tester = TT
+    f.cur_repo, f.head_oid, f.tester_model, f._tester_file = lambda: "o/r", lambda pr: HEAD6, (lambda lv: "opus" if lv == "T3" else "sonnet"), lambda n: Path(f.RUNS) / str(n) / "tester_wait"
+    f.staged_call, f.note_tokens = lambda kind, n, fn, *a, **kw: fn(*a, **kw), lambda n, role, b: f.noted.append((n, role))
+    f.REVIEW_REPORT, f.LIGHT_REVIEW, f.NO_POLISH, f.review_colours = RR.REVIEW_REPORT, RR.LIGHT_REVIEW, RR.NO_POLISH, RR.review_colours
+    f.log_line = lambda t: JR.append(t); f.now = lambda: "now"
+    for a, v in k.items(): setattr(f, a, v)
+    del JR[:]
+    def run(what, pr, n, sha, model, effort, ask, timeout=0):
+        f.waits = f._tester_file(n).exists(); JR.append((what, pr, n, sha, model, effort, Path(ask).read_text(encoding="utf-8")))
+        if say != (0, ""): return say
+        c = Path(f.RUNS) / "comment.md"; c.write_text(text, encoding="utf-8"); return 0, f"x\nRESULT: DONE {c}"
+    X.codex_judge = run; return f
+real_judge, real_unsafe, MED = X.codex_judge, X.HN.unsafe, {"model": "opus", "effort": "medium", "light": False, "polish": False, "why": "w"}
+runs6 = lambda: [j for j in JR if isinstance(j, tuple)]
+f = jfake(text="ok\nVERDICT: PASS\n")
+body, line, ran = X.review(f, 9, 77, HEAD6, "", MED, JR.append)
+check(line == "VERDICT: PASS" and runs6()[0][:6] == ("review", 77, 9, HEAD6, "gpt-6.3-astra", "medium") and f.VIA == {9: "codex"} and f.noted == [(9, "reviewer")], f"Codex reviews with its strong model: {JR} {f.VIA}")
+check(ran["model"] == "gpt-6.3-astra" and ran["why"] == "w", f"the plan it ran with goes to the log: {ran}")
+review_log.record(77, HEAD6, ran["model"], ran["effort"], "review", "pass", f.RUNS); check(not review_log.opus_pass(77, HEAD6, f.RUNS) and review_log.pass_on_head(77, HEAD6, f.RUNS) == "pass", "its PASS is never the Opus PASS of the merge gate: the Opus approver still looks before the merge")
+X.note_review(f, 9, ran); check(P.record(9, f.RUNS)["reviewers"][0]["provider"] == "codex", "the record names Codex")
+ask = runs6()[0][6]; check(all(w in ask for w in ("`_factory/`", "`diff.patch`", "READ: diff=ok issue=ok gate=ok", "VERDICT: PASS-NOTES", "mp-code-review")), "the reviewer's task")
+def none(why, f, plan=MED, sha=HEAD6): check(X.review(f, 9, 77, sha, "", plan, JR.append) is None and not runs6() and not f.VIA, f"{why}: Claude reviews: {JR}")
+none("switched off", jfake(C)); none("a high review", jfake(), {**MED, "effort": "high"}); none("no head", jfake(), sha=""); none("another repo", jfake(cur_repo=lambda: "o/game"))
+f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); none("Codex wrote the PR", f)
+f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); P.note_record(9, "worker", {"provider": "claude"}, f.RUNS); none("Codex wrote a part of the PR", f)
+f = jfake(); X.begin_extra(4, f.RUNS); none("Codex works on a task", f)
+f = jfake(); P.note_block("codex", "local", "limit", "x", f.RUNS); none("Codex is blocked", f)
+for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 80%"), True), ((1, "RESULT: FAILED not posted: no READ line that says diff, issue and gate were read"), False), ((1, "RESULT: FAILED another Codex run is going: one at a time"), False), ((None, ""), True)):
+    f = jfake(say=out); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is None and len(runs6()) == 1 and not f.VIA and bool(P.state(f.RUNS).get("blocks")) == blocks, f"{out}: Claude reviews, the provider is blocked only for its own fault: {JR}")
+f = jfake(text="SCENARIO 1: a -> pass\nTEST: PASS\n"); got = X.test(f, 9, 77, "T2")
+check(got[1] == "TEST: PASS" and runs6()[0][:6] == ("test", 77, 9, HEAD6, "gpt-6.2-sol", "medium") and f.waits and not f._tester_file(9).exists(), f"Codex tests the PR's head, and the no-progress alarm sees it: {JR}")
+check(P.record(9, f.RUNS)["tester"]["provider"] == "codex" and X.test_fields(9, "sonnet") == {"tester_model": "gpt-6.2-sol", "via": "codex"} and X.test_fields(9, "sonnet") == {"tester_model": "sonnet"}, "one stats line with its real model, then Claude's again")
+check(all(w in runs6()[0][6] for w in ("http://localhost:8788/?auto=1", "node oren2/ci/local_preview.js`", "never test on the live site", "tour.js", "SCENARIO 1:", "1366x768")) and "pages.dev" not in runs6()[0][6], "the tester's task: the local preview, never a Cloudflare address (#6163)")
+f = jfake(text="TEST: PASS\n"); X.test(f, 9, 77, "T3"); check(runs6()[0][4] == "gpt-6.3-astra", "a T3 test (Opus on Claude) gets the strong model"); X.TESTED.clear()
+f = jfake(say=(1, "RESULT: FAILED a tester run needs on this machine: browser (codex_launch.py tools)")); check(X.test(f, 9, 77, "T2") is None and not P.state(f.RUNS).get("blocks"), "no browser: Claude tests, Codex stays free for work")
+f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched off: Claude tests")
+f = jfake(unsafe=["sandbox closes the rest"]); none("a hard stop does not hold (#6182)", f); check(len(f.told) == 1 and "sandbox closes the rest" in f.told[0], f"one alarm: {f.told}")
+def row6(v): return {**ON, "role_routing": {**ON["role_routing"], "reviewer": v}}
+for v in ("claude:opus", "claude"): none(f"#6177 the owner's row {v}", jfake(row6(v)))
+f = jfake(row6("codex"), text="ok\nVERDICT: PASS\n"); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is not None and len(runs6()) == 1, f"#6177 a row that names Codex: Codex reviews: {JR}")
+X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
+# the runner really asks: both places where a review PASS goes to a tester, and the review round
+src = (HERE / "runner.py").read_text(encoding="utf-8")
+check(src.count('lambda lv: claimed_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
 # #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)

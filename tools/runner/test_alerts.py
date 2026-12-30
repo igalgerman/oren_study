@@ -255,7 +255,7 @@ A.R.CFG.pop("alarm_unchanged_hold_h", None)
 print("test_alerts: ok (#3255 unchanged alarms)")
 
 # ---------- #3374: an alarm with no action in 7 days is removed ----------
-REMOVED = ("REVIEW-GAP", "startup-over-cap", "CONTEXT-OVER", "lane-cap-old", "PANEL-VIEW-OLD", "MERGE-ACTIONS", "LIVE-BUILD", "REPORT-UNREAD", "REPORT-MISSING", "graphql-calls")
+REMOVED = ("REVIEW-GAP", "startup-over-cap", "CONTEXT-OVER", "lane-cap-old", "PANEL-VIEW-OLD", "LIVE-BUILD", "REPORT-UNREAD", "REPORT-MISSING", "graphql-calls")
 assert set(A.REMOVED_RULES) == set(REMOVED), set(A.REMOVED_RULES) ^ set(REMOVED)
 assert all(A.REMOVED_RULES[r].strip() for r in REMOVED), "each removed rule names why"
 for r in ("SOS", "STUCK", "STARVE", "LANES-COUNT", "WAITING-REVIEW", "MERGE-GAP", "main-red", "MAIN-RED"): assert r not in A.REMOVED_RULES, r     # SOS and main-red are untouched

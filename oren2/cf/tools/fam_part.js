@@ -2,11 +2,11 @@
    signed cookie __Host-fam=v1.<device>.<HMAC(FAMILY_SIGN, v1.<device>)> (HttpOnly: page script never sees it), sent with every family save.
    The family save lives in its own table famsave (it follows saves until the switch is on). meta fam_enforce: '1' = only connected devices read or write the
    family save, the play log and the sync reports; otherwise every device works as before and the save is also written to saves (the way back).
-   Tables famsave(id,data,updated), famdev(dev,label,paired,seen), famtry(k,at) (pairing tries, for the hourly limit); meta fam_enforce, fam_enforce_at,
+   Tables famsave(id,data,updated), famdev(dev,label,paired,seen), famtry(k,at) (pairing tries, for the hourly limit), famuse (devices in use, famUse); meta fam_enforce, fam_enforce_at,
    fam_anon (last family write from a device that is not connected), fam_copy (size of the last copy from saves). */
 const FAM_AGE=34560000;let famReady=false;
 async function famInit(env){if(famReady||!env.DB||!env.DB.exec)return;await dbInit(env);
- try{await env.DB.exec("CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY,label TEXT,paired INTEGER,seen INTEGER);CREATE TABLE IF NOT EXISTS famtry(k TEXT,at INTEGER);");}catch(e){return;}famReady=true;}/* #6120 refused setup: see dbInit */
+ try{await env.DB.exec("CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY,label TEXT,paired INTEGER,seen INTEGER);CREATE TABLE IF NOT EXISTS famtry(k TEXT,at INTEGER);CREATE TABLE IF NOT EXISTS famuse(dev TEXT PRIMARY KEY,kind TEXT,ua TEXT,ok INTEGER,seen INTEGER);");}catch(e){return;}famReady=true;}/* #6120 refused setup: see dbInit */
 const famHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function famSig(env,dev){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(env.FAMILY_SIGN)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return famHex(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('v1.'+dev)));}
@@ -18,6 +18,15 @@ async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
  if((await sha(await famSig(env,m[1])))!==(await sha(m[2])))return null;
  await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
   const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}return m[1];}
+/* #6257 which devices use the family save (switch off): a game page names itself in x-game-dev (<random id>.<kind>, the server copy: server); a page from before
+   that is noted by its browser, on an upload only (a bare read is a tool, not the game). ok=1 = a connected device whose upload is stored (what it held is up;
+   the server copy only reads, so its connected read counts). Written only when it changes, else once an hour; a refused note never fails the request. */
+async function famUse(req,env,on){if(!env.DB)return;try{await famInit(env);const m=/^([a-z0-9]{4,24})(?:\.(phone|tablet|desktop))?$/.exec(req.headers.get('x-game-dev')||''),put=req.method==='PUT';
+ if(on&&!put&&!(m&&m[1]==='server'))return;if(!m&&!put)return;
+ const ua=(await sha(req.headers.get('user-agent')||'')).slice(0,12);
+ if(on)await env.DB.prepare('DELETE FROM famuse WHERE dev=?').bind('ua:'+ua).run();if(!m&&on)return;
+ await env.DB.prepare('INSERT INTO famuse(dev,kind,ua,ok,seen) VALUES(?,?,?,?,?) ON CONFLICT(dev) DO UPDATE SET kind=excluded.kind,ok=excluded.ok,seen=excluded.seen WHERE famuse.ok<>excluded.ok OR famuse.seen<excluded.seen-3600000')
+  .bind(m?m[1]:'ua:'+ua,m&&m[2]||'',ua,on?1:0,Date.now()).run();}catch(e){}}
 /* #6120 the switch cannot be read: throws, so nothing is served (503), and no device is told that it is not connected */
 async function famEnforced(env){if(!env.DB)return false;await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce').first();return !!r&&r.v==='1';}
 async function famEver(env){const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce_at').first();return !!(r&&r.v);}
@@ -74,12 +83,13 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
  const enf=await famEnforced(env),dev=await famDev(req,env);
  if(id===MCP_FAM){if(enf&&!dev)return J({error:'device'},401);
   const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
-  if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
+  if(req.method==='GET'){const v=await famRead(env,enf);if(!enf)await famUse(req,env,!!dev);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    let t=await req.text();const o=famBody(t),now=Date.now();if(o instanceof Response)return o;
    if(+o.upT>now){o.upT=now;t=JSON.stringify(o);}/* #6121 the upload time of a device clock set ahead: server time, like the failure time (sfPut) it is compared with */
    try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(cur!=null&&(+o.rst||0)>famRst(cur))return famRaise();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
+   if(!enf)await famUse(req,env,!!dev);
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
   return J({error:'method'},405);}

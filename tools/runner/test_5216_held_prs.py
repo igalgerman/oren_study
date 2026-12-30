@@ -14,10 +14,10 @@ def pr(n, head=H1, comments=(), verdict=""):
     cs = list(comments) + ([{"body": verdict, "createdAt": "2026-11-26T09:00:00Z"}] if verdict else [])
     return {"number": n, "headRefName": f"lane/{n}", "headRefOid": head, "body": "", "labels": [], "statusCheckRollup": green, "updatedAt": "2026-11-26T09:00:00Z",
             "commits": [{"committedDate": "2026-11-26T08:00:00Z"}], "comments": cs}
-reject = lambda n, head, flag="yes": {"body": f"approver PR #{n} head {head} REJECT {CODE}\nOWNER-ONLY: {flag}", "createdAt": "2026-11-26T08:30:00Z", "author": {"login": "igalgerman"}}
+reject = lambda n, head, flag="yes": {"body": f"approver PR #{n} head {head} REJECT {CODE}\nOWNER-ONLY: yes" + ("\nOWNER-CARD: secret-or-money" if flag == "yes" else ""), "createdAt": "2026-11-26T08:30:00Z", "author": {"login": "igalgerman"}}
 
-# 901: task blocked, PASS; 902: task blocked, no verdict; 903: OWNER-ONLY REJECT on this head, no PASS; 904: the same, carried over a main merge (runner's rcarry record);
-# 905: a fixable REJECT (OWNER-ONLY: no); 906: nothing holds it
+# 901: task blocked, PASS; 902: task blocked, no verdict; 903: a REJECT that is the owner's (#5299: OWNER-CARD) on this head, no PASS; 904: the same, carried over a main merge
+# (runner's rcarry record); 905: a REJECT for the worker (no OWNER-CARD line, whatever OWNER-ONLY says); 906: nothing holds it
 prs = [pr(901, verdict="VERDICT: PASS"), pr(902), pr(903, comments=[reject(903, H1)]), pr(904, head=H2, comments=[reject(904, H1)]), pr(905, comments=[reject(905, H1, "no")]), pr(906)]
 def mark(n, name, text): f = W.R._resume_file(n, name); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
 for n in (903, 904, 905): mark(n, f"approver_{H1[:12]}", CODE)
@@ -28,7 +28,8 @@ assert W.owner_rejected_prs(prs, [p["number"] for p in prs]) == {903, 904}
 calls = []
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-W.open_numbers_with_label = lambda label: {901, 902} if label == "blocked" else set()
+W.open_numbers_with_label = lambda label: set()
+W.open_issue_labels = lambda: {901: ["blocked"], 902: ["stuck"]}      # #6594: a stuck task is held like a blocked one
 W.pass_waits_for_owner = lambda p, f: False
 W.alarm = lambda rule, subj, text, info=False: calls.append((rule, subj))
 W.NUDGED_HEADS = Path(tempfile.mkdtemp()) / "nh.json"

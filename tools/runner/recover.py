@@ -126,7 +126,11 @@ def start_prompt(role, hpy, role_prompt, mc, pack=None):
     pack = the start pack path: one file to read; None = the old prompt (run handoff.py show, state_packet.py, startup.py state)."""
     tail = f" The repo is {mc}: run its repo-relative paths from there." if role == "inspector" else ""
     if pack:
-        p = role_prompt.replace(INSPECTOR_SHOW, "Read") if role == "inspector" else role_prompt
+        p = role_prompt
+        if role == "inspector":
+            p = p.replace(INSPECTOR_SHOW, "Read")
+        elif role == "orchestrator":
+            p = p.replace("Read ORCHESTRATOR.md and continue as the orchestrator.", "Follow the role instructions in the pack.")
         return HANDOFF_LINE.format(role=role, handoff=hpy) + " " + START_PACK_LINE.format(pack=pack) + " " + p + tail
     return HANDOFF_LINE.format(role=role, handoff=hpy) + " " + PACKET_LINE + " " + role_prompt + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + tail
 
@@ -156,6 +160,11 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         # #4841: the other control roles get only its Fable check (--fable-only): Fable only on the owner's Fable order (#4803).
         guard = f'"{python}" "{Path(mc) / "tools" / "runner" / "executor_guard.py"}"' + ("" if role == "executor" else " --fable-only")
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
+        if role == "inspector":      # #5702: it starts in the parent folder, where .claude/settings.json does not load: the repo's hooks with absolute paths (matchers and timeouts as there)
+            run = lambda script, **k: {"type": "command", "command": f'"{python}" "{Path(mc) / ".claude" / "hooks" / script}"', **k}
+            st["hooks"]["PreToolUse"].append({"matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task", "hooks": [run("guard.py")]})
+            st["hooks"]["UserPromptSubmit"] = [{"hooks": [run("guard.py", timeout=10)]}]
+            st["hooks"]["Stop"] = [{"hooks": [run("ask_gate.py", timeout=10)]}]
         x = lean or {"unused": UNUSED_MCP.get(role, ()), "settings": lean_start.static_settings(role)}
         sa = ["--settings", json.dumps({**st, **x["settings"]})]
         dis = ["--disallowedTools", ",".join("mcp__" + m for m in x["unused"])] if x["unused"] else []   # #4841: before a -- flag (variadic)
@@ -522,10 +531,27 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
         if stamp is None:
             import israel_time; stamp = israel_time.now_il().strftime("%Y-%m-%d %H:%M") + " Israel time"
     except Exception: stamp = ""
+    body = start_pack_text(role, hand, pk, ls, stamp)
+    if role == "orchestrator":
+        import journal_events
+        try:
+            instructions = (Path(mc) / "ORCHESTRATOR.md").read_text(encoding="utf-8").strip()
+        except OSError:
+            instructions = "Read ORCHESTRATOR.md for your standing instructions."
+        body += (f"\n## ROLE INSTRUCTIONS\n{instructions}\n"
+                 "\n## FIRST TURN\nUse the snapshots below for the initial PR and status scan. "
+                 "Look up missing or stale facts as needed, then act through the usual guarded commands.\n")
+        for heading, read in (("Approved PRs (journal_events.py prs)", journal_events.prs_lines),
+                              ("Factory status (journal_events.py status)", journal_events.status_lines)):
+            try: snapshot = "\n".join(read(R.RUNS))
+            except Exception as e:
+                snapshot = "unknown"
+                handoff._log(R.RUNS, f"start pack {role}: {heading} unknown ({e!r})")
+            body += f"\n### {heading}\n{snapshot}\n"
     p = handoff.live_path(role, R.RUNS).with_name(f"{role}-start.md")
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(start_pack_text(role, hand, pk, ls, stamp), encoding="utf-8", newline="\n")
+        p.write_text(body, encoding="utf-8", newline="\n")
     except OSError: return None
     return p.resolve().as_posix()
 

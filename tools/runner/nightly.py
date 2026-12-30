@@ -194,7 +194,7 @@ def batchable(issues):
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", *NL.HELD, *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
         t = i.get("title") or ""
         if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
         if blocked_by[i["number"]] or i["number"] in blocking: continue
@@ -567,9 +567,18 @@ def voice_line(get=None):
     """#994: the day's voice counts (made / missing / bad) from the 'voice-missing' status of the newest deploy; '' when unreadable."""
     try:
         if get is None:
-            import dashboard; get = dashboard.ci_voice
-        v = get()
-        return ("Voice recordings: " + v["text"]) if v and "made" in v["text"] else ""
+            import dashboard
+            import voice_health
+            v = dashboard.ci_voice()
+            health = voice_health.latest(R.RUNS / voice_health.FILE)
+        else:
+            v, health = get(), None
+        if not v or "made" not in v["text"]:
+            return ""
+        line = v["text"]
+        if health is not None:
+            line = re.sub(r"(· bad )(?:\d+|unknown)\b", lambda m: m[1] + str(health["bad"]), line)
+        return "Voice recordings: " + line
     except Exception: return ""
 
 # ---------- #849: game vs system share of the merged PRs ----------
@@ -721,15 +730,16 @@ def _post_5282(text):
 
 def weak_log_report(st, events, now, mode, post):
     """#5904: once, 3 days after the first night in log mode, `post` every PR the tests-weakened rule would have refused, to be judged. st keeps the start and the done mark."""
-    if mode != "log" or st.get("precheck_weak_posted"): return
-    since = st.setdefault("precheck_weak_since", now)
+    # The revised checker gets a fresh window, independent of the first rollout.
+    if mode != "log" or st.get("precheck_weak_v2_posted"): return
+    since = st.setdefault("precheck_weak_v2_since", now)
     if now - since < PRECHECK_LOG_S: return
     found = {e.get("pr"): e.get("found", "") for e in events if e.get("event") == "precheck_weak" and e.get("ts", 0) >= since}
     try: post("\n".join([f"Tests-weakened check, log mode, {int((now - since) // 86400)} days: would have refused {len(found)} PRs. Nothing was refused.",
                          *[f"- #{p}: {w[:200]}" for p, w in list(found.items())[:50]],
                          'Orchestrator: judge each line; if false alarms are under 1 in 10, set `precheck_tests = "on"` in tools/runner/config.toml, else file the fix.']))
     except Exception: return       # not posted: tried again the next night
-    st["precheck_weak_posted"] = True
+    st["precheck_weak_v2_posted"] = True
 
 def _post_5904(text):
     rc, out = R.gh("issue", "comment", "5904", "--body", text)

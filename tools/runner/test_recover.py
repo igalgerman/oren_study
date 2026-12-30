@@ -578,6 +578,20 @@ for _r in ("orchestrator", "inbox", "inspector"):
     _h = json.loads(_sa(_r)[_sa(_r).index("--settings") + 1])["hooks"]["PreToolUse"][0]
     assert _h["matcher"] == "Agent" and "executor_guard.py" in _h["hooks"][0]["command"] and _h["hooks"][0]["command"].endswith(" --fable-only"), (_r, _h)
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
+# #5702: the inspector starts in the parent folder of the checkout, so its settings carry the repo's hooks with absolute paths (matchers as .claude/settings.json)
+_repo = json.loads((Path(__file__).resolve().parents[2] / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
+_hooks = lambda role: json.loads(_sa(role, python="py")[_sa(role).index("--settings") + 1])["hooks"]
+def _of(hooks, event, script):
+    """-> (matcher, hook) of the script in the event's groups"""
+    return next((g.get("matcher"), h) for g in hooks[event] for h in g["hooks"] if script in h["command"])
+_ih = _hooks("inspector")
+for _ev, _script in (("PreToolUse", "guard.py"), ("UserPromptSubmit", "guard.py"), ("Stop", "ask_gate.py")):
+    _m, _h = _of(_ih, _ev, _script if _ev != "PreToolUse" else "hooks" + os.sep + _script)      # not executor_guard.py
+    _rm, _rh = _of(_repo, _ev, _script)
+    assert (_m, _h.get("timeout")) == (_rm, _rh.get("timeout")), (_ev, _m, _h)
+    assert _h["command"] == f'"py" "{Path("C:/m") / ".claude" / "hooks" / _script}"', (_ev, _h)
+for _r in ("orchestrator", "inbox", "executor"):      # they start in the checkout: .claude/settings.json already loads there, never twice
+    assert set(_hooks(_r)) == {"PreToolUse"} and [g["matcher"] for g in _hooks(_r)["PreToolUse"]] == ["Agent"], _r
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
 assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in the role file"
@@ -821,7 +835,7 @@ for _r in rc.CONTROL:
     assert _r + "-start.md" in _new and "do not run handoff.py show, state_packet.py or startup.py state" in _new, _new
     assert _UE4810.classify(_new, _UE4810.known_prompts()) == _r and rc.prompt_role(_new) == _r, "usage and the tab check still name the role"
     assert "\n" not in _new and '"' not in _new and "%" not in _new, "the prompt goes through claude.CMD: no newline, quote or percent"
-assert "Read ORCHESTRATOR.md" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1], "the role doc line stays as today"
+assert "Follow the role instructions in the pack" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1]
 _ins = rc.control_argv("inspector", "C:/m", "", pack="p")[1][-1]
 assert "handoff.py show inspector` first" not in _ins and "Read INSPECTOR_HANDOFF.md" in _ins and "The repo is C:/m" in _ins, _ins
 assert rc.INSPECTOR_SHOW in rc.INSPECTOR_PROMPT, "the inspector prompt still holds the line the pack replaces"

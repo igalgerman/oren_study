@@ -17,7 +17,7 @@ JOBS = ("archive", "digest", "health", "review", "weekly")
 class Server:
     def __init__(self):
         self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.user_sudo = {}; self.claude = True
-        self.changes, self.owner, self.enabled = [], {}, set()
+        self.changes, self.owner, self.enabled = [], {}, set(); self.main, self.head = "a" * 40, ""      # the newest main, the version of its copy
     def p(self, path): return self.root / str(path).lstrip("/")
     def put(self, path, text, mode=0o644):
         p = self.p(path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); p.chmod(mode); return p
@@ -33,7 +33,12 @@ class Server:
         if argv[0] == "chown": self.owner[argv[-1]] = argv[1].split(":")[0]; return 0, ""
         if argv[:3] == ["runuser", "-u", U]:
             rest = argv[4:]
-            if rest[:2] == ["git", "clone"]: self.put(rest[-1] + "/.git/HEAD", "ref"); self.changes.append(line); return 0, ""
+            if rest[:2] == ["git", "clone"]: self.put(rest[-1] + "/.git/HEAD", "ref"); self.head = self.main; self.changes.append(line); return 0, ""
+            if rest[:3] == ["git", "-C", D.CODE]:
+                if rest[3] == "ls-remote": return 0, f"{self.main}\trefs/heads/main\n" if self.main else ""
+                if rest[3] == "rev-parse": return 0, self.head + "\n"
+                if rest[3] == "fetch": self.changes.append(line); return 0, ""
+                if rest[3] == "checkout": self.head = rest[-1]; self.changes.append(line); return 0, ""
             if rest[0] == "sh": return (0, "/usr/local/bin/claude") if self.claude else (1, "")
         if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
@@ -67,15 +72,44 @@ for job in JOBS:
     for must in (f"User={U}", "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", f"EnvironmentFile=-{D.KEY}", f"data_jobs.py {job}", "TZ=Asia/Jerusalem", f"OREN_HOME={D.PRIVATE}"):
         assert must in unit, (job, must, unit)
     assert "OnCalendar=" in s.p(f"/etc/systemd/system/play-data-{job}.timer").read_text() and f"play-data-{job}.timer" in s.enabled
-PARENT = D.PRIVATE + "/diag.key"      # #5698: without it the game health page on the site is not updated
-assert f"MISSING" in out and D.KEY in out and "login" in out and PARENT in out, out
-# 3. with the key and the login there: ready, the key is closed to all but its user, a second run changes nothing
-s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(PARENT, "parent-xyz", 0o644); s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+PARENT = D.PARENT
+assert "login" in out and PARENT in out, out
+# 3. with the login ready, only the parent key is required.
+s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+setup = D.Setup("factory", False, s.run, s.root, "https://example.invalid/o/r.git")
+missing = setup.missing()
+assert len(missing) == 1 and missing[0].startswith("MISSING the parent key") and D.KEY not in missing[0], missing
+out = s.setup(code=1)
+assert [line for line in out.splitlines() if line.startswith("MISSING")] == missing, out
+s.put(PARENT, "parent-xyz", 0o600)
+assert setup.missing() == []
+assert s.setup("--check") == "nothing to change\n"
+assert s.setup() == "nothing to change\n"
+# Both files still get closed to all but the data user when present.
+s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(PARENT, "parent-xyz", 0o644)
 out = s.setup()
 assert s.mode(D.KEY) == 0o600 and s.owner[D.KEY] == U and "abc" not in out, out
 assert s.mode(PARENT) == 0o600 and s.owner[PARENT] == U and "parent-xyz" not in out, out
 before = (s.files(), list(s.changes))
 assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
+# 3b. #5980: no job fetches code; a newer main changes nothing until --update, and with --check that only says what it would do
+for job in (*JOBS, "saves-copy"):
+    unit = s.p(f"/etc/systemd/system/play-data-{job}.service").read_text(); assert "git" not in unit and "ExecStartPre" not in unit, unit
+s.main = "b" * 40
+assert "nothing to change" in s.setup() and s.head == "a" * 40
+done = list(s.changes); out = s.setup("--check", "--update", code=1)
+assert "WOULD code aaaaaaaaaa -> bbbbbbbbbb" in out and s.head == "a" * 40 and s.changes == done, out
+out = s.setup("--update"); assert "CHANGED code aaaaaaaaaa -> bbbbbbbbbb" in out and s.head == "b" * 40, out
+assert "nothing to change" in s.setup("--update")
+s.main = ""; out = s.setup("--update", code=1); assert "FAILED" in out and s.head == "b" * 40, out
+# a unit from before, which still fetches code, is replaced by a plain run
+s.main = "c" * 40
+for job in ("archive", "saves-copy"):
+    u = f"/etc/systemd/system/play-data-{job}.service"; s.put(u, s.p(u).read_text().replace("ExecStart=", "ExecStartPre=-/usr/bin/git pull\nExecStart="))
+out = s.setup()
+for job in ("archive", "saves-copy"):
+    assert f"CHANGED unit play-data-{job}.service" in out and "ExecStartPre" not in s.p(f"/etc/systemd/system/play-data-{job}.service").read_text(), out
+assert s.head == "b" * 40
 # 4. every way the factory user could read it: refused, nothing changed
 for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "group"),
                     (lambda s: setattr(s, "sudo", "(ALL) NOPASSWD: ALL"), "sudo"),
@@ -137,7 +171,7 @@ def job(name, rc=0):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): got = J.main([name], run=fake, now=1_800_000_000.0)
     return got, out.getvalue()
 # 6. no key: the job fails in one line and runs nothing
-got, out = job("archive"); assert got == 1 and "no read key" in out and calls == [], (got, out)
+got, out = job("archive"); assert got == 1 and "failed (no key," in out and calls == [], (got, out)
 os.environ["LOG_READ_KEY"] = "read-only-key"
 # 7a. #5698: the hourly health job runs, but counts as failed while the parent key or the Claude login is missing, so the owner's card stays open
 os.environ["HOME"] = str(HOME)
@@ -146,20 +180,40 @@ for path, what in ((HOME / "diag.key", "no parent key"), (HOME / ".claude" / ".c
     assert got == 1 and what in out and len(out.splitlines()) == 1 and len(calls) == 1 and "Zorblat" not in out, (got, out)
     assert job("archive")[0] == 0, "the other jobs do not depend on it"
     path.parent.mkdir(exist_ok=True); path.write_text("secret-value", encoding="utf-8")
-# 7. every job: its command; what it printed stays in the private folder; its own output is one line with no play data and no key
+# 7. every job accepts the parent key alone; output stays private except for the job status
+del os.environ["LOG_READ_KEY"]
 for name in JOBS:
     del calls[:]; got, out = job(name)
     assert got == 0 and out.strip() == f"play-data job {name}: ok", (name, out)
     log = HOME / "logs" / f"{name}.log"
     assert SECRET in log.read_text() and stat.S_IMODE(log.stat().st_mode) == 0o600 and stat.S_IMODE(log.parent.stat().st_mode) == 0o700
-    argv = calls[0][0]; assert "gh" not in argv[0] and not any("read-only-key" in a for a in argv), argv
-    got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (exit 7)", out
+    argv = calls[0][0]; assert "gh" not in argv[0] and not any("secret-value" in a for a in argv), argv
+    got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (error type unknown, exit 7)", out
 assert list((HOME / "reports").glob("game-retro-*.md")) and list((HOME / "reports").glob("game-health-*.md"))
 # 8. a crash says its type only
 def boom(*a, **k): raise OSError(SECRET)
 out = io.StringIO()
 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): assert J.main(["archive"], run=boom, now=1_800_000_000.0) == 1
-assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
+assert "failed (error type OSError)" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
+# 8b. #6441: the reason is one of a closed list, taken only from the known lines of the output; nothing else of it reaches the journal
+def line(out_of_job, rc=1):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert J.main(["digest"], run=lambda *a: (rc, out_of_job), now=1_800_000_000.0) == 1
+    return buf.getvalue().strip().removeprefix("play-data job digest: ")
+for reason in ("no key", "read failed", "delivery failed", "error type NoReport"):
+    assert line(f"{SECRET}\nplay-data-reason: {reason}\n") == f"failed ({reason})", reason
+for bad in (f"play-data-reason: {SECRET}", "play-data-reason: error type Zorblat", f"he said play-data-reason: read failed, {SECRET}", SECRET, f"ValueError: {SECRET}"):
+    assert line(bad, rc=3) == "failed (error type unknown, exit 3)", bad
+trace = 'Traceback (most recent call last):\n  File "x.py", line 1, in <module>\n'
+assert line(trace + f"KeyError: '{SECRET}'\n") == "failed (error type KeyError)"
+assert line(trace + f"json.decoder.JSONDecodeError: {SECRET}\n") == "failed (error type JSONDecodeError)"
+assert line(trace + f"Zorblat: {SECRET}\n") == "failed (error type unknown, exit 1)"
+assert line("", rc=124) == "failed (error type TimeoutExpired)"
+# 8c. the real child processes say their reason (a test never reaches the play log: the read fails)
+for name in ("digest", "archive"):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert J.main([name], now=1_800_000_000.0) == 1
+    assert buf.getvalue().strip() == f"play-data job {name}: failed (read failed)", (buf.getvalue(), (HOME / "logs" / f"{name}.log").read_text())
 # 9. the days: the archive and the digest take yesterday, the review takes the day of its 23:30 slot, also when it runs late (#5260)
 del calls[:]; job("archive"); job("digest"); job("review")
 import time
@@ -174,8 +228,18 @@ for mod, args, say in ((G, ["report", today], today), (W, ["report", "2027-W03",
         CC.RUN = fake; out = io.StringIO()
         with contextlib.redirect_stdout(out): got = mod.main(args)
         assert got == rc and (out.getvalue() == "the report\n") == (rc == 0) and "half" not in out.getvalue() and say in fake.calls[0][1]["input"], (mod.__name__, got, out.getvalue())
+    CC.RUN = CF.Fake("half a rep", stop_reason="max_tokens"); err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()): mod.main(args)
+    assert "play-data-reason: error type NoReport" in err.getvalue().splitlines(), err.getvalue()
     with contextlib.redirect_stderr(io.StringIO()): assert mod.main([]) == mod.main(["report", "--x"]) == 2, "anything else is refused"
 CC.RUN = None
+import game_health_tick as GT
+real_tick = GT.tick
+for result, rc, want in (({"ok": False, "error": "URLError"}, 1, ["play-data-reason: error type URLError"]), ({"ok": True}, 0, []), ({"ok": False, "skipped": "no key"}, 0, [])):
+    GT.tick = lambda **k: result; err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()): assert GT.main([]) == rc
+    assert err.getvalue().splitlines() == want, (result, err.getvalue())
+GT.tick = real_tick
 print("ok jobs")
 
 # #6165: the daily saves service runs the backup directly as the private user.

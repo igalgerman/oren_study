@@ -21,3 +21,16 @@ def install(record=None, reply="ok", delay=0):
         g.chmod(g.stat().st_mode | stat.S_IEXEC)
     os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
     return d
+
+
+def main_ci_reply(args, conclusion="success"):
+    """Fake the REST reads that classify the current main head."""
+    if len(args) >= 2 and args[0] == "api":
+        if "/check-runs?" in args[1]:
+            return 0, json.dumps({"check_runs": [{"name": "tests", "head_sha": "a" * 40,
+                                                "conclusion": conclusion,
+                                                "status": "completed" if conclusion else "in_progress",
+                                                "check_suite": {"id": 1}}]})
+        if "/actions/runs?head_sha=" in args[1]:
+            return 0, json.dumps({"workflow_runs": [{"name": "tests", "check_suite_id": 1}]})
+    return None

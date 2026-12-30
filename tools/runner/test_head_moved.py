@@ -8,6 +8,7 @@ sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r, prfake
 import starts; starts.day_limit = lambda: 0      # #4957: this suite re-enters one issue many times in a second; the day rule has its own test (test_4957_day_rule.py)
+r.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 repo = Path(tempfile.mkdtemp(prefix="head-moved-"))
@@ -70,10 +71,13 @@ assert not r.head_modified("auto-merge is not allowed")
 assert r.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: "moved", lambda s: None) == ("moved",)
 
 # ci_integrate with fakes: reviewed A, head B = merge of main -> merges B; head C = code -> rc 8 (re-review), no merge
+import fakegh
 def ci(head, moved_once=False):
     calls, st = [], {"head": A if moved_once else head, "merged": False}
     def fake_gh(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % st["head"]      # #911: JSON, no -q
@@ -141,12 +145,14 @@ G(dev, "add", "-A"); G(dev, "commit", "-qm", "lane"); G(dev, "push", "-q", "orig
 G(dev, "checkout", "-q", "main"); (dev / "oren2" / "talents.js").write_text("t2 main\n")
 G(dev, "commit", "-qam", "main moves talents.js"); G(dev, "push", "-q", "origin", "main")
 G(dev, "checkout", "-q", "lane/77")
-saved_run = r.run
+saved_run = r.run; lane_head = G(dev, "rev-parse", "HEAD")
 r.run = lambda cmd, cwd=None, **k: (lambda p: (p.returncode, p.stdout + p.stderr))(subprocess.run(cmd, cwd=cwd, capture_output=True, text=True))
 try: rc, msg, sha = r.update_lane(str(dev), "lane/77", None)
 finally: r.run = saved_run
 assert rc == 0, msg
 assert sha == G(dev, "rev-parse", "origin/lane/77"), "the merge + rebuild were pushed"
+import script_heads
+assert script_heads.links(r.RUNS)[sha]["old"] == lane_head and script_heads.links(r.RUNS)[sha]["how"] == "main", "#5719: the head a script pushed is recorded"
 pushed = G(dev, "show", "origin/lane/77:oren2/index.html")
 assert pushed == "<html>t2 main\na2 lane", pushed                       # rebuilt: main's talents.js + the lane's arcade.js
 assert G(dev, "show", "origin/lane/77:oren2/cf/public/index.html") == "site " + pushed

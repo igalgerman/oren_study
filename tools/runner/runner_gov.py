@@ -3,11 +3,11 @@ the week gate, the governor line texts and the core limit pass. Moved unchanged 
 Names the tests patch on runner (and runner's own state, config and helpers: GOV, CFG, RUNS ...) are read through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
 import json, sys
 from datetime import datetime, timedelta
-import budget_zero, core_limit, fast_path
+import budget_zero, core_limit, fast_path, limits
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['gov_is_stop', 'total_lanes', 'night_zero_held', 'pace_brake_held', 'pace_brake_over', 'gov_hold', 'GOV_FIX_FLOOR', '_ts', 'WASTED', 'gov_windows', 'MODEL_W', 'FIT_WINDOW_S', 'FIT_MIN_S', 'HIST_KEEP_S', 'weighted_lanes', '_wk', 'BURN_B_FLOOR', 'BURN_B_CEIL', '_BURN_LOGGED', 'burn_fit', 'lane_gate', 'eff_text', 'eff_fields', 'stale_reading', 'stale_why', 'end_free', 'reserve_at', 'plan_mode', 'plan_change', 'floor_now', 'lane_plan', 'new_week', 'governor', 'parse_for', 'override_make', 'governor_stamp_text', 'override_apply', 'override_text', 'override_step', 'budget_shift', 'stalled_5h', 'week_gate', 'governor_text', 'core_text', 'core_waiting', 'core_limit_pass', 'budget_text', 'alarm_text', 'governor_now']
+__all__ = ['gov_is_stop', 'total_lanes', 'night_zero_held', 'pace_brake_held', 'pace_brake_over', 'gov_hold', 'GOV_FIX_FLOOR', '_ts', 'WASTED', 'gov_windows', 'MODEL_W', 'FIT_WINDOW_S', 'FIT_MIN_S', 'HIST_KEEP_S', 'weighted_lanes', '_wk', 'BURN_B_FLOOR', 'BURN_B_CEIL', '_BURN_LOGGED', 'burn_fit', 'lane_gate', 'eff_text', 'eff_fields', 'stale_reading', 'stale_why', 'end_free', 'reserve_at', 'plan_mode', 'plan_change', 'floor_now', 'lane_plan', 'new_week', 'governor', 'parse_for', 'override_make', 'governor_stamp_text', 'override_text', 'budget_shift', 'stalled_5h', 'week_gate', 'governor_text', 'zero_note', 'decision_line', 'WAIT_S', '_clock', '_one_more', 'wait_text', 'wait_step', 'core_text', 'core_waiting', 'core_limit_pass', 'budget_text', 'alarm_text', 'governor_now', 'lane_order', 'decide_lanes']
 
 def gov_is_stop(gv, now=None):
     """#2594: ONE check for 'the governor says STOP now': stop set, fresh (< 15 min), and the 5h reset not passed (#269, #450). Pure."""
@@ -18,6 +18,7 @@ def total_lanes():
     """#133: lanes in total = local + remote (replaces max_parallel). #239: remote = the governor's last count (.runs/governor.json, < 15 min old)."""
     try:
         gv = json.loads((_R().RUNS / "governor.json").read_text(encoding="utf-8"))
+        if "lane_changed_at" in gv: return int(gv["lanes"])
         if _R().time.time() - gv["at"] < 15 * 60: return _R().LOCAL_LANES + (0 if gov_is_stop(gv) else int(gv["lanes"]))   # #269: a stop from before the 5h reset is over
         if night_zero_held(gv, _R().time.time()): return _R().LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
@@ -61,9 +62,9 @@ def gov_hold(gv, now, g=None):
             h = israel_time.now_il(now); t = h.replace(hour=g["night_to"], minute=0, second=0, microsecond=0)
             if t <= h: t += timedelta(days=1)
             return {"rule": rule, "resume": f"{t:%H:%M}"}
-        if rule.startswith("budget zero") and budget_zero.held(gv, now):      # #3501: the week budget holds the workers until its own restart time (hours, no 1 h limit)
+        if budget_zero.held(gv, now):      # #3501: the week budget holds the workers until its own restart time (hours, no 1 h limit)
             return {"rule": rule, "resume": israel_time.fmt(gv["budget_zero"]["until"])[5:]}
-        if rule.startswith("pace brake"):     # #1516: the pace brake ends at pace.brake_until (1 h at most)
+        if gv.get("pace_brake") or rule.startswith("pace brake"):     # #1516: the pace brake ends at pace.brake_until (1 h at most)
             u = (gv.get("pace") or {}).get("brake_until")
             return {"rule": rule, "resume": israel_time.fmt(u)[-5:] if u and u > now else ""}
         W = gv.get("week_pct")
@@ -72,6 +73,9 @@ def gov_hold(gv, now, g=None):
             return {"rule": rule or "week stop", "resume": israel_time.fmt(wr)[5:] if wr and wr > now else ""}
         if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
             return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
+        if gv.get("lane_changed_at") is not None:
+            resume = gv.get("lane_hold_until") or gv.get("pause_until") or (gv.get("override") or {}).get("until")
+            return {"rule": gv["lane_rule"], "resume": israel_time.fmt(resume)[5:] if resume and resume > now else ""}
         return {"rule": rule, "resume": ""} if rule else None
     except Exception: return None
 
@@ -258,14 +262,15 @@ def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     need = (C - W - b * L * g["tail_h"]) / H - g["b0"]
     n_week = need / b
     n_5h = float("inf") if F is None else max(0.0, (g["cap_5h"] - F) / (g["k"] * b * max(h5, 0.05)))
-    n_hi = min(L + Q if Q is not None else g["ceiling"], n_5h, g["ceiling"])
+    n_hi = min(L + Q if Q is not None and not g.get("budget_only") else g["ceiling"], n_5h, g["ceiling"])
     n_lo = floor_now(g, need, now) if Q else (1 if need > 0 and Q is None else 0)           # #1138: the owner's floor while work is ready
     n_hi = max(n_hi, n_lo)
+    n_hi_week = max(min(L + Q if Q is not None and not g.get("budget_only") else g["ceiling"], g["ceiling"]), n_lo)      # #6455: the week's own ceiling, without the 5h cap
     raw = max(float(n_lo), min(n_week, n_hi))
     n = prev if prev is not None and abs(raw - prev) < g["hyst"] else int(round(raw))
     if prev is not None: n = max(prev - g["step"], min(prev + g["step"], n))
     n = max(n_lo, min(n, int(n_hi)))
-    return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
+    return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_hi_week": n_hi_week, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
 
 def new_week(prev_week_reset, usage_week_reset, now):
     """Pure (#3740): True when the previous decision belongs to the OLD week: its weekly reset time has passed, or the reading's reset time jumped about a week ahead of it.
@@ -321,7 +326,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             pct = 0.0
             while reset <= now: reset += 5 * 3600
         h5 = max(0.0, (reset - now) / 3600)
-    lanes, parts = lane_plan(wk, H, pct, h5, busy, ready, prev, g, now)
+    lanes, parts = lane_plan(wk, H, pct, h5, busy, ready, None if g.get("budget_only") else prev, g, now)
     lanes, held = lane_gate(lanes, prev, wins or [])     # #245: add lanes only while efficiency holds
     if lanes < parts["n_lo"]: lanes, held = parts["n_lo"], None      # #1138: the efficiency hold never goes under the floor
     pace = "behind pace" if round(parts["n_week"]) >= busy else "ahead of pace"
@@ -340,7 +345,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             else "night floor 0 (over the week budget)" if ready and parts["n_lo"] == 0 and lanes == 0
             else "ready/5h cap" if parts["n_week"] > parts["n_hi"] else "week pace")
     rule = rule.replace("floor 2", f"floor {parts['n_lo']}")
-    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
+    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_hi_week": parts["n_hi_week"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
           "burn_b": g.get("b_meas"),
           "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
@@ -373,51 +378,93 @@ def governor_stamp_text():
         import governor as GL; return " · " + GL.stamp()
     except Exception: return ""
 
-def override_apply(gv, ov, now):
-    """Pure (#712, proposal 3.3): the owner's override moves ONLY the lane count, inside the core's bounds: never above N_hi, never below N_lo,
-    never past a stop (week >= week_stop, hard bounds #703) and never a change of model or effort. fast = N_hi; save = 0.6 x N_week; lanes N = N;
-    normal = no change. Expired (`until` passed, or `until_reset` and the week reset passed) -> (gv, 'expired'). -> (gv, None|'expired')."""
-    if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "normal", "save", "lanes"): return gv, None
-    wr = gv.get("week_reset")
-    if (ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now): return gv, "expired"
-    gv = {**gv, "override": {"mode": ov["mode"], "n": ov.get("n"), "until": ov.get("until") if not ov.get("until_reset") else wr, "until_reset": bool(ov.get("until_reset"))}}
-    if ov["mode"] == "normal" or gv.get("stop") or gv.get("n_hi") is None: return gv, None
-    hi, lo = int(gv["n_hi"]), int(gv.get("n_lo") or 0)
-    want = {"fast": hi, "save": int(round(0.6 * max(0.0, gv.get("n_week") or 0.0))), "lanes": ov.get("n") or 0}[ov["mode"]]
-    n = max(lo, min(int(want), hi))
-    if n > gv["lanes"] and not (ov.get("until") is not None or ov.get("until_reset") or ov.get("until_merged")):     # #2461: a cap without an expiry never raises the lanes above the formula
-        gv["cap_note"] = f"cap {override_text(gv['override'])} ignored: no expiry (it cannot raise lanes above the formula)"; return gv, None
-    if n != gv["lanes"]: gv["why"] = f"override {override_text(gv['override'])}: {gv['lanes']} -> {n} lanes; " + gv["why"]
-    gv["lanes"] = n
-    return gv, None
+LANE_CHANGE_S = 30 * 60
+
+
+def lane_order(now, week_reset, previous_reset=None):
+    """Read the newest active owner order across the supported order formats."""
+    import ci_gate
+    import gov_rules
+    import pace
+
+    R = _R()
+    orders = gov_rules.owner_orders(gov_rules.load(R.RUNS), now)
+    ov = R._read_json("override.json")
+    if ov.get("mode") in ("normal", "save", "fast", "lanes"):
+        try:
+            issued = float(ov.get("set") or 0)
+            until = ov.get("until")
+            if ov.get("until_reset"):
+                until = float(week_reset) if week_reset is not None else None
+                if previous_reset is not None and issued < float(previous_reset):
+                    until = float(previous_reset)
+                if week_reset is not None and issued and issued < pace.week_start(float(week_reset)):
+                    until = now
+            active = (until is None or now < float(until)) and issued <= now
+            if ov.get("until_merged"):
+                closed = R._read_json("ci_signals.json").get("closed") or {}
+                active = active and not ci_gate.merged_done(ov, lambda n: "CLOSED" if closed.get(str(n)) else None)
+            if active:
+                if ov["mode"] == "lanes":
+                    int(ov["n"])
+                orders.insert(0, ov)
+        except (KeyError, TypeError, ValueError):
+            pass
+    return max(orders, key=lambda o: (float(o.get("set") or 0), o.get("rule_id", 0)), default={})
+
+
+def decide_lanes(budget, previous, order, now):
+    """Apply the owner limit and persist the last actual count change."""
+    ceiling = int(_R().GOV["ceiling"])
+    budget_count = 0 if budget.get("stop") else int(budget["lanes"])
+    mode = order.get("mode")
+    old_order = previous.get("lane_order") or {}
+    changed_order = order != old_order
+    new_order = changed_order and order and float(order.get("set") or 0) >= float(old_order.get("set") or 0)
+    if mode == "lanes":
+        owner_count = max(0, int(order["n"]))
+    elif mode == "save":
+        owner_count = previous.get("owner_lanes") if not changed_order else None
+        if owner_count is None:
+            owner_count = max(_R().GOV["floor"], round(0.6 * (budget.get("n_week") or budget_count)))
+    else:
+        owner_count = ceiling
+    wanted = min(owner_count, budget_count)
+    limit = "owner order" if order and mode != "normal" else "configured ceiling"
+    reason = f"{limit} allows {owner_count}, budget pace allows {budget_count}"
+    changed_at = previous.get("lane_changed_at")
+    prior = previous.get("lanes")
+    idle_zero = (prior == 0 and wanted > 0 and previous.get("owner_lanes") != 0
+                 and not any(previous.get(k) for k in ("stop", "pace_brake", "budget_zero", "lane_hold_until")))
+    hold_until = None
+    if (changed_at is not None and prior != wanted and now - changed_at < LANE_CHANGE_S
+            and not new_order and not idle_zero and not budget.get("stop")
+            and not (wanted < (prior or 0) and (budget.get("auto") or {}).get("binding") == "5h")):      # #6455: no hold over the 5h cut
+        wanted = prior
+        hold_until = changed_at + LANE_CHANGE_S
+        reason = "30-minute hold, " + reason
+    if wanted != prior or changed_at is None:
+        changed_at = now
+    out = {**budget, "lanes": wanted, "formula_lanes": budget_count,
+           "lane_rule": reason, "lane_changed_at": changed_at, "lane_order": order, "owner_lanes": owner_count}
+    if wanted > 0 and out.get("budget_zero"):
+        out["budget_proposal_zero"] = out.pop("budget_zero")
+    if hold_until is not None:
+        out["lane_hold_until"] = hold_until
+    if order:
+        out["override"] = order
+    if order.get("pause"):
+        out["pause_until"] = order["until"]
+    return out
+
 
 def override_text(o):
     """'FAST until 14:05' / 'lanes 4 until reset' (panel + governor line)."""
     name = f"lanes {o.get('n')}" if o.get("mode") == "lanes" else str(o.get("mode")).upper()
+    if o.get("until_merged"):
+        return name + " until " + ", ".join(f"#{n}" for n in o["until_merged"]) + " close"
     until = "reset" if o.get("until_reset") else f"{datetime.fromtimestamp(o['until']).astimezone():%H:%M}" if o.get("until") else "?"
     return f"{name} until {until}"
-
-def override_step(gv, now):
-    """Read .runs/override.json and apply it; an expired one is deleted and logged ('back to normal'). Never raises."""
-    f = _R().RUNS / "override.json"
-    try: ov = json.loads(f.read_text(encoding="utf-8"))
-    except Exception: ov = None
-    if _R().auto_on() and gv.get("rule") == "auto lanes" and not (isinstance(ov, dict) and ov.get("by") == "governor_ask"): return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored; #2411: only a bounded, audited governor.py cap counts
-    if ov is None: return gv
-    done = False
-    if isinstance(ov, dict) and ov.get("until_merged"):          # #2358: a condition-based cap: gone when its issues are closed (read from the watchdog's signal file, no gh here)
-        import ci_gate
-        sig = _R()._read_json("ci_signals.json").get("closed") or {}
-        done = ci_gate.merged_done(ov, lambda n: "CLOSED" if sig.get(str(n)) else None)
-        if done and not _R().DRY: _R().log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {ci_gate.expired_text(ov)}")
-    gv, ex = (gv, "expired") if done else _R().override_apply(gv, ov, now)
-    if not ex and isinstance(ov, dict) and ov.get("until_merged"):
-        import ci_gate; gv = {**gv, "cap_note": ci_gate.cap_text(ov, now)}
-    if ex and not _R().DRY:
-        try: f.unlink()
-        except OSError: pass
-        _R().log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: override {ov.get('mode')} expired, back to normal")
-    return gv
 
 def budget_shift(need, b, n_hi):
     """Pure (#711): budget pressure p = need / (b * N_hi) and the shift for workers above the floors: +1 when p > 1 (more budget than the
@@ -452,14 +499,124 @@ def week_gate(gv, g, stalled=False):
         gv["stop"] = True; gv["why"] = f"week {W:.0f}% >= {C:.0f}%: only express runs"
     return gv
 
+def zero_note(gv, now=None):
+    """Pure (#3289): why the allowed lanes are 0 and until when -> {"text", "until"} or None when lanes > 0. Only three 0s are allowed: the safety stop
+    (until the stop moves), the week budget 0 (#3501: until its expected restart time, hours) and the pace brake (at most 1 h, until brake_until); anything else is named as the bug it is."""
+    if not gv.get("stop") and (gv.get("lanes") or 0) > 0: return None
+    if gv.get("stop"): return {"text": f"0 lanes because safety stop ({gv.get('why')}), until the stop moves", "until": None}
+    if gv.get("pause_until"):
+        return {"text": "0 lanes because the owner paused starts", "until": gv["pause_until"]}
+    if gv.get("lane_hold_until") is not None:
+        return {"text": gv["lane_rule"], "until": gv["lane_hold_until"]}
+    if gv.get("owner_lanes") == 0:
+        return {"text": "0 lanes because the owner ordered 0", "until": (gv.get("override") or {}).get("until")}
+    if (gv.get("budget_zero") or {}).get("text"):      # #3501: the week budget would run out: why, and the expected restart time
+        z = gv["budget_zero"]; return {"text": z["text"], "until": z.get("until")}
+    if (gv.get("auto") or {}).get("binding") == "5h":
+        return {"text": "0 lanes because the 5-hour window cannot pay a lane, until it resets", "until": gv.get("reset")}
+    if gv.get("pace_brake"):
+        u = float((gv.get("pace") or {}).get("brake_until") or 0)
+        try: import israel_time; at = israel_time.fmt(u)[-5:] if u else "?"
+        except Exception: at = "?"
+        return {"text": f"0 lanes because pace brake (at most 1 h), until {at}", "until": u or None}
+    return {"text": "0 lanes with NO REASON (no pace brake, no safety stop): a bug, the floor is 1", "until": None}
+
+WAIT_S = 30 * 60      # #6592: ready work that has waited this long for a lane is explained
+
+def _clock(t):
+    """'12-30 17:00' Israel time."""
+    import israel_time
+    return israel_time.fmt(t)[5:]
+
+def _one_more(gv, now):
+    """pure (#6592): what must change for one more worker: the first thing that holds the count now."""
+    a, rates = gv.get("auto") or {}, gv.get("rates")
+    lanes = 0 if gv.get("stop") else int(gv.get("lanes") or 0)
+    if gv.get("stop"): return "the safety stop must end"
+    if gv.get("pause_until"): return f"the owner's pause must end ({_clock(gv['pause_until'])})"
+    wanted = min(gv.get("owner_lanes", gv.get("formula_lanes", lanes)), gv.get("formula_lanes", lanes))      # what the count would be without the hold
+    if gv.get("lane_hold_until") and wanted > lanes: return f"the 30-minute hold must end ({_clock(gv['lane_hold_until'])})"
+    if gv.get("owner_lanes") is not None and gv["owner_lanes"] <= lanes < int(gv.get("formula_lanes", lanes)):
+        return f"the owner's order of {gv['owner_lanes']} must allow more"
+    z = gv.get("budget_zero")
+    if z: return f"the budget 0 must end (expected {_clock(min(z['until'], z.get('since', now) + budget_zero.BRAKE_S))}, by itself)"
+    if a.get("binding") == "5h": return "the 5-hour window must reset" + (f" ({_clock(gv['reset'])})" if gv.get("reset") else "")
+    if gv.get("budget_zero_capped") and a.get("lanes", 0) > lanes: return "the week forecast must pay a worker again (the budget 0 brake was used today)"
+    if not a or not rates: return "a measured burn is needed (not measured now)"
+    if lanes >= int(gv.get("n_hi") or lanes + 1): return f"the ceiling of {gv['n_hi']} must rise"
+    rate = a["room"] / a["hours_left"]
+    if not a.get("pace_free", True) and a.get("pace_rate") is not None: rate = min(rate, a["pace_rate"])
+    other = rate - (lanes + 0.5) * a["cost"]          # auto_lanes.plan: lanes = round((rate - other) / cost)
+    if other > 0: return f"everything else must fall to {other:.2f}%/h"
+    import pace
+    return f"today's share pays no further worker even with nothing else running; the next budget day starts {_clock(pace.day_bounds(gv['week_reset'], now)[1])}"
+
+def wait_text(gv, waiting, now):
+    """pure (#6592): ONE sentence: how many ready tasks wait, points and hours left, one worker's cost, everything else's use, and what must change for one more."""
+    rates, W, reset = gv.get("rates"), gv.get("week_pct"), gv.get("week_reset")
+    if W is None or reset is None: left = "points and hours left unknown (no week reading)"
+    else:
+        target = gv.get("plan_target", gv.get("target", 100.0))
+        left = f"{max(0.0, target - W - float(gv.get('owner_kept') or 0.0)):.0f} points and {max(0.0, reset - now) / 3600:.0f} h left in the week"
+    use = f"one worker costs {rates['cost']:.2f}%/h, everything else uses {rates['base_h']:.2f}%/h" if rates else "the cost of a worker and of everything else is not measured"
+    return f"{waiting} ready tasks wait: {left}, {use}; for one more: {_one_more(gv, now)}"
+
+def wait_step(gv, previous, ready, running, now):
+    """#6592: remember since when ready work has no free lane (governor.json `wait_since`); after WAIT_S the decision carries `wait_text`.
+    running = runner.lane_running's record: `working` (the one working count) or else `n`."""
+    out = {k: v for k, v in gv.items() if k not in ("wait_since", "wait_text")}
+    busy = running.get("working", running.get("n"))
+    allowed = 0 if gv.get("stop") else int(gv.get("lanes") or 0)
+    held = max(0, int(ready or 0) - max(0, allowed - int(busy or 0)))
+    if ready is None and previous.get("wait_since"): return {**out, "wait_since": previous["wait_since"]}      # unknown this pass: the clock goes on
+    if not held: return out
+    since = previous.get("wait_since") or now
+    out["wait_since"] = since
+    try:
+        if now - since >= WAIT_S: out["wait_text"] = wait_text(gv, held, now)
+    except (TypeError, ValueError, KeyError): pass
+    return out
+
+def decision_line(gv, busy=0, now=None):
+    """Pure (#1138): ONE plain line per governor decision: result | rule used | inputs. E.g.
+    '2 lanes | rule: floor 2 (ready work) | week 9%, 161 h to reset, budget 0.53%/h, base burn 0.89%/h (fit), lane 0.20%/h (prior), 1 busy, 95 ready, 5h 11%'."""
+    n = 0 if gv.get("stop") else gv.get("lanes")
+    rule = f"stop ({gv['why']})" if gv.get("stop") else gv.get("lane_rule") or gv.get("rule") or gv.get("why") or "?"
+    if not gv.get("stop") and gv.get("override") and "override" in str(gv.get("why")): rule = rule + " after override " + override_text(gv["override"])
+    ins = []
+    if gv.get("week_pct") is not None: ins.append(f"week {gv['week_pct']:.0f}%")
+    if gv.get("hours") is not None: ins.append(f"{gv['hours']:.0f} h to reset")
+    if gv.get("budget_h") is not None: ins.append(f"budget {max(0.0, gv['budget_h']):.2f}%/h")
+    how = (gv.get("rates") or {}).get("source")          # #2875: 'measured' / 'carried' beats the fit and the priors
+    if gv.get("b0") is not None: ins.append(f"base burn {gv['b0']:.2f}%/h" + (f" ({how})" if how else " (fit)" if gv.get("fit") else " (prior)"))
+    if gv.get("b") is not None: ins.append(f"lane {gv['b']:.2f}%/h" + (f" ({how})" if how else " (fit)" if gv.get("fit") and gv.get("burn_b") else " (prior)"))
+    ins.append(f"{busy} busy")
+    if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
+    if gv.get("limits"): ins.append(limits.line(gv["limits"]) + "; " + limits.split_text(gv["limits"]["split"]))
+    elif gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
+    if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
+    zn = zero_note(gv, now) if n == 0 else None
+    return f"{n} lanes | rule: {rule} | " + (f"{gv['wait_text']} | " if gv.get("wait_text") else "") + ", ".join(ins) + (f" | {zn['text']}" if zn else "")
+
 def governor_text(gv):
     """'governor: 3 lanes: week 40%, behind pace (need 0.6%/h), 9 ready, reserve 5% · 5h 20% (cap 97%)' (#705); a stale / limit reading: 'governor: N lanes (why)'."""
     n = 0 if gv["stop"] else gv["lanes"]
-    if gv.get("need") is None: return f"governor: {n} lanes ({gv['why']})" + (" · STOP" if gv["stop"] else "")
-    s = f"governor: {n} lanes: {gv['why']}"
+    why = gv["why"]
+    if gv.get("lane_rule"):
+        why = f"{gv['lane_rule']} · {why}"
+    if gv.get("wait_text"):      # #6592 first: the console card cuts the line at 300 characters
+        why = f"{gv['wait_text']} · {why}"
+    if gv.get("need") is None:
+        both = ""
+        if gv.get("limits"):
+            both = " · " + limits.line(gv["limits"])
+        return f"governor: {n} lanes ({why})" + both + (" · STOP" if gv["stop"] else "")
+    s = f"governor: {n} lanes: {why}"
     if gv.get("b") is not None: s += f" · b̂ {gv['b']:.2f}%/h" + (f" ({gv['rates']['source']})" if gv.get("rates") else "" if gv.get("fit") else " (prior)")
     if gv.get("week_projected") is not None: s += f" · will reach about {gv['week_projected']:.0f}% at reset: week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
-    if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', _R().GOV['cap_5h']):.0f}%)"
+    if gv.get("limits"):
+        s += " · " + limits.line(gv["limits"])      # #6455
+    elif gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', _R().GOV['cap_5h']):.0f}%)"
     if gv.get("auto"): a = gv["auto"]; s += f" · today {a['used']:.1f}% of soft limit {a['limit']:.1f}%"      # #2412
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
@@ -482,8 +639,8 @@ def core_waiting(issues, gv, core_held_n=0):
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     off = {i["number"] for i in pool if "in-progress" in i["labels"] and _R().off_lane(i["number"])}
     big = 10 ** 6
-    free_ = {i["number"] for i in _R().select(pool, big, big, _R().EXPRESS, core_held_n, _R().BREAK_GLASS, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
-    lim = {i["number"] for i in _R().select(pool, big, _R().core_limit_now(), _R().EXPRESS, core_held_n, _R().BREAK_GLASS, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
+    free_ = {i["number"] for i in _R().select(pool, big, big, _R().EXPRESS, core_held_n, None, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
+    lim = {i["number"] for i in _R().select(pool, big, _R().core_limit_now(), _R().EXPRESS, core_held_n, None, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
     return sorted(n for n in free_ - lim if any(i["number"] == n and _R().lane_of(i["labels"]) == "core" for i in pool))
 
 def core_limit_pass(issues, gv, now=None, core_held_n=0):
@@ -537,10 +694,11 @@ def governor_now(now=None, *, fallback_lanes=None):
     now = _R().time.time() if now is None else now
     try:
         gv = json.loads((_R().RUNS / "governor.json").read_text(encoding="utf-8"))
-        if now - gv["at"] < 15 * 60 and not pace_brake_over(gv, now) and not budget_zero.over(gv, now):     # #1516 review: a passed brake end makes the 0 stale at once; #3501: so does a passed budget 0 end
+        if "lane_changed_at" in gv or (now - gv["at"] < 15 * 60 and not pace_brake_over(gv, now) and not budget_zero.over(gv, now)):     # #1516 review: a passed brake end makes the 0 stale at once; #3501: so does a passed budget 0 end
             return {**({"budget_zero": True} if budget_zero.held(gv, now) else {}), "lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
-                    "pace_far": bool(gv.get("pace_far"))}
+                    "pace_far": bool(gv.get("pace_far")),
+                    **{k: gv[k] for k in ("lane_changed_at", "lane_rule") if k in gv}}
     except Exception: pass      # #1491: a stale night 0 is NOT kept here (it would start no pass, so no new governor value until 07:00): watchdog.refresh_governor recomputes it
     if fallback_lanes is None:
         fallback_lanes = GOV_FIX_FLOOR() if _R().GOV["fix_inputs"] else _R().REMOTE_LANES

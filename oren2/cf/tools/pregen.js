@@ -32,8 +32,8 @@ const { sid, errLine } = require('./shortid.js');
 /* #5770 CI output holds counts and short ids only: of a site answer just its numbers, of a per-sentence result just its known codes */
 const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
 const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
-const DAY_MAX = 400, PER_MIN = 15, BATCH = 15;
-/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
+const DAY_MAX = 400, PER_MIN = 15, BATCH = 4;   // staging also checks the live and pending indexes on D1
+/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. an English clip) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
 const txt = x => typeof x === 'string' ? x : x.t, idOf = x => typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t;
 const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: x } : x; const t = String(o.t || '').slice(0, 400).trim(); if (!t) return null;
@@ -41,7 +41,12 @@ const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: 
 /* #5772 the voice routes need a key: VOICE_KEY, made by voicekey.js in the deploy. Refused = stop with an error, never the wait-and-retry loop */
 const HD = () => ({ 'content-type': 'application/json', ...(process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {}) });
 class NoKey extends Error { constructor(u) { super('the site refused ' + u + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
-const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) }); if (r.status === 401) throw new NoKey(u); return r.json(); };
+const post = async (u, body) => {
+  const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) });
+  if (r.status === 401) throw new NoKey(u);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = a => process.argv.includes(a);
 /* #994 the daily 400 go to what the kid meets first: tiers in play order (home + daily path, then the journey, then the city and arcade,
@@ -70,17 +75,17 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
   return { SENT: literal('index.html', 'SENT'), STORIES: literal('index.html', 'STORIES'), INTRO: literal('index.html', 'INTRO'), NAMED: NAMED.map(x => KN.fill(x, f)) }; };
 /* #791: an upload only from a real-name build with the secret (a dummy build would fill the voice store with the dummy name) */
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
-const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], en = window.__enVoice, sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
-  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (no __partEn = an older page, tests/nikud.test.js compares with main) */
-  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 } : v ? { t, v, r: 0.9 } : t);
+  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (older pages may lack __partEn) */
+  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: en.v, r: en.r } : v ? { t, v, r: 0.9 } : t);
   const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...cut(s)); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
   O.WORLDS.forEach(w => { (w.intro || []).forEach(add); (w.outro || []).forEach(add); add(w.say); });
   (T.TOG || []).forEach(a => add(sp(typeof a.kid === 'function' ? a.kid('') : a.kid))); Object.values(T.RW || {}).forEach(r => add(sp(r.t))); (T.ASK || []).forEach(a => add(sp(a.t)));
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
-  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), 'en-US-Chirp3-HD-Despina', 0.85, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
+  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), en.v, en.r, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: en.v, r: en.r }))));
   [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוֹד דַּקָּה אַחַת לְסִיּוּם הַיּוֹם', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוֹד ${n} דַּקּוֹת לְסִיּוּם הַיּוֹם`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
@@ -105,18 +110,49 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.PDAY.speakList().forEach(add));   /* the parent's skip / new day (#648) */
   tryf(() => T.hideList().forEach(add));   /* #1008 'What is hiding?': the name of each hidden picture, said when it is whole */
   tryf(() => T.choiceList().forEach(add));   /* #266 choice screens: each opening and each choice is its own clip */
-  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
+  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [en.r, en.slow].forEach(r => log(t, en.v, r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: en.v, r: en.r }, { t, v: en.v, r: en.slow })); }));   /* the slow replay, a second tap on the speaker (#425) */
   return out; };
 
-/* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
+// Runs in the page, like STATIC. A failed start must leave the rest of the levels collectable.
+async function startLevels() {
+  const O = window.OREN, G = window.__oren4;
+  for (const lv of O.ALLLV) {
+    try {
+      if (lv.type === 'learn') {
+        delete O.save.seen[lv.u.id];
+        O.startLevel(lv);
+      } else {
+        G.playLevel(lv);
+      }
+    } catch (e) {
+      (window.__failed = window.__failed || []).push('level ' + lv.id);
+    }
+    await new Promise(r => setTimeout(r, 80));
+    window.__sweep();
+  }
+}
+
+/* #5307 save each successful part as soon as it ends. Return failed parts too, so this run can report their failures. */
 async function collectParts(key, names, run) {
   const file = path.join(DIR, 'collect.json'); let saved = {};
   if (key) try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   if (saved.key !== key || !saved.parts) saved = { key, parts: {} };
+  const parts = [];
   for (const n of names) {
-    if (saved.parts[n]) { console.log('collect part', n, ': saved by an earlier run of this build'); continue; }
-    saved.parts[n] = await run(n); if (key) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); } }
-  return names.map(n => saved.parts[n]);
+    if (saved.parts[n]) {
+      console.log('collect part', n, ': saved by an earlier run of this build');
+      parts.push(saved.parts[n]);
+      continue;
+    }
+    const part = await run(n);
+    parts.push(part);
+    if (key && !part.failed?.length) {
+      saved.parts[n] = part;
+      fs.mkdirSync(DIR, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(saved));
+    }
+  }
+  return parts;
 }
 
 /* the last step of one collected part. #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter).
@@ -176,7 +212,7 @@ async function collect(key) {
     // journey: worlds and every level start
     ev.at = 'journey';
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
-    await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){(window.__failed=window.__failed||[]).push('level '+lv.id);}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
+    await ev(startLevels, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
     tier[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
@@ -238,7 +274,7 @@ const capAlarm = (st, save, used, cap, why = 'cap', key = '') => {
 const buildKey = () => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'index.html'))).update(fs.readFileSync(__filename)).digest('hex');
 const earlyEnd = (st, key, now = new Date()) => { const day = now.toISOString().slice(0, 10);
   if (st.capMonth === day.slice(0, 7) && st.capDay === day && st.capKey === key) return 'the voice cap stopped a run today';
-  return key && st.complete === key ? 'no sentence is missing (same build as the last complete run)' : ''; };
+  return key && st.complete === key ? 'all clips were recorded (same build as the last complete run)' : ''; };
 const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) { return {}; } };
 
 /* #6118 a call that fails FAIL_MAX times in a row ends the run (the next run goes on from the saved state); a text with no answer or a Google error
@@ -250,7 +286,7 @@ async function upload(L, key, failed = 0) {
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const never = new Set(), missing = () => L.filter(x => !st.done[idOf(x)]), left = () => missing().filter(x => !never.has(idOf(x)));
-  const todo = left(); let made = 0, chars = 0, hits = 0, used = '?', fails = 0;
+  const todo = left(); let made = 0, chars = 0, hits = 0, pending = 0, used = '?', fails = 0;
   const handOff = async why => { save(); const rest = left(); let q = null;
     if (rest.length) try { q = await post('/api/tts/queue', rest); } catch (e) { if (e instanceof NoKey) throw e; console.log('queue hand-off failed:', e.name); }
     console.log(`${why} (${st.newToday} new today). ${missing().length} of ${L.length} sentences still missing` + (q ? `, ${rest.length} handed to the site's queue (made automatically while the game is used): ${nums(q)}` : '')); };
@@ -268,11 +304,12 @@ async function upload(L, key, failed = 0) {
         if (++fails >= FAIL_MAX) { save(); console.log(`::warning title=Voice pregen stopped::the site failed ${fails} calls in a row (${status || e.name}): ${missing().length} of ${L.length} sentences still missing, the next run goes on`); return; }
         console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
       fails = 0;
-      let n = 0; j.res.forEach((x, k) => { const id = idOf(part[k]); if (x === 'hit' || x === 'new' || x === 'empty') st.done[id] = 1; else if (NEVER.test(x)) never.add(id);
-        if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
+      let n = 0; j.res.forEach((x, k) => { const id = idOf(part[k]); if (['hit', 'new', 'staged', 'pending', 'empty'].includes(x)) st.done[id] = 1; else if (NEVER.test(x)) never.add(id);
+        if (x === 'pending' || x === 'staged') pending++;
+        if (x === 'new' || x === 'staged') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
       made += n; st.newToday += n; used = +j.used; i += BATCH; save();
-      const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x)), none = part.length - j.res.length;
-      console.log(`${Math.min(i, list.length)}/${list.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${none > 0 ? ` · no answer ${none}` : ''}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+      const bad = j.res.filter(x => !['hit', 'new', 'staged', 'pending', 'empty'].includes(x)), none = part.length - j.res.length;
+      console.log(`${Math.min(i, list.length)}/${list.length} checked · new ${made} (${chars} chars) · live ${hits} · awaiting review ${pending} · month ${used}/${+j.cap}${none > 0 ? ` · no answer ${none}` : ''}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
       if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
       if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
       if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); capAlarm(st, save, used, +j.cap, 'cap', key); return; }
@@ -282,9 +319,9 @@ async function upload(L, key, failed = 0) {
     }
   }
   if (missing().length) return handOff(`end of the run, new now ${made} (${chars} chars)`);
-  if (failed) { console.log(`the ${L.length} collected sentences exist, but ${failed} collection steps failed: the list can be short, this build is not marked complete. new now ${made} (${chars} chars), new today ${st.newToday}.`); return; }
+  if (failed) { console.log(`the ${L.length} collected sentences are recorded, but ${failed} collection steps failed: the list can be short, this build is not marked complete. new now ${made} (${chars} chars), new today ${st.newToday}.`); return; }
   if (key) { st.complete = key; save(); }
-  console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
+  console.log(`done: all ${L.length} sentences are recorded. ${pending} found awaiting review this run. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
 /* #5307 the whole run (the early end, collect, upload); collectFn is replaced by tests */
@@ -296,7 +333,7 @@ async function main(collectFn = collect) {
   if (!arg('--collect')) await upload(list, key, failed.length);
 }
 
-module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, startLevels, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }

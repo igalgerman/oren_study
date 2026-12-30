@@ -52,14 +52,25 @@ def test_all_writers_fit_the_daily_write_limit():                     # #5818
     total = sum(v["times"] * v["rows"] for v in P.values())
     assert W["limit"] == 100_000 and W["family_room"] >= 15_000 and total <= W["limit"] - W["family_room"], total
     purge = int(re.search(r"CON_EVT_PURGE=(\d+)", (root / "tools/console/console_part.js").read_text(encoding="utf-8"))[1])
-    assert P["console_diary"]["times"] == JV.EVENTS_DAY + purge and P["console_diary"]["rows"] == 7
-    assert purge > JV.EVENTS_DAY, "the purge drops more than a full day adds, so the uncapped days from before #5818 shrink also when every day is full"
+    # #6167 a push is a row (+1 index entry with a problem): at most one row per event of the day in, and as many out; the old one-per-event rows go on being dropped
+    assert P["console_diary"] ["times"] == 2 * JV.EVENTS_DAY and P["console_diary"]["rows"] == 2
+    assert P["console_diary_old"]["times"] == purge and P["console_diary_old"]["rows"] == 7
     gap = int(re.search(r"GH_GAP_MS=(\d+)", (root / "tools/console/ghhook_part.js").read_text(encoding="utf-8"))[1])
     assert P["console_gh_webhook"]["times"] == 86_400_000 // gap
     assert 86400 // OT.WAITS_WHEN_S <= P["console_waits"]["times"]
     mk = root / "oren2/cf/tools/make_worker.py"      # game-tree-ok: read only when the game is here
     m = re.search(r"MOVE_DAY=(\d+)", mk.read_text(encoding="utf-8")) if mk.exists() else None      # MOVE_DAY is there once #5789 is in
     assert m is None or int(m[1]) <= P["voice_move"]["times"], "the voice move writes more a day than the budget has for it"
+
+def test_diary_rows_per_event_and_the_server_counter():              # #5998
+    """The live reading of the rows one event costs is written with its date and method, and the writes of the server's own day counter are a writer of the sum."""
+    B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
+    live = B["events"]["measured_rows_per_event"]["live"]
+    assert live["rows"] == 7.0 and live["date"] == "2026-12-25" and "INSERT events" in live["method"], live
+    day = B["writes"]["per_day"]["console_diary_day"]
+    assert day["rows"] == 1 and day["times"] >= 1, day                 # one row, no index: the day's start and one write per purge request
+    mig = (HERE.parents[0] / "console/migrations/0024_events_day.sql").read_text(encoding="utf-8")
+    assert "con_events_day(id INTEGER PRIMARY KEY," in mig and "INDEX" not in mig.split("CREATE TABLE")[1], mig
 
 def test_missing_entry_fails():                                       # (3) the check itself
     try: over_budget("brand_new_tick", 0)

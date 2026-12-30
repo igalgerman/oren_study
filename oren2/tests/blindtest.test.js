@@ -56,7 +56,7 @@ process.stdout.write(Buffer.alloc(53334));
   globalThis.fetch = async (u, o = {}) => { u = String(u); const h = new Headers(o.headers), J = o.body && /json/.test(h.get('content-type') || '') ? JSON.parse(o.body) : null, no = s => new Response('refused', { status: s });
     if (u.startsWith(process.env.SITE)) return u.includes('/api/tts/try') &&
       (h.get('x-admin-key') !== 'sekret' || new URL(u).searchParams.get('r') !== '0.9') ? no(400) : real(u, o);
-    if (u === 'https://texttospeech.googleapis.com/v1/text:synthesize') { calls.google++; return new Response(JSON.stringify({ audioContent: Buffer.from('MP3 google ' + J.input.text).toString('base64') })); }
+    if (u === 'https://texttospeech.googleapis.com/v1beta1/text:synthesize') { calls.google++; return new Response(JSON.stringify({ audioContent: Buffer.from('MP3 google ' + J.input.text).toString('base64') })); }
     spentAtCall.push(spent());
     if (u === 'https://generativelanguage.googleapis.com/v1beta/interactions') { calls.gemini++; if (h.get('x-goog-api-key') !== 'gk' || J.model !== 'gemini-3.8-flash-tts' || !J.input || J.response_format.type !== 'audio') return no(400);
       return new Response(JSON.stringify({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: pcm.toString('base64') }] }), { headers: { 'content-type': 'application/json' } }); }
@@ -165,21 +165,44 @@ process.stdout.write(Buffer.alloc(53334));
   const { chromium } = require('playwright'); const b = await chromium.launch(), errs = []; const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(() => { window.__p = []; window.Audio = class { constructor(u) { this.u = u; } play() { window.__p.push(this.u); return window.__bad ? Promise.reject(new Error('x')) : Promise.resolve(); } pause() {} }; });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); const open = async () => { await p.goto(process.env.SITE + '/api/tts/listen?b=' + st.k); await p.waitForSelector('#m .v'); };
-  const smallTargets = () => p.locator('#m button, #m .w').evaluateAll(targets =>
+  const phones = [{ width: 390, height: 844 }, { width: 375, height: 667 }];
+  const smallTargets = () => p.locator('#m button, #m .w, #m input, #m textarea, #m audio').evaluateAll(targets =>
     targets.filter(e => e.getBoundingClientRect().height < 44)
-      .map(e => e.textContent));
-  await open(); const small = await smallTargets(), wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-  ok('page: 8 numbered voices, no names, plain Hebrew, fits a phone', await p.locator('.v').count() === 8 && !/google|gemini|azure|eleven/i.test(await p.content()) && /משפט 1 מתוך 40/.test(await p.innerText('#m')) && !small.length && wide, small + ' ' + wide);
+      .map(e => e.id || e.textContent || e.tagName));
+  const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  await open();
+  ok('page: 8 numbered voices, no names, plain Hebrew', await p.locator('.v').count() === 8 &&
+    !/google|gemini|azure|eleven/i.test(await p.content()) && /משפט 1 מתוך 40/.test(await p.innerText('#m')));
+  for (const phone of phones) {
+    await p.setViewportSize(phone);
+    const small = await smallTargets();
+    ok('initial page fits and all controls are at least 44 px at ' + phone.width, !small.length && await fits(), small.join(', '));
+  }
   const nextOff = () => p.locator('#nx').isDisabled();
   await p.evaluate(() => { window.__bad = 1; }); await p.locator('.v').nth(0).click(); await p.waitForSelector('#er:not(:empty)'); ok('page: a clip that does not play does not count as heard', await nextOff() && await p.locator('.v.h').count() === 0); await p.evaluate(() => { window.__bad = 0; window.__p = []; });
   for (let i = 0; i < 8; i++) { ok('page: next is closed until every voice was heard (' + i + ')', await nextOff()); await p.locator('.v').nth(i).click(); await p.waitForFunction(n => document.querySelectorAll('.v.h').length === n, i + 1);
     if (i === 1) { await p.locator('.w').first().click(); await p.locator('#best').click(); }
     if (i === 2) ok('page: a wrong word belongs to the voice it was heard in', await p.locator('.w.on').count() === 0); }
   ok('page: every button plays the clip of its own voice', (await p.evaluate(() => window.__p)).join() === D.s[0].c.map(n => '/api/tts/listen/blind/clip?k=' + st.k + '&n=' + n).join());
-  const activeSmall = await smallTargets();
-  ok('page: tappable words and the nicest button are at least 44 px high',
-    await p.locator('.w').count() > 0 && await p.locator('#best').isVisible() && !activeSmall.length, activeSmall.join(', '));
+  const note = p.getByLabel('הערה (לא חובה)', { exact: true });
+  const longNote = 'מ'.repeat(400);
+  await note.fill(longNote);
+  await note.press('End');
+  await p.keyboard.insertText('א');
+  ok('the optional note is capped at 400 characters', await note.inputValue() === longNote);
+  for (const phone of phones) {
+    await p.setViewportSize(phone);
+    const small = await smallTargets();
+    ok('active page fits and all controls are at least 44 px at ' + phone.width,
+      await p.locator('.w').count() > 0 && await p.locator('#best').isVisible() && !small.length && await fits(), small.join(', '));
+    ok('the long note wraps inside a multiline box at ' + phone.width, await note.evaluate(e =>
+      e.tagName === 'TEXTAREA' && e.getBoundingClientRect().height >= 88 &&
+      e.scrollWidth <= e.clientWidth && e.scrollHeight > e.clientHeight));
+  }
   await p.locator('.w').last().click();
+  await p.locator('#none').click();
+  ok('the note survives redraws', await note.inputValue() === longNote);
+  await p.setViewportSize(phones[0]);
   if (process.env.SHOTS) {
     const phone = path.join(L.SHOTDIR, 'blind-phone.png');
     const desktop = path.join(L.SHOTDIR, 'blind-desktop.png');
@@ -193,25 +216,61 @@ process.stdout.write(Buffer.alloc(53334));
   env.SAVES.put = (f => async (k, v) => { if (env.full) throw new Error('limit'); return f(k, v); })(env.SAVES.put); env.full = true; await p.locator('#nx').click(); await p.waitForFunction(() => /לא נשמר/.test(document.getElementById('er').textContent)); ok('page: marks that were not saved stay on the screen and the page says so', /משפט 1 מתוך 40/.test(await p.innerText('#m')) && await p.locator('.w.on').count() === 1);
   env.full = false; await p.locator('#nx').click(); await p.waitForFunction(() => /משפט 2 מתוך 40/.test(document.getElementById('m').innerText));
   const key = { headers: { 'x-admin-key': 'sekret' } }, R1 = await (await get('/results', key)).json(), last = D.s[0].t.split(' ').length - 1;
-  ok('the marks arrive as they were made', R1.k === st.k && R1.marks.length === 1 && R1.marks[0].best === D.s[0].c[1] && JSON.stringify(R1.marks[0].c.map(x => x.w)) === JSON.stringify([[], [0], [], [], [], [], [], [last]]), JSON.stringify(R1));
+  ok('the marks arrive as they were made', R1.k === st.k && R1.marks.length === 1 && R1.marks[0].best === null && R1.marks[0].none && R1.marks[0].note === longNote && JSON.stringify(R1.marks[0].c.map(x => x.w)) === JSON.stringify([[], [0], [], [], [], [], [], [last]]), JSON.stringify(R1));
   await open(); ok('page: reopening goes on at the same sentence', /משפט 2 מתוך 40/.test(await p.innerText('#m')));
-  out = []; await B.results(set, log); ok('results before the end: no voice is chosen', out.some(l => /^NOT CHOSEN: not finished: 1 of 40/.test(l)), out.join(' | '));
-  // the other 39 through the route, the last one by hand: azure-ipa has no wrong word, today's voice has one in every second sentence
-  const mark = (i, bestId) => get('/mark', { method: 'POST', body: JSON.stringify({ k: st.k, i, c: D.s[i].c.map(n => ({ n, w: st.map[n] === 'azure-ipa' ? [] : st.map[n] === B.TODAY ? (i % 2 ? [0] : []) : [0] })), best: D.s[i].c.find(n => st.map[n] === bestId) }) });
-  for (let i = 0; i < 39; i++) await mark(i, 'azure-ipa');
-  await p.evaluate(() => localStorage.setItem('blind', JSON.stringify({ k: new URLSearchParams(location.search).get('b'), i: 39 }))); await open(); for (let i = 0; i < 8; i++) { await p.locator('.v').nth(i).click(); await p.waitForFunction(n => document.querySelectorAll('.v.h').length === n, i + 1); }
-  await p.locator('#nx').click(); await p.waitForSelector('.done'); ok('page: the end says thank you and that it can be closed', /סיימת.*אפשר לסגור/s.test(await p.innerText('#m')));
-  await p.goto(process.env.SITE + '/api/tts/listen?b=' + 'c'.repeat(32)); await p.waitForFunction(() => /שגיאה/.test(document.body.innerText)); ok('page: a wrong link says there is an error', true); ok('page: no script errors', !errs.length, errs.join(' | ')); await b.close();
-  out = []; const R = await B.results(set, log), row = id => R.T.find(x => x.id === id);
-  ok('results: a row for each candidate (no wrong word, wrong words, nicest)', R.T.length === 8 && row('azure-ipa').clean === 40 && row('azure-ipa').wrong === 0 && row('azure-ipa').nicest === 39 && row(B.TODAY).clean === 21 && row(B.TODAY).wrong === 19 && row('eleven-ipa').clean === 1, JSON.stringify(R.T));
-  ok('results: the chosen voice in one line', out.filter(l => l.startsWith('CHOSEN: Azure he-IL-HilaNeural, exact phonemes')).length === 1, out.join(' | '));
-
-  // ---- the decision rule
-  const T = o => Object.entries(o).map(([id, [clean, wrong, nicest]]) => ({ id, clean, wrong, nicest })), usd = id => ({ a: 1, b: 2 }[id] || 0), dec = o => B.decide(T({ [B.TODAY]: [30, 10, 5], ...o }), 40, usd).id;
-  ok('rule: today\'s voice stays when the best is only 2 sentences better; 3 replace it', dec({ a: [32, 8, 9] }) === B.TODAY && dec({ a: [33, 7, 9] }) === 'a');
-  ok('rule: voice A wins when voice B is one sentence behind A but only two ahead of today',
-    dec({ a: [33, 12, 0], b: [32, 8, 9] }) === 'a');
-  ok('rule: one sentence apart is equal, then fewer wrong words, then the nicest, then the cheaper', dec({ a: [36, 9, 0], b: [35, 5, 0] }) === 'b' && dec({ a: [37, 9, 0], b: [35, 5, 0] }) === 'a' && dec({ a: [36, 5, 1], b: [36, 5, 2] }) === 'b' && dec({ a: [36, 5, 1], b: [36, 5, 1] }) === 'a');
+  out = []; const pending = await B.results(set, log);
+  ok('existing marks and map are available to agents while model ratings are pending',
+    out.includes('Model ratings are pending.') && pending.marks.length === 1 &&
+    JSON.stringify(pending.map) === JSON.stringify(st.map));
+  const resultPage = process.env.SITE + '/api/tts/listen?b=' + st.k + '&result=1';
+  await p.goto(resultPage);
+  await p.getByText('בדיקת הקול עדיין בעבודה.').waitFor();
+  const samples = D.s[0].c.slice(0, 2);
+  const results = [
+    ['google-plain', 'אותיות ללא ניקוד'],
+    ['google-nikud', 'ניקוד'],
+    ['neither', 'אף אפשרות לא מתאימה'],
+  ];
+  for (const [id, label] of results) {
+    kv.set('ttsblind:result:' + st.k, JSON.stringify({
+      id, samples, ratings: [{ n: samples[0], status: 'unknown' }],
+    }));
+    await p.reload();
+    await p.locator('audio').first().waitFor();
+    ok('result heading identifies the voice test for ' + id,
+      await p.locator('h1').innerText() === 'תוצאת מבחן הקולות: ' + label);
+  }
+  // The model test also opens the result from the plain blind-test link.
+  kv.set('ttsblind', JSON.stringify({ ...D, k: st.k, s: D.s.map(x => ({ ...x, c: x.c.slice(0, 2) })) }));
+  await p.goto(process.env.SITE + '/api/tts/listen?b=' + st.k);
+  await p.locator('audio').first().waitFor();
+  ok('plain model-test link shows the result heading',
+    await p.locator('h1').innerText() === 'תוצאת מבחן הקולות: אף אפשרות לא מתאימה');
+  ok('result page shows sample clips and the unknown count', await p.locator('audio').count() === 2 &&
+    /1 מתוך 80/.test(await p.innerText('#m')));
+  for (const phone of phones) {
+    await p.setViewportSize(phone);
+    const layouts = await p.locator('audio').evaluateAll(players => players.map((player, i) => {
+      const label = player.previousElementSibling;
+      if (label?.textContent !== 'דוגמה ' + (i + 1)) return false;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const fragments = Array.from(range.getClientRects());
+      const audio = player.getBoundingClientRect();
+      return fragments.length > 0 && fragments.every(rect => rect.top === fragments[0].top &&
+        rect.bottom <= audio.top && (i === 0 || rect.top >= players[i - 1].getBoundingClientRect().bottom));
+    }));
+    const small = await smallTargets();
+    ok('samples fit with single-line labels above their own players at ' + phone.width,
+      layouts.length === samples.length && layouts.every(Boolean) && !small.length && await fits(), small.join(', '));
+  }
+  await p.locator('#object').click();
+  await p.getByText('ההתנגדות נשמרה.').waitFor();
+  await p.reload();
+  await p.getByText('ההתנגדות נשמרה.').waitFor();
+  ok('the objection survives reopening the result page', await p.locator('#object').count() === 0);
+  await p.goto(process.env.SITE + '/api/tts/listen?b=' + 'c'.repeat(32)); await p.waitForFunction(() => /שגיאה/.test(document.body.innerText));
+  ok('page: a wrong link says there is an error', true); ok('page: no script errors', !errs.length, errs.join(' | ')); await b.close();
   ok('no call went to any other address', !calls.other.length, calls.other.join());
   srv.close(); globalThis.fetch = real; fs.rmSync(HOME, { recursive: true, force: true }); L.finish('blindtest', res);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -181,6 +181,16 @@ def events(text="", done=True, extra=()):
     if done: ev.append({"type": "turn.completed", "usage": {}})
     return "\n".join(json.dumps(e) for e in ev)
 P = T.parse
+for why in ("stopped: tests are red", "codex exit"):
+    got = P(events(f"RESULT: FAILED {why}"), "", 0, False)
+    check((got["status"], got["kind"], got["why"]) == ("failed", "reported", why), f"worker text stays a reported failure: {got}")
+    check(T.public_line(got["status"], got["kind"]) == "RESULT: FAILED Codex reported FAILED", f"fixed public line for {why}")
+check(P("", "", 1, False)["kind"] == "exit", "a genuine early exit")
+check(T.public_line("failed", "exit") == "RESULT: FAILED Codex ended early", "a genuine early exit has a distinct public line")
+check(T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a retained folder has the early-end public line")
+check(T.public_line("failed", "stopped") == "RESULT: LIMIT plan limit", "a watch stop with no plan reading is published as the plan limit (#6272)")
+check(T.public_line("limit", "stopped") == "RESULT: LIMIT plan limit", "the watch confirmed a plan limit")
+check(P("", "Your workspace is out of credits", 1, False)["kind"] == "limit", "a genuine plan limit")
 check(P(events("SUMMARY: x\nRESULT: DONE"), "", 0, False)["status"] == "ok", "a completed turn with RESULT: DONE")
 check(P(events("I cannot write, the workspace is read-only."), "", 0, False)["status"] == "failed", "exit 0 alone is not success")
 check(P(events("RESULT: DONE", done=False), "", 0, False)["status"] == "failed", "no completed turn is not success")
@@ -402,19 +412,35 @@ class Env(T.Env):
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
         self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
-        self.pr, self.state, self.labels, self._points = pr, state, labels, points
+        self.pr, self.state, self.labels, self._points = pr, state, set(labels), points
+        self.events = []
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return self._points
-    tester = ""; merge_state = "MERGEABLE"
+    tester = ""; merge_state = "MERGEABLE"; going = False
+    def ci_going(self, n, pr): return self.going
     def tester_points(self, n): return self.tester
+    held = ""
+    def merged_hold(self, n): return self.held
     def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
         cwd = cwd or self.main
         self.ran.append(cmd)
         if cmd[0] == "gh":
             self.gh.append(cmd)
+            if cmd[1:3] == ["api", "user"]: return 1, "403"
+            if cmd[1:3] == ["api", "--paginate"]: return 0, "\n".join(map(json.dumps, self.events))
+            if cmd[1:3] == ["issue", "edit"]:
+                if "--add-label" in cmd:
+                    self.labels.add("hand")
+                    event = "labeled"
+                else:
+                    self.labels.discard("hand")
+                    event = "unlabeled"
+                self.events.append({"id": len(self.events) + 1, "event": event,
+                                    "actor": {"id": 1, "type": "Bot"}, "label": {"name": "hand"}})
+                return 0, ""
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]:
@@ -460,6 +486,10 @@ check(not env.codex.folder.exists(), "the task folder of a finished run is remov
 pushes = [c for c in env.ran if "push" in c]
 check(pushes and all("core.hooksPath=" + os.devnull in c and not any(a.startswith(("-f", "--force", "+")) for a in c) for c in pushes), "never forced, hooks off")
 check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" and ("commit" in c or "push" in c)), "no hook runs code Codex wrote")
+
+# #6583: a task whose PR is merged gets no new build, also not a start by hand; a fix round of an open PR is not one
+env = Env(Codex({"a.txt": "codex\n"})); env.held = "waits for the after-merge step: its PR #9 is merged (#5562)"
+check(go(env, 1) == 1 and "#9 is merged" in env.said[-1] and not env.system.calls and not env.gh[1:], f"a run on a merged task starts nothing: {env.said} {env.gh}")
 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")
@@ -565,13 +595,13 @@ try:
     T.B._rmtree = leaky()
     check(go(env, 20, "fix", quote="") == 1 and not env.codex.lines, f"#4158: a folder that cannot be removed: no Codex start: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the refusal names the folder: {env.said[-1]}")
-    check(T.rounds(env, 20) == before + 1, f"#4158: the refusal counts as a fix round: {T.rounds(env, 20)}")
+    check(T.rounds(env, 20) == before and T.fix_mark(env, 20), f"#6272: the refusal counts no fix round, and the run is marked as pushed nothing: {T.rounds(env, 20)}")
     check(remote("lane/20")[1] == "third\n" and not (MAIN.parent / "wt-codex-20" / "stale.txt").exists(), "#4158: nothing copied or pushed")
     env = with_session(Codex({"a.txt": "stale\n"})); env.codex.no_session = True
     T.B._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
     check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1, f"#4158: no new session when the folder stays: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the fallback refusal names the folder: {env.said[-1]}")
-    check(T.rounds(env, 20) == 1 and remote("lane/20")[1] == "third\n", f"#4158: a round, nothing pushed: {T.rounds(env, 20)}")
+    check(T.rounds(env, 20) == 0 and T.fix_mark(env, 20) and remote("lane/20")[1] == "third\n", f"#6272: no round, nothing pushed: {T.rounds(env, 20)}")
 finally: T.B._rmtree = _rmtree
 # no stored session at all: a new session, no pretend resume
 env = Env(Codex({"b.txt": "x\n"}), pr=77)
@@ -622,7 +652,7 @@ check(go(env, 10) == 1 and "login could not be read" in env.said[-1] and remote(
 env = Env(Codex({"a.txt": "half\n"}, "QUESTION: eyJdummyAccessToken0123456789 ? (recommend: a)"))
 go(env, 11)
 comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
-check("eyJ" not in comment and "Codex asked a question" in comment, f"Codex's question never goes to GitHub: {comment}")
+check("eyJ" not in comment and "RESULT: FAILED question" in comment, f"Codex's question never goes to GitHub: {comment}")
 env = Env(Codex({"a.txt": "again\n"}))
 check(go(env, 5) == 0 and remote("lane/5")[1] == "again\n", f"a new run after a refused one starts clean: {env.said}")
 
@@ -632,7 +662,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 80, "defaults 75 / 80 (#6599), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
@@ -670,7 +700,7 @@ check(go(env, 34) == 1 and len(c.pings) == 1 and not c.prompt, "an unknown readi
 # the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
 env = Env(Codex({"a.txt": "first\n"}))
 check(go(env, 25) == 0 and T.approved(env, 25), "first run with the owner's words records the approval")
-check("run it with codex" not in T.approval_file(env, 25).read_text(), "the approval holds a hash, not the words")
+check("run it with codex" not in T.approval_file(env.runs, 25).read_text(), "the approval holds a hash, not the words")
 env.codex = Codex({"b.txt": "fix\n"}); env.system = Sys(env.codex); env.pr = 77
 check(go(env, 25, "fix", quote="") == 0 and "fix this" in env.codex.prompt, f"a fix of an approved task needs no new words: {env.said[-1]}")
 env2 = Env(Codex({"b.txt": "fix\n"}), pr=78)
@@ -810,6 +840,48 @@ try:
 finally: CP.verify_all = _old
 check(_rc == 1 and "boom" in _buf.getvalue() and "FAILED" not in _buf.getvalue(), "main refuses with the error, names no file as bad")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
+
+# ---------------------------------------------------------------- #6272: a fix round counts only when the run pushed; the public line names the kind of failure
+def fixed(env): return (T.rounds(env, 1), bool(T.fix_mark(env, 1)))
+def said(env): return next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"]).split("\n")[0]
+env = Env(Codex({"a.txt": "half\n"}, "RESULT: FAILED Zorblat at C:\\Users\\x"), pr=77)
+check(go(env, 1, "fix", quote="run it with codex") == 1 and fixed(env) == (0, True), f"a FAILED run: no round, marked: {fixed(env)} {env.said}")
+check(said(env) == "RESULT: FAILED Codex reported FAILED", f"no word of Codex's: {said(env)}")
+env = Env(Codex({"CLAUDE.md": "mine\n"}), pr=77)
+check(go(env, 1, "fix") == 1 and fixed(env) == (0, True) and said(env) == "RESULT: FAILED push check", f"a push-check refusal: no round, marked: {fixed(env)} {said(env)}")
+env = Env(Codex({"b.txt": "pushed\n"}), pr=77)
+check(go(env, 1, "fix") == 0 and fixed(env) == (1, False), f"a pushed fix adds 1 and leaves no mark: {fixed(env)} {env.said}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77, busy=True)
+check(go(env, 1, "fix") == 1 and fixed(env) == (0, False), f"a refusal before the start: no round, no mark: {fixed(env)}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77); env.going = True
+check(go(env, 1, "fix") == 1 and not env.codex.prompt and fixed(env) == (0, False) and "still going" in env.said[-1], f"CI of the failed check still going: no start: {env.said[-1]}")
+env = Env(Codex({"b.txt": "x\n"}), pr=77); env.going, env.merge_state = True, "CONFLICTING"
+check(go(env, 1, "fix") == 0 and "conflicts with main" in env.codex.prompt, f"a conflict does not wait: {env.said}")
+for want, out, err, rc, late in (("timed out", "", "", 0, True), ("tool host missing", events("RESULT: DONE", extra=[HOSTLESS]), "", 0, False), ("Codex ended early", events(done=False), "boom", 1, False),
+                                 ("no RESULT line", events("I did it"), "", 0, False), ("Codex reported FAILED", events("RESULT: FAILED Zorblat"), "", 0, False),
+                                 ("question", events("QUESTION: Zorblat?"), "", 0, False), ("plan limit", "", "usage limit reached", 1, False)):
+    got = T.parse(out, err, rc, late); line = T.public_line(got["status"], got["kind"])
+    check(line == ("RESULT: LIMIT " if want == "plan limit" else "RESULT: FAILED ") + want, f"the public line of {want}: {line}")
+check(T.public_line("refused", "reported") == "RESULT: FAILED push check" and T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a push check; a resume whose folder stays")
+# the real reading of "still going": the failed check's own CI run, by gh's own words
+import types, runner_checks as RC, precheck, remote
+GOING = "run 7 is still in progress; logs will be available when it is complete\n"
+def factory(log, review="", test=""):
+    R = types.SimpleNamespace(precheck=precheck, remote=remote, head_fix_points=lambda pr: review, gh=lambda *a, **k: (1 if log == GOING else 0, log),
+                              read_checks=lambda pr, log=None: [{"name": "build", "bucket": "fail", "link": "https://github.com/o/r/actions/runs/7/job/1"}, {"name": "tests-tree", "bucket": "fail", "link": ""}])
+    R.ci_run_going = RC.ci_run_going
+    return types.SimpleNamespace(R=R, tester_points=lambda n: test)
+keep, sys.modules["runner"] = sys.modules.get("runner"), factory(GOING).R
+try:
+    ask = lambda *a, **k: (lambda f: (sys.modules.__setitem__("runner", f.R), T.Env.ci_going(f, 1, 77))[1])(factory(*a, **k))
+    check(ask(GOING) is True, "the failed check's run is still going")
+    check(ask("build  step  error: x\n") is False, "the log can be read: the fix starts")
+    check(ask(GOING, review="VERDICT: FIX 1. the button is red") is False, "a review FIX does not wait")
+    check(ask(GOING, review="VERDICT: FIX pre-check (no review was started): CI check failed: build") is True, "a pre-check FIX that only says CI failed does wait")
+    check(ask(GOING, test="the tester failed") is False, "a tester FAIL does not wait")
+finally:
+    if keep: sys.modules["runner"] = keep
+    else: del sys.modules["runner"]
 
 shutil.rmtree(TMP, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)

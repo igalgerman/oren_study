@@ -37,7 +37,7 @@ NEXT = {"no-state": "give it a state label (the inbox triages `needs-triage`)", 
         "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch",
         "blocked-bare": "write its reason (Hold: ...) or take the `blocked` label off"}
 TRIAGE = "needs-triage"      # docs/agents/triage-labels.md: the inbox gives it a P-level, an Acceptance list and a lane, then swaps it for ready-for-agent
-STATE_LABELS = frozenset(("ready-for-agent", "blocked", "later", "in-progress", "owner-worker", NL.HAND, NL.OWNER_STEP))
+STATE_LABELS = frozenset(("ready-for-agent", "blocked", *NL.WAIT_STATES, BH.AUTO, "later", "in-progress", "owner-worker", NL.HAND, NL.OWNER_STEP))
 WAIT_LABELS = ("needs-triage", "needs-info", "ready-for-human", "needs-orchestrator", "parked-final")
 OWNER_TASK = re.compile(r"(?i)^Owner task:.*?\bissue #?(\d+)")      # 'Owner task: Do issue 5067 ...': a running owner worker holds issue 5067, which has no label of its own
 FRESH_S, LIVE_S, READS_MAX = 600, 3600, 5
@@ -110,7 +110,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         elif NL.OWNER_STEP in l: c = NL.OWNER_STEP
         elif "later" in l: c = "later"
         elif "ready-for-agent" not in l and (n in bm or BL.named_batch(i) in by): c = "batch"
-        elif edges[n] or "blocked" in l: c = "blocked"
+        elif edges[n] or NL.held(l) or BH.AUTO in l: c = "blocked"      # #6594: this class = not startable
         elif "ready-for-agent" in l: c = "ready"
         elif l & set(WAIT_LABELS): c = "waiting"
         elif n in pr_of: c = "pr"
@@ -126,7 +126,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         mark_on = sorted(l & {NL.LIST, NL.NOT_TASK} if NL.NOT_TASK_TITLE.match(_title(i)) else l & {NL.LIST})      # a promoted list that kept its mark
         if "ready-for-agent" in l and mark_on: add("ready-unpickable", n, f"ready-for-agent together with the list mark {', '.join(mark_on)}: it counts as no task")
         if "ready-for-agent" in l and cls[n] not in ("system", "running"):
-            hold = sorted(l & {"blocked", "later", NL.OWNER_STEP, NL.HAND})
+            hold = sorted(l & (NL.HELD | {"later", NL.OWNER_STEP, NL.HAND}))
             if hold: add("ready-unpickable", n, f"ready-for-agent together with {', '.join(hold)}: no lane starts it")
             elif cls[n] == "ready":
                 need = [k for k, miss in (("lane", not l & {"core", "pack", "review"}), ("model", not any(x.startswith("model:") for x in l))) if miss]
@@ -161,7 +161,11 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         if m in closed: add("batch-orphan", min(bs), f"batch lists closed member #{m}", member=m)
     for n, i in sorted(by.items()):
         nb = BL.named_batch(i)
-        if nb is not None and nb not in by and not L[n] & {"ready-for-agent", "in-progress"} and cls[n] not in ("system", "running"): add("batch-orphan", n, f"its comment says 'In batch #{nb}', but that batch is not open", batch=nb)
+        if nb is None or nb in by or L[n] & {"ready-for-agent", "in-progress", NL.OWNER_STEP} or cls[n] in ("system", "running"):
+            continue
+        if cls[n] == "blocked" and (edges[n] or BH.has_reason(by[n])):
+            continue
+        add("batch-orphan", n, f"its comment says 'In batch #{nb}', but that batch is not open", batch=nb)
     lack = GF.lacking(lambda x: f"{_title(by[x])}\n{by[x].get('body') or ''}", {n: bs for n, bs in edges.items() if bs})
     for x, roles in sorted(lack.items()):
         add("no-files", x, ("blocked task" if "blocked task" in roles else "open blocker") + " names no file" + (f" (holds {', '.join(f'#{y}' for y in sorted(dep.get(x, ()))[:6])})" if x in dep else ""), roles=sorted(roles))

@@ -1,5 +1,5 @@
 """#2468 Runner pool watch: job wait p90 over `pool_wait_p90_min` (5) minutes for `pool_wait_for_min` (30) minutes -> ONE alarm (orchestrator; never Slack, #5270).
-Why: since main runs are never cancelled (#2343) the 20-job pool filled up and jobs waited 16-27 min; nothing said so. Zero model tokens.
+Why: since running main runs are never cancelled (#2343; #5915 drops only the superseded waiting one) the 20-job pool filled up and jobs waited 16-27 min; nothing said so. Zero model tokens.
 Wait of a job = started_at - created_at; a job that has not started yet waits `now - created_at` (so a stuck queue shows at once, not after it drains).
 Samples = jobs of the newest tests.yml runs created in the last `sample_min` minutes. State (.runs/pool_wait.json): `since` (first breach of the current streak),
 `alarmed` (this streak already alarmed), `checked` (read gate). A green sample clears the streak; an unreadable read changes nothing."""

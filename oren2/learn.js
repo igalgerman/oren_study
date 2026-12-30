@@ -437,7 +437,7 @@ return {core,
   done:sk=>{const r=done(S(),sk);BIND.after&&BIND.after();return r;},
   start:(sk,lv)=>start(S(),sk,lv),
   setLevel:(sk,lv,lock)=>{const k=setLevel(S(),sk,lv,lock);BIND.onLevel&&BIND.onLevel(sk,k);BIND.after&&BIND.after();return k;},
-  setPrefs:p=>{const r=setPrefs(S(),p);BIND.after&&BIND.after();return r;},
+  setPrefs:p=>{const r=setPrefs(S(),p);BIND.onPrefs&&BIND.onPrefs();BIND.after&&BIND.after();return r;},
   summary:()=>summary(S(),BIND.names||(sk=>PAR[sk]||sk)),
   state:()=>S(),
   adjLevel:(key,base,max)=>adjLevel(S(),key,base,max),
@@ -488,7 +488,7 @@ function planSteps(dom,n,used,o){const u=new Set(used||[]);const det=K.plan(ST()
   if(dom==='math'&&journeyNext()&&!steps.includes('math'))steps[steps.length?steps.length-1:0]='math';
   if(n>=3&&!paperToday()&&(!dom||dom==='math'||dom==='readg')&&!u.has('ln-paper')&&T.ACT['ln-paper']&&!T.S().set.noPaper)steps.splice(1,steps.length>=n?1:0,'ln-paper');
   return steps.slice(0,n);}
-C.bind({state:ST,cands,planSteps,names:nameOf,after:()=>{},onLevel:(sk,k)=>{const m=THK[sk.slice(2)];if(/^a:/.test(sk)&&m&&m!=='rc'&&O.save.th){O.save.th.lv=O.save.th.lv||{};O.save.th.lv[m]=k.l;}O.persist();}});
+C.bind({state:ST,cands,planSteps,names:nameOf,after:()=>{},onPrefs:()=>O.persist()/* #6582 the parent's focus and pace buttons save at once, as the level buttons do */,onLevel:(sk,k)=>{const m=THK[sk.slice(2)];if(/^a:/.test(sk)&&m&&m!=='rc'&&O.save.th){O.save.th.lv=O.save.th.lv||{};O.save.th.lv[m]=k.l;}O.persist();}});
 /* a city activity finished with st stars (call it from T.record; the tlDone event is the fallback) */
 C.noteAct=(id,st)=>{if(!id||/^ln-/.test(id))return;const s=ST();const sk='a:'+id;const ok=Math.max(0,Math.min(3,st|0));K.start(s,sk,1);
   for(let j=0;j<3;j++)K.record(s,sk,j<ok,true,5000);K.done(s,sk);C._noted=id;};
@@ -552,7 +552,7 @@ function askQ(wrap,q,i,n,title,onAns,onEnd){T.hudT(title,T.progressBar(i,n));wra
   const showEx=(only)=>{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}exb.hidden=false;exb.innerHTML=only||!q.ex?'':`<div class="cap">${q.ex}</div>`;
     const nb=h('button','bigbtn',O.ICON.play+'<span>הַמְשֵׁךְ</span>');nb.onclick=()=>{sfx.pop(1);onAns(null);};exb.appendChild(nb);setTimeout(()=>nb.focus(),50);T.setKey(e=>{if(e.key==='Enter'||e.key===' ')nb.click();});};
   /* #54 one help button: the strategy tip as the clue, then the answer with its explanation (the question ends like after two mistakes) */
-  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.tip,explain:q.ex||(q.tip?'💡 '+q.tip:''),before:exb,
+  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,topic:'math',clue:q.tip,explain:q.ex||(q.tip?'💡 '+q.tip:''),before:exb,
     reveal:()=>{if(lock)return;lock=true;if(tries===0)onAns({ok:false,first:true,ms:Date.now()-t0},true);tries++;if(onEnd)onEnd();showEx(true);}}):null;
   function pickA(k,b){if(lock||b.disabled)return;const ms=Date.now()-t0;
     if(k===q.ans){lock=true;if(tries===0)onAns({ok:true,first:true,ms},true);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);if(onEnd)onEnd();

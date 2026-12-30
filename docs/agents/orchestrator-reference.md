@@ -16,14 +16,14 @@
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)
-- A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
+- To start a tester by hand, use only `python3 tools/runner/runner.py <n> --cloud-test`. It takes the same local PR claim as the runner and says why it refuses, including a running tester or an existing result.
 - PR preview (where the Tester runs, #6163): local, `node oren2/ci/local_preview.js --pr <pr>` in a cloud session (`http://localhost:8788`), never on the owner's PC or the factory server; nothing on Cloudflare.
 - The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
 
 ## Flow details
 - Bugs: label `bug`, no grilling, first in the queue, worker writes a failing test first. Clear tasks skip grilling; fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
 - Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run is retried by itself (`live_tries`, `live_retry_s`), then the issue stays open (`blocked` + `needs-orchestrator`) with ONE alarm to you (#1343; `LIVE: not checked` never closes a game issue); a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check. A game issue whose PR was merged outside a runner run (by hand, body says `Refs`) never gets its `LIVE:` line by itself: run `python3 tools/runner/close_gate.py <issue>` (no model; the same gate; refuses with an open PR, no merged PR or a non-game issue) (#5385).
-- Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues get their own lane (`express_lanes`), start first and may exceed max_core (#72).
+- Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues have `express_lanes` lanes of their own (#6440: beside the governor's lanes), start first, may exceed max_core (#72), are reviewed when the PR opens and merge first.
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
 - Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.

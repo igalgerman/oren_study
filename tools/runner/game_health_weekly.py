@@ -154,6 +154,8 @@ def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda 
 def main(argv):
     """`game_health_weekly.py report <week> <YYYY-MM-DD>`: the week's report on stdout, for the play-data user's timer (tools/move/data_jobs.py)."""
     if len(argv) != 3 or argv[0] != "report" or not re.fullmatch(WEEK, argv[1]) or not re.fullmatch(r"\d{4}-\d\d-\d\d", argv[2]): print("usage: game_health_weekly.py report <week> <YYYY-MM-DD>", file=sys.stderr); return 2
-    ok, text = ask_claude(build_prompt(argv[1], argv[2])); print(text); return 0 if ok else 1
+    ok, text = ask_claude(build_prompt(argv[1], argv[2])); print(text)
+    if ok: return 0
+    import job_reason; job_reason.say("error type NoReport"); return 1   # #6441
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

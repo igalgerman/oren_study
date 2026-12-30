@@ -36,13 +36,16 @@ button{font:inherit;border:0;border-radius:14px;cursor:pointer;color:#fff}button
 .done{text-align:center;font-size:21px;padding:30px 0}.top{background:#fff3c4;border-radius:10px;padding:6px 10px;font-size:15px;color:#555}
 .var .half{background:#f5a623;font-size:16px;padding:13px 10px}.var .half.on{background:#b36b00}.hint{background:#e8f3fb;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:16px}
 textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid #ccc;border-radius:10px;padding:8px;margin-top:10px;min-height:56px}
+#blind-note{display:block;min-height:88px;resize:vertical;overflow-wrap:anywhere}
+.blind-sample audio{display:block;max-width:100%;min-height:44px}
 .nx{background:#888;font-size:18px;padding:13px;width:100%;margin-top:8px}
 .vs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.v{background:#3a8fc4;font-size:17px;padding:12px 2px;min-height:58px}.v.h{background:#7fb3d3}.v.cur{outline:4px solid #f5a623}.best{background:#eee;color:#222;font-size:18px;padding:13px;width:100%;margin-top:8px}.best.on{background:#ffd34d}.go{font-size:18px;padding:13px;width:100%;margin-top:8px}.er{color:#c0392b;font-size:16px;min-height:22px;margin-top:6px}</style><main id="m">טוען…</main>
 <script>
 const m=document.getElementById('m');let D,a,mode,ci=0,si=0,marks=[],bad=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const HW=/[֐-׿]+/g;
+const HW=/[֐-ֽֿ-׿]+/g, spelling=t=>t.replace(/[֑-ׇ]/g,'');
 const turl=x=>'/api/tts?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9)+'&fresh='+D.sid;/* never an old copy from this browser's cache */
+const preview=x=>'/api/tts/candidate?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9);
 const tryurl=t=>'/api/tts/try?t='+encodeURIComponent(t)+'&v=he-IL-Chirp3-HD-Kore&r=0.9';
 function play(u,b){if(a)a.pause();a=new Audio(u);if(b){b.disabled=true;a.onended=a.onerror=()=>{b.disabled=false;};}a.play().catch(()=>{if(b)b.disabled=false;});}
 let LS={};try{LS=JSON.parse(localStorage.getItem('listen')||'{}');}catch(e){}
@@ -56,8 +59,8 @@ function draw(auto){if(mode==='c')choose();else sample(auto);}
 const NOTE='הערה (למשל: ב׳ כמעט טוב, אבל ההטעמה בסוף)';
 function topBar(){const w=Math.max(0,D.pend.length-ci),s=Math.max(0,(D.sample||[]).length-si);return '<div class="top">ממתינים: '+w+' מילים לבחירה · '+s+' משפטים לבדיקה</div>';}
 function choose(){const x=D.pend[ci];if(!x){mode='s';return draw(false);}
-  const sub=v=>x.s.replace(HW,t=>t===x.w?v:t),half=new Set();
-  m.innerHTML=topBar()+'<h1>איזו גרסה נשמעת נכון?</h1><div class="pr">מילה '+(ci+1)+' מתוך '+D.pend.length+'</div>'+(x.hint?'<div class="hint">לפי ההערה שלך: '+esc(x.hint)+'</div>':'')+'<div class="card"><div class="sent">'+esc(x.s).replace(HW,t=>t===x.w?'<mark>'+t+'</mark>':t)+'</div>'+
+  const sub=v=>x.s.replace(HW,t=>spelling(t)===x.w?v:t),half=new Set();
+  m.innerHTML=topBar()+'<h1>איזו גרסה נשמעת נכון?</h1><div class="pr">מילה '+(ci+1)+' מתוך '+D.pend.length+'</div>'+(x.hint?'<div class="hint">לפי ההערה שלך: '+esc(x.hint)+'</div>':'')+'<div class="card"><div class="sent">'+esc(x.s).replace(HW,t=>spelling(t)===x.w?'<mark>'+t+'</mark>':t)+'</div>'+
    x.vars.map((v,i)=>'<div class="var"><button class="play" data-i="'+i+'">▶ גרסה '+'אבגדה'[i]+'</button><button class="pick" data-i="'+i+'">נכון</button><button class="half" data-i="'+i+'">חצי</button></div>').join('')+
    '<textarea id="nt" placeholder="'+NOTE+'"></textarea><button class="nx" id="none">אף אחת לא נכונה — הבא</button></div><button class="lnk" id="skip">לדלג לבדיקת משפטים</button>';
   const nt=document.getElementById('nt'),nb=document.getElementById('none');
@@ -71,30 +74,62 @@ function sample(auto){const L=D.sample||[],x=L[si];
   const words=bad?esc(x.t).replace(HW,t=>'<span class="w'+(bad.has(t)?' on':'')+'">'+t+'</span>'):esc(x.t);
   m.innerHTML=topBar()+'<h1>'+(bad?'איזו מילה לא טובה?':'איך זה נשמע?')+'</h1><div class="pr">'+(si+1)+' מתוך '+L.length+(bad?' · לגעת במילה (לא חובה)':'')+'</div><div class="card"><div class="sent"'+(/[a-z]/i.test(x.t)&&!/[א-ת]/.test(x.t)?' dir="ltr"':'')+'>'+words+'</div><button class="play" id="pl">▶ השמעה</button>'+
    (bad?'<textarea id="nt" placeholder="'+NOTE+'"></textarea><div class="row"><button class="ok" id="nx">הבא</button></div>':'<div class="row"><button class="ok" id="g">✓ טוב</button><button class="no" id="b">✗ משהו לא טוב</button></div>')+'</div>';
-  const pl=document.getElementById('pl');pl.onclick=()=>play(turl(x),pl);if(auto)play(turl(x),pl);
+  const pl=document.getElementById('pl'),good=document.getElementById('g');
+  let candidate='',heard=false;
+  pl.disabled=true;if(good)good.disabled=true;
+  const ready=async()=>{
+    try{const r=await fetch(preview(x),{method:'HEAD'});
+      if(r.status!==404&&!r.ok)throw 0;
+      candidate=r.headers.get('x-voice-candidate')||'';
+      pl.disabled=false;
+    }catch(e){pl.disabled=false;pl.onclick=()=>sample(false);return;}
+    pl.onclick=()=>{heard=false;if(good)good.disabled=true;
+      play(candidate?preview(x)+'&id='+candidate:turl(x),pl);
+      const finish=a.onended;a.onended=()=>{finish();heard=true;if(good)good.disabled=false;};
+      if(candidate)a.onerror=()=>sample(false);};
+    if(auto&&pl.isConnected)pl.click();
+  };
+  ready();
   if(bad){m.querySelectorAll('.w').forEach(s=>s.onclick=()=>{bad.has(s.textContent)?bad.delete(s.textContent):bad.add(s.textContent);s.classList.toggle('on');});
     document.getElementById('nx').onclick=()=>mark(x,false);}
-  else{document.getElementById('g').onclick=()=>mark(x,true);document.getElementById('b').onclick=()=>{bad=new Set();sample(false);};}}
+  else{good.onclick=async()=>{if(!heard)return;if(candidate){good.disabled=true;
+      try{const r=await fetch('/api/tts/publish',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...x,candidate,verdict:'parent'})});
+        if(!r.ok)throw 0;}catch(e){sample(false);return;}}mark(x,true);};document.getElementById('b').onclick=()=>{bad=new Set();sample(false);};}}
 function mark(x,ok){const nt=document.getElementById('nt');marks.push({t:x.t,v:x.v,r:x.r,ok,w:bad?[...bad]:[],note:nt?nt.value.trim().slice(0,300):''});bad=null;si++;LS.si=si;keep();if(marks.length>=5)flush();sample(true);}
 /* #5759 the blind listening test (?b=<the test's key>, made by cf/tools/blindtest.js): one sentence, every voice under a number, no names.
    A voice counts as heard once its clip really started; next is closed until all were heard; the marks of a sentence are sent before the page moves on. */
 const BK=new URLSearchParams(location.search).get('b'),BU='/api/tts/listen/blind';let B,bi=0,R;
 const keepB=()=>{try{localStorage.setItem('blind',JSON.stringify({k:BK,i:bi}));}catch(e){}};
-async function blind(){const q=await fetch(BU+'?k='+encodeURIComponent(BK));if(!q.ok)throw 0;B=await q.json();
+async function blindResult(){
+  const q=await fetch(BU+'/result?k='+encodeURIComponent(BK));if(!q.ok)throw 0;
+  const r=await q.json();
+  if(r.pending){m.textContent='בדיקת הקול עדיין בעבודה.';return;}
+  m.innerHTML='<h1>תוצאת מבחן הקולות: '+esc(r.label)+'</h1>'+(r.unknown?'<p>'+r.unknown+' מתוך 80 הקלטות ללא הכרעה</p>':'')+r.samples.map((n,i)=>'<p class="blind-sample"><span>דוגמה '+(i+1)+'</span><audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
+    (r.objected?'<p>ההתנגדות נשמרה.</p>':'<button class="ok go" id="object">יש לי התנגדות</button><p id="objection" role="status"></p>');
+  if(!r.objected)document.getElementById('object').onclick=async e=>{const b=e.target;b.disabled=true;
+    try{const response=await fetch(BU+'/object',{method:'POST',body:JSON.stringify({k:BK})});if(!response.ok)throw 0;await blindResult();}
+    catch(error){b.disabled=false;document.getElementById('objection').textContent='לא נשמר. נסו שוב.';}};
+}
+async function blind(){if(new URLSearchParams(location.search).has('result'))return blindResult();const q=await fetch(BU+'?k='+encodeURIComponent(BK));if(!q.ok)throw 0;B=await q.json();
+  if(B.model){try{await blindResult();}catch(e){m.textContent='בדיקת הקול עדיין בעבודה.';}return;}
   try{const o=JSON.parse(localStorage.getItem('blind')||'{}');if(o.k===BK)bi=+o.i||0;}catch(e){}blindNew();}
 function blindNew(){const x=B.s[bi];if(a)a.pause();if(!x){m.innerHTML='<div class="done">סיימת, תודה!<br><small>'+B.s.length+' משפטים · אפשר לסגור את הדף</small></div>';return;}
-  R={x,c:x.c.map(n=>({n,w:[]})),h:new Set(),best:null,cur:-1,er:''};blindDraw();}
+  R={x,c:x.c.map(n=>({n,w:[]})),h:new Set(),best:null,none:false,note:'',cur:-1,er:''};blindDraw();}
 function blindDraw(){const r=R,c=r.c[r.cur],left=r.c.length-r.h.size;
   m.innerHTML='<div class="top">משפט '+(bi+1)+' מתוך '+B.s.length+'</div><h1>איזה קול אומר את זה נכון?</h1><div class="pr">להשמיע כל קול. מילה שנשמעה לא נכון: לגעת בה.</div><div class="card"><div class="vs">'+
    r.c.map((y,i)=>'<button class="v'+(r.h.has(i)?' h':'')+(i===r.cur?' cur':'')+'" data-i="'+i+'">▶ '+(i+1)+(r.best===y.n?' ★':'')+(y.w.length?'<br><small>✗ '+y.w.length+'</small>':'')+'</button>').join('')+'</div><div class="er" id="er">'+r.er+'</div>'+
    '<div class="sent">'+r.x.t.split(' ').map((w,i)=>c?'<span class="w'+(c.w.includes(i)?' on':'')+'" data-i="'+i+'">'+esc(w)+'</span>':esc(w)).join(' ')+'</div>'+
    (c?'<button class="best'+(r.best===c.n?' on':'')+'" id="best">★ קול '+(r.cur+1)+' הכי נעים</button>':'')+
+   '<button class="best'+(r.none?' on':'')+'" id="none" aria-pressed="'+r.none+'">אף קול לא טוב</button>'+
+   '<p><label for="blind-note">הערה (לא חובה)</label><textarea id="blind-note" maxlength="400"></textarea></p>'+
    '<button class="ok go" id="nx"'+(left?' disabled':'')+'>'+(left?'נשארו '+left+' קולות לשמוע':'המשפט הבא')+'</button></div>';
   m.querySelectorAll('.v').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(a)a.pause();r.cur=i;r.er='';blindDraw();a=new Audio(BU+'/clip?k='+BK+'&n='+r.c[i].n);
     a.play().then(()=>{r.h.add(i);if(R===r)blindDraw();}).catch(e=>{if(R===r&&r.cur===i&&!(e&&e.name==='AbortError')){r.er='ההקלטה לא התנגנה. נסו שוב.';blindDraw();}});});
   m.querySelectorAll('.w').forEach(s=>s.onclick=()=>{const i=+s.dataset.i;c.w=c.w.includes(i)?c.w.filter(j=>j!==i):[...c.w,i];blindDraw();});
-  if(c)document.getElementById('best').onclick=()=>{r.best=r.best===c.n?null:c.n;blindDraw();};
-  document.getElementById('nx').onclick=async e=>{e.target.disabled=true;let k=false;try{k=(await fetch(BU+'/mark',{method:'POST',body:JSON.stringify({k:BK,i:bi,c:r.c,best:r.best})})).ok;}catch(x){}
+  if(c)document.getElementById('best').onclick=()=>{r.best=r.best===c.n?null:c.n;r.none=false;blindDraw();};
+  document.getElementById('none').onclick=()=>{r.none=!r.none;if(r.none)r.best=null;blindDraw();};
+  const note=document.getElementById('blind-note');note.value=r.note;note.oninput=()=>{r.note=note.value;};
+  document.getElementById('nx').onclick=async e=>{e.target.disabled=true;let k=false;try{k=(await fetch(BU+'/mark',{method:'POST',body:JSON.stringify({k:BK,i:bi,c:r.c,best:r.best,none:r.none,note:r.note})})).ok;}catch(x){}
     if(k){bi++;keepB();blindNew();}else{r.er='לא נשמר. נסו שוב.';blindDraw();}};}
 (BK?blind():load()).catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
 </script></html>'''
@@ -367,7 +402,7 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
  /* rows with a day in the key: raw: #5391; #6123 D1 has no expiry, so the voice statistics and the daily counters go here */
  const old=(p,d)=>p+new Date(now-d*864e5).toISOString().slice(0,10);
- try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2)).run();}catch(e){}
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<? OR k>='voicelevel:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2),old('voicelevel:',2)).run();}catch(e){}
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -474,35 +509,71 @@ async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncod
    of the voice tools in Actions (x-voice-key: cf/tools/voicekey.js stores only its hash, meta 'ttskey:<hash>' = until when it works). A new route is closed by default.
    The blind listening test (#5759) has its own keys, checked in blind(): the test's key k, DIAG_KEY for its set, upload and results; its link opens the page with ?b=. */
 const ttsOwnKey=(m,u)=>u.pathname==='/api/tts/listen/blind'||u.pathname.startsWith('/api/tts/listen/blind/')||(m==='GET'&&u.pathname==='/api/tts/listen'&&!!u.searchParams.get('b'));
-const TTS_OPEN=new Set(['GET /api/tts','HEAD /api/tts','GET /api/tts/status','GET /api/tts/list','POST /api/tts/stats']);
-async function ttsAdmin(req,u,env){if(await evAuth(req,u,env,1))return true;const k=req.headers.get('x-voice-key')||'';if(k.length<32||k.length>200)return false;
+const TTS_OPEN=new Set(['GET /api/tts','HEAD /api/tts','GET /api/tts/status','GET /api/tts/health','GET /api/tts/list','POST /api/tts/stats']);
+async function voiceKey(req,env){const k=req.headers.get('x-voice-key')||'';if(k.length<32||k.length>200)return false;
  return +(await kvGet(env,'ttskey:'+await sha(k)))>Date.now();}
+async function ttsAdmin(req,u,env){return await evAuth(req,u,env,1)||voiceKey(req,env);}
 /* the Gemini models the voice tools may ask for (voicecheck.js MODELS takes turns between them, each has its own free daily limit) */
 const GM_OK=new Set(['gemini-2.5-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3-flash-preview','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
+/* The listeners and text tools share the provider's Pacific-day quota. */
+async function geminiSlot(env,model,limit){
+ if(!env.DB)return true; /* KV-only test and preview workers rely on the provider limit. */
+ await dbInit(env);
+ const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+ const row=await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1 WHERE CAST(v AS INTEGER)<? RETURNING v")
+  .bind('gemini-quota:'+day+':'+model,limit).first();
+ return !!row;
+}
+const geminiQuota=()=>J({ok:false,status:429,err:'shared Gemini daily quota reached'});
 async function tts(req,env,u){const adm=await ttsAdmin(req,u,env);
  if(!TTS_OPEN.has(req.method+' '+u.pathname)&&!ttsOwnKey(req.method,u)&&!adm)return J({error:'unauthorized'},401);
  const r=await ttsRoute(req,env,u,adm),key=u.searchParams.get('key');
  if(!adm||!key||req.method!=='GET'||!/^text\\/html/.test(r.headers.get('content-type')||''))return r;
  const h=new Headers(r.headers);h.set('set-cookie','dk='+encodeURIComponent(key)+'; Path=/api/tts; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');h.set('referrer-policy','no-referrer');return new Response(r.body,{status:r.status,headers:h});}
-async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
- if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB,size:u.searchParams.has('size')&&env.DB?await sizes(env):undefined});/* #5789 size: the daily 80 percent alarm (tools/runner/d1_meter_tick.py) *//* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
- if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);const v=(await ttsVer(env,true))+1;await kvPut(env,'ttsver',String(v));verV=v;verAt=Date.now();return J({ok:true,ver:v});}
+async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(['/api/tts/candidate','/api/tts/publish','/api/tts/rollback'].includes(u.pathname))return releaseRoute(req,env,u);if(u.pathname==='/api/tts/level')return level(req,env,u);
+ if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
+ if(u.pathname==='/api/tts/status'){let release=0,previous=0;if(env.DB){await releaseInit(env);
+   const versions=(await env.DB.prepare('SELECT version FROM tts_release WHERE active=1 ORDER BY version DESC LIMIT 2').all()).results;
+   // Previous is one clip release back. Record the current release before a batch to undo that entire batch.
+   release=versions[0]?.version||0;previous=versions[1]?.version||0;}
+  return J({ok:true,ver:await ttsVer(env),release,previous,d1:!!env.DB,size:u.searchParams.has('size')&&env.DB?await sizes(env):undefined});/* #5789 size: the daily 80 percent alarm (tools/runner/d1_meter_tick.py) *//* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */}
+ if(u.pathname==='/api/tts/health'&&req.method==='GET'){
+  const rows=await kvGet(env,'ttsreview','json'),h=Array.isArray(rows)&&rows[0]?.voiceHealth;
+  const keys=['missing','unchecked','bad','waiting','uncheckedSince','waitingSince'];
+  if(!h||!keys.every(k=>Number.isSafeInteger(h[k])&&h[k]>=0))return J({error:'voice health unavailable'},404);
+  return J(Object.fromEntries(keys.map(k=>[k,h[k]]))); /* aggregate only; /review still needs a key */
+ }
+ if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);if(env.DB){await releaseInit(env);const row=await env.DB.prepare(VOICE_BUMP+' RETURNING v').first();return J({ok:true,ver:+row.v});}
+  const v=(await ttsVer(env))+1;await kvPut(env,'ttsver',String(v));return J({ok:true,ver:v});}
  if(u.pathname==='/api/tts/verify'&&req.method==='POST'){/* Gemini listens to the stored audio and reports pronunciation */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const t=String(b.t||'').slice(0,400),v=b.v||'he-IL-Chirp3-HD-Kore',rt=+b.r||0.9,want=String(b.n||t);
-  const au=b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true);if(!au.ok)return new Response(JSON.stringify({ok:false,why:'audio '+au.status}),{status:502,headers:JH});
+  const c=b.candidate&&await candidateAudio(env,await ttsKey(v,rt,t.trim()),b.candidate);
+  if(b.candidate&&!c)return J({ok:false,why:'candidate changed'},409);
+  let blindAudio;
+  if(Object.hasOwn(b,'blindClip')){
+   if(!env.DIAG_KEY||req.headers.get('x-admin-key')!==env.DIAG_KEY)return J({error:'unauthorized'},401);
+   const S=JSON.parse(await kvGet(env,'ttsblind')),n=b.blindClip?.n;
+   if(!S||S.k!==b.blindClip?.k||!S.s.some(x=>x.c.includes(n)))return J({error:'not found'},404);
+   const bin=await kvGet(env,await blindClip(n),'arrayBuffer');if(!bin)return J({error:'not found'},404);
+   blindAudio=new Response(bin,{headers:{'content-type':blindMime(bin)}});
+  }
+  const au=blindAudio|| (c?new Response(c.bin):b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true));if(!au.ok)return J({ok:false,why:'audio '+au.status},au.status===409?409:502);
   const buf=new Uint8Array(await au.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
-  const prompt=b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
+  const prompt=blindAudio?
+   'Listen to this Hebrew clip. Transcribe the actual sounds, in broad Israeli Hebrew IPA, even for mistakes, unfamiliar words, or nonsense. Separate spoken words with spaces. Use ˈ before the stressed syllable of each multisyllabic word. Do not repair pronunciation or guess intended words from context. If unsure, set ipa to null. Separately give your opinion of naturalness: true if natural, false if unnatural, null if unsure. Return JSON only {"ipa":"<IPA>","natural":true}.':b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
     'תמלל בדיוק את מה שנשמע בהקלטה, בניקוד מלא, לפי הצלילים בפועל — גם אם יוצאת מילה אחרת ממה שהגיוני או משפט בלי היגיון. אל תתקן ואל תנחש לפי ההקשר: אם נשמע אַחְדוּת כתוב אַחְדוּת, אם נשמע אֲחָדוֹת כתוב אֲחָדוֹת. מספרים כתוב במילים, בדיוק כפי שנאמרו (למשל שְׁלוֹשָׁה או שָׁלוֹשׁ). החזר JSON בלבד: {"heard":"<התמלול בניקוד מלא>"}'):v.startsWith('en-')?('Listen. The speaker should say exactly: "'+want+'". Reply JSON {"heard":"<exact transcript>","ok":true|false,"issues":[{"word":"","heard_as":"","note":""}]} — ok=false if any word is mispronounced, unclear, skipped or added, or the stress is clearly wrong.'):
    ('הקשב להקלטה בעברית. הדובר אמור לומר בדיוק: "'+want+'". החזר JSON בלבד: {"heard":"<תמלול מדויק עם ניקוד מלא של מה שנאמר בפועל>","ok":true|false,"issues":[{"word":"<המילה בטקסט>","heard_as":"<איך נשמעה, בניקוד>","expected":"<ההגייה הנכונה בניקוד>","note":"<הסבר קצר>"}]}. ok=false אם מילה כלשהי נהגתה בתנועות שגויות, בהטעמה שגויה ברורה, דולגה, נוספה או לא ברורה. היה מחמיר — זה משחק לימודי לילד.');
+  if(!await geminiSlot(env,b.m||'gemini-2.5-flash',blindAudio?15:20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
-   body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:'audio/mp3',data:btoa(bin)}},{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
+   body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:blindAudio?blindAudio.headers.get('content-type'):'audio/mp3',data:btoa(bin)}},{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
   return new Response(JSON.stringify({ok:g.ok,status:g.status,res,raw:res?undefined:(txt||gj).toString().slice(0,500),err:gj.error&&gj.error.message}),{status:200,headers:JH});}
  if(u.pathname==='/api/tts/nikud'&&req.method==='POST'){/* text only: Gemini vocalizes up to 25 game sentences by their meaning (the intended reading) */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const L=(Array.isArray(b.texts)?b.texts:[]).slice(0,25).map(x=>String(x).slice(0,400));
   const prompt='אלה משפטים ממשחק לימודי בעברית לילד בכיתה א׳-ב׳ (חשבון, קריאה, סיפורים). נקד כל משפט בניקוד מלא ומדויק לפי המשמעות בהקשר (למשל: 4 עֲשָׂרוֹת ו-7 אֲחָדוֹת, סְפָרוֹת של מספר). אל תשנה אותיות, מילים או סימנים — רק הוסף ניקוד. מספרים בספרות כתוב במילים מנוקדות, כפי שצריך לומר אותם בקול בעברית תקנית (התאמת מין לשם העצם שאחריהם, ו-2 לפני שם עצם = שְׁנֵי/שְׁתֵּי; מספר בודד או בתרגיל — בצורת הספירה: שָׁלוֹשׁ, שְׁתַּיִם). סימני חשבון כתוב במילים (וְעוֹד, פָּחוֹת, כָּפוּל, חֶלְקִי, שָׁוֶה). החזר JSON בלבד: מערך של מחרוזות באותו סדר ובאותו אורך. המשפטים: '+JSON.stringify(L);
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -511,12 +582,13 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const q=k=>String(b[k]||'').slice(0,300);
   const prompt='קול הקראה עברי (Google Chirp3) מתעלם כמעט לגמרי מניקוד, ולכן מתקנים הגייה בכתיב חלופי באותיות בלבד (למשל אחדות נקראה אַחְדוּת, והכתיב אחאדות נקרא נכון אֲחָדוֹת). המילה: "'+q('w')+'" במשפט: "'+q('s')+'". ההגייה הרצויה: '+q('want')+'. כתיבים שכבר נוסו: '+JSON.stringify(b.tried||[])+'. כתיבים שנשמעו "חצי נכון": '+JSON.stringify(b.half||[])+'. הערת ההורה שהאזין: "'+q('note')+'". הצע 3 כתיבים חדשים ושונים זה מזה (אותיות עבריות בלבד, מותר מקף), שלא נוסו, לפי ההערה — למשל אמות קריאה (א/ו/י), הכפלת אות, החלפת אות דומה בצליל (ס/ש, כ/ח, ת/ט), או מקף בין הברות כדי להזיז הטעמה. החזר JSON בלבד: מערך של 3 מחרוזות.';
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.4}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
   return new Response(JSON.stringify({ok:g.ok,status:g.status,res,err:gj.error&&gj.error.message}),{status:200,headers:JH});}
  if(u.pathname==='/api/tts/review'){if(req.method==='POST'){const t=await req.text();if(t.length>4e6)return J({error:'too big'},413);await kvPut(env,'ttsreview',t);return new Response('{"ok":true}',{headers:JH});}
-  let d=[];try{const x=await kvGet(env,'ttsreview','json');if(Array.isArray(x))d=x.filter(y=>y&&typeof y==='object');}catch(e){}   /* the page shows the stored text as plain text */
+  let d=[];try{const x=await kvGet(env,'ttsreview','json');if(Array.isArray(x))d=x.filter(y=>y&&typeof y==='object'&&!y.voiceHealth);}catch(e){}   /* the page shows the stored text as plain text */
   const html=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בדיקת הגייה</title><style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8}main{max-width:640px;margin:auto}h1{font-size:22px}.c{background:#fff;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:flex-start}.c.bad{border-right:6px solid #e4572e}.c.fix{border-right:6px solid #4fbf63}.c b{display:block;font-size:17px}.c small{color:#666;display:block}button{font-size:18px;border:0;border-radius:10px;background:#3a8fc4;color:#fff;padding:8px 12px;cursor:pointer}.f{margin:8px 0}.f button{background:#888;font-size:14px;padding:6px 10px}.f button.on{background:#333}</style><main><h1>בדיקת הגייה של הקולות</h1><p id="v"></p><p id="s"></p><div class="f"><button class="on" onclick="f('all',this)">הכל</button><button onclick="f('bad',this)">בעייתיים</button><button onclick="f('fix',this)">תוקנו</button><button onclick="f('ok',this)">תקינים</button></div><div id="l"></div></main>
 <script>const D=${JSON.stringify(d).replace(/</g,'\\\\u003c')};let a,F='all';const E=s=>(typeof s==='string'||typeof s==='number'?String(s):'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=x=>['ok','fix','bad'].includes(x.st)?x.st:'';const S=D.filter(x=>x.t);/* #5761 a row without a sentence (the local checker's verdict) is a plain line: not counted, not filtered, nothing to play */document.getElementById('v').innerHTML=D.filter(x=>!x.t).map(x=>E(x.n)).join('<br>');function draw(){const L=S.filter(x=>F==='all'||x.st===F);document.getElementById('s').textContent='נבדקו '+S.length+' · תקינים '+S.filter(x=>x.st==='ok').length+' · תוקנו '+S.filter(x=>x.st==='fix').length+' · בעייתיים '+S.filter(x=>x.st==='bad').length;
 document.getElementById('l').innerHTML=L.map((x,i)=>'<div class="c '+C(x)+'"><button onclick="pl('+S.indexOf(x)+')">▶</button><div><b>'+E(x.n)+'</b>'+(x.note?'<small>'+E(x.note)+'</small>':'')+'</div></div>').join('');}
@@ -532,17 +604,184 @@ function pl(i){const x=S[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURICo
  if(u.pathname==='/api/tts/list')return list(req,env);
  if(u.pathname!=='/api/tts')return J({error:'not found'},404);
  return clip(req,env,u,adm);}
+/* #5762 Legacy clips are version 0. New audio is stored under immutable candidate keys.
+   Only the publish statement can add a candidate to the public history. The trigger
+   consumes that candidate and changes the browser cache version in the same transaction. */
+const VOICE_KEEP=30*864e5, CANDIDATE=/^(?:[a-f0-9]{64}\\.)?[a-f0-9-]{36}$/;
+const VOICE_BUMP="INSERT INTO meta(k,v) VALUES('ttsver','2') ON CONFLICT(k) DO UPDATE SET v=CAST(MAX(1,CAST(v AS INTEGER))+1 AS TEXT)";
+const releaseReady=new WeakSet();
+async function releaseInit(env){
+ await dbInit(env);
+ if(releaseReady.has(env.DB)||!env.DB.exec)return;
+ await env.DB.exec(`CREATE TABLE IF NOT EXISTS tts_pending(key TEXT PRIMARY KEY,clip TEXT NOT NULL,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tts_discard(clip TEXT PRIMARY KEY,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tts_release(version INTEGER PRIMARY KEY AUTOINCREMENT,key TEXT NOT NULL,clip TEXT NOT NULL,at INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,retired INTEGER,purged INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS tts_release_clip ON tts_release(key,active,version);
+CREATE INDEX IF NOT EXISTS tts_release_active ON tts_release(active,version);`);
+ await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS tts_candidate_replaced AFTER UPDATE OF clip ON tts_pending BEGIN
+  INSERT INTO tts_discard(clip,at) VALUES(OLD.clip,NEW.at);
+ END`).run();
+ await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS tts_release_publish AFTER INSERT ON tts_release BEGIN
+  DELETE FROM tts_pending WHERE key=NEW.key AND clip=NEW.clip;
+  ${VOICE_BUMP};
+ END`).run();
+ await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS tts_release_restore AFTER UPDATE OF active ON tts_release
+ WHEN OLD.active=1 AND NEW.active=0 BEGIN
+  ${VOICE_BUMP};
+ END`).run();
+ // Preserve a pre-D1 cache version without overwriting a concurrent publication.
+ const legacy=await env.SAVES.get('ttsver');
+ if(legacy!=null)await env.DB.prepare("INSERT OR IGNORE INTO meta(k,v) VALUES('ttsver',?)").bind(String(legacy)).run();
+ releaseReady.add(env.DB);
+}
+const pendingKey=async(env,key)=>{
+ if(!env.DB)return kvGet(env,'ttspending:'+key);
+ await releaseInit(env);
+ return (await env.DB.prepare('SELECT clip FROM tts_pending WHERE key=?').bind(key).first())?.clip;
+};
+const publishedKey=async(env,key)=>{
+ if(!env.DB)return key;
+ await releaseInit(env);
+ return (await env.DB.prepare('SELECT clip FROM tts_release WHERE key=? AND active=1 ORDER BY version DESC LIMIT 1').bind(key).first())?.clip||key;
+};
+async function stageClip(env,key,bin,replace=false,repair=''){
+ const id=(repair?repair+'.':'')+crypto.randomUUID(), clip=key+':'+id;
+ await kvPut(env,clip,bin);
+ if(env.DB){
+  await releaseInit(env);
+  const conflict=replace?'DO UPDATE SET clip=excluded.clip,at=excluded.at':'DO NOTHING';
+  const r=await env.DB.prepare('INSERT INTO tts_pending(key,clip,at) VALUES(?,?,?) ON CONFLICT(key) '+conflict).bind(key,clip,Date.now()).run();
+  if(!r.meta.changes)await deleteClip(env,clip);
+ }else await kvPut(env,'ttspending:'+key,clip);
+ return id;
+}
+const itemKey=x=>{const [t,v,r]=qItem(x);return ttsKey(v,r,t);};
+async function deleteClip(env,clip){
+ const db=voiceOf(env,clip);
+ if(db)await db.prepare('DELETE FROM tts_audio WHERE key=?').bind(clip).run();
+ await env.DB.prepare('DELETE FROM tts_audio WHERE key=?').bind(clip).run();
+}
+async function pruneVoiceHistory(env){
+ await releaseInit(env);
+ const cutoff=Date.now()-VOICE_KEEP;
+ // Only remove audio that no allowed rollback could reach. Legacy keys remain intact.
+ /* #5764 the original of a levelled clip is never removed */
+ const old=(await env.DB.prepare(`SELECT version,clip FROM tts_release AS old WHERE purged=0 AND
+  (retired<?1 OR (active=1 AND at<?1 AND EXISTS(SELECT 1 FROM tts_release AS newer
+    WHERE newer.key=old.key AND newer.active=1 AND newer.version>old.version AND newer.at<?1)
+   AND (SELECT n.clip FROM tts_release AS n WHERE n.key=old.key AND n.active=1 AND n.version>old.version ORDER BY n.version LIMIT 1) NOT GLOB '*lv-*'))
+  LIMIT 3`).bind(cutoff).all()).results;
+ for(const {version,clip} of old){
+  await deleteClip(env,clip);
+  await env.DB.prepare('UPDATE tts_release SET purged=1 WHERE version=?').bind(version).run();
+ }
+ const discarded=(await env.DB.prepare('SELECT clip FROM tts_discard WHERE at<? LIMIT 1').bind(cutoff).all()).results;
+ for(const {clip} of discarded){
+  await deleteClip(env,clip);
+  await env.DB.prepare('DELETE FROM tts_discard WHERE clip=?').bind(clip).run();
+ }
+ return old.length===3||discarded.length===1;
+}
+async function candidateAudio(env,key,id){
+ const clip=await pendingKey(env,key);
+ if(!clip||id&&clip!==key+':'+id)return null;
+ const bin=await kvGet(env,clip,'arrayBuffer');
+ return bin?{bin,id:clip.slice(key.length+1)}:null;
+}
+async function publishCandidate(env,key,id){
+ if(!env.DB)return J({error:'voice release requires D1'},503);
+ await releaseInit(env);
+ const r=await env.DB.prepare('INSERT INTO tts_release(key,clip,at) SELECT key,clip,? FROM tts_pending WHERE key=? AND clip=?')
+  .bind(Date.now(),key,key+':'+id).run();
+ return r.meta.changes?J({ok:true}):J({error:'candidate changed'},409);
+}
+/* #5764 Voice levelling: cf/tools/voicelevel.js (in Actions) trims and levels the recorded clips. Both calls take the voice tools' key only, not the parent's.
+   GET = the sentences that need nothing (levelled, also when rolled back since) or wait for approval, as key ids, and the voice store fill in percent.
+   POST ?t&v&r&src=<sha256 of the clip it was made from>, body = the levelled MP3: a new release, only while that clip is still the live one and nothing waits
+   for approval. The tool checks the audio before it sends it. A levelled clip is named key:[repair.]lv-<id>. */
+const LEVEL_DAY=2000;
+async function level(req,env,u){
+ if(!await voiceKey(req,env))return J({error:'unauthorized'},401);
+ if(!env.DB)return J({error:'voice release requires D1'},503);
+ await releaseInit(env);
+ if(req.method==='GET'){
+  const ids=async q=>((await env.DB.prepare('SELECT group_concat(substr(key,5,16)) AS ids FROM ('+q+')').first())||{}).ids||'';
+  const newest=where=>"SELECT key FROM (SELECT key,clip,MAX(version) FROM tts_release "+where+" GROUP BY key) WHERE clip GLOB '*lv-*'";
+  const size=Math.max(...await Promise.all((voiceDbs(env)||[env.DB]).map(dbSize)));
+  return J({ok:true,done:await ids(newest('WHERE active=1')+' UNION '+newest('')),waiting:await ids('SELECT key FROM tts_pending'),fill:Math.round(100*size/VOICE_LIMIT)});
+ }
+ if(req.method!=='POST')return J({error:'method'},405);
+ const x=qClean(Object.fromEntries(u.searchParams)),bin=await req.arrayBuffer();
+ if(x==null||!bin.byteLength||bin.byteLength>1500000)return J({error:'bad request'},400);
+ const key=await itemKey(x);
+ if(await pendingKey(env,key))return J({ok:false,why:'awaiting voice approval'},409);
+ const live=await publishedKey(env,key),old=await kvGet(env,live,'arrayBuffer');
+ const hash=old&&[...new Uint8Array(await crypto.subtle.digest('SHA-256',old))].map(n=>n.toString(16).padStart(2,'0')).join('');
+ if(hash!==u.searchParams.get('src'))return J({ok:false,why:'changed'},409);
+ if(await storeFull(env,key))return J({ok:false,why:'full'},429);
+ const day='voicelevel:'+today();
+ if(+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v>=LEVEL_DAY)return J({ok:false,why:'daily'},429);
+ const id=live.slice(key.length+1),repair=id.includes('.')?id.slice(0,id.indexOf('.')+1):'',clip=key+':'+repair+'lv-'+crypto.randomUUID();
+ await kvPut(env,clip,bin);
+ const r=await env.DB.prepare('INSERT INTO tts_release(key,clip,at) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM tts_pending WHERE key=?1) AND COALESCE((SELECT clip FROM tts_release WHERE key=?1 AND active=1 ORDER BY version DESC LIMIT 1),?1)=?4').bind(key,clip,Date.now(),live).run();
+ if(!r.meta.changes){await deleteClip(env,clip);return J({ok:false,why:'changed'},409);}
+ await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1').bind(day,'1').run();
+ return J({ok:true});
+}
+/* GET /api/tts/status reports the current and previous release numbers.
+   Parent rollback: POST /api/tts/rollback {version:<release number>}. Version 0
+   serves the pre-gate clips. The cache version always advances after a switch. */
+async function releaseRoute(req,env,u){
+ const path=u.pathname;
+ if(path==='/api/tts/candidate'&&(req.method==='GET'||req.method==='HEAD')){
+  const x=qClean(Object.fromEntries(u.searchParams));if(x==null)return J({error:'bad request'},400);
+  const key=await itemKey(x),c=await candidateAudio(env,key,u.searchParams.get('id'));
+  const headers={...AH,'cache-control':'private, no-store'};
+  if(c)headers['x-voice-candidate']=c.id;
+  if(req.method==='HEAD'){
+   const live=await publishedKey(env,key);
+   if(live!==key)headers['x-voice-live']=live.slice(key.length+1);
+   return new Response(null,{status:c?200:404,headers});
+  }
+  return c?new Response(c.bin,{headers}):J({error:'no candidate'},404);
+ }
+ if(req.method!=='POST')return J({error:'method'},405);
+ let b;try{b=await req.json();}catch(e){return J({error:'bad json'},400);}
+ if(path==='/api/tts/publish'){
+  const x=qClean(b);
+  if(x==null||!CANDIDATE.test(b.candidate||'')||!['pass','parent'].includes(b.verdict))return J({error:'bad request'},400);
+  if(b.verdict==='parent'&&!await evAuth(req,u,env,1))return J({error:'unauthorized'},401);
+  return publishCandidate(env,await itemKey(x),b.candidate);
+ }
+ if(!await evAuth(req,u,env,1))return J({error:'unauthorized'},401);
+ if(!Number.isSafeInteger(b?.version)||b.version<0)return J({error:'bad version'},400);
+ if(!env.DB)return J({error:'voice release requires D1'},503);
+ await releaseInit(env);
+ // The first active release after the target is when that version stopped being live.
+ // Mark the whole newer branch inactive in one statement, so later releases cannot revive it.
+ const now=Date.now();
+ const r=await env.DB.prepare(`WITH boundary AS MATERIALIZED (SELECT at FROM tts_release WHERE active=1 AND version>?1 ORDER BY version LIMIT 1)
+  UPDATE tts_release SET active=0,retired=?3 WHERE active=1 AND version>?1
+  AND (?1=0 OR EXISTS(SELECT 1 FROM tts_release WHERE version=?1 AND active=1))
+  AND (SELECT at FROM boundary)>=?2`)
+  .bind(b.version,now-VOICE_KEEP,now).run();
+ return r.meta.changes?J({ok:true,release:b.version,ver:await ttsVer(env)}):J({error:'version unavailable'},409);
+}
+const waitingClip=()=>J({ok:false,why:'awaiting voice approval'},409);
 /* one clip: a stored one is open to everyone. A new one costs voice characters: without the key all callers together get TTS_OPEN_DAY characters a day
    (the game's own new sentences fit in it), so nobody can use up the month's voice from outside; after that 429, the game's backup voice speaks.
    A clip counts as TTS_OPEN_MIN characters at least: 1,000 clips a day at most, a fifth of dayBudget, so very short ones cannot use up the day's clips either */
+/* #5762 a sentence with no clip yet (it may hold the parent's own words) is stored and played at once; its text is kept nowhere.
+   While a recording of it waits for review, the answer is 409 and the device voice speaks. */
 const TTS_OPEN_DAY=25000,TTS_OPEN_MIN=25;
 async function clip(req,env,u,adm){
- const text=(u.searchParams.get('t')||'').slice(0,400).trim(),voice=u.searchParams.get('v')||GAME_VOICE,rate=Math.min(1.3,Math.max(.7,+u.searchParams.get('r')||GAME_RATE));
- if(!text||!VOICES.test(voice))return new Response('{"error":"bad request"}',{status:400,headers:JH});
- const key=await ttsKey(voice,rate,text);
- const hit=await kvGet(env,key,'arrayBuffer');if(hit)return new Response(hit,{headers:AH});
- if(req.headers.get('x-cache-only'))return new Response('{"ok":false,"why":"not made yet"}',{status:404,headers:JH});/* "download all voices" never creates new sentences */
- if(req.headers.get('x-walk'))return noClip('walk');/* #5789 the automatic walks (ci/tour.js, screens.js, canary.js) meet new random sentences after every deploy: they add none */
+ const x=qClean(Object.fromEntries(u.searchParams));
+ if(x==null)return J({error:'bad request'},400);
+ const [text,voice,rate]=qItem(x),key=await itemKey(x);
+ const hit=await kvGet(env,await publishedKey(env,key),'arrayBuffer');if(hit)return new Response(req.method==='HEAD'?null:hit,{headers:AH});
+ if(req.method==='HEAD'||req.headers.get('x-cache-only'))return J({ok:false,why:'not published'},404);
+ if(req.headers.get('x-walk'))return noClip('walk');
+ if(await pendingKey(env,key))return waitingClip();
  if(await storeFull(env,key))return noClip('full');
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  if(!adm){const a=await ttsAdd(env,'ttsopen:'+new Date().toISOString().slice(0,10),Math.max(TTS_OPEN_MIN,text.length),TTS_OPEN_DAY);if(a==='cap')return overBudget();if(a!=='ok')return synthFail({length:0,status:503,why:'counter'});}
@@ -551,7 +790,7 @@ async function clip(req,env,u,adm){
  await dayPut(env,du+1);
  return new Response(bin,{headers:AH});}
 const AH={'content-type':'audio/mpeg','cache-control':'public, max-age=31536000, immutable'};/* fixed audio reaches devices through &k=ver (see /api/tts/status) */
-let verV=null,verAt=0;async function ttsVer(env,fresh){if(fresh||verV==null||Date.now()-verAt>FX_TTL){verV=+(await kvGet(env,'ttsver'))||1;verAt=Date.now();}return verV;}
+const ttsVer=async env=>+(await kvGet(env,'ttsver'))||1;
 /* #3870 Google bills by calendar month in Pacific time (not UTC): 1 Jan 00:00 in Los Angeles is 08:00 UTC */
 const monthKey=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'}).formatToParts(new Date());return 'ttsuse:'+p.find(x=>x.type==='year').value+'-'+p.find(x=>x.type==='month').value;};
 /* #3870 add n (negative = give back) to the month counter in ONE statement, only if the total stays within TTS_STOP and the stored value is a number:
@@ -586,55 +825,152 @@ const ttsKey=async(voice,rate,text)=>'tts:'+await sha(voice+'|'+rate.toFixed(2)+
    (a word = a run of Hebrew letters/nikud; prefixed forms like ועשרות are their own entries). Kept in isolate memory for 5 minutes. */
 let fxW=null,fxAt=0;const FX_TTL=300000;
 async function fixWords(env,fresh){if(fresh||!fxW||Date.now()-fxAt>FX_TTL){let w=null;try{w=JSON.parse(await kvGet(env,'ttsfixw'));}catch(e){}fxW=w&&typeof w==='object'?w:{};fxAt=Date.now();}return fxW;}
-const fxApply=(text,W)=>text.replace(/[\\u0590-\\u05FF]+/g,x=>Object.prototype.hasOwnProperty.call(W,x)?W[x]:x);
-async function fixText(env,text,only){if(only)text=fxApply(text,only);return fxApply(text,await fixWords(env));}
+const fxApply=(text,W)=>text.replace(/[\\u0590-\\u05BD\\u05BF-\\u05FF]+/g,x=>{
+ const w=x.replace(/[֑-ׇ]/g,'');return Object.prototype.hasOwnProperty.call(W,w)?W[w]??x:x;
+});
+async function fixText(env,text,only){return fxApply(text,{...await fixWords(env),...only});}
 const FX_KEY=/^[\\u05D0-\\u05EA]{1,30}$/,FX_VAL=/^[\\u0591-\\u05F4'\\- ]{1,60}$/;
 function fxMap(o){if(o==null)return {};if(typeof o!=='object'||Array.isArray(o))return null;const m={};
  for(const k in o){const v=o[k];if(!FX_KEY.test(k)||(v!==null&&(typeof v!=='string'||!FX_VAL.test(v))))return null;m[k]=v;}return m;}
 /* POST /api/tts/fix {t,v?,r?,words:{plain:fixed|null},only?:{plain:fixed}}: words are merged into the dictionary (null removes one;
-   one write, only if it changed), "only" applies to this sentence alone; t is made again and stored under its ORIGINAL key,
-   so the game's URL now plays the fixed audio (one write). GET gives the dictionary. #6052 a full store still takes a replacement (it hardly grows), only a sentence with no clip is refused. */
+   one write, only if it changed), "only" applies to this sentence alone. The replacement needs review before the game's URL changes.
+   A repair id deduplicates a chosen reading on retry. It only replaces a recorded clip.
+   GET gives the dictionary. A replacement needs room for both versions. */
 async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,true));
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=await req.json();}catch(e){return J({error:'bad json'},400);}
  const t=String(b&&b.t||'').slice(0,400).trim(),v=b.v||GAME_VOICE,rate=Math.min(1.3,Math.max(.7,+b.r||GAME_RATE));
  const words=fxMap(b.words),only=fxMap(b.only);
  if(!t||!VOICES.test(v)||!words||!only)return J({error:'bad request'},400);
+ const repair=b.repair||'',key=await ttsKey(v,rate,t);
+ if(typeof repair!=='string'||repair&&!/^[a-f0-9]{64}$/.test(repair))return J({error:'bad repair id'},400);
+ if(repair){
+  const prefix=key+':'+repair+'.';
+  const live=await publishedKey(env,key),pending=await pendingKey(env,key);
+  const prior=[pending,live].find(clip=>clip?.startsWith(prefix));
+  if(prior)return J({ok:true,reused:true,candidate:prior.slice(key.length+1)});
+  if(!pending&&!await kvGet(env,live,'arrayBuffer'))return J({ok:false,why:'no recording'},404);
+ }
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  const W={...await fixWords(env,true)};let changed=false;
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
+ const overrides={...words,...only};
+ const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),overrides):noEmoji(t);
+ if(await storeFull(env,key))return noClip('full');
+ const bin=await synth(env,v,rate,t,overrides);if(!bin.length)return synthFail(bin);
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
- const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
- const key=await ttsKey(v,rate,t);if(await storeFull(env,key)&&!(await kvGet(env,key,'arrayBuffer')))return noClip('full');
- const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
- await kvPut(env,key,bin);await dayPut(env,du+1);
- return J({ok:true,sent,changed,words:Object.keys(W).length});}
+ const candidate=await stageClip(env,key,bin,true,repair);await dayPut(env,du+1);
+ return J({ok:true,sent,changed,candidate,words:Object.keys(W).length});}
 /* a sentence made fresh (with the dictionary) and NOT stored: variants to choose from, checks of a respelling */
 async function tryTts(env,t,v,rt){
  const bin=await synth(env,v,rt,t);if(!bin.length)return synthFail(bin);
  return new Response(bin,{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});}
-/* #5759 /api/tts/listen/blind: the blind listening test on the listening page (?b=<k>). cf/tools/blindtest.js uploads the clips and the set (parent key DIAG_KEY);
-   the page reads and marks with the test's own key k. A clip is a bare number: which voice it is, only the script's private folder knows.
-   'ttsblind' = {k,s:[{t,c:[clip numbers]}]}, 'ttsblind:<i>' = the marks of sentence i {k,i,c:[{n,w:[word places]}],best}. The next test writes over all of it. */
+/* #5759, #6447 The public test link carries only its test key. The clip map,
+   model ratings and existing marks are private to the parent-key route. */
 const blindClip=async n=>'tts:'+await sha('blind|'+n);
-async function blind(req,env,u,p){const post=req.method==='POST',n=+(u.searchParams.get('n')||NaN),okN=x=>Number.isInteger(x)&&x>=0&&x<1000,bad=()=>J({error:'bad request'},400);
+const blindMime=a=>String.fromCharCode(...new Uint8Array(a).subarray(0,4))==='RIFF'?'audio/wav':'audio/mpeg';
+const blindObjectionMs=48*60*60*1000;
+const blindMap=(s,map)=>{
+ if(!map||typeof map!=='object'||Array.isArray(map))return false;
+ const clips=s.flatMap(x=>x.c);
+ return new Set(clips).size===clips.length&&Object.keys(map).length===clips.length&&
+  clips.every(n=>Object.hasOwn(map,n)&&typeof map[n]==='string'&&/^[a-z-]{1,32}$/.test(map[n]));
+};
+async function blind(req,env,u,p){
+ const post=req.method==='POST',n=+(u.searchParams.get('n')||NaN),okN=x=>Number.isInteger(x)&&x>=0&&x<1000;
+ const bad=()=>J({error:'bad request'},400),missing=()=>J({error:'not found'},404);
  const get=async k=>{try{return JSON.parse(await kvGet(env,k));}catch(e){return null;}};
- if(p==='/results'||p==='/set'||(p==='/clip'&&post)){if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);
-  if(p==='/clip'){const b=await req.arrayBuffer();if(!okN(n)||!b.byteLength||b.byteLength>1500000)return bad();const k=await blindClip(n);if(await storeFull(env,k))return noClip('full');await kvPut(env,k,b);return J({ok:true});}
-  if(p==='/set'){let b;try{b=await req.json();}catch(e){}if(!post||!b||!/^[a-f0-9]{32}$/.test(b.k)||!Array.isArray(b.s)||!b.s.length||b.s.length>60||!b.s.every(x=>x&&typeof x.t==='string'&&x.t.length<=400&&Array.isArray(x.c)&&x.c.length<=12&&x.c.every(okN)))return bad();
-   await kvPut(env,'ttsblind',JSON.stringify({k:b.k,s:b.s.map(x=>({t:x.t,c:x.c}))}));return J({ok:true});}
-  const S=await get('ttsblind');if(!S)return J({error:'no test'},404);
-  const M=await Promise.all(S.s.map((x,i)=>get('ttsblind:'+i)));return J({k:S.k,marks:M.filter(x=>x&&x.k===S.k)});}
- const S=await get('ttsblind');let b=null;if(p==='/mark'&&post){try{b=await req.json();}catch(e){}if(!b)return bad();}
- if(!S||(b?b.k:u.searchParams.get('k'))!==S.k)return J({error:'not found'},404);
- if(p===''&&!post)return J({s:S.s});
- if(p==='/clip'){const a=S.s.some(x=>x.c.includes(n))?await kvGet(env,await blindClip(n),'arrayBuffer'):null;if(!a)return J({error:'not found'},404);
-  return new Response(a,{headers:{'content-type':String.fromCharCode(...new Uint8Array(a).subarray(0,4))==='RIFF'?'audio/wav':'audio/mpeg','cache-control':'private, max-age=86400'}});}
- if(b){const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;if(!x||!Array.isArray(c)||c.length!==x.c.length||!c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||!(b.best===null||x.c.includes(b.best)))return bad();
-  await kvPut(env,'ttsblind:'+b.i,JSON.stringify({k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best}));return J({ok:true});}
- return J({error:'not found'},404);}
-/* #6052 the listening page opened without the parent key: one short Hebrew line how to open it, not the json error (still 401; every other route keeps its json) */
-const listenShut=(req,u,r)=>r.status!==401||req.method!=='GET'||u.pathname!=='/api/tts/listen'?r:
+ const put=(k,b)=>kvPut(env,k,JSON.stringify(b));
+ const S=await get('ttsblind');
+ if(['/results','/set','/map','/controls','/notified'].includes(p)||(post&&['/clip','/result'].includes(p))){
+  if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);
+  if(p==='/clip'){
+   const b=await req.arrayBuffer();if(!okN(n)||!b.byteLength||b.byteLength>1500000)return bad();
+   if(S?.s.some(x=>x.c.includes(n)))return J({error:'active clip'},409);
+   const k=await blindClip(n);if(await storeFull(env,k))return noClip('full');await kvPut(env,k,b);return J({ok:true});
+  }
+  if(p==='/set'){
+   let b;try{b=await req.json();}catch(e){return bad();}
+   if(!post||!b||!/^[a-f0-9]{32}$/.test(b.k)||!Array.isArray(b.s)||!b.s.length||b.s.length>60||
+      !b.s.every(x=>x&&typeof x.t==='string'&&x.t.length<=400&&Array.isArray(x.c)&&x.c.length<=12&&x.c.every(okN))||
+      (b.map!==undefined&&!blindMap(b.s,b.map)))return bad();
+   if(b.k===S?.k||b.s.some(x=>x.c.some(n=>S?.s.some(y=>y.c.includes(n)))))return J({error:'active test'},409);
+   await put('ttsblind',{k:b.k,s:b.s.map(x=>({t:x.t,c:x.c})),map:b.map});return J({ok:true});
+  }
+  if(!S)return missing();
+  const slot='ttsblind:result:'+S.k, result=await get(slot);
+  if(p==='/results'&&!post){
+   const marks=await Promise.all(S.s.map((x,i)=>get('ttsblind:'+i)));
+   const byClip=new Map(marks.filter(x=>x&&x.k===S.k).flatMap(m=>m.c.map(c=>[c.n,{...c,none:!!m.none,note:m.note||''}])));
+   const current=result&&{...result,ratings:result.ratings.map(r=>({...r,parent:byClip.get(r.n)||null}))};
+   const notified=await get('ttsblind:notified:'+S.k),objected=!!await get('ttsblind:objected:'+S.k);
+   return J({...S,controls:await get('ttsblind:controls:'+S.k),result:current,notified,objected,
+    ready:!!(result&&result.id!=='neither'&&notified&&Date.now()-notified>=blindObjectionMs&&!objected),
+    marks:marks.filter(x=>x&&x.k===S.k)});
+  }
+  let b;try{b=await req.json();}catch(e){return bad();}
+  if(!post||b?.k!==S.k)return bad();
+  if(p==='/map'){
+   if(!blindMap(S.s,b.map))return bad();
+   if(S.map)return J({error:'map already installed'},409);
+   await put('ttsblind',{...S,map:b.map});return J({ok:true});
+  }
+  if(p==='/controls'){
+   const c=b.controls;
+   if(!Array.isArray(c)||c.length<10||c.length>80||new Set(c.map(x=>x?.n)).size!==c.length||
+      !c.every(x=>S.s.some(y=>y.c.includes(x?.n))&&['ipa','wrong'].every(k=>typeof x[k]==='string'&&x[k].length>0&&x[k].length<=500)))return bad();
+   if(result||await get('ttsblind:controls:'+S.k))return J({error:'controls already fixed'},409);
+   await put('ttsblind:controls:'+S.k,c);return J({ok:true});
+  }
+  if(p==='/result'){
+   if(result)return J({error:'result already recorded'},409);
+   const r=b.result,clips=S.s.flatMap(x=>x.c);
+   if(!S.map||clips.length!==80||!r||!Array.isArray(r.ratings)||r.ratings.length!==80||
+      new Set(r.ratings.map(x=>x?.n)).size!==80||!r.ratings.every(x=>clips.includes(x?.n)&&['good','bad','unknown'].includes(x.status))||
+      !Array.isArray(r.samples)||r.samples.length<2||r.samples.length>3||new Set(r.samples).size!==r.samples.length||
+      !r.samples.every(n=>clips.includes(n)))return bad();
+   const eligible=id=>{const group=r.ratings.filter(x=>S.map[x.n]===id);return group.length===40&&group.every(x=>x.status==='good');};
+   if(r.id!==(['google-plain','google-nikud'].find(eligible)||'neither'))return bad();
+   await put(slot,r);return J({ok:true});
+  }
+  if(p==='/notified'){
+   if(!result)return missing();
+   const key='ttsblind:notified:'+S.k;
+   if(!await get(key))await put(key,Date.now());
+   return J({ok:true});
+  }
+  return bad();
+ }
+ let b=null;
+ if(post){try{b=await req.json();}catch(e){return bad();}if(!b)return bad();}
+ if(!S||(post?b.k:u.searchParams.get('k'))!==S.k)return missing();
+ if(p===''&&!post)return J({s:S.s,model:S.s.length===40&&S.s.every(x=>x.c.length===2)||undefined});
+ if(p==='/clip'&&!post){
+  const a=S.s.some(x=>x.c.includes(n))?await kvGet(env,await blindClip(n),'arrayBuffer'):null;
+  if(!a)return missing();
+  return new Response(a,{headers:{'content-type':blindMime(a),'cache-control':'private, max-age=86400'}});
+ }
+ if(p==='/result'&&!post){
+  const result=await get('ttsblind:result:'+S.k);if(!result)return J({pending:true},202);
+  const label={'google-plain':'אותיות ללא ניקוד','google-nikud':'ניקוד',neither:'אף אפשרות לא מתאימה'}[result.id];
+  return J({label,samples:result.samples,unknown:result.ratings.filter(x=>x.status==='unknown').length,objected:!!await get('ttsblind:objected:'+S.k)});
+ }
+ if(p==='/object'&&post){
+  if(!await get('ttsblind:result:'+S.k))return missing();
+  await put('ttsblind:objected:'+S.k,true);return J({ok:true});
+ }
+ if(p==='/mark'&&post){
+  const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;
+  if(!Number.isInteger(b.i)||!x||!Array.isArray(c)||c.length!==x.c.length||
+     !c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||
+     !(b.best===null||x.c.includes(b.best))||(b.none!==undefined&&typeof b.none!=='boolean')||(b.none&&b.best!==null)||
+     (b.note!==undefined&&(typeof b.note!=='string'||b.note.length>400)))return bad();
+  await put('ttsblind:'+b.i,{k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best,none:!!b.none,note:b.note||''});return J({ok:true});
+ }
+ return missing();
+}
+/* #6052, #6418: show parent-key instructions on the listening and review pages when access is denied. */
+const ttsKeyPage=(req,u,r)=>r.status!==401||req.method!=='GET'||!['/api/tts/listen','/api/tts/review'].includes(u.pathname)?r:
  new Response('<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>האזנה לקול</title><body style="font:21px system-ui,Arial;background:#f6f2e8;color:#222;text-align:center;padding:40px 16px">כדי לפתוח את הדף, מוסיפים בסוף הכתובת <bdi dir="ltr">?key=</bdi> ואחריו את מפתח ההורה.</body></html>',{status:401,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
@@ -645,7 +981,10 @@ async function listen(req,env,u){const p=u.pathname;if(p.startsWith('/api/tts/li
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=JSON.parse(await req.text());}catch(e){return J({error:'bad json'},400);}
  if(p==='/api/tts/listen/q'){if(!b||!Array.isArray(b.choose)||!Array.isArray(b.sample))return J({error:'bad request'},400);
-  await kvPut(env,'ttslisten',JSON.stringify({choose:b.choose.slice(0,200),sample:b.sample.slice(0,300),sid:String(Date.now())}));return J({ok:true});}
+  const votes=await get('ttsvote')||{}, answered=[], open=[];
+  for(const x of b.choose){if(!x||typeof (x.id||x.w)!=='string')continue;
+   (Object.prototype.hasOwnProperty.call(votes,x.id||x.w)?answered:open).push(x);}
+  await kvPut(env,'ttslisten',JSON.stringify({choose:[...open.slice(0,200),...answered],sample:b.sample.slice(0,300),sid:String(Date.now())}));return J({ok:true});}
  if(p==='/api/tts/listen/vote'){const w=String(b&&b.w||''),v=b&&b.v;if(!/^[\u05D0-\u05EA]{1,30}(#[0-9]{1,3})?$/.test(w)||typeof v!=='string'||(v&&!FX_VAL.test(v)))return J({error:'bad request'},400);
   const half=(Array.isArray(b.half)?b.half:[]).filter(x=>typeof x==='string'&&FX_VAL.test(x)).slice(0,5),note=String(b.note||'').slice(0,300);
   const V=await get('ttsvote')||{};V[w]={v,half,note,at:Date.now()};await kvPut(env,'ttsvote',JSON.stringify(V));return J({ok:true});}
@@ -659,22 +998,22 @@ async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.start
  if(!text.length)return {length:0,status:400};
  const mk=monthKey(),rs=text.length>TTS_STOP?'cap':await ttsAdd(env,mk,text.length);/* #3870 reserve what is sent, then call (the only Google call in this worker) */
  if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
- let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
-   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
+ let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1beta1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
+   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3_64_KBPS',speakingRate:rate}})});}catch(e){}/* #5764 MP3 64 kbps mono (v1beta1 only) */
  if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
  let s='';try{s=atob((await r.json()).audioContent||'');}catch(e){}if(!s)return {length:0,status:204};/* #6123 an answer with no audio is a failure like any other */const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
-/* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
-   one KV write per new sentence and the month counter written once per call. */
+/* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); existing recordings are skipped. New recordings are staged for review. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
  let L;try{L=(await req.json()).texts;if(!Array.isArray(L)||L.length>15||L.some(t=>typeof t!=='string'&&!(t&&typeof t==='object'&&typeof t.t==='string')))throw 0;}catch(e){return new Response('{"error":"bad request"}',{status:400,headers:JH});}
  const out=[];const du=await dayUsed(env);let made=0;
  for(const x of L){const c=qClean(x);if(c==null){out.push(typeof x==='string'||!x.t.trim()?'empty':'bad voice');continue;}const i=qItem(c),text=i[0],voice=i[1],rate=+i[2];
   const key=await ttsKey(voice,rate,text);
-  if(await kvGet(env,key,'arrayBuffer')){out.push('hit');continue;}
+  if(await pendingKey(env,key)){out.push('pending');continue;}
+  if(await kvGet(env,await publishedKey(env,key),'arrayBuffer')){out.push('hit');continue;}
   if(await storeFull(env,key)){out.push('full');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
   const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
-  await kvPut(env,key,bin);made++;out.push('new');}
+  await stageClip(env,key,bin);made++;out.push('staged');}
  if(made)await dayPut(env,du+made);
  return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
@@ -685,7 +1024,7 @@ async function sizes(env){const v=voiceDbs(env)||[];let next;if(v.length){await 
  return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT,next};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
-   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
+   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call, and at the daily limit it is not counted. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
 const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
@@ -695,7 +1034,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
  const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
  const left=async()=>u.searchParams.has('left')?{left:(await env.DB.prepare('SELECT COUNT(*) AS n FROM tts_audio').first()).n}:{};
  const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
- if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily',...await left()});
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
  const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
  let moved=0,bad=0;
  for(const r of rows){if(r.bin==null){bad++;continue;}
@@ -705,11 +1044,12 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
   if(c&&c.bin!=null&&(c.created>r.created||sameBytes(toAB(c.bin),src))){await env.DB.prepare('DELETE FROM tts_audio WHERE key=?').bind(r.key).run();moved++;}
   else{bad++;await to.prepare('DELETE FROM tts_audio WHERE key=? AND created IS ?').bind(r.key,r.created).run();}}
  if(rows.length)await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(excluded.v AS INTEGER) AS TEXT)').bind(day,String(rows.length)).run();
- return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n,...await left()});}
+ const more=rows.length===n||await pruneVoiceHistory(env);
+ return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more,...await left()});}
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
    Kept per day in 'vstat:YYYY-MM-DD' = {n:{google,claude,browser},r:{reason:n},ev:[last 50]}. GET = the parent's page, ?json = data. */
-const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
+const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call|voice-approval)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
  if(req.method==='POST'){const og=req.headers.get('origin')||'';if(og&&og!=='null'&&!/^https?:\\/\\/([^\\/]+\\.)?(claude\\.ai|claudeusercontent\\.com|oren-game\\.pages\\.dev)(:\\d+)?$/.test(og)&&og!==u.origin&&!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(og))return J({error:'origin'},403);const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;
@@ -736,8 +1076,8 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
    All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
-   #6123 f = {item id: failed tries}: a sentence with no audio, a Google 5xx or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
-   (each may be billed). The batch ends there; "at" is stored after every call to Google. Another Google refusal (403, 429) is not the sentence's fault: it stays first, not counted.
+   #6123 f = {item id: failed tries}: a sentence with no audio or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. A Google 5xx or failed fetch also moves it to the end, without using a retry, so one failing sentence does not hold the others. Another service refusal (403, 429) leaves it first.
    Per batch: one write per new sentence + the queue once + the month counter once. */
 const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -758,21 +1098,21 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const done=new Set();let made=0,looked=0,tried=false,bad=null;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0,tried=false,bad=null,free=false;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
-  if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
+  if(await pendingKey(env,key)||await kvGet(env,await publishedKey(env,key),'arrayBuffer')){done.add(qId(x));continue;}
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
   const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
   tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
-  if(!bin.length){if(bin.status===204||bin.status>=500)bad=x;break;}
-  try{await kvPut(env,key,bin);}catch(e){bad=x;break;}
+  if(!bin.length){if(bin.status===204||bin.status>=500){bad=x;free=bin.status>=500;}break;}
+  try{await stageClip(env,key,bin);}catch(e){bad=x;break;}
   made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
  if(!done.size&&!tried)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
  s2.q=s2.q.filter(x=>!done.has(qId(x)));for(const i of done)delete s2.f[i];
- if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+1;if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
+ if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+(free?0:1);if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
  s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};
@@ -805,7 +1145,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(ctx&&ctx.waitUntil&&p.startsWith('/api/save/'))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
- if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>listenShut(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
+ if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>ttsKeyPage(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
@@ -839,8 +1179,8 @@ js=kidname.fill(js,FORMS)
 # WORKER_OUT=<file>: write the bundle there instead of cf/dist/_worker.js (#1379: test builds never overwrite the build another run reads)
 out=pathlib.Path(os.environ.get('WORKER_OUT') or d/'dist'/'_worker.js');out.parent.mkdir(parents=True,exist_ok=True)
 out.write_text(js,encoding='utf-8')
-if not os.environ.get('WORKER_OUT'):   # the upload folder, new on every build
-  site=out.parent/'site';shutil.rmtree(site,ignore_errors=True);(site/'sfx').mkdir(parents=True)
+if os.environ.get('SITE_OUT') or not os.environ.get('WORKER_OUT'):   # the upload folder, new on every build; SITE_OUT=<folder>: build it there (#6257, the server copy's test)
+  site=pathlib.Path(os.environ.get('SITE_OUT') or out.parent/'site');shutil.rmtree(site,ignore_errors=True);(site/'sfx').mkdir(parents=True)
   text=lambda name,t:(site/name).write_text(kidname.fill(t,FORMS),encoding='utf-8')
   text('index.html',html)
   text('robots.txt','User-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /api/\n\nUser-agent: *\nDisallow: /\n')

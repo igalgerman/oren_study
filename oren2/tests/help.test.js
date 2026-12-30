@@ -120,6 +120,20 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   ok(r.words >= 20, `reading: ${r.words} words with first sound + syllables`);
   ok(await page.evaluate(() => { const s = window.__fullSpell(HELP._speech('<span class="ltr">8 + 5 = ?</span>')); const t = window.__fullSpell(HELP._speech('הַשָּׁעָה 3:30. עַד 10: 3 + 7 = 10. 12 : 3 = ?')); return /שמונה ועוד חמש שווה כמה/.test(s) && /שלוש וחצי/.test(t) && /עשר, שלוש ועוד שבע/.test(t.replace(':',',')) && /שתים עשרה חלקי שלוש שווה כמה/.test(t) && !/\d/.test(s + t); }), 'voice text: numbers and signs spoken as words');
 
+  ok(await page.evaluate(() => {
+    const howMuch = 'כַּמָּה';
+    const equations = ['48 + ? = 66', '? + 48 = 66', '? : 3 = 4'];
+    const question = 'מָה דַּעְתְּךָ?';
+    return equations.every(eq => {
+      const spoken = HELP._speech(eq);
+      return spoken.includes(howMuch) && !spoken.includes('?');
+    }) && HELP._speech(question) === question;
+  }), '#6418 voice text: a missing number is spoken and sentence punctuation is kept');
+  ok(await page.evaluate(() => {
+    const spoken = HELP._speech('<span class="ltr">36 : ? = 4</span>');
+    return /חֶלְקֵי כַּמָּה שָׁוֶה/.test(spoken) && !spoken.includes(':') && !/חֶלְקֵי/.test(HELP._speech('הַשָּׁעָה 3:30'));
+  }), '#6550 voice text: a missing divisor keeps the word "divided by", a clock time does not get it');
+
   /* ---------- 2. the ladder in the real play screen ---------- */
   await page.evaluate(() => { window.__fast = false; HELP.cfg.idle = 60000; HELP.cfg.teachP = 0; window.__sayLog = []; const o = window.OREN; const s0 = o.say; o.say = t => { window.__sayLog.push(t); }; });
   const startMake10 = async () => page.evaluate(() => { const O4 = window.__oren4; const lv = O4.ALLLV.find(l => l.id === 'add-2-0');

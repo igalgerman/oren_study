@@ -7,7 +7,7 @@ import blocker_hygiene as BH, fast_path, no_lane as NL, prio_ladder
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['blockers', 'ACCEPT_RE', 'has_acceptance', 'ACCEPT_EXEMPT', 'no_acceptance', 'acceptance_line', 'acceptance_due', 'ask_acceptance', 'demote', 'untrusted_not_ready', 'gate', 'pending_nums', 'owner_waiting', '_unchained', 'fix_due', '_DUE_CACHE', 'DUE_TTL_S', 'DUE_MAX_CALLS', 'DUE_MAX_S', 'fix_due_lookup', 'open_pr_checker', 'ready_issues', 'open_blockers', 'side_of', 'exempt_labels', 'side_counts', 'factory_over', 'queue_order', 'write_queue', 'glass_ok', 'fast_ok', 'FACTORY_HELD', 'select']
+__all__ = ['blockers', 'ACCEPT_RE', 'has_acceptance', 'ACCEPT_EXEMPT', 'no_acceptance', 'acceptance_line', 'acceptance_due', 'ask_acceptance', 'demote', 'untrusted_not_ready', 'gate', 'pending_nums', 'owner_waiting', '_unchained', 'fix_due', '_DUE_CACHE', 'DUE_TTL_S', 'DUE_MAX_CALLS', 'DUE_MAX_S', 'fix_due_lookup', 'open_pr_checker', 'ready_issues', 'open_blockers', 'side_of', 'exempt_labels', 'side_counts', 'factory_over', 'queue_order', 'write_queue', 'glass_ok', 'fast_ok', 'FACTORY_HELD', 'select', 'express_running', 'express_picks', 'zero_but_express', 'brake_only', 'express_place']
 
 def blockers(body):
     """Issue numbers in 'Blocked by: #1, #2' lines."""
@@ -69,7 +69,7 @@ def pending_nums(issues, waiting=None):
     #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
     the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
     waiting = _unchained(owner_waiting() if waiting is None else waiting)
-    return {i["number"] for i in issues if "later" not in i["labels"] and not BH.never_blocks(i) and i["number"] not in waiting}   # #2633: ["labels"] like select(); #5067: the ONE rule for what can block
+    return {i["number"] for i in issues if not BH.never_blocks(i) and i["number"] not in waiting}   # #2633: ["labels"] like select(); #5067: the ONE rule for what can block
 
 def owner_waiting():
     """#3047: {issue: {pr, sha}} of the issues whose open PR waits for the owner's merge-OK on this head (the runner's merge_ok_hold files; a model-gate wait is not the owner)."""
@@ -138,7 +138,7 @@ def ready_issues(issues, open_nums=None, due=None, nice=None):
     the fix / resolve run of an existing PR must not wait for the blocker's merge. #5720: a nice-to-have task (nice_only; `nice` = that set from the FULL list) is never one of them."""
     open_nums, nice = pending_nums(issues) if open_nums is None else open_nums, _R().nice_only(issues) if nice is None else nice
     return [i for i in issues if "ready-for-agent" in i["labels"] and (i["number"] not in nice or (due is not None and due(i["number"])))
-            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
+            and "in-progress" not in i["labels"] and not NL.held(i["labels"]) and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):
@@ -185,7 +185,7 @@ def write_queue(issues, path=None, now=None):
     except Exception: pass
 
 def glass_ok(labels, glass):
-    """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
+    """#1261: True when an express issue may use an express lane (glass None = every express issue, #6440) / start on a stop (glass = the break-glass labels from config); the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
 def fast_ok(labels):
@@ -199,8 +199,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
     and an express core issue in that lane ignores max_core. When the express lane is busy it uses a normal slot.
-    #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
-    counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
+    #6440: the pass gives glass None (every express issue gets one of the express_lanes), and config express_break_glass only on the weekly stop;
+    an express issue past the X lanes counts inside max_parallel as normal work.
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
     #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
     #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it.
@@ -254,3 +254,26 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         if i not in chosen and slots > 0: start(i)
     FACTORY_HELD[:] = [i["number"] for i in held if i not in chosen] if slots > 0 else []      # #3873: ready issues only the factory cap still holds (pass_choice names them)
     return chosen
+
+def express_running(issues, busy, limit, off):
+    """#6440: the busy runs that sit in one of the `limit` express lanes (label express, not the fast path's own slot): they hold no normal lane."""
+    lab = {i["number"]: i.get("labels", []) for i in issues}
+    return [b for b in busy if not off(b) and glass_ok(lab.get(b, []), None) and not (_R().FAST_LANES > 0 and _R().fast_ok(lab.get(b, [])))][:max(0, limit)]
+
+def express_picks(chosen, free):
+    """#6440: the numbers of the picks that take one of the `free` express lanes (queue order)."""
+    return [c["number"] for c in chosen if glass_ok(c.get("labels", []), None) and not _R().fast_ok(c.get("labels", []))][:max(0, free)]
+
+def express_place(i, cloud, local_lanes, glass):
+    """#6440: -> [(issue, where)] of a pick in an express lane: the cloud, also at governor number 0 (cloud = not paused). Paused with no local lane only a `glass` one starts."""
+    if cloud: return [(i, "remote")]
+    return [(i, "local")] if local_lanes > 0 or glass_ok(i.get("labels", []), glass) else []
+
+def zero_but_express(gv):
+    """#6440: the governor number is 0 only because of the daily pace (brake / far ahead): the express lanes still start."""
+    return _R().EXPRESS > 0 and bool(gv.get("pace_far") or gv.get("pace_brake"))
+
+def brake_only(chosen, gv):
+    """#6440: at 0 lanes by the pace brake only express picks start."""
+    if gv.get("lanes") or gv.get("lane_changed_at") is None or gv.get("stop") or not zero_but_express(gv): return chosen
+    return [c for c in chosen if "express" in c.get("labels", [])]

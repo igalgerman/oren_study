@@ -22,6 +22,7 @@ def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
         nonlocal waited
         sleep(s); waited += s
     with R.ghcache.merge_reads():
+        if first_express_review(n, pr, log): return R.precheck_text(n, pr, log, pending_ok=True)      # #6440: in parallel with the checks; the merge still needs both
         while True:
             if R.wait_tools_green(n, pr, log=log, sleep=slept, max_wait_s=max(max_wait_s - waited, 0)) == "timeout":
                 raise R.TestsPending(f"the tests of PR #{pr} are still pending after the wait: no review is started (#3676)", pr)
@@ -29,6 +30,17 @@ def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
             except R.TestsPending:
                 if waited >= max_wait_s: raise
                 slept(min(R.POLL_S, max_wait_s - waited))
+
+def first_express_review(n, pr, log=None):
+    """#6440: True when PR `pr` is not a draft, its issue is express and it has no review yet. Any failed read = False (the review waits for the checks, as before)."""
+    R = _R()
+    try:
+        import review_log
+        if any(r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") for r in review_log.rows(R.RUNS)): return False
+        if "express" not in (precheck.issue_info(n, lambda c: R.gh(*c[1:], log=log)) or {}).get("labels", []): return False
+        rc, out = R.pr_rest.view(pr, R.cur_repo(), ["isDraft"], lambda c: R.gh(*c[1:], log=log))
+        return not rc and json.loads(out).get("isDraft") is False
+    except Exception: return False
 
 def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
     """#2061/#3676: the review does not start while a test check (precheck.TEST_CHECKS) of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).

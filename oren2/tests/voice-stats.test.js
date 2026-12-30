@@ -202,6 +202,16 @@ const INIT = () => {
     await p.click('#btnSay'); await sleep(400);
     r = await st('חסרסר לֹא עַל הַמָּסָךְ');
     ok('#404 the top-bar 🔊 retries that line, then its light is off', r.req === 2 && r.played && !r.hud, JSON.stringify(r));
+    // #6550 sound off hides the top-bar 🔊 (#6420), but not while it carries the retry mark
+    const snd = () => p.evaluate(() => ({ off: document.body.classList.contains('sndoff'), vis: getComputedStyle(document.querySelector('#btnSay')).visibility, lit: document.querySelector('#btnSay').classList.contains('vmiss') }));
+    await p.evaluate(() => { window.__fixed = []; window.__sndWas = window.OREN.save.snd; for (let k = 0; k < 3 && !document.body.classList.contains('sndoff'); k++) document.querySelector('#btnMusic').click(); });
+    await show('עוֹד', 'button'); await speak(p, 'חסרסר שֶׁקֶט לַמָּסָךְ'); await sleep(600);
+    let q = await snd();
+    ok('#6550 sound off: the top-bar 🔊 that carries the retry mark stays visible', q.off && q.lit && q.vis === 'visible', JSON.stringify(q));
+    await p.evaluate(() => { window.__fixed = ['חסרסר שֶׁקֶט לַמָּסָךְ']; }); await p.click('#btnSay', { timeout: 3000 }).catch(() => {}); await sleep(400);
+    q = await snd();
+    ok('#6550 sound off: after the retry plays, the light is off and the 🔊 hides again', q.off && !q.lit && q.vis === 'hidden', JSON.stringify(q));
+    await p.evaluate(() => { for (let k = 0; k < 3 && window.OREN.save.snd !== window.__sndWas; k++) document.querySelector('#btnMusic').click(); });
     // a text that has its own 🔊 (like the home bubble): it lights up, no second 🔊; its own 🔊 plays it and the light goes off
     await p.evaluate(() => { window.__fixed = []; document.querySelectorAll('.t404').forEach(e => e.remove()); const s = [...document.querySelectorAll('section.screen')].find(x => !x.hidden);
       const e = document.createElement('div'); e.className = 't404'; e.innerHTML = '<button type="button" aria-label="הקראה">🔊</button>חסרסר יֵשׁ לִי'; e.firstChild.onclick = () => window.OREN.say('חסרסר יֵשׁ לִי'); s.prepend(e); });
@@ -345,12 +355,14 @@ const INIT = () => {
     const n = (src.match(/new SpeechSynthesisUtterance/g) || []).length;
     ok('only browserSay creates a browser utterance', n === 1 && /function browserSay\b(?:(?!\nfunction )[\s\S])*?new SpeechSynthesisUtterance/.test(src), n + ' found');
     // #2793: offline after the first part played, the browser voice reads only the rest, not the whole text again
-    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
+    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',awaiting\?'voice-approval':why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
   // #400: after pregen, a read-only report counts the kid sentences with no recording yet (fake sentence list, no network)
   { const path = require('path'), os = require('os'), cp = require('child_process');
     const tool = path.join(L.ROOT, 'cf', 'tools', 'voicemissing.js');
+    const site = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vsite-')), 'site.cjs');   // #5768: a fake health report, never the live site
+    fs.writeFileSync(site, "global.fetch = async () => Response.json({ bad: 0 });\n");
     const run = (dir, extra = {}) => { const sum = path.join(dir, 'summary.md'), out = path.join(dir, 'out.txt'); fs.writeFileSync(sum, ''); fs.writeFileSync(out, '');
-      const r = cp.spawnSync(process.execPath, [tool], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: dir, GITHUB_STEP_SUMMARY: sum, GITHUB_OUTPUT: out, ...extra } });
+      const r = cp.spawnSync(process.execPath, ['--require', site, tool], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: dir, GITHUB_STEP_SUMMARY: sum, GITHUB_OUTPUT: out, ...extra } });
       return { code: r.status, log: r.stdout + r.stderr, sum: fs.readFileSync(sum, 'utf8'), out: fs.readFileSync(out, 'utf8') }; };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-'));
     const list = Array.from({ length: 24 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.').concat([{ t: 'Hello Noam', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }]);
@@ -476,6 +488,10 @@ const INIT = () => {
     for (mode of ['offline', '500']) { const n = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
       const f = { sent: sent.length - n, line: await p.locator('#sPar .vbad .pnote', { hasText: 'לא הצלחנו לשלוח. אפשר לנסות שוב.' }).filter({ visible: true }).count(), on: await p.locator('#sPar .vbad .vword.on').count(), can: await sendB.count() === 1 && await sendB.isEnabled() };
       ok('#6117 bad voice, ' + mode + ': one failure line, the form with the picked word stays, send is on again', f.sent === 1 && f.line === 1 && f.on === 1 && f.can, JSON.stringify(f)); }
+    // #6419 a device without the parent key: the message has a link to the listening page
+    mode = '401'; await p.unroute(marks); await p.route(marks, r => r.fulfill({ status: mode === '401' ? 401 : 200, body: '{}' })); await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+    const link = p.locator('#sPar .vbad .pnote a[href="/api/tts/listen"]').filter({ visible: true });
+    ok('#6419 bad voice, no parent key: the message links to the listening page (opens beside the game)', await link.count() === 1 && await link.getAttribute('target') === '_blank' && (await link.textContent()).includes('דף ההאזנה'), await p.locator('#sPar .vbad').innerHTML());
     mode = 'ok'; const n6 = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
     const box6 = await p.locator('#sPar .vbad').textContent();
     ok('#6117 bad voice: sending again after a failure works, the form closes with the thanks line', sent.length === n6 + 1 && sent[n6][0].w.length === 1 && box6.includes('נשלח, תודה') && !box6.includes('לא הצלחנו') && await p.locator('#sPar .vword').count() === 0, box6);

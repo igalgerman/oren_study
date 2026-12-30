@@ -319,7 +319,8 @@ def confirmed(n, runs=None):
 
 def releases_confirmed(n, add=(), remove=()):
     """True (and one line) when this label write would take the hold off a confirmed park: runner.set_labels then writes nothing."""
-    if "blocked" not in remove or "blocked" in add or not confirmed(n): return False
+    import no_lane as NL
+    if not NL.held(remove) or NL.held(add) or not confirmed(n): return False      # #6594: a relabel from one held label to another is no release
     print(f"#{n}: its park is confirmed (starts.py confirm): labels not released"); return True
 
 def unless_limit(s, line):
@@ -364,19 +365,35 @@ def refund(n, base, runs=None, why="waiting"):
         d["log"] = d["log"][-50:]
     return c - b
 
+APPROVER_MAX = 3
+
+def approver_lock(n, runs=None):
+    """Serialize approver launches, cap notices and hand resets for the task."""
+    return FileLock(f"approver-cap-{n}", wait=True, runs=runs or RUNS, every=0.1)
+
+def approver_budget(n, pr, repo, runs=None):
+    return _read(n, runs).get("approver_budgets", {}).get(f"{repo}#{pr}", {})
+
+def save_approver_budget(n, pr, repo, budget, runs=None):
+    with edit(n, runs) as d:
+        d.setdefault("approver_budgets", {})[f"{repo}#{pr}"] = budget
+
 def end_run(n, runs=None):
     """#1425: a run is DONE: the count of the next run starts at 0 (a rolling issue such as the canary #653 must not add up its
     runs). A parked issue keeps its count (only a look by hand resets it). A real loop inside one run still hits the limit."""
     k = issue_of(n)
     if k is None: return
     with edit(k, runs) as d:
-        if not d.get("parked"): reset(k, runs)
+        if not d.get("parked"): reset(k, runs, keep_approver=True)
 
-def reset(n, runs=None):
+def reset(n, runs=None, *, keep_approver=False):
     """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand).
     #3831: the token ceiling counts only runs after this moment (tok_since = now), so a rolling issue's old runs do not add up."""
-    with edit(n, runs) as d:
+    lock = contextlib.nullcontext() if keep_approver else approver_lock(n, runs)
+    with lock, edit(n, runs) as d:
         new = {"tok_since": int(time.time())}
+        if keep_approver and "approver_budgets" in d:
+            new["approver_budgets"] = d["approver_budgets"]
         if d.get("seq"): new["seq"] = d["seq"]            # #4957: the model-start sequence never goes back
         if d.get("diag_done"): new["diag_done"] = True    # #4311: a task never gets a second diagnosis, a hand reset does not give it back
         d.clear(); d.update(new)

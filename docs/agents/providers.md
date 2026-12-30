@@ -21,8 +21,8 @@ Which provider, model and effort does a step, the steps that ask a model once to
 - A step that stays moves by itself at its next quiet moment, through its normal hand-off. How it runs on Codex: `codex.md`, "A role that stays, on Codex".
 
 ## Codex only adds (#5098)
-**While Claude may start, every lane of the governor's number stays Claude's, except the sampled share below; else Codex takes only a task past them, on its own plan budget (no new task from 50%, a run ends at 60%).**
-- With worker routing on, `[providers.codex].worker_share_pct` defaults to 25% of suitable normal starts, sampled by issue number. The offer needs a Codex model that meets the task's grade. A current usage reading must be behind the 50% week aim's pace; with an old or missing reading (Codex idle, or its week reset) the task is offered too, and `codex_task.py` reads the plan again and checks the 50% stop before it starts. Core tasks and issues that name protected files are excluded. Explicit provider labels bypass share sampling. Protected-file exclusions apply to those labels too. The worker slot is held so Claude can start in the same attempt if Codex cannot take the offer.
+**While Claude may start, every lane of the governor's number stays Claude's, except the sampled share below; else Codex takes only a task past them, on its own plan budget (no new task from 75%, a run ends at 80%).**
+- With worker routing on, `[providers.codex].worker_share_pct` defaults to 25% of suitable normal starts, sampled by issue number. The offer needs a Codex model that meets the task's grade. A current usage reading must be behind the 75% week aim's pace; with an old or missing reading (Codex idle, or its week reset) the task is offered too, and `codex_task.py` reads the plan again and checks the 75% stop before it starts. Core tasks and issues that name protected files are excluded. Explicit provider labels bypass share sampling. Protected-file exclusions apply to those labels too. The worker slot is held so Claude can start in the same attempt if Codex cannot take the offer.
 - A normal pick runs on Claude, whatever the pace of the other provider, unless the task is in the sampled share. After the normal picks a pass gives at most ONE more ready task to the extra slot (`provider_run.extra_pick`); one extra run at a time. A `provider:<name>` task that Claude picked moves to it, and Claude picks again for the freed lane. A pick the pass drops (closed, open PR, fresh work) frees the slot at once (#5113).
 - An extra run holds the label `hand`, not `in-progress`, so no lane count sees it; `.runs/<n>/extra_lane` marks it. If it does not work out, the task goes back to the queue, never to Claude above the governor's number. A task Codex could not do is Claude's for 6 hours (`extra_skip`). A dead run that had already opened its PR keeps `hand` and is recorded as Codex's, so the executor does not get it (#5113).
 - While Claude may start, the extra slot takes no `core` task (it would hold the core slot). Reports, the fast path, `model:fable` and tasks with an open PR are never for it.
@@ -31,7 +31,7 @@ Which provider, model and effort does a step, the steps that ask a model once to
 1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`, or on a named tool (which then goes first):
 2. Needed grade = the tier (`tier:small`, `tier:standard`, `tier:strong` = 40, 60, 80; the old labels `model:haiku`, `model:sonnet`, `model:opus` mean the same three) plus the effort (`high` +5, `xhigh` +8).
 3. Of the models that can do the role now and whose grade is enough: the cheapest per merged task on this tier (#6188, "Cost" below). A retry the runner stepped up keeps the runner's own model and effort while Claude may start. Costs within 10% count as equal (so do all of them while nothing is known), and the provider furthest behind its week pace goes first, then the lower grade. All providers are compared only while Claude cannot start; else a sampled worker can use a qualifying Codex model (#6176), other normal starts use Claude models, and the extra slot picks from its own providers. While `smart_until` (config.toml) runs, a Claude worker still starts at least on Opus, with the task's own effort (#5857).
-4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
+4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first. With `reviewer` or `tester` on `router` or `codex` (a `claude:<model>` row stays with Claude), Codex takes a review or test when it can start now and its model's grade is not lower than that of the Claude model it replaces, never one of its own PRs; else Claude does it (#6174, `codex.md` "Reviews and tester runs").
 5. A retry that stepped up the ladder (`models.md`) keeps its higher model and effort as the need.
 
 ## When a provider cannot work
@@ -60,6 +60,8 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 - A new step: call `model_call.ask` with its row, its default model and effort, `private` and `needs` (`text`, `repo` or `commands`), and add its line to the table in `test_model_call.py`.
 - Not here: a whole task run (worker, review, test) and the reviews on the paid credit (`credit_review.py`, the Agent SDK).
 
+Antigravity is the exception to "unknown usage = not over": with no fresh reading it takes no task (#6186, `antigravity.md`, "Usage and limit lines"). It also has a five-hour line (`five_hour_limit`), which applies only when the plan has a five-hour window.
+
 ## The PC gate and a refused Codex (#5346)
 - A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU and chrome-count causes refuse as before; the refusal names the cause. The claude process count does not refuse a local Codex run (owner 23 Dec, #5399; still one Codex task at a time).
 - One Codex run at a time (its lock, and one extra run at a time).
@@ -74,6 +76,7 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 | Claude online | `bypassPermissions` in the cloud machine (#778) | `.claude/hooks/guard.py` |
 | Claude local (off) | `auto` | `guard.py` and the auto-mode rules |
 | Codex local | `approval_policy=never`, sandbox `workspace-write`, its own user (Windows or Linux) | the rules file `codex_task.rules()` in that user's `~/.codex/rules`, written again before every run |
+| Antigravity local (off) | `proceed-in-sandbox`: always `--sandbox`, its own user, a tool nobody approved is refused, never asked | the hook and the locked rules (`antigravity.md`) |
 | Codex online (off) | none yet (#5064) | not used |
 
 ## The safety box (#6182)
@@ -86,11 +89,11 @@ Every harness that is not Claude runs in one shared box, `tools/runner/safety_bo
 | `Box` | hands in a plain copy with no `.git`; hands back only plain files: a protected file (`.github/`, `.githooks/`, `.claude/`, `CLAUDE.md`, `AGENTS.md`), a `.git` entry, a link or a path outside refuses everything |
 | `push_checks`, `guarded` | the name guard, the known secrets, and `guard.py` on every git and gh command the factory runs for it |
 
-**The gate:** the router, Codex's automatic fix rounds and every one-shot call (`model_call.py`) ask the harness's `hard_stops` before every start (`harness.unsafe`). It names a failure, breaks or gives no answer = the harness is not started, is blocked for an hour (`unsafe`), Claude does the work, and the orchestrator gets ONE alarm until the check passes again. A lost login is not a hard stop: the run refuses it as before.
+**The gate:** the router (worker, review and test starts), Codex's automatic fix rounds and every one-shot call (`model_call.py`) ask the harness's `hard_stops` before every start (`harness.unsafe`). It names a failure, breaks or gives no answer = the harness is not started, is blocked for an hour (`unsafe`), Claude does the work, and the orchestrator gets ONE alarm until the check passes again. A lost login is not a hard stop: the run refuses it as before.
 
 ## Record and grades
 - `.runs/<n>/record.json`: implementer, `reviewers`, tester (provider, mode, model, effort); earlier implementers in `moves`.
-- Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026).
+- Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026). `agy`: our own careful guess, not the site's.
 - Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Nothing changes before `--approve`.
 
 ## Cost (#6188)
@@ -128,8 +131,8 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task`; approver, groomer and checkers `one-shot` |
 
 2. **The box**: its launcher and task script use `safety_box.py` (a `Box` with its name, a `LinuxSystem` with its name), never a copy of it.
-3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter; the server side of `agy` (its user, login, update, hard stops) is in `antigravity.md` (#6183, #6184); its `hard_stops` item is `agy_safety:hard_stops`.
+3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `opencode` is an empty stub with no adapter. `agy` has its adapter and its full table (#6185) and stays off; what is left before it is switched on is in `antigravity.md`. Until it is set up on a machine its row counts as off there.
 4. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
 
 Claude is the backup and its tasks are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.
-Still written for Codex only: the PC gate (`providers.gated`), the refusal alarm, the not-set-up check and the fix rounds of its PRs (`codex_auto.py`).
+Still written for Codex only: the PC gate (`providers.gated`), the refusal alarm, the not-set-up check and the fix rounds of its PRs (`codex_auto.py`). The PR of any other harness goes to a Claude lane for review, fixes and merge (`provider_run.pr_open`).

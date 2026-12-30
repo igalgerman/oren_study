@@ -18,6 +18,7 @@ EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
 COST_TIE = 1.10                                           # #6188: a cost within 10% of the cheapest counts as equal
 COST_S, GIVEN_UP_S = 28 * 86400, 3 * 86400                # costs are measured over 4 weeks; an unmerged task this long without an event was given up
 RATE_POINTS = 0.10                                        # Google may be this much worse in first-pass reviews
+NEEDS_READING = ("agy",)                                  # #6186: no fresh usage reading = no new step on it
 BY_RESULT = ("agy",)                                      # #6188: a provider whose share of a tier follows its measured cost and quality (Google)
 BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10, "unsafe": 60}
 ROLES = ("worker", "reviewer", "tester")
@@ -32,6 +33,10 @@ def cfg():
 
 def for_machine(c, os_name=None):
     """#5318, #5324: the config as this machine can use it: on Linux the Codex row is off (no pick, no reading, no alarm) until the Codex settings file is there."""
+    row = (c.get("providers") or {}).get("agy")
+    if row and row.get("enabled"):      # #6185: the same for agy (it runs on the Linux server only)
+        import agy_launch
+        if os_name == "nt" or not agy_launch.set_up(): c = {**c, "providers": {**c["providers"], "agy": {**row, "enabled": False}}}
     row = (c.get("providers") or {}).get("codex")
     if not row: return c
     import codex_launch
@@ -101,6 +106,13 @@ def over(p, pct, key):
     line = p.get(key) or 0
     return bool(line) and pct is not None and pct >= line
 
+def unread(usage, name, now):
+    """#6186: True when the provider needs a reading and has none that is fresh."""
+    u = usage.get(name) or {}
+    return name in NEEDS_READING and (u.get("pct") is None or now - (u.get("at") or 0) > SHOWN_MAX_S)
+
+def five_over(p, usage, name): return over(p, (usage.get(name) or {}).get("five"), "five_hour_limit")
+
 def grade_of(c, key, live=None):
     """The current grade of 'model.effort': `live` = grades.json (the approved adaptive value) or live_grades() (with the site's score too), else the start value of config.toml."""
     start = ((c.get("grades") or {}).get("start") or {}).get(key)
@@ -159,6 +171,7 @@ def usable(c, st, usage, role, now, live=None, skip=()):
         if e["provider"] in skip or e["model"] == "haiku": continue                 # haiku: the owner's floor (#714)
         if role == "reviewer" and e["model"] not in p.get("review_models", p["models"]): continue
         pct = (usage.get(e["provider"]) or {}).get("pct")
+        if unread(usage, e["provider"], now) or five_over(p, usage, e["provider"]): continue
         if over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
         out.append(e)
     return out
@@ -230,11 +243,11 @@ def result_of(c, name, tier, costs):
     if cost > ref["cost"] or rate < ref["rate"] - RATE_POINTS - 1e-9: return "out"
     return "first" if cost < ref["cost"] else ""
 
-def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None):
+def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None, floor=0):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
     another provider whenever one is good enough. A provider:<x> label goes first while that provider can work, then what the owner's row for this step names (#6177).
-    costs = measured()."""
-    tier, need = need_of(labels, c)
+    costs = measured(). floor (#6174) = the grade it must have whatever the labels or the owner's row ask: that of the Claude model whose review or test it takes over."""
+    tier, need = need_of(labels, c); need = max(need, floor)
     pool = usable(c, st, usage, role, now, live, skip)
     pins = {l[9:] for l in labels or () if l.startswith("provider:")}
     def best(floor, among):
@@ -253,7 +266,7 @@ def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=No
         groups.append([e for e in pool if by.get(e["provider"]) == "first"])
     if avoid: groups.append([e for e in pool if e["provider"] != avoid])
     for g in [*groups, pool]:
-        e = best(need, g) or (max(g, key=lambda e: e["grade"]) if mine and g is mine else None)      # his word counts also when the grade is under the need
+        e = best(need, g) or (max((e for e in g if e["grade"] >= floor), key=lambda e: e["grade"], default=None) if mine and g is mine else None)      # his word counts also when the grade is under the need, never under the floor (#6174)
         if e: return {**e, "need": need, "tier": tier, "weaker": False}
     if tier == "strong" or role != "worker": return None
     down = NEED[TIERS[max(0, TIERS.index(tier) - 1)]]                               # one tier weaker, the strongest of it
@@ -271,6 +284,15 @@ def codex_usage(runs=None):
         import codex_task as T, codex_launch as L
         system = L.here(); pct, at, reset = T.plan_reading(L.load_settings(None, system.linux), system)
         return {"pct": pct, "at": at, "reset": reset}
+    except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
+
+def agy_usage(runs=None, system=None):
+    """#6186 `agy usage --json` -> {pct, five, at, reset}; pct None = unknown. Off or not set up here = nothing is started."""
+    try:
+        import agy_launch as A
+        if not ((cfg().get("providers") or {}).get("agy") or {}).get("enabled"): return {"pct": None, "at": None, "why": "off, or not set up on this machine"}
+        try: return A.reading(A.load_settings(), system or A.System())
+        except A.Busy: return (state(runs).get("usage") or {}).get("agy") or {"pct": None, "at": None, "why": "another agy run is going"}      # its own age stays
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
 def usage_now(runs=None, now=None, read=True, max_age=300):
@@ -342,6 +364,7 @@ def board_why(c, st, name, now, runs=None):
     """#5346: the board's short Hebrew reason of a refused provider ('' = none). A running task of its own may fill the RAM: that is no refusal."""
     import provider_run
     if name == "codex" and provider_run.extras(runs): return ""
+    if name == "codex" and (why := elsewhere(runs)): return "מוחזק במחשב אחר" if " is on machine " in why else "לא ידוע איזה מחשב מחזיק"      # #6061: before this PC's own load, which says nothing about Codex there (placement.status: away | unknown)
     if why := gated(c, runs, now).get(name):
         m = re.match(r"RAM (\d+)%", why)
         return f"זיכרון פנוי {m[1]}% בלבד" if m else "המחשב עמוס"
@@ -350,14 +373,14 @@ def board_why(c, st, name, now, runs=None):
         if b and b.get("kind") in WHY_HE: return WHY_HE[b["kind"]]
     return ""
 
-def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
+def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False, floor=0):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
     only busy with another task is no alarm). quiet (#5098) = nothing fits is no news: another way takes the task."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
     closed = gated(c, runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, live_grades(c, runs), avoid, {*skip, *closed}, measured(c, runs, now))
+    e = pick(c, role, labels, state(runs), usage, now, live_grades(c, runs), avoid, {*skip, *closed}, measured(c, runs, now), floor)
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):
@@ -383,8 +406,8 @@ def word(c, st, usage, name, now):
     p = c["providers"][name]; pct = (usage.get(name) or {}).get("pct")
     if not p.get("enabled") or not modes(p): return "off"
     st = {"blocks": {k: b for k, b in (st.get("blocks") or {}).items() if b.get("kind") != "busy"}}      # busy with a task = working
-    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or HN.lacks(name) or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
-    return "no new tasks" if over(p, pct, "stop_pct") else "working"
+    if name in NEEDS_READING and pct is None or over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or HN.lacks(name) or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
+    return "no new tasks" if over(p, pct, "stop_pct") or five_over(p, usage, name) else "working"
 
 SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current
 def shown(usage, now):
@@ -406,7 +429,12 @@ def view(c=None, runs=None, now=None, usage=None):
     usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
     pct = lambda v: v if isinstance(v, (int, float)) and 0 < v <= 100 else None
     why = {k: board_why(c, st, k, now, runs) for k, p in (c.get("providers") or {}).items() if p.get("enabled") and modes(p)}
-    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
+    for k in why:
+        if k in NEEDS_READING and (usage.get(k) or {}).get("pct") is None: why[k] = why[k] or "השימוש לא ידוע"
+    def note(k, p):      # #6186: a plan with a weekly window only: the row says the five-hour line has nothing to act on
+        u = usage.get(k) or {}
+        return "אין מגבלת 5 שעות" if k in NEEDS_READING and p.get("five_hour_limit") and u.get("pct") is not None and u.get("five") is None else ""
+    rows = [{"note": note(k, p), "name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
              "stop": pct(p.get("stop_pct")) or (pct(c.get("governor_week_stop")) if k == "claude" else None), "limit": pct(p.get("limit_pct"))}      # owner 21 Dec: the week's stop (no new task) and end (every run ends) lines; Claude's stop = the governor's week stop
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

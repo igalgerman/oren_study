@@ -32,9 +32,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
-function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
-     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
+function speech(html){let t=strip(html).replace(EMO,' ');const S=window.__num.OPS;/* #6700 the sign words of numbers.js */
+  t=t.replace(/\?\s+:\s+(?=\d)/g,`כַּמָּה ${S[':']} `).replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,` ${S['+']} `).replace(/\s*−\s*/g,` ${S['−']} `).replace(/\s*×\s*/g,` ${S['×']} `).replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,`$1 ${S[':']} `)
+     .replace(/\s*=\s*\?/g,` ${S['=']} כַּמָּה?`).replace(/\s*=\s*/g,` ${S['=']} `).replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
@@ -495,7 +496,7 @@ function right(){if(!S)return {solo:true,star:true};const st=S;const solo=st.lev
   S=null;return {solo,star:solo};}
 /* #616 the question was skipped: it comes back tomorrow like a hard item (HELP.due), then the help stops */
 function later(){if(!S||!S.d||!S.ex)return false;try{recordStuck(S);}catch(e){return false;}stop();return true;}
-function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
+function stop(keepPend){closeClue();if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
 
 /* ---------- #54 the help button: ONE big button on every question.
    #1561 four taps: 1 a thinking hint (clue), 2 narrow it down (narrow), 3 a similar one solved together (example, header exHead), 4 the answer with a short explanation.
@@ -514,16 +515,24 @@ const gen=(o,k)=>(GEN[o&&o.topic]||GEN.know)[k];
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 /* does this help html show the correct answer text? (whole token, no nikud) */
 function leaks(html,label){const a=plain(label||'').trim();if(!a)return false;const t=plain(html);return new RegExp('(^|[^\\p{L}\\d])'+escRe(a)+'([^\\p{L}\\d]|$)','u').test(t);}
-function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:host).querySelectorAll('.helpq').forEach(x=>x.remove());/* a late timer of a closed screen never takes the live button away */
+let closeActiveClue=null;
+function closeClue(){const close=closeActiveClue;closeActiveClue=null;if(close)close();}
+function button(host,o){if(!host)return null;o=o||{};if(host.isConnected)closeClue();(host.isConnected?document:host).querySelectorAll('.helpq').forEach(x=>x.remove());/* a late timer of a closed screen never takes the live button away */
   const w=el('helpq'),box=el('helpbox');const b=btn('helpbtn','<span class="hq-i" aria-hidden="true">?</span><span>'+BT.lbl+'</span>',()=>tap(false));
   box.hidden=true;w.append(b,box);/* #616 the kid's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');draw('.helpbox');say(voice||html);};
   /* #6114 a help picture starts hidden: play it where it landed (only .hlp-svg: other drawings, like the clock, use data-t for something else) */
-  const draw=sel=>document.querySelectorAll(sel.split(',').map(x=>x+' .hlp-svg').join(',')).forEach(play);
+  const draw=sel=>document.querySelectorAll(`:is(${sel}) .hlp-svg`).forEach(play);
   const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
   /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
-  const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
+  const hint=t=>{closeClue();const F=window.FRIEND,close=F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0);
+    if(close){box.hidden=true;draw('.frb,#bText');}else show(t);
+    const line=box.firstChild;
+    /* Some activities remove the question without mounting another help button. */
+    const watch=new MutationObserver(()=>{if(!w.isConnected)closeClue();});
+    watch.observe(w.closest('#sTal,#sPlay,#sLearn')||document.body,{childList:true,subtree:true});
+    closeActiveClue=()=>{watch.disconnect();if(close)close();else if(box.firstChild===line){box.hidden=true;box.innerHTML='';}};};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */

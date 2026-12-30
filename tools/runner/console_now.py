@@ -10,7 +10,7 @@ connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the i
 again on the next pull; a command older than MAX_AGE_S (the PC was off) does nothing. Pulls run about once a minute and can include queued messages in the same GET.
   mode fast|normal|save  -> .runs/override.json (the same record `runner.py --lanes-mode` writes, 3 h)
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
-  undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
+  undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (newest game change) now
 There is no release command: an unknown command does nothing. Only titles and counts, scrubbed (#783/#876); never play data (#786)."""
 import hashlib, json, re, subprocess, sys, threading, time
 from pathlib import Path
@@ -30,7 +30,8 @@ PULL_MIN_GAP_S = 55           # #6244: let the 20 s fast pass pull if it lands u
 BUILD_EVERY_S = 3600          # #5696: the old dashboard model (~30 gh calls) at most once an hour; journal_view.FORECAST_STALE_S is longer than this
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
-SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
+NEW_PARTS = ("stuck", "verifying", "merging", "unsorted")      # #6596: the states of task_state.py the console did not have before
+SHOWN = (("waits_for_you", "needs_you"), ("stuck", "stuck"), ("verifying", "verifying"), ("merging", "merging"), ("can_start", "ready"), ("unsorted", "unsorted"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
 AREA_KEYS = ("open", "working", "waits", "blocked", "done_24h", "done_7d")      # #5333 the six numbers of a status-table row (the panel's columns)
 AREA_WORDS = {"panel": "הלוח הזה (herdr)", "factory": "המפעל (הרצה ומיזוג)", "none": "בלי תג"}      # the panel's row names (board.js AREA_WORDS; a test keeps them equal)
@@ -93,7 +94,7 @@ def by_project_of(names, parts, b, cn):
     for nm in names:
         pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
         out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
-                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
+                   "blocked": pn("blocked"), "parked": pn("parked"), **{k: pn(k) for k in NEW_PARTS}, "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
                    "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None,
                    "idle": sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm and r.get("waits")) if cn.get("working") is not None else None}      # #5260 rows that only wait
     return out
@@ -159,7 +160,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     topics = [{"title": CS.cut(scrub(str(x.get("title") or "")), 40), "status": CS.cut(scrub(str(x.get("status") or "")), 100), "tone": CS.cut(str(x.get("tone") or "plain"), 10), "stale": bool(x.get("stale")), "needs_owner": bool(x.get("needs_owner"))}
               for x in b["topics"] if isinstance(x, dict)][:MAX_TOPICS] if isinstance(b.get("topics"), list) else None      # #3735 the owner's topic rows
     s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
-         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ לנתיבים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ למקומות לעובדים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
@@ -235,7 +236,7 @@ class Ctl:
     def hc(self, *a, **k): return R.hc(*a, **k)
 
 def console_rule(mode, now):
-    """#2873/#2875: the automatic lanes ignore override.json, so the owner's tap is also an owner rule (3 h, obeyed): fast = up to the ceiling,
+    """#2873/#2875: the automatic lanes read override.json, and the owner's tap is also an owner rule (3 h, obeyed): fast = up to the ceiling,
     save = at most 60% of the lanes now, normal = the console's rules are gone."""
     import gov_rules
     st = gov_rules.load(R.RUNS)
@@ -265,7 +266,7 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
-    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: rows from the answer-key door (console) proved the owner; rows from the MCP answer_card (app): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: queued only by the chat's answer_card (app; #5709: the page's command route takes no approve): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
         try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
         except Exception: return False, "bad approve, nothing done"
         import qwin
@@ -273,8 +274,8 @@ def run_cmd(c, ctl, now):
         return (rc == 0), msg[:300]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
-        rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
-                       "(revert, build, push, reopen the issue); no further yes is needed. One line back when done.", timeout=30)
+        rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the newest game change "
+                       "(revert through an issue and a PR, reopen the issue of that change); no further yes is needed. One line back when done.", timeout=30)
         return (True, "undo sent") if rc == 0 else NOT_SENT       # orchestrator unreachable: stays queued, tried again next tick (until too old)
     return False, "unknown command, nothing done"
 
@@ -324,14 +325,16 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
                 st["tried"] = now
                 if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
                 else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
+            since = now - st.get("pushed", 0)
+            # Commands and the journal model keep their own schedules.
+            if since < MIN_GAP_S: return bool(st.get("pull_failed"))
             b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
             if repo is None:
                 import ghcache; repo = ghcache.REPO
             pv, rec = providers_now()
             body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True, prov=pv, rec=rec)
             digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
-            since = now - st.get("pushed", 0)
-            if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
+            if digest != st.get("digest") or since >= PUSH_EVERY_S:
                 code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
                 if code == 200: st["digest"], st["pushed"] = digest, now
                 else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True

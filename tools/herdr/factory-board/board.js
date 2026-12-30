@@ -95,7 +95,7 @@ const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 // the two hide switches of the menu (their ids are what herdr remembers): the topics' status words in the table, the paid checks in the budget line
 const SWITCHES = [['topics', 'המצב במילים של הנושאים'], ['credit', 'הבדיקות בתשלום בתקציב']]
 const LANE_HE = { on: 'פועלות', off: 'כבויות', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }
-const LANE_WHY_HE = { 'not built': 'נתיב הבדיקות (#1460) עוד לא ברץ', off: 'כבוי בהגדרות, או שהטעינה האוטומטית לא אושרה ככבויה', 'key problem': 'קובץ המפתח חסר, פג, בוטל או לא תקין', 'credit used up': 'הבדיקות רצות על התוכנית עד המענק הבא' }
+const LANE_WHY_HE = { 'not built': 'מסלול הבדיקות (#1460) עוד לא ברץ', off: 'כבוי בהגדרות, או שהטעינה האוטומטית לא אושרה ככבויה', 'key problem': 'קובץ המפתח חסר, פג, בוטל או לא תקין', 'credit used up': 'הבדיקות רצות על התוכנית עד המענק הבא' }
 const REVIEW_HE = { ok: 'תקינה', unread: 'לא נקראה' }
 const laneHe = x => LANE_HE[x] || x
 // #3954: the view reorders each string for right-to-left, so a line herdr wraps itself puts the first words on the SECOND line. Lines are therefore broken here, on the logical text.
@@ -319,11 +319,12 @@ function providersOf(b, now) {
   const rows = P.rows.filter(r => r && typeof r === 'object').map(r => {
     const [w, tone] = PROV_STATE[r.state] || PROV_STATE.off
     const places = [...new Set(String(r.mode || '').split('/').map(placeOf).filter(Boolean))]
-    const h = hov(now, at, `${PROV_NAME[r.name] || r.title}: ${w}${places.length ? ` · רץ ${places.map(x => PLACE_HE[x]).join(' וגם ')}` : ''}`, `${isN(r.week) ? `${r.week}% מתקציב השבוע` : 'אין קריאה עדכנית של השבוע'}${isN(r.stop) ? `. מ-${Math.round(r.stop)}% לא מתחילה משימה חדשה` : ''}${isN(r.limit) ? `. ב-${Math.round(r.limit)}% כל ריצה נגמרת` : ''}`)
+    const note = typeof r.note === 'string' ? r.note : ''   // #6186: the plan has no five-hour window
+    const h = hov(now, at, `${PROV_NAME[r.name] || r.title}: ${w}${places.length ? ` · רץ ${places.map(x => PLACE_HE[x]).join(' וגם ')}` : ''}`, `${isN(r.week) ? `${r.week}% מתקציב השבוע` : 'אין קריאה עדכנית של השבוע'}${isN(r.stop) ? `. מ-${Math.round(r.stop)}% לא מתחילה משימה חדשה` : ''}${isN(r.limit) ? `. ב-${Math.round(r.limit)}% כל ריצה נגמרת` : ''}${note ? `. ${note}` : ''}`)
     const stop = isN(r.stop) ? Math.round(r.stop) : null, limit = isN(r.limit) ? Math.round(r.limit) : null
     const why = typeof r.why === 'string' ? r.why : ''   // #5346: why a refused provider is blocked
     return { icon: PROV_ICON[r.name] || '', name: PROV_NAME[r.name] || String(r.title || r.name || ''), places, stop, limit,   // owner 21 Dec: the stop (no new task) and end (every run ends) lines of the week
-      limits: [stop != null ? `עצירה ${stop}%` : '', limit != null ? `סוף ${limit}%` : ''].filter(Boolean).join(' · ') || 'בלי קו עצירה', week: isN(r.week) ? Math.max(0, Math.min(100, Math.round(r.week))) : null, weekText: isN(r.week) ? `${Math.round(r.week)}%` : 'לא ידוע', title: `${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, pill: { text: why ? `${w}: ${why}` : w, tone }, hover: h }
+      limits: [stop != null ? `עצירה ${stop}%` : '', limit != null ? `סוף ${limit}%` : '', note].filter(Boolean).join(' · ') || 'בלי קו עצירה', week: isN(r.week) ? Math.max(0, Math.min(100, Math.round(r.week))) : null, weekText: isN(r.week) ? `${Math.round(r.week)}%` : 'לא ידוע', title: `${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, pill: { text: why ? `${w}: ${why}` : w, tone }, hover: h }
   })
   const m = P.move, st = P.stuck
   const text = m && m.text ? `ספק נחסם, המשימה עברה: ${m.text}${isN(m.issue) ? ` (#${m.issue})` : ''}` : st ? `אין ספק פנוי${isN(st.issue) ? ` למשימה #${st.issue}` : ''}: היא מחכה` : ''
@@ -443,7 +444,16 @@ function healthFold(b) {
     return { pill: failing ? { text: 'נכשל', tone: 'bad' } : r.state === 'ok' ? { text: 'תקין', tone: 'ok' } : { text: 'אין נתון', tone: 'quiet' }, name: HEALTH_NAME[r.key] || r.label, detail: failing ? '' : healthWords(r, b, Hr), failing, handler, expected,
       chips: failing ? [{ t: handler ? `מטפל: ${handler}` : 'אין מטפל רשום', tone: 'mute' }, ...(r.since_local ? [{ t: `מאז ${r.since_local}`, tone: 'mute' }] : []), { t: expected ? `צפוי עד ${expected}` : 'צפוי: לא ידוע', tone: 'bad' }, ...(fix ? [{ t: `תקלה #${fix[1]}`, tone: 'mute' }] : [])] : [] }
   })
-  const bad = rows.filter(r => r.failing), unknown = rows.filter(r => r.pill.text === 'אין נתון').length, first = bad[0]
+  const unknown = rows.filter(r => r.pill.text === 'אין נתון').length
+  const voice = b.voice_health
+  const pendingVoice = voice && (voice.missing || voice.unchecked || voice.bad || voice.waiting)
+  if ('voice_health' in b) rows.push({
+    pill: !voice ? { text: 'אין נתון', tone: 'quiet' } : pendingVoice ? { text: 'ממתין לטיפול', tone: 'quiet' } : { text: 'תקין', tone: 'ok' },
+    name: 'הקלטות קול',
+    detail: voice ? `חסרות ${voice.missing} · טרם נבדקו ${voice.unchecked} · נכשלו בבדיקה ${voice.bad} · ממתינות לאדם ${voice.waiting}` : '',
+    chips: [],
+  })
+  const bad = rows.filter(r => r.failing), first = bad[0]
   // #5061: the block says whom a failing row is for (#5068 prefixes the row's text with 'בשבילך: ' when it is the owner's)
   const failing = Hr.filter(r => r.state === 'failing' && HEALTH_SHOWN.includes(r.key)), mine = failing.filter(r => String(r.text).startsWith('בשבילך: '))
   const whoLine = !failing.length ? null : mine.length ? { t: `בשבילך: ${mine.map(r => r.label).join(', ')}`, tone: 'need' } : { t: 'לא בשבילך: הסוכנים מטפלים בזה', tone: 'mute' }
@@ -452,9 +462,11 @@ function healthFold(b) {
   return { summary, rows, foot, footHover, who: whoLine, bad: bad.length, handled: bad.length > 0 && bad.every(r => r.handler) }
 }
 
-const BAR_TONE = { working: 'run', can_start: 'done', waits_for_you: 'need', blocked: 'bad', parked: 'dim' }
+// #6596: the states of GLOSSARY.md by their names; a new part is drawn only when something is in it
+const BAR_TONE = { working: 'run', can_start: 'done', waits_for_you: 'need', stuck: 'bad', verifying: 'done', merging: 'run', blocked: 'bad', unsorted: 'mute', parked: 'dim' }
 const IDLE = 'ממתינות, בלי עובד'
-const BAR_LABEL = { working: 'רצות', can_start: 'אפשר להתחיל', waits_for_you: 'מחכות לך', blocked: 'מחכות למשימה אחרת', parked: 'אחר כך' }
+const BAR_LABEL = { working: 'רצות', waits_for_you: 'מחכות לך', stuck: 'תקועות', verifying: 'באימות', merging: 'במיזוג', blocked: 'חסומות', can_start: 'מוכנות', unsorted: 'לא מוינו', parked: 'בצד' }
+const BAR_ALWAYS = ['working', 'waits_for_you', 'blocked', 'can_start', 'parked']
 function tasksFold(b) {
   const W = b.work && b.work.parts ? b.work : null, cn = b.counts || {}
   if (!W) return { summary: [{ t: 'אין נתוני משימות', tone: 'mute' }], bar: [], legend: [], next: null, reasons: [] }
@@ -467,12 +479,28 @@ function tasksFold(b) {
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
   const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)
-  const bars = Object.keys(BAR_TONE).flatMap(k => k === 'working' && idle ? [[P[k].n - idle, BAR_TONE[k], BAR_LABEL[k]], [idle, 'mute', IDLE]] : [[P[k].n, BAR_TONE[k], BAR_LABEL[k]]])
+  const bars = Object.keys(BAR_TONE).filter(k => P[k] && (BAR_ALWAYS.includes(k) || P[k].n > 0)).flatMap(k => k === 'working' && idle ? [[P[k].n - idle, BAR_TONE[k], BAR_LABEL[k]], [idle, 'mute', IDLE]] : [[P[k].n, BAR_TONE[k], BAR_LABEL[k]]])
   const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
   return { held, summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],
     bar: bars.map(([n, tone]) => ({ n, tone })).filter(x => x.n > 0), legend: bars.map(([n, sq, t]) => ({ sq, t: `${t} ${n}` })),
     next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
-    reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} מחכות למשימה אחרת` : `למה ${P[k].n} אחר כך`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
+    reasons: ['stuck', 'verifying', 'merging', 'blocked', 'unsorted', 'parked'].filter(k => P[k] && P[k].n).map(k => ({ title: `למה ${P[k].n} ${BAR_LABEL[k]}`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
+}
+
+// #6455: both limits (week and 5 hours): percent used, the even pace since the last drop, the reset, which one holds the workers, measured or estimated, the split
+function limitLines(L) {
+  if (!L || typeof L !== 'object') return []
+  const pc = x => isN(x) ? `${Math.round(x)}%` : 'לא ידוע'
+  const one = (name, w, pace) => w && isN(w.pct) ? `${name}: נוצלו ${pc(w.pct)}. ${pace}: ${pc(w.even)}${w.reset ? `. מתאפס ${resetHe(w.reset)}` : ''}.` : `${name}: אין קריאה.`
+  const S = L.split && typeof L.split === 'object' ? L.split : null
+  const pt = x => isN(x) ? x.toFixed(1) : 'לא ידוע'
+  const out = [
+    { t: one('השבוע', L.week, 'קצב אחיד מאז הירידה האחרונה'), tone: 'text' },
+    { t: one('חלון 5 השעות', L.five, 'קצב אחיד'), tone: 'text' },
+    { t: `מגביל עכשיו: ${L.binding === '5h' ? 'חלון 5 השעות' : 'השבוע'}. עלות עובד: ${L.estimate ? 'הערכה' : 'נמדדה'}.`, tone: L.binding === '5h' ? 'need' : 'text' },
+  ]
+  if (S) out.push({ t: `נקודות שבוע ב-24 שעות: עובדים ${pt(S.workers)}, בדיקות ${pt(S.reviews)}, תפקידי ניהול ${pt(S.control)}, כל השאר ${pt(S.else)}${isN(S.else) && S.else_unknown ? ' ועוד חלק לא ידוע' : ''}.`, tone: 'mute' })
+  return out
 }
 
 function budgetFold(b, showPaid, now) {
@@ -482,12 +510,14 @@ function budgetFold(b, showPaid, now) {
   const summary = [{ t: isN(u.week) ? `נוצלו ${Math.round(u.week)}% מהשבוע` : 'השבוע: אין קריאה', tone: 'mute' }]
   const others = (b.providers && Array.isArray(b.providers.rows) ? b.providers.rows : []).filter(r => r && typeof r === 'object' && r.name !== 'claude' && r.state !== 'off')
   if (others.length) summary.push({ t: `· ${others.map(r => `${PROV_NAME[r.name] || r.title} ${isN(r.week) ? `${r.week}%` : 'לא ידוע'}`).join(', ')}`, tone: 'mute' })   // the closed line names the others' week too
+  if (b.limits && b.limits.five && isN(b.limits.five.pct)) summary.push({ t: `· 5 שעות ${Math.round(b.limits.five.pct)}%`, tone: b.limits.binding === '5h' ? 'need' : 'mute' })
   const lines = []
   const reset = resetHe(u.week_reset)
   const ahead = wk && String(wk.why || '').match(/צפי (\d+)%/), resetAt = reset.match(/^(\S+) (\d{1,2}:\d{2})$/)
   if (wk && !wk.unknown && isN(wk.value) && ahead && resetAt) lines.push({ t: `השבוע נוצלו ${wk.value}% מהתקציב. בקצב הזה ינוצלו כ-${ahead[1]}% עד האיפוס ב${resetAt[1]} ב-${resetAt[2]}. זו הערכה.`, tone: 'text' })
   else if (wk && !wk.unknown && isN(wk.value)) lines.push({ t: dot(`השבוע נוצלו ${wk.value}% מהתקציב. ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`), tone: 'text' })
   else lines.push({ t: dot(`השבוע: אין קריאה עדכנית${wk && isN(wk.at) ? ` מאז ${wk.at_local}` : ''}${isN(u.week) ? `, הקריאה האחרונה ${u.week}%` : ''}`), tone: 'mute' })
+  lines.push(...limitLines(b.limits))
   if (P) {
     const used = Math.round(P.left) <= 0, days = P.runs_out_days
     const soon = used ? '' : isN(days) ? (Math.round(days) <= 1 ? 'ייגמר בתוך יום' : Math.round(days) === 2 ? 'ייגמר בעוד כיומיים' : `ייגמר בעוד כ-${Math.round(days)} ימים`) : ''
@@ -594,11 +624,11 @@ function daySec(b, openHours) {
 }
 
 const AREA_WORDS = { panel: 'הלוח הזה (herdr)', factory: 'המפעל (הרצה ומיזוג)', none: 'בלי תג' }   // the mockup's row names
-const AREA_ST = { working: { t: 'רצה', tone: 'run' }, waits_for_you: { t: 'מחכה לך', tone: 'need' }, blocked: { t: 'מחכה למשימה אחרת', tone: 'bad' } }
+const AREA_ST = { working: { t: 'רצה', tone: 'run' }, waits_for_you: { t: 'מחכה לך', tone: 'need' }, blocked: { t: 'חסומה', tone: 'bad' } }
 function tableSec(b, ui, showTopics) {
   const title = 'מצב לפי תת-פרויקט', hint = 'לחיצה על שורה פותחת את רשימת המשימות'
-  const head = [{ t: ['פתוחות'] }, { t: ['רצות'], sq: 'run' }, { t: ['מחכות', 'לך'], sq: 'need' }, { t: ['מחכות', 'למשימה'], sq: 'bad' }, { t: ['היום'], mark: '✓' }, { t: ['7 ימים'], mark: '✓' }]
-  const legend = [{ sq: 'run', t: 'רצות' }, { sq: 'need', t: 'מחכות לך' }, { sq: 'badfill', t: 'מחכות למשימה אחרת' }, { sq: 'dim', t: 'שאר הפתוחות' }]
+  const head = [{ t: ['פתוחות'] }, { t: ['רצות'], sq: 'run' }, { t: ['מחכות', 'לך'], sq: 'need' }, { t: ['חסומות'], sq: 'bad' }, { t: ['היום'], mark: '✓' }, { t: ['7 ימים'], mark: '✓' }]
+  const legend = [{ sq: 'run', t: 'רצות' }, { sq: 'need', t: 'מחכות לך' }, { sq: 'badfill', t: 'חסומות' }, { sq: 'dim', t: 'שאר הפתוחות' }]
   const topics = showTopics && Array.isArray(b.topics) ? b.topics.filter(x => x && typeof x.title === 'string') : []
   const A = b.areas && Array.isArray(b.areas.rows) ? b.areas : null
   const topicRow = x => ({ name: x.title, status: String(x.status || 'אין סטטוס'), tone: x.stale || !x.status ? 'mute' : x.tone === 'need' ? 'need' : x.tone === 'stuck' ? 'bad' : 'text', url: link(x.url) })
@@ -624,7 +654,7 @@ function tableSec(b, ui, showTopics) {
     else {
       o.items = (r.items || []).filter(x => AREA_ST[x.part]).slice(0, 4).map(x => ({ st: AREA_ST[x.part], name: cutWord(x.title || 'שם לא שמור', 68), ref: `(#${x.n})`, note: cutWord(why.get(x.n), 90) || (x.part === 'waits_for_you' ? 'מחכה לך' : x.part === 'blocked' ? 'הסיבה לא רשומה' : 'רצה'), url: issueUrl(b, x.n) }))
       const left = r.open - o.items.length
-      o.more = left > 0 ? `ועוד ${left} פתוחות, אפשר להתחיל או אחר כך` : ''
+      o.more = left > 0 ? `ועוד ${left} פתוחות במצבים אחרים` : ''
     }
     const q = o.untagged ? '' : `?q=${encodeURIComponent(`is:issue is:open label:${parent ? `sub:${r.key}` : `area:${r.key}`}`)}`
     const all = link(b.repo_url ? `${b.repo_url}/issues${q}` : '')

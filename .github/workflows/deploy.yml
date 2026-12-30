@@ -1,5 +1,5 @@
 # Deploy + voice pregen in GitHub Actions (#192): 0 work on the PC.
-# Runs after the "tests" workflow succeeded on a push to main (only the newest commit deploys), and every 15 min for the newest green main.
+# Runs after the "tests" workflow succeeded on a push to main, and every 15 min; both deploy the newest green commit on main.
 # Needs the repo secret CLOUDFLARE_API_TOKEN (the owner adds it once: Settings > Secrets and variables > Actions).
 name: deploy
 on:
@@ -16,8 +16,8 @@ permissions:
   actions: read               # plan: Actions caches (deploy-attempt-<sha>) and the newest green tests run
 jobs:
   plan:
-    # which sha deploys ("" = nothing to do): the green commit if it is still the newest main; every 15 min the newest green main
-    # if its deploy was never tried (cancelled/skipped runs never leave merged work off the site); manual: the newest main
+    # which sha deploys ("" = nothing to do): the newest green commit, also while a newer one still tests (#6376), if its deploy
+    # was never tried and it is not older than the last tried one; manual: the newest main
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -37,7 +37,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           export MAIN_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
           export GREEN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
@@ -66,14 +65,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
-      - name: Guard (is the planned sha still the newest? an older one never overwrites a newer one)
+      - name: Guard (still the newest green commit and not tried? an older one never overwrites a newer one)
+        # #6561: a re-run of this run (GITHUB_RUN_ATTEMPT above 1, e.g. the watchdog's re-run of a flaky deploy) may deploy a tried sha again
         id: guard
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PLAN_SHA: ${{ needs.plan.outputs.sha }}
         run: |
-          export MAIN_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
           export GREEN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
           python3 oren2/ci/deploy_ci.py guard
       - name: Mark this sha as tried (the 15-min check never deploys it again)
@@ -217,6 +216,36 @@ jobs:
       - name: Move the voice clips
         if: hashFiles('oren2/ci/deploy_ci.py') != ''
         run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
+
+  voice-level:
+    # #5764: after a deploy's pregen and once a day, the recorded clips of the sentence list that are not levelled yet get one loudness and no
+    # silence at the edges (cf/tools/voicelevel.js: ffmpeg here, no Google call). Stops at the daily limit, a full voice store or 40 minutes and
+    # goes on in a later run. Its summary has counts only; no cache and no artifact, so no audio or text is kept.
+    needs: [plan, deploy, pregen]
+    if: ${{ !cancelled() && (needs.deploy.outputs.deployed == 'true' || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    concurrency:
+      group: voice-level
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
+        with:
+          ref: ${{ needs.plan.outputs.sha }}   # empty on the daily run = main
+          sparse-checkout: oren2/cf/tools
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: ffmpeg
+        run: command -v ffmpeg || { timeout 120 sudo apt-get update; timeout 200 sudo apt-get install -y ffmpeg; }
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: hashFiles('oren2/cf/tools/voicelevel.js') != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
+      - name: Level the voice clips
+        if: hashFiles('oren2/cf/tools/voicelevel.js') != ''
+        run: node oren2/cf/tools/voicelevel.js
 
   preview-main:
     # #815 (#796 part B): every green main also goes to a separate PREVIEW Pages project (repo variable PREVIEW_PROJECT: own name and

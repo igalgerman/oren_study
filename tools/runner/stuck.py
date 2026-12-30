@@ -33,7 +33,7 @@ def leftovers(issues, prs, qs, now):
 def missing(i):
     return "owner question" if ({"later"} | NL.NO_LANE) & set(i["labels"]) else "ready-for-agent"
 
-HOLD_LABELS = {"needs-info", "needs-triage", "blocked", "owner-worker", *sorted(NL.NO_LANE), "wontfix", "later", "ready-for-human",
+HOLD_LABELS = {"needs-info", "needs-triage", *NL.HELD, "owner-worker", *sorted(NL.NO_LANE), "wontfix", "later", "ready-for-human",
                "needs-orchestrator", "hold-owner-design"}
 LANE_LABELS = {"core", "pack", "review"}
 

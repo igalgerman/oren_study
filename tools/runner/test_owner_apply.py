@@ -92,4 +92,49 @@ s = A.SCRIPTS / "796_game_checkout.py"; src = s.read_text(encoding="utf-8")
 assert A.hard_stop(src) is None and "--check" in src and "Undo" in src and "backup" in src.lower()
 import subprocess, sys
 assert subprocess.run([sys.executable, str(s), "--bogus"], capture_output=True).returncode == 2
+# #6495: a clone already next to the checkout, named like the game repo, is used: no second clone
+import importlib.util, tomllib
+spec = importlib.util.spec_from_file_location("s796", s); S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+def world(origin):
+    top = Path(tempfile.mkdtemp()); root = top / "main"; (root / "tools" / "runner").mkdir(parents=True)
+    # the real shape before the cutover: projects.toml still names THIS repo for the game; the copy's repo is `game_repo` of the runner config, as in mirror.py
+    (root / "projects.toml").write_text('default = "infra"\n[project.game]\nrepo = "o/main"\n[project.infra]\nrepo = "o/main"\n', encoding="utf-8")
+    (root / "tools" / "runner" / "config.toml").write_text('repo = "o/main"\ngame_repo = "o/the-game"\n', encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(top / "the-game")], check=True)
+    subprocess.run(["git", "-C", str(top / "the-game"), "remote", "add", "origin", origin], check=True)
+    return top, root
+def no_clone(repo, target): raise AssertionError("a second clone")
+top, root = world("https://github.com/o/the-game.git"); loc = root / S.LOCAL
+assert S.main(check=True, root=root, backup_dir=top / "bak", clone=no_clone) == 0 and not loc.exists()
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 0
+assert tomllib.loads(loc.read_text(encoding="utf-8"))["game_checkout"] == (top / "the-game").as_posix()
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 0      # already done
+top, root = world("https://github.com/o/other.git")                          # a folder of that name that is another repo: nothing changes
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 1 and not (root / S.LOCAL).exists()
+# #6495 (30 Dec): the setting is top level, where the runner reads it; a line inside a section is moved; a file that would not parse is never written
+import contextlib, io, localcfg
+def run(before, **kw):
+    top, root = world("https://github.com/o/the-game.git"); loc = root / S.LOCAL; want = (top / "the-game").as_posix()
+    text = before.replace("WANT", want); loc.write_text(text, encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): rc = S.main(root=root, backup_dir=top / "bak", clone=no_clone, **kw)
+    return rc, out.getvalue(), loc, text, want, root
+def read_by_runner(root): return localcfg.load_file(root / "tools/runner/config.toml")
+SECTION = 'max_core = 2\n\n[some_section]\nworker = "sonnet"\n'
+LINE = 'game_checkout = "WANT"\n'
+for before, says in ((SECTION, "would write"), (SECTION + LINE, "would move"), (SECTION + LINE + LINE, "would move")):
+    rc, out, loc, text, want, root = run(before, check=True)
+    assert rc == 0 and says in out and "Already done" not in out and loc.read_text(encoding="utf-8") == text, (before, out)
+    rc, out, loc, text, want, root = run(before)
+    got = read_by_runner(root)
+    assert rc == 0 and got["game_checkout"] == want and got["max_core"] == 2 and got["some_section"] == {"worker": "sonnet"}, (before, out, got)
+    after = loc.read_text(encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()) as again: assert S.main(root=root, backup_dir=root.parent / "bak", clone=no_clone) == 0
+    assert "Already done" in again.getvalue() and loc.read_text(encoding="utf-8") == after
+rc, out, loc, text, want, root = run(LINE + SECTION)                           # already correct
+assert rc == 0 and "Already done" in out and loc.read_text(encoding="utf-8") == text
+rc, out, loc, text, want, root = run(SECTION + 'broken = \n')                  # it would not parse: nothing changes
+assert rc == 1 and "does not parse" in out and loc.read_text(encoding="utf-8") == text
+rc, out, loc, text, want, root = run(SECTION + 'game_checkout = "/elsewhere"\n')   # another folder, also inside a section: nothing changes
+assert rc == 1 and "another folder" in out and loc.read_text(encoding="utf-8") == text
 print("owner_apply tick ok")

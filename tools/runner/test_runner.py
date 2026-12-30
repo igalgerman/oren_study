@@ -16,6 +16,7 @@ import sys; sys.argv.append("--dry-run")
 import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r; r.CFG["auto_lanes"] = False; r.CFG["review_one_context"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
 import owner_q; owner_q.GATE_BACKOFF = ()   # #5547: no real retry waits in the test (they made the CI job slow)
+r.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
@@ -154,7 +155,7 @@ _bz = [{"name": "run-38", "state": "live", "status": "", "marker": False},
 assert W.leftovers(_bz, closed={38}, blocked=set(), busy={38}) == []
 assert sorted(W.leftovers(_bz, closed={38}, blocked=set())) == ["issue-38", "run-38"]
 print("ok busy run kept")
-# #117 idle alarm: free lanes 15+ min with ready work, PR quiet 60+ min, blocked 2+ h
+# #117 idle alarm: free lanes 15+ min with ready work, PR quiet 60+ min, blocked summary
 import calendar as _c
 _now = _c.timegm((2026, 11, 26, 6, 0, 0, 0, 0, 0))
 _iss = [{"number": 5, "labels": ["blocked", "ready-for-human"], "updatedAt": "2026-11-26T03:00:00Z"},
@@ -162,10 +163,10 @@ _iss = [{"number": 5, "labels": ["blocked", "ready-for-human"], "updatedAt": "20
         {"number": 7, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"}]
 _prs = [{"number": 70, "title": "Observer v2", "updatedAt": "2026-11-26T04:30:00Z"}, {"number": 71, "title": "x", "updatedAt": "2026-11-26T05:30:00Z"}]
 _al = W.idle_alarms(_iss, _prs, _now, _now - 20 * 60, 3)
-assert [k for k, _ in _al] == ["free", "pr70", "bl5"], _al
+assert [k for k, _ in _al] == ["free", "pr70", "blocked"], _al
 assert _al[0][1] == "2 lane(s) free for 20 min while work is ready" and _al[1][1].startswith("PR #70 has not moved for 90 min"), _al
-assert _al[2][1] == "#5 blocked for 3.0 h (waits for the owner)", _al
-assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["bl5"]   # free only 5 min: no alarm yet
+assert "2 blocked tasks" in _al[2][1] and "#5 waiting for the owner" in _al[2][1] and "#6 no named reason" in _al[2][1], _al
+assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["blocked"]   # free only 5 min: no alarm yet
 # #3952: a PR whose CURRENT head got the owner's 'not now' raises no idle alarm; no answer, or a new head: it alarms again
 import stats as _S
 _pd = [{**_prs[0], "headRefOid": "h1"}, {**_prs[1], "number": 72, "updatedAt": "2026-11-26T04:30:00Z", "headRefOid": "h2"}]
@@ -175,11 +176,11 @@ assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_S.declin
 print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
-assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
+assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["blocked"], "later: no alarm; plain blocked: alarm"
 # #3952: a blocked issue whose PR the owner holds with 'not now' raises no blocked alarm either; without that answer it does
 _bl = [{"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-20T00:00:00Z"}]
-assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["bl9"]
-assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
+assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["blocked"]
+assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["blocked"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
 # #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
 _o = [{"number": n, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"} for n in (21, 22, 23)]
@@ -670,14 +671,14 @@ print("ok remote lanes")
 
 # #134: remote reviewer = a cloud session; its VERDICT comes from a PR comment
 _rp = r.remote_review_prompt(7, 9, "button crashes")
-assert "PR #9" in _rp and "#7" in _rp and "gh pr comment 9" in _rp and "gh pr diff 9" in _rp and "own line" in _rp
+assert "PR #9" in _rp and "#7" in _rp and "/issues/9/comments -F body=@" in _rp and "gh pr diff 9" in _rp and "own line" in _rp   # #6463: REST post
 assert "VERDICT: PASS-NOTES" in _rp and "VERDICT: PURPLE" in _rp and "RED" in _rp and "button crashes" in _rp   # same four colours + round-2 rule
 assert "C:/work" not in _rp and "Change NO files" in _rp                                                           # cloud: no local paths, read-only
 starts = []
 def _st(n, task, cwd): starts.append(task); return {"ok": True, "session": "session_rv", "url": "https://claude.ai/code/session_rv"}
 seq = iter([{"state": "working"}, {"state": "done", "line": "VERDICT: FIX no test", "body": "x\nVERDICT: FIX no test\n"}])
 assert r.remote_review(7, 9, "", _st, lambda: next(seq), lambda s: None, lambda: 0, 3600, 60) == ("x\nVERDICT: FIX no test\n", "VERDICT: FIX no test")
-assert "gh pr comment 9" in starts[-1]
+assert "/issues/9/comments -F body=@" in starts[-1]
 rv, v = r.remote_review(7, 9, "", lambda n, t, c: {"ok": False, "error": "403"}, lambda: {"state": "working"}, lambda s: None, lambda: 0, 60, 30)
 assert v == "" and "403" in rv
 # #322: a cloud reviewer that fails to start is retried after 60 s, then 300 s; then no verdict with the real error
@@ -1066,20 +1067,20 @@ assert _am([_ck("pass")] * 9, ["open"] * 9, grace=2)[1] == ["mark", "sleep", "sl
 assert _am([_ck("pass")], ["open"], mark_res=False)[1] == ["mark", "merge"]                   # mark failed: merge on green (old way)
 assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_s=30)[0] == ("merged",)      # #5829: still running = still waiting
 assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
-# order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
+# The runner merges directly after review and a live main CI check.
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
-assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
+assert "checked_merge(pr, pr_command, sha=sha)" in _ci and "auto=True" not in _ci and "main_merge_hold" in _ci and "disable_auto(pr, log)" in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("merge_round(")
-_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
+_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
 print("ok #185 auto-merge after PASS")
 assert r.merge_refusal('{"isDraft":false,"labels":[{"name":"core"}]}') == "" and r.merge_refusal('{"isDraft":true,"labels":[]}') == "PR is a draft"
 assert "no-automerge" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"no-automerge"}]}') and "blocked" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"x"},{"name":"blocked"}]}')
 assert r.merge_refusal("not json")                                                           # unreadable state: refuse
-def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123", head=None):
+def _ci_int(pr_json, sha="abc123", head=None, main_ci="success"):
     calls = []
     def g(*a, **k):
         calls.append(a)
@@ -1088,19 +1089,22 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123", head=None):
             return (0, pr_json) if any(str(x).startswith("isDraft,labels") for x in a) else (0, "MERGEABLE") if "mergeable" in a else (0, '{"state":"OPEN","mergeable":"MERGEABLE"}')
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
         if a[:2] == ("issue", "view"): return 0, '{"labels":[]}'                  # #1390: the guard reads the issue labels too
-        if a[:2] == ("pr", "merge") and "--auto" in a: return auto_rc
+        if reply := fakegh.main_ci_reply(a, main_ci): return reply
         return 0, ""
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
     r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda n, run=None, state="open", repo=None: (251, "claude/x", r.REPO)), (lambda s: None)
     try: res = r.ci_integrate(185, "wt", None, None, sha)
+    except r.GateUnreadable as e:
+        res = e
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
 r.MERGE_OK = lambda pr, head, issues: "closed"                                   # #904: Tier R PRs: no owner merge-OK here (test_merge_ok.py covers the open gate)
 _ok = '{"isDraft":false,"labels":[]}'
+_res, _c = _ci_int(_ok, main_ci="failure")
+assert isinstance(_res, r.GateUnreadable) and "main CI is red" in str(_res)
+assert not any("--auto" in x or "--squash" in x for x in _c), _c
 _res, _c = _ci_int(_ok)
-assert _res[0] == 0 and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "abc123") in [tuple(x[:7]) for x in _c]
-_res, _c = _ci_int(_ok, auto_rc=(1, "Pull request is in clean status"))                        # clean status -> direct merge, still tied to the head
-assert _res[0] == 0 and any(x[:4] == ("pr", "merge", "251", "--squash") and x[4:6] == ("--match-head-commit", "abc123") for x in _c)
+assert _res[0] == 0 and ("pr", "merge", "251", "--squash", "--match-head-commit", "abc123") in _c
 for _bad in ('{"isDraft":true,"labels":[]}', '{"isDraft":false,"labels":[{"name":"no-automerge"}]}', '{"isDraft":false,"labels":[{"name":"blocked"}]}'):
     _res, _c = _ci_int(_bad)
     assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c) and ("pr", "merge", "251", "--disable-auto") in [tuple(x[:4]) for x in _c], _res
@@ -1162,6 +1166,8 @@ def _mg(js, gate="none"):
     calls = []
     def g(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a): return reply
+        if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n"       # #6041: the review check reads the diff
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
     _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
     _M._R().GATE = lambda n: gate
@@ -1172,8 +1178,10 @@ def _mg(js, gate="none"):
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
 _H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
-_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
-assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash", "--match-head-commit", _H)], _m
+_rc, _m = _mg(json.dumps({"isDraft": False, "labels": [], "body": "Refs #64", "headRefOid": _H, "files": [{"path": "tools/x.py"}],      # #6041: a reviewed head
+                          "commits": [{"committedDate": "2030-01-01T01:00:00Z"}],
+                          "comments": [{"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T02:00:00Z", "author": {"login": "igalgerman"}}]}), "open")
+assert _rc == 0 and _m == [("pr", "merge", "557", "--squash", "--match-head-commit", _H)], _m
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")
 
@@ -1211,23 +1219,7 @@ _G = {"stale_s": 900}
 def _u(pct, reset_h, week=None, week_reset_h=24 * 6, age=60):
     return {"five_h_pct": pct, "five_h_reset": _iso(_now + reset_h * 3600), "week_pct": week, "week_reset": _iso(_now + week_reset_h * 3600), "at": _iso(_now - age)}
 def _ux(week, H, age=60): return {"five_h_pct": None, "week_pct": week, "week_reset": _iso(_now + H * 3600), "at": _iso(_now - age)}   # Ultra: week bucket only
-# #712 owner override: only the lane count moves, inside the core's bounds
-_g0 = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9)
-_o = lambda m, **k: r.override_make(m, _now, **k)
-g = r.override_apply(_g0, _o("fast"), _now)[0]; assert g["lanes"] == _g0["n_hi"] == 12 and g["override"]["mode"] == "fast", g
-_gs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9); assert _gs["stop"], _gs                      # W 98 >= week_stop: fast cannot start anything
-g = r.override_apply(_gs, _o("fast"), _now)[0]; assert g["stop"] and g["lanes"] == _gs["lanes"], g
-g, ex = r.override_apply(_g0, _o("fast"), _now + 3 * 3600 + 1); assert ex == "expired" and g["lanes"] == _g0["lanes"] and "override" not in g   # expiry -> normal
-assert r.override_apply(_g0, _o("fast", until_reset=True), _now + 80 * 3600 + 1)[1] == "expired"
-g = r.override_apply(_g0, _o("fast", until_reset=True), _now + 3600)[0]; assert g["lanes"] == 12 and g["override"]["until_reset"]
-assert r.override_apply(_g0, _o("20"), _now)[0]["lanes"] == _g0["n_hi"]                                    # lanes 20 -> clamped to N_hi
-assert r.override_apply(_g0, _o("2"), _now)[0]["lanes"] == 2
-g = r.override_apply(_g0, _o("save"), _now)[0]; assert g["lanes"] == max(_g0["n_lo"], round(0.6 * _g0["n_week"])) < _g0["n_hi"], g
-for m in ("fast", "save", "5", "normal"):                                                                  # models and efforts are never touched
-    g = r.override_apply(_g0, _o(m), _now)[0]; assert {k: v for k, v in g.items() if k not in ("lanes", "why", "override")} == {k: v for k, v in _g0.items() if k not in ("lanes", "why")}, m
 assert r.override_make("bogus", _now) is None and r.parse_for("3h") == 10800 and r.parse_for("90m") == 5400 and r.parse_for("x") is None
-assert "mode FAST until" in r.governor_text(r.override_apply(_g0, _o("fast"), _now)[0])
-print("ok #712 owner override")
 # #705 even pacing: 80h left, week 40%, 3 busy lanes, 9 ready -> need (94-40-0.3)/80-0.1 = 0.57 %/h -> ~3 lanes
 g = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9); assert g["lanes"] == 3 and g["mode"] == "week-only" and abs(g["need"] - 0.5712) < 0.001 and g["n_hi"] == 12, g
 t = r.governor_text(g); assert t == "governor: 3 lanes: week 40%, behind pace (need 0.6%/h), 9 ready, reserve 5% · b̂ 0.20%/h (prior) · p 0.24 budget: tight, fewer lanes", t
@@ -1480,13 +1472,13 @@ def _pass(week, ready):
     return r.governor_pass(0, ready=ready)
 _dry1134 = r.DRY
 for r.DRY in (False, True):
-    assert _pass(8, 63)["lanes"] == 1, r.DRY
+    assert _pass(8, 63)["lanes"] == 0, r.DRY
     _g = _pass(97.5, 63); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g   # #698/#703 week hard stop unchanged
     assert _pass(8, 0)["lanes"] == 0
-r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 1
+r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 0
 r.DRY = _dry1134
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1134 lane floor after override")
+print("ok #1134 budget floor and explicit owner zero")
 # #1138 replay of the night of 28 Nov 23:28 (the owner's 'why zero'): the real samples since the 17:00 weekly reset (testdata), week 9%,
 # 5h 11%, 1 busy cloud lane, 95 ready. The new algorithm gives at least 2 lanes.
 _rp = [_json.loads(l) for l in (__import__("pathlib").Path(r.__file__).parent / "testdata" / "governor_replay_1128.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -1521,10 +1513,10 @@ def _pass1137(week, override=None):
     return r.governor_pass(0, ready=63)
 _dry1137 = r.DRY
 for r.DRY in (False, True):
-    _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (r.DRY, _g)
+    _g = _pass1137(8, "3"); assert _g["lanes"] == min(3, _g["formula_lanes"]) and _g["override"]["n"] == 3, (r.DRY, _g)
     _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 r.DRY = False
-_core = _pass1137(8); assert _core["lanes"] == 2 and "ai" not in _core, _core      # no override: the core's count
+_core = _pass1137(8); assert _core["lanes"] == _core["formula_lanes"] and "ai" not in _core, _core      # no override: the core's count
 r.DRY = _dry1137
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1137 override on the core plan")
@@ -1570,6 +1562,9 @@ def _cm2(seq, **kw):
     return r.ci_merge(lambda: next(it), lambda: log.append("rerun"), lambda: log.append("merge") or True, lambda s: log.append("sleep"), **kw), log
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
+# #6469: already merged at the CI step = merged (deploy + close as usual); closed with no merge stays ended
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "merged") == (("merged",), [])
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "open") == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
 import restfake
 _run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
@@ -1680,10 +1675,10 @@ finally:
     for k, v in _saved.items(): setattr(r, k, v)
 import json, watchdog as _W
 _saved_gh = _W.R.gh; _W.R.gh = lambda *a, **k: (0, json.dumps([{"number": 2, "labels": [{"name": R}], "createdAt": "2", "updatedAt": "2", "title": "t", "body": "no section"}]) if a[0] == "issue" else "[]")
-_W._alarm["free_since"] = None
+_W.free_lane_since(r.RUNS, False, _now)
 try:
     _W.alarms_once(now=1000.0)
-    assert _W._alarm["free_since"] is None, "refused issue must not count as startable work"
+    assert _W.read_state(r.RUNS / "free_lane_alarm.json").get("since") is None, "refused issue must not count as startable work"
 finally:
     _W.R.gh = _saved_gh
 print("ok acceptance (#186)")
@@ -1887,6 +1882,7 @@ _sr = [{"name": "run-8", "state": "live"}, {"name": "run-9", "state": "live"}]
 _stt = {}
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0, 2, _stt)               # 8 silent 2.03 h, 9 fresh
 assert [n for n, _ in al] == [8] and lanes == [], (al, lanes)
+assert al[0][1].endswith("Run: `hc read run-8`"), al       # #6546: a wake names the one command
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0 + 1700, 2, _stt)        # < 30 min later: nothing
 assert al == [] and lanes == []
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0 + 1800, 2, _stt)        # 30 min: again, counted
@@ -1957,14 +1953,14 @@ try:
              {"number": 11, "comments": [{"body": "QUESTION: a or b?"}, {"body": "HOLD (owner-merge) on PR #557; re-parked."}]},   # #608: the orchestrator's note is no owner answer
              {"number": 9, "comments": [{"body": "QUESTION: a or b?"}]},                           # no answer yet
              {"number": 10, "comments": [{"body": "QUESTION: a or b?"}, {"body": "b"}]}]           # not a cloud run: the old local flow
-    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": []} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]
-    _rr = r.remote.rest      # #2438: the list has no comments; each issue's comments are one REST read
+    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": [{"name": "waiting-owner"}]} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]      # #6594
+    _rr = r.remote.rest     # #2438: the list has no comments; each issue's comments are one REST read
     r.remote.rest = lambda run_, kind, sub, n, *a, **k: (0, json.dumps({"comments": next(i["comments"] for i in _list if i["number"] == int(n))}))
     try: assert r.resume_answered() == [8]
     finally: r.remote.rest = _rr
     assert r.take_answer(8) == "b" and r.take_answer(9) is None and r.take_answer(10) is None and r.take_answer(11) is None
     _la = next(a for a in _gh if a[:2] == ("issue", "list"))
-    assert "blocked" in _la and "ready-for-human" in _la
+    assert "ready-for-human" in _la
     r.gh = lambda *a, **k: (1, "gh down")
     assert r.resume_answered() == []
 finally:
@@ -2062,6 +2058,7 @@ assert 'if _R().CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int
 def _ci_race(merge_out, final_state):
     st = {"merged": False}
     def g(*a, **k):
+        if reply := fakegh.main_ci_reply(a): return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "mergeable" in a and "-q" in a: return 0, "MERGEABLE"
@@ -2328,7 +2325,8 @@ print("ok later blocker counts as done")
 _st = []
 _done = lambda: {"state": "done", "line": "RESULT: DONE https://p"}
 assert r.remote_task(7, "resolve it", lambda n, t, cwd: _st.append((n, t)) or {"ok": True}, _done, lambda s: None, lambda: 0) == "RESULT: DONE https://p"
-assert _st == [(7, "resolve it")]
+assert len(_st) == 1 and _st[0][0] == 7
+assert _st[0][1].startswith("resolve it") and r.TOKEN_NOTE in _st[0][1] and "TOKEN-RUN:" in _st[0][1]
 assert r.remote_task(7, "x", lambda n, t, cwd: {"ok": False, "error": "403"}, _done, lambda s: None, lambda: 0).startswith("RESULT: STUCK cloud start failed: 403")
 _t = iter(range(0, 10**6, 3600))
 assert r.remote_task(7, "x", lambda n, t, cwd: {"ok": True}, lambda: {"state": "working"}, lambda s: None, lambda: next(_t), timeout_s=3600).startswith("RESULT: STUCK")
@@ -2540,7 +2538,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert 'stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})' in inspect.getsource(r.process_locked)
+assert 'stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})' in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")
@@ -2779,30 +2777,32 @@ try:
     assert len(_made) == 1, f"one carry-over list per lane, got {len(_made)}"
 finally: r.gh = _g0; r.RUNS = _rd0
 print("ok #3229 one carry-over list")
-# #1036: merge.py merges a PR GitHub refuses to auto-merge ('clean status'); prints merged vs armed truthfully; head pinned
+# #5651: merge.py pins the reviewed head and reports the result of the direct merge.
 import merge as _M
 _SHA = "a" * 40
-def _fake(auto_rc, auto_out):
+def _fake(merge_rc, merge_out):
     calls = []
     def g(*a, **k):
         calls.append(a)
         if a[:2] == ("pr", "view"): return 0, '{"headRefOid":"%s"}' % _SHA
-        if "--auto" in a: return auto_rc, auto_out
+        if "--squash" in a: return merge_rc, merge_out
         return 0, ""
     return g, calls
-_g, _c = _fake(1, "GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
+_g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
 assert _rc == 0 and "merged" in _line and "armed" not in _line, _line
 assert ("pr", "merge", "893", "--squash", "--match-head-commit", _SHA) in _c, _c
-_g, _c = _fake(0, "")
-_rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
-assert _rc == 0 and "armed" in _line and "not merged yet" in _line and not any(a[:3] == ("pr", "merge", "893") and "--auto" not in a for a in _c), (_line, _c)
 _g, _c = _fake(1, "some other error")
-assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
+assert _M.merge_pr("893", gh=_g, block=lambda p: "") == (1, "some other error")
+assert _c == [
+    ("pr", "view", "893", "--json", "headRefOid"),
+    ("pr", "view", "893", "--json", "state,files,statusCheckRollup"),
+    ("pr", "merge", "893", "--squash", "--match-head-commit", _SHA),
+], _c
 _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
 assert _rc == 1 and "REFUSED" in _line and not [a for a in _c if a[:2] == ("pr", "merge") and "--disable-auto" not in a]        # same guard first (#2972: no merge call but the disarm)
-print("ok #1036 merge.py clean-status direct merge")
+print("ok #5651 merge.py direct merge")
 
 # #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it
 _nt = [0]; _nudges = []
@@ -3028,7 +3028,7 @@ assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
 assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
 assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
 assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
-assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.TOKEN_NOTE)
+assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.severity.stuck_how(7, 9, r.REPO) + r.TOKEN_NOTE)   # #6463: the STUCK way sits in the tail, the launch cap keeps it
 assert r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
@@ -3444,10 +3444,11 @@ def _t2943(with_review, moved="main"):
     if with_review: review_log.record(77, A, "opus", "medium", "review", "pass", runs=runs)
     head = {"v": B}; st = {"merged": False}
     def g(*a, **k):
+        if reply := fakegh.main_ci_reply(a): return reply
         if a[:2] == ("pr", "view") and "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % head["v"]
         if a[:2] == ("pr", "view"): return 0, '{"state":"%s","mergeable":"MERGEABLE"}' % ("MERGED" if st["merged"] else "OPEN")
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
-        if a[:2] == ("pr", "merge") and "--auto" not in a: st["merged"] = True; return 0, ""
+        if a[:2] == ("pr", "merge") and "--squash" in a: st["merged"] = True; return 0, ""
         return 1, "no"
     def mech(pr, br, log=None):
         head["v"] = C; review_log.carry(pr, B, C, runs); return 0, "", C           # like the real one: carries from the head it saw

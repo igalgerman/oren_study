@@ -19,20 +19,25 @@ def skip_same_head(pr, head, runs, cfg):
     try: return review_log.pass_on_head(pr, head, runs) if review_log.opus_pass(pr, head, runs) else ""
     except Exception: return ""
 
+def still_covers(pr, old, new, runs, cfg, git, main_ref):
+    """The one test of skip_main_merge and the loop gate's shadow, no write: `old` has an Opus medium+ PASS and `new` is only clean merges of main on it (the PR's own
+    diff is unchanged), or only the runner's own scripts changed it (#5719, script_heads.keeps)."""
+    import mechsync, script_heads
+    return bool(enabled(cfg) and review_log.opus_pass(pr, old, runs)
+                and (mechsync.only_main_moved(git, old, new, main_ref) or script_heads.keeps(git, pr, old, new, main_ref, runs)))
+
 def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
-    """True when `new` is only clean merges of main on top of the reviewed `old` (the PR's own diff is unchanged) and `old` has an Opus medium+ PASS: the
+    """True when the PASS of `old` still covers `new` (still_covers: clean merges of main, or changes of the runner's scripts only): the
     review is carried to `new` (no model run, CI decides). False for anything else, also when it cannot tell."""
-    if not enabled(cfg) or not old or not new or old == new: return False
+    if not old or not new or old == new: return False
     try:
-        import mechsync
-        if not review_log.opus_pass(pr, old, runs): return False
-        if not mechsync.only_main_moved(git, old, new, main_ref): return False
+        if not still_covers(pr, old, new, runs, cfg, git, main_ref): return False
         return bool(review_log.carry(pr, old, new, runs)) or review_log.opus_pass(pr, new, runs)
     except Exception: return False
 
 def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=True):
     """#4611: THE one check before any model run (review, re-review, gap review, Opus approver) for `head`: -> 'same-head' (this exact head already has a review PASS
-    in the log; #4444: always an Opus medium+ one, the merge gate reads that row; `opus_only` is kept for old callers and no longer changes it) | 'main-merge' (only clean merges of main on the newest Opus-PASSed head: the PASS is carried to `head`, CI decides)
+    in the log; #4444: always an Opus medium+ one, the merge gate reads that row; `opus_only` is kept for old callers and no longer changes it) | 'main-merge' (only clean merges of main, or #5719 pushes of the runner's own scripts, on the newest Opus-PASSed head: the PASS is carried to `head`, CI decides)
     | '' (run the model). git_factory() -> git(args) -> (rc, out) is called only when an older Opus PASS head exists. Never raises (any doubt = '')."""
     if not enabled(cfg) or not head: return ""
     try:
@@ -68,12 +73,13 @@ def one_context_text(acceptance, n, pr, repo, cap=ONE_CONTEXT_ACC_CAP):
     """Pure (#4858): the prompt block of the one-context review: no skill, no sub-agents, Standards + Spec in one comment; the runner pastes the Acceptance
     list, never the diff (#5615: it made the launch cap cut this block). remote.cap_prompt keeps this block whole and cuts the text around it, so the block
     itself names every line the comment must have (TOKENS and SKILLS-USED too)."""
+    import severity      # here, not at the top: severity is not needed for the other cuts
     acc = acceptance or "(none found: read the issue)"
     if len(acc) > cap: acc = f"{acc[:cap]}\n[cut: read the whole list: `python3 tools/runner/view.py acceptance {n}`]"
     return (f"\n{ONE_CONTEXT_MARK} #4858): this replaces the mp-code-review step above: do NOT load that skill and start NO sub-agents; review in this one context. "
             "CLAUDE.md is already loaded: do not read it again; open FLOW.md only for a section you need. "
             f"Read the diff with `gh pr diff {pr} --repo {repo}` (ignore the built index.html files; a re-review reads only the delta this prompt names). "
-            f"Post ONE comment (`gh pr comment {pr} --repo {repo} --body-file <file>`) with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, "
+            f"Post ONE comment ({severity.post_how(severity.rest_post(repo, pr))}) with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, "
             "read for you: do not fetch it again). End it with these plain lines: `TEST: T0|T1|T2|T3`; the `TOKENS: ...` line that `python3 tools/runner/run_tokens.py` prints "
             "(run it last); `SKILLS-USED: none` (or the skills you did load); and as the last line one of `VERDICT: PASS`, `VERDICT: PASS-NOTES <notes>`, "
             "`VERDICT: PURPLE <question> merge-safe|hold` or `VERDICT: FIX <points>`."

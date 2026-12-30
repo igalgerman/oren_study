@@ -80,6 +80,13 @@ def release(runs, pr, key, who):
         p.unlink(missing_ok=True); return True
     except Exception: return False
 
+def release_head(runs, pr, head, who):
+    """#6546: free the claim of `who` on the diff that `head` was claimed for (its review ended blocked). -> True when one was freed."""
+    freed = False
+    for book in _dir(runs).glob(f"{int(pr)}_*.json"):
+        if head in (_read(book) or {}).get("heads", []): freed = release(runs, pr, book.stem.split("_", 1)[1], who) or freed
+    return freed
+
 def release_mine(runs, who):
     """A run ended: free every claim it still holds. -> how many."""
     n = 0

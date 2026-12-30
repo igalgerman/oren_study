@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  (no events here, #4264: every event is in the console diary, the `events` table, pushed by `events_tick`; the page and the factory API read it from /api/console/events and the table; store.n = how many events (not samples) the last 48 h hold)
+  (no events here, #4264: every event is in the console diary, the `event_packs` table (#6167: one row per push), pushed by `events_tick`; the page and the factory API read it from /api/console/events and the table; store.n = how many events (not samples) the last 48 h hold)
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
   forecast  the NEXT 24 HOURS, kept apart from the events (the diary): it is its own key, it is never written to the journal and nothing here reads it back as an event.
@@ -21,8 +21,8 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
   nd, pj   #3738 `nd` = {from, q}: one character per 15-min quarter of the whole 7 days ("-" sampled, 1 the PC was off (recorded gap), 2 the PC was up but the watchdog's sampler was silent, 0 unknown = before
             the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
             from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
-#3736 THE DIARY: the small snapshot above stays for the home strip and the timeline buckets; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
-new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, at most EVENTS_DAY a day (#5818, the free write limit), none when nothing is new, `purge: true` once a day (the console keeps 14 days).
+#3736 THE DIARY: the small snapshot above stays for the home strip and the timeline buckets; EVERY event (not `sample`, not older than 14 days) also goes to the console diary by `events_tick` (#6167: one push = one stored row):
+new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, at most EVENTS_DAY a day (#5818, the free write limit; this is the first filter, the console holds the same cap for all pushers together and the rows it refuses are not retried, #5998), none when nothing is new, `purge: true` once a day (the console keeps 14 days).
 A detail with a private name, a secret or an email stays home; a question event goes without its detail. D1 budget: d1_budget.json `events`; tests: test_journal_events_push.py, tools/console/tests/diary.test.js.
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
@@ -51,7 +51,7 @@ EVENTS_BATCH = 200            # #3736 the diary: at most this many events in one
 EVENTS_EVERY_S = 60           # a push of the NEW events at most once a minute (none when there is nothing new)
 EVENTS_BACKFILL_S = 172800    # the first run sends the last 48 h only (14 days at once would eat the free write budget)
 EVENTS_KEEP_DAYS = 14         # the console keeps this long; an older event is not sent, and the console drops it when it asks for the daily purge
-EVENTS_DAY = 2300             # #5818 at most this many events a UTC day (the day of D1's free write limit): an event costs 7 row writes, and 7 more when the purge drops it (d1_budget.json `writes`); the console's CON_EVT_PURGE is a little higher, so an old backlog shrinks also when every day is full
+EVENTS_DAY = 2300             # #5818 at most this many events a UTC day (the day of D1's free write limit); #6167 the events of one push are one row (d1_budget.json `writes`); the console's CON_EVT_PURGE is a little higher than this, so the rows of the old shape shrink also when every day is full
 EVENTS_DAY_INFO = 2000        # ... and past this many only the problems (KEPT_SEV) still go. A skipped event stays in the PC's own journal (90 days); the diary never gets it
 PURGE_EVERY_S = 86400         # the daily job: `purge: true` in a push, once a day
 QUESTION_EVENTS = ("owner_question", "owner_answer")      # their detail is never sent (no question text leaves the PC in a diary row)
@@ -289,18 +289,21 @@ def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at
     if not c: return False
     try:
         runs = Path(runs or J.runs_dir())
-        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
-        try: JI.refresh(runs, now)                              # #2782 one local copy out of the existing gh_cache snapshot (no gh call)
+        try: JI.refresh(runs, now)                              # #2782 a local copy for the snapshot and the diary
         except Exception as e: CM.log(f"journal: items not refreshed: {type(e).__name__}: {e}")
+        st = _load(runs)
+        since = now - st.get("at", 0)
+        # Neither a changed nor an unchanged snapshot can be sent in this gap.
+        # The diary runs on its own cadence in tick().
+        if since < MIN_GAP_S: return False
+        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
         try:
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
         except RuntimeError as e:
             CM.log(f"journal: {e}"); return True
         body = payload(_repo(), build(runs, now, model, model_at, windows or {}))
-        dg, st = _digest(body["state"]), _load(runs)
-        since = now - st.get("at", 0)
+        dg = _digest(body["state"])
         if dg == st.get("digest") and since < PUSH_EVERY_S: return False
-        if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
         code, data = CS.post(c, body, http)
         if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         _save(runs, {**_load(runs), "digest": dg, "at": now, "bytes": _size(body["state"])})      # #3736 the events cursor lives in the same file: keep it
@@ -396,6 +399,8 @@ def events_tick(now=None, c=None, http=None, runs=None, items=None, projects=Non
             CM.log(f"journal events: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         if purge: nxt["purge_at"] = now
         if isinstance(data, dict) and data.get("skipped"): CM.log(f"journal events: the console skipped {data['skipped']} of {len(rows)}")
+        if isinstance(data, dict) and data.get("capped") and es.get("refused") != cap["day"]:   # #5998 the console's cap (all pushers together): the cursor moves past them, one line a day
+            CM.log(f"journal events: the console refused {data['capped']} of {len(rows)} for the day's cap; they stay only in this machine's journal"); nxt["refused"] = cap["day"]
         _save(runs, {**st, "events": nxt}); return False
     except Exception as e:
         CM.log(f"journal events: tick failed: {type(e).__name__}: {e}"); return True

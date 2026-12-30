@@ -155,6 +155,83 @@ assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i
 # #3161: brake / full-lane time before the start is not wait: F4 uses the free-lane clock when there is one
 assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 600 * M for i in range(5)}, "ready_free_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")
 assert val("F4", {**base, "events": runs(5, 200, 200)})[1] == "r"      # 400 min >= 6 h
+# #1864: resumes keep the first start and first completion of the cycle.
+resumed = []
+ready_before, ready_after = {}, {}
+for n in range(100, 105):
+    start = T0 - 4 * HR
+    resumed.extend([
+        ev(start, n, "start"),
+        ev(start + 50 * M, n, "worker_done"),
+        ev(start + 60 * M, n, "start"),
+        ev(start + 90 * M, n, "worker_done"),
+        ev(start + 100 * M, n, "start"),
+        ev(start + 100 * M, n, "worker_done"),
+        ev(start + 130 * M, n, "merged"),
+    ])
+    ready_before[n] = start - 20 * M
+    ready_after[n] = start + 10 * M
+resumed_ctx = {**base, "events": resumed}
+assert val("F2", resumed_ctx) == (50.0, "y")
+assert val("F3", resumed_ctx) == (80.0, "y")
+assert val("F4", resumed_ctx) == (130.0, "g")
+assert val("F8", resumed_ctx) == (0.0, "g")  # F8 still measures the latest worker attempt.
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_before}) == (150.0, "g")
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_after}) == (130.0, "g")
+
+# A merge ends the previous cycle. The reopened issue can resume again.
+previous_cycle = runs(5, 10, 10, start0=T0 - 8 * HR)
+reopened_ctx = {**base, "events": previous_cycle + resumed}
+assert val("F2", reopened_ctx) == (50.0, "y")
+assert val("F3", reopened_ctx) == (80.0, "y")
+assert val("F4", reopened_ctx) == (130.0, "g")
+
+# #6573: a worker_done with via "none" (an auto-resume: no model ran) takes no worker time, beside real runs of other issues ...
+real5 = runs(5, 50, 30)
+none6 = [e for n in range(300, 306) for e in (ev(T0 - 3 * HR, n, "start"), ev(T0 - 3 * HR + 1, n, "worker_done", via="none"), ev(T0 - 3 * HR + 1 + 40 * M, n, "merged"))]
+assert val("F2", {**base, "events": real5 + none6}) == (50.0, "y") == val("F2", {**base, "events": real5})
+assert val("F8", {**base, "events": real5 + none6}) == (50.0, "y") == val("F8", {**base, "events": real5})
+# ... and a resume of the same issue leaves the real run before it as its latest worker attempt (also two resumes in a row)
+same = runs(5, 50, 300) + [e for i in range(5) for t in (100, 200) for e in (ev(T0 - 20 * HR + i * 600 + t * M, 100 + i, "start"), ev(T0 - 20 * HR + i * 600 + t * M + 1, 100 + i, "worker_done", via="none"))]
+assert val("F2", {**base, "events": same}) == (50.0, "y") and val("F8", {**base, "events": same}) == (50.0, "y")
+# a Codex worker_done has no runner start: F2 never counts it from an older start of the same issue
+codex6 = [e for n in range(300, 306) for e in (ev(T0 - 90 * HR, n, "start"), ev(T0 - 2 * HR, n, "worker_done", lane="codex", harness="codex"))]
+assert val("F2", {**base, "events": real5 + codex6}) == (50.0, "y") and val("F2", {**base, "events": codex6}) == (None, "n")
+# F3 and F4 still count the merge of such a cycle
+assert val("F3", {**base, "events": none6}) == (40.0, "y") and 40 <= val("F4", {**base, "events": none6})[0] < 40.1
+codex_merged = [e for n in range(300, 306) for e in (ev(T0 - 3 * HR, n, "start"), ev(T0 - 2 * HR, n, "worker_done", lane="codex", harness="codex"), ev(T0 - HR, n, "merged"))]
+assert val("F3", {**base, "events": codex_merged}) == (60.0, "y") and val("F4", {**base, "events": codex_merged}) == (120.0, "g")
+
+# The merge is in the window even when the cycle started before it.
+long_cycle = runs(5, 1500, 60, start0=T0 - 27 * HR)
+long_cycle.extend(ev(T0 - 90 * M, n, "start") for n in range(100, 105))
+long_ctx = {**base, "events": long_cycle}
+assert val("F2", long_ctx) == (1500.0, "r")
+assert val("F3", long_ctx) == (60.0, "y")
+assert val("F4", long_ctx) == (1560.0, "r")
+
+# #6372: hours a PR waits for the owner are not merge time (F3); a wait for the Opus approver still counts.
+def held(n_from=100, **wait):
+    out = []
+    for n in range(n_from, n_from + 5):
+        s = T0 - 20 * HR
+        out += [ev(s, n, "start"), ev(s + 10 * M, n, "worker_done"), ev(s + 20 * M, n, "waiting", **wait),
+                ev(s + 620 * M, n, "start"), ev(s + 630 * M, n, "merged")]
+    return out
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F3", {**base, "events": held(**owner_wait)}) == (20.0, "g"), owner_wait      # 620 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "main red"}, {"why": "limit hit"}):
+    assert val("F3", {**base, "events": held(**factory_wait)}) == (620.0, "r"), factory_wait
+# #3161: F4 leaves out the same owner wait (run_table's `held`); factory waits (Opus approver, parent PR, ...) still count.
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F4", {**base, "events": held(**owner_wait)}) == (30.0, "g"), owner_wait      # 630 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "parent PR"}):
+    assert val("F4", {**base, "events": held(**factory_wait)}) == (630.0, "r"), factory_wait
+# merged by hand while held (no new start): the wait ends at the merge; a repeated wait keeps its first start
+hand = [e for e in held(why="owner gate") if not (e["event"] == "start" and e["ts"] > T0 - 19 * HR)]
+hand += [ev(T0 - 20 * HR + 300 * M, n, "waiting", why="owner gate") for n in range(100, 105)]
+assert val("F3", {**base, "events": hand}) == (10.0, "g")
+
 # F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
 lab = lambda *n: [{"name": x} for x in n]
 c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": lab("blocked", "ready-for-human")}, {"number": 3, "labels": lab("in-progress")}, {"number": 4, "labels": lab("ready-for-agent")}]}
@@ -188,7 +265,10 @@ def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] +
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
 assert val("F6", {**base, "events": revs(6, 4)})[1] == "y" and val("F6", {**base, "events": revs(5, 5)})[1] == "r"
 assert val("F6", {**base, "events": revs(3, 1)})[1] == "n"
-assert val("Q1", {**base, "events": revs(8, 2)}) == (0.8, "g"), "Q1 = 1 - F6, shown only"
+def fx(i, n, **k): return ev(T0 - 600 - i, n, "review_fix", **k)
+_noise = [fx(1, 90, bounce=True), fx(2, 91, bounce=True), fx(3, 92, cause="test"), fx(4, 50, head="a"), fx(5, 50, head="a")]
+assert round(val("F6", {**base, "events": revs(8, 0) + _noise})[0], 4) == 0.1111, "#2026: bounces, tester FAILs and a repeated verdict of one head are no review FIX"
+assert round(val("F6", {**base, "events": revs(8, 0) + [fx(1, 50, head="a"), fx(2, 50, head="b"), fx(3, 51, head="a")]})[0], 4) == 0.2727, "#2026: another head or issue is another review"
 # F7 CI duration of the `tests` workflow on PRs: from the Actions runs in their real slim shape (health.SLIM), never the cached PR rollup
 def prrun(dur_min, end=T0 - HR, name="tests"):
     r = {k: None for k in H.SLIM}
@@ -363,14 +443,56 @@ def fake_jobs(path): jcalls.append(path); return json.dumps(jobs1)
 ok_ = lambda r: (True, "")
 rx = dict(run(att=2, sha="x"), id=77)
 st6 = {}; H.flaky_update(st6, [rx], T0, gh=fake_jobs, repo="o/r", allow=ok_)
-assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs"], (st6, jcalls)
+assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100"], (st6, jcalls)
 H.flaky_update(st6, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert len(jcalls) == 1, "one lookup per commit"
 st7 = {"flaky": {"x": T0}}; H.flaky_update(st7, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert st7["flaky_why"]["x"]["job"] == "shard (2)", "a commit already counted gets its cause too"
 st8 = {}; H.flaky_update(st8, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][2]]}), repo="o/r", allow=ok_)
 assert st8["flaky_why"]["x"] == {"job": "tests", "step": "gate"}, "only the gate job failed: the gate is named"
-st9 = {}; H.flaky_update(st9, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][1]]}), repo="o/r", allow=ok_)
-assert st9["flaky_why"]["x"] == {"job": "?", "step": "?"}, "no failed job recorded"
+# #2160: a commit whose first attempt had no failed job and no job over its time limit is not flaky (green re-run, or cancelled by a newer request)
+def gh_of(jobs, notes=()):
+    seen = []
+    def gh(path):
+        seen.append(path)
+        return json.dumps([{"message": m} for m in notes]) if "/annotations" in path else json.dumps({"jobs": jobs})
+    return gh, seen
+green = [{"id": 1, "name": "tools", "conclusion": "success"}, {"id": 2, "name": "tests", "conclusion": "success"}]
+newer = [{"id": 3, "name": "changes", "conclusion": "cancelled", "steps": []}, {"id": 4, "name": "tests", "conclusion": "failure", "steps": [{"name": "gate", "conclusion": "failure"}]}]
+slow = [{"id": 5, "name": "changes", "conclusion": "cancelled", "steps": [{"name": "Checkout", "conclusion": "cancelled"}]}, newer[1]]
+for jobs, notes, why in ((green, (), "a green re-run"), (newer, ("Canceling since a higher priority waiting request for tests exists",), "cancelled by a newer request")):
+    g, seen = gh_of(jobs, notes); s9 = {}
+    assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {} and not s9["flaky_why"], (why, s9)
+    n9 = len(seen); assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and len(seen) == n9, (why, "not counted again, not read again")
+    assert val("Q6", {**base, "flaky": s9["flaky"]}) == (0.0, "g"), why
+g, seen = gh_of(slow, ("The job has exceeded the maximum execution time of 3m0s",)); s9 = {}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"] == {"job": "changes", "step": "Checkout"}, ("a job over its time limit counts", s9)
+assert "repos/o/r/check-runs/5/annotations" in seen, seen
+s9 = {}; g, _ = gh_of(slow)
+def no_notes(p):
+    if "/annotations" in p: raise OSError("net")
+    return g(p)
+assert H.flaky_update(s9, [rx], T0, gh=no_notes, repo="o/r", allow=ok_) == {"x": T0} and not s9["flaky_why"], "a failed annotations read keeps the count"
+g, _ = gh_of(newer)
+assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {}, "... and the next tick reads it again"
+# another run of the same commit that did fail keeps the commit counted
+ry = dict(rx, id=78); s9 = {}
+def two(p): return json.dumps({"jobs": green}) if "/runs/77/" in p else json.dumps(jobs1)
+assert H.flaky_update(s9, [rx, ry], T0, gh=two, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"]["job"] == "shard (2)", s9
+g, _ = gh_of(green); s9 = {"flaky": {"x": T0}}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {}, "a commit counted before the rule drops when its run is read"
 st10 = {}; assert H.flaky_update(st10, [rx], T0, gh=lambda p: (_ for _ in ()).throw(OSError("net")), repo="o/r", allow=ok_) == {"x": T0} and not st10.get("flaky_why"), "a failing read keeps the count, retries next tick"
+# a failed or skipped lookup is retried after the run left the recent list
+def down(p): raise OSError("net")
+for skip in ({"gh": down, "allow": ok_}, {"gh": fake_jobs, "allow": lambda r: (False, "low")}):
+    g, seen = gh_of(green); s13 = {}; H.flaky_update(s13, [rx], T0, repo="o/r", **skip)
+    s13 = json.loads(json.dumps(s13))      # through the state file
+    assert H.flaky_update(s13, [], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and seen and not s13["flaky_todo"], s13
+s13 = {}; H.flaky_update(s13, [rx], T0, gh=down, repo="o/r", allow=ok_)
+assert H.flaky_update(s13, [], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_why"]["x"]["job"] == "shard (2)" and not s13["flaky_todo"], s13
+# another run of the commit that is still unread keeps it counted
+def half(p):
+    if "/runs/78/" in p: raise OSError("net")
+    return json.dumps({"jobs": green})
+s13 = {}; assert H.flaky_update(s13, [rx, ry], T0, gh=half, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_todo"] == {"78": "x"}, s13
 n_ = len(jcalls); st11 = {}; H.flaky_update(st11, [rx], T0, gh=fake_jobs, repo="o/r", allow=lambda r: (False, "low")); assert not st11.get("flaky_why") and len(jcalls) == n_, "no lookup on a low budget"
 st12 = {"flaky": {"x": T0 - 8 * 86400}, "flaky_why": {"x": {"job": "a", "step": "b"}, "gone": {"job": "c", "step": "d"}}}
 H.flaky_update(st12, [], T0); assert st12["flaky_why"] == {}, "old causes dropped with their commit"
@@ -739,3 +861,46 @@ H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
 _rl = H.read_rows(_d / "health" / "rollup.jsonl")
 assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
 print("test_health #3658 ok")
+
+# ---------- #6573: a real tick (snapshot, state.json and stats.jsonl; only GitHub, the site and git are fake) ----------
+def rtick(d, now, events=(), closed=(), gh=lambda p: "{}", age=0):
+    """One real tick at `now`, `events` appended to stats.jsonl first, `closed` = [(number, close time)] in the GitHub cache copy, `age` = its age."""
+    with open(d / "stats.jsonl", "a", encoding="utf-8") as f: f.writelines(json.dumps(e) + "\n" for e in events)
+    ca = {"ts": now - age, "open": [], "prs": [], "deploys": {}, "closed": [{"number": n, "title": "t", "labels": [], "closedAt": iso(t)} for n, t in closed]}
+    rows = H.tick(now, runs=d, cache=ca, gh=gh, http=lambda u: 200, allow=ok_, git=lambda a: "", conf={}, R=_R3658())
+    assert rows is not None, H.load_state(d / "health").get("error")
+    return {r["id"]: r["v"] for r in rows}
+rdir = lambda: Path(tempfile.mkdtemp(prefix="h6573-"))
+IDS = range(400, 405); each = lambda t, event, **k: [ev(t, n, event, **k) for n in IDS]; shut = lambda t: [(n, t) for n in IDS]
+
+# Q6: the causes line comes out of a state saved by a tick, in the health text and in the night report
+_d = rdir(); _run = dict(run(att=2, sha="x"), id=77)
+rtick(_d, T0, gh=lambda p: json.dumps(jobs1 if "/jobs" in p else {"workflow_runs": [_run]}))
+assert H.flaky_line_now(_d) == "Q6 flaky causes: 1x shard (2) / Run suites", H.load_state(_d / "health")
+assert "Q6 flaky causes: 1x shard (2) / Run suites" in H.text(_d, conf={}).splitlines()
+
+# F3 / F4: closed without a merge, reopened days later: the time counts from the second start (30 min to the PR, 50 more to the merge)
+D0 = T0 - 5 * DAY_S; S2 = T0 - 2 * HR
+second = each(S2, "start") + each(S2 + 30 * M, "worker_done") + each(S2 + 80 * M, "merged")
+for first in (each(D0, "start") + each(D0 + 20 * M, "worker_done"), each(D0, "start")):      # with a PR before the close, and with none
+    _d = rdir(); rtick(_d, D0 + 2 * HR, first, shut(D0 + HR))      # seen closed; no `ended` event, no run attached
+    v = rtick(_d, T0, second)
+    assert (v["F2"], v["F3"], v["F4"]) == (30.0, 50.0, 80.0), v
+    # closed again by the merge: the second close does not hide the first one
+    v = rtick(_d, T0 + 10 * M, (), shut(S2 + 80 * M)); assert (v["F3"], v["F4"]) == (50.0, 80.0), v
+    # a stale GitHub copy forgets no close
+    v = rtick(_d, T0 + 20 * M, age=16 * M); assert v["F3"] == 50.0, v
+# the ready time seen before the close is no wait of the new cycle
+_d = rdir(); rtick(_d, D0 + 2 * HR, each(D0, "start"), shut(D0 + HR))
+_s = H.load_state(_d / "health"); _s["track"]["ready_free_seen"] = {str(n): T0 - 60 * HR for n in IDS}      # inside the 3 days it is kept
+(_d / "health" / "state.json").write_text(json.dumps(_s), encoding="utf-8")
+rtick(_d, T0 - 20 * HR, (), shut(T0 - 30 * HR)); v = rtick(_d, T0, second); assert v["F4"] == 80.0, v
+
+# a task that stayed open keeps its first start
+_d = rdir(); rtick(_d, D0 + 2 * HR, each(D0, "start") + each(D0 + 20 * M, "worker_done"))
+v = rtick(_d, T0, second); assert (v["F3"], v["F4"]) == ((T0 - 40 * M - D0) / 60 - 20, (T0 - 40 * M - D0) / 60), v
+# a task closed by its merge, the `merged` line written after the close: one cycle, its merge counted (also with a resume before the close)
+_d = rdir(); a = T0 - 3 * HR
+rtick(_d, T0 - HR, each(a, "start") + each(a + 30 * M, "worker_done") + each(a + 60 * M, "start") + each(a + 60 * M, "worker_done", via="none"), shut(a + 90 * M))
+v = rtick(_d, T0, each(a + 95 * M, "merged"), shut(a + 90 * M)); assert (v["F2"], v["F3"], v["F4"]) == (30.0, 65.0, 95.0), v
+print("test_health #6573 ok")

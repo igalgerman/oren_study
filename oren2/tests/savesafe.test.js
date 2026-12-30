@@ -46,7 +46,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const need=['frh','jw','gls','mixw','mixs','askw','frt','wrT','frtch','carryK','petMig','avOren','gems','bag','garden','daily'];
   ok('every save field the sources write has a merge rule (MERGE)',!miss.filter(k=>!['t'].includes(k)).length,miss.join(','));
   /* #1680 fields written through a local alias (const s=S(), S0=T.S(), ...): the alias is found per file; names that are not save fields (DOM props, local state objects) are listed in NOT_SAVE */
-  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','sfx','bgm','all','textContent','value','hidden','style']);
+  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','pwReset','words','plan','lim','voiceOk','noDaily','noTrio','sfx','bgm','all','textContent','value','hidden','style']);
    const al={};for(const f of ['core.html',...fs.readdirSync(L.ROOT).filter(f=>/\.js$/.test(f))]){const t=fs.readFileSync(path.join(L.ROOT,f),'utf8');const names=new Set(['save']);
     for(const a of t.matchAll(/[,;{(\s](?:const|let|var)\s+(\w+)\s*=\s*(?:\w+\.)?(?:S\(\)|save|O\.save|OREN\.save|T\.S\(\))\s*[,;)]/g))names.add(a[1]);
     for(const a of t.matchAll(/[,\s](?:const|let|var)\s+\w+\s*=[^;]*?,\s*(\w+)\s*=\s*(?:T\.)?S\(\)/g))names.add(a[1]);
@@ -165,9 +165,35 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
   ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));
   /* the check after an upload re-uploads only what another upload overwrote: a change waiting for the 25 s gap is not sent early */
-  await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
-  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
-  ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
+  await Q.evaluate(()=>{
+    const O=window.OREN, gap=60000, verifyDelay=window.__famVerify=1e9;
+    const schedule=window.setTimeout;
+    const probe=window.saveGapProbe={verify:null,deferred:false,restore:()=>{window.setTimeout=schedule;}};
+    window.setTimeout=(fn,ms,...args)=>{
+      if(ms===verifyDelay){
+        probe.verify=fn;
+        return schedule(()=>{},ms);
+      }
+      if(window.__famGap===gap&&ms>30000&&ms<=gap)probe.deferred=true;
+      return schedule(fn,ms,...args);
+    };
+    // Persist with the gap still off. Arming verification signals a successful PUT.
+    O.persist();
+  });
+  await Q.waitForFunction(()=>window.saveGapProbe.verify&&Date.now()>window.OREN.save.ft.gems);
+  const uploaded=JSON.parse(KV.get(FIX)).gems;
+  await Q.evaluate(()=>{
+    window.__famGap=60000;
+    const O=window.OREN;O.save.gems+=1;O.persist();
+  });
+  await Q.waitForFunction(()=>window.saveGapProbe.deferred);
+  const requests=[];
+  Q.on('request',req=>{if(req.url()===BASE()+'/api/save/'+FIX)requests.push(req.method());});
+  await Q.evaluate(()=>{const probe=window.saveGapProbe;probe.restore();return probe.verify();});
+  ok('a change waiting for the upload gap makes no extra upload after the check',
+    requests.join() === 'GET' && JSON.parse(KV.get(FIX)).gems === uploaded,requests.join());
+  await Q.context().close();}
+
  // 12 #4474 a backup imported after a family restore (this device's rst is higher) still takes effect
  {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
   await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=7;O.persist();});

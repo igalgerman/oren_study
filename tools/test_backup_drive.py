@@ -53,7 +53,9 @@ class Fake:
         if method == "GET": return (500, {}, b"") if "read" in self.fail else (200, {}, self.files[fid]["data"])
         if method == "PATCH":
             if "mark" in self.fail: return j(500, {})
-            self.files[fid]["appProperties"].update(json.loads(data)["appProperties"]); return j(200, {})
+            self.files[fid]["appProperties"].update(json.loads(data)["appProperties"])
+            if "lost-mark-reply" in self.fail: raise backup.Refused("no reply from Drive")
+            return j(200, {})
         if method == "DELETE":
             if "delete" in self.fail: return j(500, {})
             del self.files[fid]; return 204, {}, b""
@@ -91,7 +93,7 @@ except backup.Refused: pass
 
 pc = machine("pc"); fill(pc); key = TMP / "usb/pc.pem"
 STATE = TMP / "state.json"
-alarms, cards = [], []
+alarms, cards, olds = [], [], []      # olds: the "restore would take an old copy" alarm (#6460, section 9b), kept apart from the others
 def here(now):
     """The attempt of a tick, run in this process at the tick's time (section 10 starts the real one)."""
     def start(state):
@@ -99,7 +101,7 @@ def here(now):
         return os.getpid()
     return start
 def tick(now, card_ok=True):
-    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb, since=0: cards.append(mb) or card_ok, log=lambda m: None)
+    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: (olds if a[1] == "old" else alarms).append(a) or "told", card=lambda mb, since=0: cards.append(mb) or card_ok, log=lambda m: None)
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 # 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
@@ -143,7 +145,7 @@ if os.name != "nt": assert drive.token_file().stat().st_mode & 0o077 == 0
 g.log.clear(); st = tick(NOW)
 assert st["checked_at"] == NOW and len(g.files) == 1 and alarms == [], (st, g.files, alarms)
 (first,) = g.files; f = g.files[first]
-assert f["appProperties"] == {"checked": "1", "held": "0"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+assert f["appProperties"].items() >= {"checked": "1", "held": "0"}.items() and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
 # A client exception while starting the upload produces a CLI error and a failure record.
 class TokenResponse(io.BytesIO):
     status, headers = 200, {}
@@ -186,7 +188,7 @@ assert order.index("GET") < order.index("PATCH") < order.index("DELETE"), g.log
 g.before_list = lambda: drive.upload(NOW + 16 * 24 * H + 60)
 drive.upload(NOW + 16 * 24 * H + 30)
 both = {"factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(NOW + 16 * 24 * H + t)) + ".bin" for t in (30, 60)}
-assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1", "held": "0"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
+assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"].items() >= {"checked": "1", "held": "0"}.items() for f in g.files.values()), sorted(f["name"] for f in g.files.values())
 
 # 4. a failed or partial upload removes nothing, also when the copies are older than 14 days; ONE alarm with a named action after 26 h; success ends it
 base = NOW + 17 * 24 * H; tick(base); late = base + 30 * 24 * H; good = dict(g.files)
@@ -225,35 +227,24 @@ STATE.unlink(); g.fail = {"upload"}; tick(NOW)
 assert len(deferred_once(NOW + 27 * H, NOW + 28 * H)) == 2
 g.fail = set()
 
-# 5. test restore: one line, the temp folder is gone, a broken archive fails
+# 5. The factory export returns only per-copy metadata and sealed bytes.
 rc, out, err = cli("upload"); assert rc == 0, (out, err)
-put(pc["runs"] / "new.json", "x"); put(pc["private"] / "notes.md", "changed later\n"); os.utime(pc["private"] / "notes.md", (NOW, NOW))
-before = sorted(Path(tempfile.gettempdir()).glob("test-restore-*"))
-rc, out, err = cli("test-restore", "--key", key)
-assert rc == 0 and len(out.strip().splitlines()) == 1 and "test restore ok" in out and "1 changed since" in out, (rc, out, err)
-assert sorted(Path(tempfile.gettempdir()).glob("test-restore-*")) == before
-# same time, other bytes = not what was packed
-st0 = (pc["runs"] / "owner_q.json").stat(); put(pc["runs"] / "owner_q.json", '{"open": 3}'); os.utime(pc["runs"] / "owner_q.json", (st0.st_atime, st0.st_mtime))
-rc, out, err = cli("test-restore", "--key", key); assert rc == 1 and "FAILED" in out and len(out.strip().splitlines()) == 1, (rc, out, err)
-put(pc["runs"] / "owner_q.json", '{"open": 2}')
-# written while it was being packed: the old bytes keep the old time, so it is "changed since", not a failure
-real_read = Path.read_bytes
-def read_then_write(p):
-    data = real_read(p)
-    if p.name == "new.json": p.write_text("y", encoding="utf-8"); os.utime(p, (NOW + 5, NOW + 5))
-    return data
-put(pc["private"] / "notes.md", "check the lanes\n"); os.utime(pc["runs"] / "new.json", (NOW, NOW)); Path.read_bytes = read_then_write
-try: rc, out, err = cli("upload")
-finally: Path.read_bytes = real_read
-assert rc == 0, (out, err)
-rc, out, err = cli("test-restore", "--key", key); assert rc == 0 and "test restore ok" in out, (rc, out, err)
+chosen = next(f for f in g.files.values() if f["name"] == drive.eligible(drive.checked_copies(drive.access()))["name"])
+wire = io.BytesIO()
+with patch.object(sys, "stdout", io.TextIOWrapper(wire)) as binary_out:
+    assert drive.main(["export-test-copy"]) == 0
+    binary_out.flush()
+    header, _, payload = wire.getvalue().partition(b"\n")
+    binary_out.detach()
+meta = json.loads(header)
+assert meta["name"] == chosen["name"] and payload == chosen["data"]
+recorded = json.loads(drive.state_file().read_text())["counts"]
+assert {k: meta[k] for k in ("files", "bytes")} == {k: recorded[k] for k in ("files", "bytes")}, meta
+assert meta["sealed_bytes"] == len(payload)
 
 # 6. a fresh machine: one command signs in, fetches the newest checked backup and restores it
 g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": rfc(NOW + 999 * 24 * H)}
 g.pending.pop("slow", None); srv = machine("srv"); there = TMP / "there"
-rc, out, err = cli("test-restore", "--key", key, answers=["cid", "csecret"])      # nothing here yet: it opens, but it was compared with nothing (#5260)
-assert rc == 1 and "nothing to compare with" in out and "test restore ok" not in out, (rc, out, err)
-drive.token_file().unlink(); g.pending.pop("slow", None)
 rc, out, err = cli("restore", "--key", key, "--to", there, answers=["cid", "csecret"])
 assert rc == 0 and (there / "runs/owner_q.json").read_text() == '{"open": 2}' and (there / "private/notes.md").read_text() == "check the lanes\n", (rc, out, err)
 # the restore's login turns nothing on: the new machine is set up afterwards, ticks, nothing is uploaded or removed
@@ -261,9 +252,6 @@ fill(srv); assert backup.main(["new-key", str(TMP / "usb/srv.pem")]) == 0
 assert drive.token_file().exists() and OT.run_check("drive-connected", "o/a", ctx) is False
 STATE.unlink(); g.log.clear(); left = set(g.files); tick(NOW); tick(NOW + 30 * H)
 assert g.log == [] and set(g.files) == left, (g.log, g.files)
-# test-restore with no saved login shows Google's address and code
-drive.token_file().unlink(); g.pending.pop("slow", None)
-rc, out, err = cli("test-restore", "--key", key, answers=["cid", "csecret"]); assert "ABCD-EFGH" in out, (rc, out, err)
 g.files.clear(); rc, out, err = cli("restore", "--key", key, "--to", TMP / "none"); assert rc == 1 and "no checked backup" in err and not (TMP / "none").exists(), (out, err)
 
 # 6b. #5260: a disaster restore put the old state back (an item was made, a copy checked) but the login is not the daily one: a new to-do item, and the alarm names `connect`
@@ -347,12 +335,12 @@ for i in range(2, 6): put(shr["runs"] / f"secretname{i}.txt", "x")
 old_copy(21); full = st["counts"]; st = tick(T + 48 * H)
 assert "old21" in g.files and st["counts"] == full and st["held"]["files"] == 13 and st["checked_at"] == T + 48 * H, (st, g.files)
 assert len(alarms) == 1 and alarms[0][0] == "BACKUP", alarms
-assert g.files[max((i for i in g.files if i.startswith("f")), key=lambda i: g.files[i]["createdTime"])]["appProperties"] == {"checked": "1", "held": "1"}, "a held copy is marked on Drive"
+assert g.files[max((i for i in g.files if i.startswith("f")), key=lambda i: g.files[i]["createdTime"])]["appProperties"].items() >= {"checked": "1", "held": "1"}.items(), "a held copy is marked on Drive"
 text = alarms[0][2]; assert "last run that was not held" in text, text
 assert all(str(n) in text for n in (full["bytes"], st["held"]["bytes"], 13)) and f"{backup.TALK}: 1" in text and "secretname" not in text and "Who must act" in text, text
 # A marked held copy is skipped. A legacy copy without the mark is reported.
 latest = max(g.files.values(), key=lambda f: f["createdTime"])
-assert latest["appProperties"] == {"checked": "1", "held": "1"}
+assert latest["appProperties"].items() >= {"checked": "1", "held": "1"}.items()
 restore_key = TMP / "usb/shrink.pem"
 rc, out, err = cli("restore", "--key", restore_key, "--to", TMP / "before-hold")
 assert rc == 0 and latest["name"] not in out, (rc, out, err)
@@ -372,8 +360,12 @@ rc, out, err = cli("restore", "--key", k, "--to", to); assert rc == 0 and whole 
 rc, out, err = cli("restore", "--key", k, "--to", TMP / "whole", "--copy", whole); assert rc == 0 and whole in out and (TMP / "whole/runs/secretname2.txt").stat().st_size == 1000, (rc, out, err)
 rc, out, err = cli("restore", "--key", k, "--to", TMP / "small", "--copy", small); assert rc == 0 and (TMP / "small/runs/secretname2.txt").stat().st_size == 1, (rc, out, err)
 rc, out, err = cli("restore", "--key", k, "--to", TMP / "none", "--copy", "no-such"); assert rc == 1 and "no checked backup no-such" in err and not (TMP / "none").exists(), err
-for f in shr["runs"].glob("secretname*"): os.utime(f, (time.time() + 60,) * 2)      # written since the full copy, also within the same second
-rc, out, err = cli("test-restore", "--key", k); assert rc == 0 and whole in out and small not in out, (rc, out, err)      # the drill takes what restore takes (#6063)
+wire = io.BytesIO()
+with patch.object(sys, "stdout", io.TextIOWrapper(wire)) as binary_out:
+    assert drive.main(["export-test-copy"]) == 0
+    binary_out.flush()
+    assert json.loads(wire.getvalue().split(b"\n", 1)[0])["name"] == whole
+    binary_out.detach()
 # one alarm per hold, and a new one when the archive falls much further (#5260)
 for i in range(6, 10): put(shr["runs"] / f"secretname{i}.txt", "x")
 st = tick(T + 73 * H + 23 * H); assert len(alarms) == 2 and str(st["held"]["bytes"]) in alarms[1][2] and "old21" in g.files, alarms
@@ -396,6 +388,40 @@ for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
 assert len(got) == 2 and "old22" in g.files, got
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
+
+# 9b. #6460: the copy a restore would take is more than 2 days old = one BACKUP alarm with its date; a looked-at hold is accepted by name, an unexplained one stays held
+acc = machine("accept"); fill(acc); STATE.unlink(missing_ok=True); g.files.clear(); g.fail = set(); alarms.clear(); olds.clear()
+assert backup.main(["new-key", str(TMP / "usb/acc.pem")]) == 0
+put(drive.token_file(), token)
+for i in range(10): put(acc["runs"] / f"{i}.txt", "x" * 1000)
+A = NOW + 200 * 24 * H
+assert tick(A)["restore_at"] == A
+for i in range(10): (acc["runs"] / f"{i}.txt").unlink()
+st = tick(A + 24 * H); assert st["held"] and st["restore_at"] == A and olds == [], st
+tick(A + 48 * H); assert olds == [], "2 days is not more than 2 days"
+st = tick(A + 72 * H); tick(A + 72 * H + 300)
+assert len(olds) == 1 and olds[0][0] == "BACKUP" and israel_time.fmt(A) in olds[0][2] and "Who must act" in olds[0][2], olds
+(shrunk_alarm,) = alarms; assert "drive.py accept --copy" in shrunk_alarm[2], shrunk_alarm
+# unexplained: it stays held, the next run too; a wrong or an older copy is not accepted
+newest, older = [f["name"] for f in drive.checked_copies(drive.access())][:2]
+drive._save(drive.state_file(), st)
+for wrong in ("no-such", older):
+    rc, out, err = cli("accept", "--copy", wrong); assert rc == 1 and newest in err and json.loads(drive.state_file().read_text()) == st, (rc, out, err)
+assert drive.pick(drive.checked_copies(drive.access()))["name"] != newest
+g.fail = {"mark"}; rc, out, err = cli("accept", "--copy", newest); g.fail = set()
+assert rc == 1 and json.loads(drive.state_file().read_text()) == st, "Drive did not take the mark: nothing changes here"
+# Drive took the mark but its reply was lost. Retry finishes the local update without another PATCH.
+g.fail = {"lost-mark-reply"}; rc, out, err = cli("accept", "--copy", newest); g.fail = set()
+assert rc == 1 and "no reply" in err and json.loads(drive.state_file().read_text()) == st, (rc, out, err)
+assert drive.pick(drive.checked_copies(drive.access()))["name"] == newest
+g.log.clear()
+rc, out, err = cli("accept", "--copy", newest); assert rc == 0 and newest in out, (rc, out, err)
+assert not any(method == "PATCH" for method, _ in g.log), g.log
+new = json.loads(drive.state_file().read_text())
+assert new["counts"] == st["held"] and "held" not in new and "held_alarmed" not in new and new["restore_at"] == A + 72 * H, new
+rc, out, err = cli("restore", "--key", TMP / "usb/acc.pem", "--to", TMP / "accepted"); assert rc == 0 and newest in out and not err, (rc, out, err)
+STATE.write_text(json.dumps(new)); st = tick(A + 96 * H); assert "held" not in st and st["restore_at"] == A + 96 * H, st
+rc, out, err = cli("accept", "--copy", newest); assert rc == 1 and "no hold" in err, (rc, out, err)
 
 # 10. #6017: the upload is its own process. PROC is a real child process: `tick` = a watchdog that ticks and exits, else the upload it starts, held at Google until a `go` file
 import procs

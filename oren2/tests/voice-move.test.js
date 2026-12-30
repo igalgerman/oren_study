@@ -63,7 +63,9 @@ function d1() {
   // the daily limit of the move (the free plan allows 100k row writes a day, shared with the saves)
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
     D.s.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('voicemove:' + new Date().toISOString().slice(0, 10), '15000');
-    const j = await move(two, '?left=1'); ok('move stops at its daily limit', j.ok && j.left === 1 && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j)); }
+    const asked = [], prepare = D.prepare; D.prepare = q => { asked.push(q); return prepare(q); };
+    const j = await move(two, '?left=1'); ok('move stops at its daily limit', j.ok && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j));
+    ok('#6561 at the daily limit the clips are not counted (a count reads every row)', !('left' in j) && asked.length > 0 && !asked.some(q => /tts_audio/.test(q) && /^SELECT/.test(q)), asked.join(' | ')); }
 
   // a clip made again after the change (a voice fix) is newer than the old row: the move keeps the new one
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
@@ -88,10 +90,10 @@ function d1() {
   const pg = await (await req(env, '/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['עוד משפט'] }) })).json();
   ok('pregen stores nothing into a full store', pg.res.join() === 'full' && calls.length === c, JSON.stringify(pg));
 
-  // #6052 a voice fix replaces a clip the full store already has (a replacement hardly grows it); a sentence with no clip is still refused
+  // Staging a replacement requires space for both clips.
   { const fix = async t => req(env, '/api/tts/fix', { method: 'POST', headers: { 'x-admin-key': 'sekret' }, body: JSON.stringify({ t, only: { [t]: t + 'א' } }) });
     c = calls.length; const f = await fix(words[3]), after = await text(await say(env, words[3]));
-    ok('#6052 full store: the fix replaces the existing clip', f.status === 200 && calls.length === c + 1 && after === 'MP3' + words[3] + 'א' && VOICE1.n() + VOICE2.n() === n1, f.status + ' ' + after);
+    ok('full store: the existing clip stays live', f.status === 429 && calls.length === c && after === 'MP3' + words[3] && VOICE1.n() + VOICE2.n() === n1, f.status + ' ' + after);
     c = calls.length; const g = await fix('שלג');
     ok('#6052 full store: a fix of a sentence with no clip adds none', g.status === 429 && calls.length === c && VOICE1.n() + VOICE2.n() === n1, g.status); }
 

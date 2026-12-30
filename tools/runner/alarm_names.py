@@ -4,6 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
+    "VOICE-HEALTH": "הקלטות קול ממתינות לטיפול",
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub",
     "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה",
@@ -12,7 +13,6 @@ RULE_HE = {
     "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ",
     "BACKUP": "הגיבוי היומי לא הצליח",
-    "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "BOARD-MISMATCH": "הלוח לא תואם למקור",
     "CANARY": "בדיקת המסלול נכשלה",
     "CF-DAILY-USAGE": "מכסת קלאודפלייר היומית כמעט נגמרה",
@@ -28,6 +28,7 @@ RULE_HE = {
     "CREDIT-STOP": "עצירה בגלל קרדיט",
     "D1-METER-UNKNOWN": "מונה מסד הנתונים לא ידוע",
     "D1-MOVE": "העברת קטעי הקול נעצרה",
+    "D1-ROWS-BRAKE": "בלם מסד הנתונים מחכה לטיפול",
     "D1-ROWS-READ": "קריאות רבות ממסד הנתונים",
     "D1-ROWS-WRITTEN": "כתיבות רבות למסד הנתונים",
     "D1-SIZE": "מסד הנתונים של המשחק כמעט מלא",
@@ -64,10 +65,11 @@ RULE_HE = {
     "LIVE-BUILD": "הגרסה החיה",
     "LOCK": "נעילת מיזוג",
     "LOOP-SLOW": "הסבב איטי",
+    "MAIN-CUT": "בדיקות הענף הראשי נקטעו",
     "MAIN-IDLE": "הענף הראשי עומד",
-    "MERGE-ACTIONS": "מיזוג בבדיקות",
     "MERGE-GAP": "אישור שלא מוזג",
     "MIRROR": "שיקוף המשחק",
+    "MIRROR-OFF": "שיקוף המשחק לא עובד",
     "MIRROR-PAUSED": "שיקוף המשחק נעצר",
     "MISSION": "משימת בעלים",
     "NET": "בעיית רשת",
@@ -79,6 +81,7 @@ RULE_HE = {
     "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
     "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה",
+    "OWNER-MERGE": "מוזג בלי תשובת הבעלים",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה",
     "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
@@ -103,6 +106,7 @@ RULE_HE = {
     "ROLE-SILENT": "תפקיד שותק",
     "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר",
     "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור",
+    "SERVER-CHECK": "השרת מצא בעיה אצלו",
     "SERVER-DOWN": "השרת הפסיק לדווח",
     "SERVER-LOGIN": "פג תוקף ההתחברות בשרת",
     "SERVER-UP": "השרת חזר לדווח",

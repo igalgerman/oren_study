@@ -199,7 +199,7 @@ class Fake:
         p = url.split("/api/console")[1].split("?")[0]
         if p == "/todo":
             r = s.rows.get(body["key"])
-            if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
+            if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing", "why") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
             if body["done_by"] not in ("check", "owner", "agent", "retired", "credit_review"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
@@ -467,6 +467,8 @@ _lk, _sv = (T.make_key("infra", "o/i", s) for s in ("agy-lock-6184", "agy-server
 assert fk.rows[_sv]["status"] == "open" and _lk not in fk.rows
 fk.rows[_sv]["status"] = "dropped"; T.seed(C, x); assert _lk not in fk.rows
 fk.rows[_sv]["status"] = "done"; T.seed(C, x); assert _lk in fk.rows
+_wk6 = T.make_key("infra", "o/i", "agy-work-6185"); assert _wk6 not in fk.rows      # #6185: the third run of the same command, after the second
+fk.rows[_lk]["status"] = "done"; T.seed(C, x); assert _wk6 in fk.rows and T.run_check("agy-work", "o/i", x) is (None if os.name == "nt" else False)
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
 T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
@@ -638,7 +640,7 @@ def _server_rules():
     assert ck and key, "the check or key rule moved in console_part.js: update this reader"
     ck_re, key_re, key_n = re.compile(ck.group(1)), re.compile(key.group(2)), int(key.group(1))
     def why(o):
-        s = lambda x, n: isinstance(x, str) and 0 < len(x) <= n
+        s = lambda x, n: isinstance(x, str) and 0 < len(x.encode("utf-16-le")) // 2 <= n
         if not (s(o.get("key"), key_n) and key_re.search(o["key"])): return "key"
         if not s(o.get("project"), 60): return "project"
         if not (s(o.get("repo"), 100) and re.fullmatch(r"[\w.-]+/[\w.-]+", o["repo"])): return "repo"
@@ -777,7 +779,7 @@ _asked.clear(); assert T.run_check("pages-secret:oren-game/K", "o/a", _c3({})) i
 _sd4562 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _by_slug = {s["slug"]: s for s in _sd4562}
 assert _by_slug["log-read-key"]["check"] == "pages-secret:oren-game/LOG_READ_KEY" and _by_slug["dot-read-key"]["check"] == "pages-secret:oren-game/DOT_READ_KEY", "the game site's own secrets say so"
 _console_cards = [s for s in _sd4562 if re.match(r"pages-secret:(?:[\w.-]+/)?CONSOLE_", s.get("check") or "") or "VAPID" in (s.get("skip_if") or "")]
-assert len(_console_cards) >= 4, "the console secret cards"
+assert len(_console_cards) >= 2, "the console secret cards"      # #5709: the two mail-code cards are gone
 _named = [s["slug"] for s in _console_cards if "oren-game" in json.dumps(s, ensure_ascii=False)]
 assert not _named, ("a console-secret card names the old project (oren-game)", _named)
 import owner_run as _OR
@@ -844,3 +846,150 @@ finally: T.run_item = _ri
 assert _tapped not in _seen and len(_seen) == T.CHECKS_PER_TICK, ("an answered tap waits its turn", _seen)
 T.SEED = _sd; fk.rows.clear(); T._save({})
 print("ok 3897 a just-tapped card is checked first")
+
+# ---- #6679: an item over the console's size limits is never refused (HTTP 400) and never dropped; a refusal names the card and the reason ----
+_logs, _log0 = [], CM.log
+CM.log = _logs.append
+_sk6 = Strict(); CM.http = _sk6.http; _sk6.refused = []
+# the real value of the failure: the OWNER-ACTION line of a merged PR (206 characters), which is the card's title and first step
+_real = ("after the merge, run the setup once more so the server's timers take the new version. Paste in PowerShell: "
+         "ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory")
+assert len(_real) == 206
+_i6 = _B("infra", "o/i", 5980, _real, [_real], "", "step", "s6679-real")
+assert T.push(C, _i6) is True and not _sk6.refused, _sk6.refused
+_st6 = _sk6.rows[_i6["key"]]["steps_he"]
+assert " ".join(_st6) == _real, ("no word is lost", _st6)
+assert any("ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory" in x for x in _st6), ("the command stays whole in one step", _st6)
+# the same item built twice is the same (a re-scan is not a change): add() does not push it again
+assert _B("infra", "o/i", 5980, _real, list(_i6["steps_he"]), "", "step", "s6679-real")["steps_he"] == _i6["steps_he"]
+# a text that cannot be split into 3 steps is cut and SAYS so, with the issue that holds the full text; the cut is logged with the card
+_logs.clear()
+_i7 = _B("infra", "o/i", 5980, "ת" * 400, ["a" * 450, "b", "c"], "", "step", "s6679-long")
+assert T.push(C, _i7) is True and not _sk6.refused, _sk6.refused
+_r7 = _sk6.rows[_i7["key"]]
+assert len(_r7["title_he"]) <= 300 and len(_r7["steps_he"]) == 3 and _r7["steps_he"][0].endswith("#5980)") and "קוצר" in _r7["steps_he"][0] and _r7["steps_he"][1:] == ["b", "c"], _r7
+assert any(_i7["key"] in l and "cut" in l for l in _logs), ("a cut is never silent", _logs)
+# an item handed to push unbuilt (relabel, 'missing') is fitted too
+assert T.push(C, dict(_i6, key="infra:o.i:s6679-raw", steps_he=[_real])) is True and not _sk6.refused, _sk6.refused
+# the limits are the console's own: exactly at a limit passes untouched
+assert T.fit(dict(_i6, title_he="t" * 300, steps_he=["x" * 200] * 3))["steps_he"] == ["x" * 200] * 3
+assert not _srv(dict(_i6, title_he="t" * 300, steps_he=["x" * 200] * 3)) and _srv(dict(_i6, title_he="t" * 301)) and T.STEP_MAX == 200 and T.TITLE_MAX == 300 and T.STEPS_MAX == 3
+# a refusal for another reason: the log line has the card, the console's answer and the broken rule
+CM.http = lambda m, u, k, body=None: (400, {"error": "bad request"})
+_logs.clear(); T._FAILS.clear()
+assert T.push(C, dict(_i6, check="a b")) is False
+assert any("save todo: HTTP 400" in l and _i6["key"] in l and "bad request" in l and "check" in l for l in _logs), _logs
+assert T.fail_reason() == "save todo: HTTP 400"
+CM.log = _log0; CM.http = fk.http; T._FAILS.clear()
+print("ok 6679 long cards fit the console, a refusal is named")
+
+# ---- #6695: card updates, console lengths and retirement notices ----
+import unittest
+from unittest.mock import patch
+
+
+class OwnerTodoRegressions(unittest.TestCase):
+    def setUp(self):
+        self.console = Strict()
+        self.use(patch.object(CM, "http", self.console.http))
+        state_dir = Path(tempfile.mkdtemp(prefix="todo6695-"))
+        self.use(patch.object(T, "STATE", state_dir / "state.json"))
+        seed = state_dir / "seed.json"
+        seed.write_text("[]", encoding="utf-8")
+        self.use(patch.object(T, "SEED", seed))
+
+    def use(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def card(self, **fields):
+        return dict(_B("p", "o/a", None, "Install the key", ["Paste the key"], "secret:EXAMPLE", keep="secret"), **fields)
+
+    def tick(self, offset=0):
+        self.assertFalse(T.tick(now=NOW + offset, send=lambda _: None, ctx=ctx(), c=C))
+
+    def test_rejected_updates_can_be_retried(self):
+        card = self.card()
+        new = dict(card, steps_he=["Paste the updated key"])
+        for key in (card["key"], "p:o.a:prior"):
+            with self.subTest(key=key):
+                self.console.rows.clear()
+                self.assertTrue(T.push(C, dict(card, key=key)))
+
+                def reject_update(method, url, token, body=None):
+                    if url.endswith("/api/console/todo"):
+                        self.assertEqual(body["key"], key)
+                        return 400, {}
+                    return self.console.http(method, url, token, body)
+
+                with patch.object(CM, "http", reject_update):
+                    self.assertEqual(T.add(C, new, ctx()), "failed")
+                self.assertEqual(self.console.rows[key]["steps_he"], card["steps_he"])
+                self.assertEqual(T.add(C, new, ctx()), "exists")
+                self.assertEqual(list(self.console.rows), [key])
+                self.assertEqual(self.console.rows[key]["steps_he"], new["steps_he"])
+
+    def test_console_lengths_and_diagnostics_use_utf16(self):
+        card = self.card(title_he="t" * 299 + "😀", steps_he=["x" * 199 + "😀"])
+        self.assertIn("title_he 301", T.refused_why(card))
+        self.assertIn("steps_he [201]", T.refused_why(card))
+        self.assertTrue(T.push(C, card))
+        row = self.console.rows[card["key"]]
+        self.assertIn("קוצר", row["title_he"])
+        self.assertIn("קוצר", row["steps_he"][0])
+        boundary = self.card(title_he="t" * 298 + "😀", steps_he=["x" * 198 + "😀"])
+        self.assertIs(T.fit(boundary), boundary)
+
+        # The second sentence boundary fits in code points, but exceeds 200 UTF-16 units.
+        first = "😀" * 90 + "."
+        second = "x" * 20 + "."
+        third = "y" * 20
+        card = self.card(steps_he=[" ".join((first, second, third))])
+        self.assertTrue(T.push(C, card))
+        self.assertEqual(self.console.rows[card["key"]]["steps_he"], [first, second + " " + third])
+
+    def test_retirement_notification_retries_after_deferral_and_exception(self):
+        import alerts
+
+        card = self.card(title_he="Optional key")
+        self.assertTrue(T.push(C, card))
+        with patch.object(T, "TELL", T._tell), patch.object(alerts, "raise_alarm", side_effect=["deferred", TimeoutError(), "told"]) as tell:
+            self.tick()
+            self.assertEqual(self.console.rows[card["key"]]["status"], "dropped")
+            self.tick(60)
+            self.tick(120)
+            self.tick(180)
+        self.assertEqual(tell.call_count, 3)
+        self.assertEqual(tell.call_args.args[:2], ("OWNER-CARD-RETIRED", card["key"]))
+        self.assertIn("Optional key", tell.call_args.args[2])
+        self.assertEqual(sum("/todo-done" in call for call in self.console.log), 1)
+
+    def test_optional_field_in_a_required_step_is_allowed(self):
+        card = T.build("p", "o/a", None, "Install the key", ["Name (optional): leave empty"], "secret:EXAMPLE", keep="secret")
+        self.assertEqual(T.add(C, card, ctx()), "added")
+        self.tick()
+        self.assertEqual(self.console.rows[card["key"]]["status"], "open")
+        for title, step in (("Optional key", "Paste it"), ("Install the key", "Optional: paste it")):
+            with self.subTest(title=title, step=step), self.assertRaises(T.NotOwners):
+                T.build("p", "o/a", None, title, [step], "secret:EXAMPLE", keep="secret")
+
+    def test_same_text_backfills_keep_on_open_old_cards(self):
+        card = self.card(check="none", no_check_why="Requires owner access")
+        legacy = T.make_key(card["project"], card["repo"], T.slugify(card["title_he"]))
+        for key in (card["key"], legacy, "p:o.a:prior"):
+            with self.subTest(key=key):
+                self.console.rows.clear()
+                old = dict(card, key=key)
+                old.pop("why")
+                old.pop("no_check_why")
+                self.assertTrue(T.push(C, old))
+                self.assertEqual(T.add(C, card, ctx()), "exists")
+                self.assertEqual(list(self.console.rows), [key])
+                self.assertEqual(self.console.rows[key].get("why", {}).get("keep"), "secret")
+                self.tick()
+                self.assertEqual(self.console.rows[key]["status"], "open")
+
+
+_suite6695 = unittest.defaultTestLoader.loadTestsFromTestCase(OwnerTodoRegressions)
+if not unittest.TextTestRunner().run(_suite6695).wasSuccessful():
+    raise SystemExit(1)

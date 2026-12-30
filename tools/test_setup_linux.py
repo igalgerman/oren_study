@@ -69,8 +69,10 @@ class Machine:
         p.write_text(f'#!{BASH}\necho "{name} $*" >> "$FAKE/calls"\n{body}\n', encoding="utf-8"); p.chmod(0o755)
 
     def run(self, *args, code=0):
+        # Keep setup and the fake machine's offset on the same clock.
+        clock_env = {key: os.environ[key] for key in ("LD_PRELOAD", "MOVED_CLOCK_S") if key in os.environ}
         p = subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=self.top,
-                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
+                           env={**clock_env, "PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
         out = p.stdout + p.stderr
         assert p.returncode == code, f"exit {p.returncode}, wanted {code} ({args}):\n{out}"
         assert SECRET not in out, f"a secret was printed:\n{out}"
@@ -132,6 +134,8 @@ assert "FIXED" in states(out), out
 for d in ("bin", "shots", "reports"): assert (m.root / d).is_dir(), d
 assert (m.root / "a" / ".git" / "url").read_text().strip() == f"https://github.com/{REPO}.git"
 assert (m.root / "a" / ".git" / "email").read_text().strip() == localcfg.load_file(CONFIG)["git_email"]
+assert (m.root / "a" / ".git" / "core.hooksPath").read_text().strip() == ".githooks" and re.search(r"(?m)^FIXED +git hooks", out), out      # #5702
+assert os.access(TOOLS.parent / ".githooks" / "pre-push", os.X_OK), "git skips a hook that is not executable"
 assert not list((m.home / PRIVATE).iterdir()), "the script created a secret file"
 own = owner_part(out)
 assert "app.pem" in own and "private_names.txt" in own and "gh auth login" not in own, own
@@ -149,7 +153,13 @@ before = m.snapshot()
 out = m.run()
 assert set(states(out)) == {"OK"} and "nothing to do" in out, out
 assert m.snapshot() == before and owner_part(out).strip() == "nothing", out
-assert set(states(m.run("--check"))) == {"OK"}
+out = m.run("--check")
+assert set(states(out)) == {"OK"} and re.search(r"(?m)^OK +git hooks", out), out
+# #5702: hooks off again: the dry run says so and changes nothing, a run fixes it
+hp = m.root / "a" / ".git" / "core.hooksPath"; hp.unlink()
+before = m.snapshot()
+assert re.search(r"(?m)^MISSING git hooks", m.run("--check", code=1)) and m.snapshot() == before
+assert re.search(r"(?m)^FIXED +git hooks", m.run()) and hp.read_text().strip() == ".githooks"
 
 # the owner's own edits of the settings file are kept; a missing path key is reported, not overwritten
 m.local.write_text('worktree_prefix = "/srv/mine/wt-"\n', encoding="utf-8")

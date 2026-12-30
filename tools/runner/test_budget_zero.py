@@ -242,40 +242,40 @@ assert p1["lanes"] == 0 and s1["budget_zero"]["since"] == T0 and not s1.get("bud
 usage_at(T0 + 3600, 85.0); p2 = r.governor_pass(3, now=T0 + 3600, ready=5, waiting=5)
 s2 = gj()
 assert p2["lanes"] == 1 and "budget_zero" not in s2 and s2["budget_zero_capped"] == T0 + 3600, s2      # one hour later: the brake is used up, floor
-# share between off (0.30) and on (0.45): week 78.2 -> share about 0.40; before the fix this took the early return, gave full lanes and dropped the cap
+# #6592 share between off (0.30) and on (0.45): week 78.2 -> share about 0.40: room came back, so the count rises the same day; the cap mark stays
 usage_at(T0 + 5400, 78.2)
 sh = B.share_of({**gj(), "rates": RATES, "week_pct": 78.2, "week_reset": RESET}, T0 + 5400, TARGET)[0]
 assert B.OFF_SHARE < sh < B.ON_SHARE, sh
 p3 = r.governor_pass(3, now=T0 + 5400, ready=5, waiting=5)
 s3 = gj()
-assert p3["lanes"] == 1 and s3["lanes"] == 1 and s3["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s3, (p3, s3)
+assert p3["lanes"] == p3["formula_lanes"] and s3["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s3 and "floor lifted" in s3["why"], (p3, s3)
 usage_at(T0 + 7200, 10.0); p4 = r.governor_pass(3, now=T0 + 7200, ready=5, waiting=5)      # #5995 a full recovery (share >= 1) the same day: the formula's count, the cap mark stays
 s4 = gj()
 assert p4["lanes"] == p4["formula_lanes"] > 1 and s4["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s4, s4
 print("ok #4035 capped survives in governor.json across passes")
 
-# 14. #5995 after the brake: a forecast with room (share >= 1) or an owner boost rule lifts the floor of 1; the mark of the day stays, so no second 0
+# 14. #5995 after the brake: a forecast with room (share >= 1) lifts the floor of 1; the mark of the day stays, so no second 0
 USED = {"since": None, "capped": NOW - 60}
-def after(g_, boost=0, mem=USED, now=NOW): return B.apply(g_, now, TARGET, False, mem=mem, owner_boost=boost)
+def after(g_, mem=USED, now=NOW): return B.apply(g_, now, TARGET, False, mem=mem)
 room, tight = gv(60.0, 100, lanes=5), gv(85.0, 100, lanes=5)      # share 1.0 and 0.17
 a = after(room)
 assert a["lanes"] == 5 and a["budget_zero_capped"] == NOW - 60 and "budget_zero" not in a, a
 assert "floor lifted" in a["why"] and "forecast" in a["why"] and "owner boost" not in a["why"], a["why"]
-assert after(gv(60.1, 100, lanes=5))["lanes"] == 1, "a share just under 1 does not lift"
+# #6592 ONE rule: after the brake the line is the normal one for a running worker (share >= off), not a second line of its own
+back = after(gv(78.2, 100, lanes=5))       # share about 0.39: under 1 (and under the on share), above off
+assert back["lanes"] == 5 and "floor lifted" in back["why"] and back["budget_zero_capped"] == NOW - 60 and "budget_zero" not in back, "room comes back after the brake: the count rises without waiting for midnight: %s" % back
+assert after(gv(82.0, 100, lanes=5))["lanes"] == 1, "share 0.27 < off: the floor only, and never a second 0 the same day"
+assert after({**gv(85.0, 100, lanes=5), "rates": {**RATES, "source": "carried"}})["lanes"] == 5, "a carried cost switches nothing off, after the brake either"
 by_since = after(room, mem={"since": NOW - B.BRAKE_S})
 assert by_since["lanes"] == 5 and by_since["budget_zero_capped"] == NOW, "the pass that ends the brake may lift at once and still marks the day"
-b3 = after(tight, 3)
-assert b3["lanes"] == 3 and b3["budget_zero_capped"] == NOW - 60 and "floor lifted" in b3["why"] and "owner boost 3" in b3["why"], b3
-assert after({**tight, "lanes": 2}, 3)["lanes"] == 2, "a boost never raises the count of the earlier steps"
-assert after(tight, 1)["lanes"] == 1 and "floor lifted" not in after(tight, 1)["why"], "a boost of 1 is the floor itself"
 fl = after(tight)
 assert fl["lanes"] == 1 and "floor 1" in fl["why"] and "floor lifted" not in fl["why"], fl
-for miss in ({"rates": None}, {"week_pct": None}, {"week_reset": None}, {"week_reset": NOW - 1}):      # nothing measured: never a guess, one worker, a boost or not
-    for n in (0, 3):
-        m = after({**room, **miss}, n); assert m["lanes"] == 1 and m["budget_zero_capped"] == NOW - 60 and "floor lifted" not in m["why"], (miss, n, m)
-st = after({**room, "lanes": 0, "stop": True}, 3)
+for miss in ({"rates": None}, {"week_pct": None}, {"week_reset": None}, {"week_reset": NOW - 1}):
+    m = after({**room, **miss})
+    assert m["lanes"] == 1 and m["budget_zero_capped"] == NOW - 60 and "floor lifted" not in m["why"], (miss, m)
+st = after({**room, "lanes": 0, "stop": True})
 assert st["lanes"] == 0 and st["stop"] is True and st["budget_zero_capped"] == NOW - 60, "the stop holds, and the day's mark survives it"
-assert after(tight, 3, mem={"since": NOW - 60})["lanes"] == 0, "inside the first hour a boost does not lift the 0"
+assert after(tight, mem={"since": NOW - 60})["lanes"] == 0
 
 # 14b. the real chain: one pass after the other through governor.json, rules through gov_rules.json
 import gov_rules as GR
@@ -291,26 +291,74 @@ def one(t, week, capped=None, **k):
 CAP = T0 + 3600; t = T0 + 4000
 # 25 Dec 12:33: the base burn is corrected, the share still under 1, the brake used up
 no_rules(); rule("boost", 3, GR.OWNER, t - 60)
-s = one(t, 78.2, capped=CAP); assert s["lanes"] == 3 and "owner boost 3" in s["why"], s
-no_rules(); rule("boost", 3, GR.GOVERNOR, t - 60)
-s = one(t, 78.2, capped=CAP); assert s["lanes"] == 1 and "floor lifted" not in s["why"], s
-# lifted by the forecast, then tight again with no owner boost: the floor of 1, never 0; then an owner boost, then its end
+s = one(t, 82.0, capped=CAP); assert s["lanes"] == 1 and s["owner_lanes"] == 3 and "floor lifted" not in s["why"], s
+# The forecast recovers, then tightens again. A new owner order applies subject to the budget.
 no_rules()
 s = one(t, 10.0, capped=CAP); assert s["lanes"] == s["formula_lanes"] > 1 and "floor lifted" in s["why"], s
-s = one(t + 300, 85.0); assert s["lanes"] == 1, s
+s = one(t + 300, 85.0); assert s["lanes"] > 1 and s["formula_lanes"] == 1, s
 rule("boost", 2, GR.OWNER, t + 400)
-s = one(t + 600, 85.0); assert s["lanes"] == 2, s
+s = one(t + 600, 85.0); assert s["lanes"] == 1 and s["owner_lanes"] == 2, s
 no_rules()
 s = one(t + 900, 85.0); assert s["lanes"] == 1, s
 # what the earlier steps held or lowered stays, with room in the week (share >= 1) and the brake used up
 rule("cap", 2, GR.OWNER, t); s = one(t + 60, 10.0, capped=CAP); assert s["lanes"] == 2, s
 no_rules(); rule("pause", 0, GR.OWNER, t); s = one(t + 60, 10.0, capped=CAP); assert s["lanes"] == 0 and s["pause_until"], s
-no_rules(); pace_ = r.pace_step
-r.pace_step = lambda g, now: {**g, "lanes": 0, "pace_brake": True, "why": "pace brake"}
-try: rule("boost", 3, GR.OWNER, t); s = one(t + 60, 10.0, capped=CAP); assert s["lanes"] == 0, s
-finally: r.pace_step = pace_
 no_rules()
 s = one(t + 60, 99.9, capped=CAP); assert s["stop"] and "floor" not in s["why"] and "0 lanes" in s["line"], s      # the week stop, and the mark goes on after it
-s = one(t + 360, 85.0); assert s["lanes"] == 1, s
-print("ok #5995 the forecast or the owner's boost lifts the floor after the brake")
+s = one(t + 1860, 85.0); assert s["lanes"] == 1, s
+print("ok #5995 the forecast lifts the floor after the brake")
+
+# 15. #6592 the two readings of 29 Dec (8% on 28 Dec 22:02, 36% on 29 Dec 20:52, Israel time; 3.0% used since the budget day began at 17:00, week reset Sat 17:00)
+import auto_lanes, forecast as F
+def il(text):
+    import calendar
+    t = calendar.timegm(time.strptime(text, "%Y-%m-%d %H:%M")); return float(t - israel_time.offset_hours(t) * H)
+first, day_start, t2, reset2 = il("2026-12-28 22:02"), il("2026-12-29 17:00"), il("2026-12-29 20:52"), il("2027-01-02 17:00")
+def between(a, wa, b, wb): return [{"at": a + (b - a) * i / 8, "week": wa + (wb - wa) * i / 8, "busy": 2} for i in range(9)]
+two = between(first, 8.0, day_start, 33.0)[:-1] + between(day_start, 33.0, t2, 36.0)
+USE = [{"entity": "#1 worker", "day_pct": 40.0}, {"entity": "#1 reviewer", "day_pct": 10.0}, {"entity": "orchestrator", "day_pct": 30.0}, {"entity": "other", "day_pct": 20.0}]
+m = F.measure(USE, two, t2)
+assert m and abs(m["total_h"] - 1.23) < 0.02, m
+def planned(rates):
+    g0 = {"stop": False, "lanes": 24, "n_lo": 1, "n_hi": 24, "week_pct": 36.0, "week_reset": reset2, "why": "w", "rates": rates, "ready": 6}
+    return auto_lanes.apply(g0, 24, two, t2, {"step": 2, "ceiling": 24, "target": 99.0, "reserve": 3.0, "day_max": 18.0, "rates": rates})
+one_now = planned(m)
+assert one_now["lanes"] == 1 and abs(one_now["auto"]["used"] - 3.0) < 1e-6, one_now
+need = r.wait_text(one_now, 5, t2)
+assert need.startswith("5 ready tasks wait: 60 points and 92 h left in the week, one worker costs %.2f%%/h, everything else uses %.2f%%/h; for one more: " % (m["cost"], m["base_h"])), need
+assert "everything else must fall to " in need and need.count(". ") == 0, need
+line_at = float(need.split("everything else must fall to ")[1].split("%")[0])
+assert planned({**m, "base_h": line_at - 0.01})["lanes"] == 2 and planned({**m, "base_h": line_at + 0.01})["lanes"] == 1, "a second worker is allowed exactly when the other use falls to what the sentence says (%s)" % line_at
+print("ok #6592 the two readings")
+
+# 16. #6592 ready work waiting 30 minutes: ONE sentence in the lane line and on the console card
+import console_now as CN
+r.DRY = False; no_rules(); (r.RUNS / "governor.json").unlink(missing_ok=True)
+def waits(t, ready): usage_at(t, 60.0); r.governor_pass(3, now=t, ready=ready, waiting=ready); return gj()
+w0 = waits(T0, 40)
+assert w0["wait_since"] == T0 and "wait_text" not in w0 and "ready tasks wait" not in w0["line"], w0
+assert "wait_text" not in waits(T0 + 1500, 40), "not yet 30 minutes"
+w1 = waits(T0 + 1800, 40)
+say = w1["wait_text"]
+assert w1["wait_since"] == T0 and "ready tasks wait" in say and "for one more: " in say and say in w1["line"] and say in w1["text"], w1
+assert say in CN.payload("o/r", {}, w1["text"], False, "")["state"]["governor"], "the console card shows the whole sentence (it cuts the line at 300)"
+w2 = waits(T0 + 2100, 0)
+assert "wait_since" not in w2 and "wait_text" not in w2 and "ready tasks wait" not in w2["line"], "nothing waits: nothing is said"
+# who holds the count is what must change
+base = {**w1, "stop": False}
+assert "the owner's order of 1" in r.wait_text({**base, "owner_lanes": 1, "lanes": 1, "formula_lanes": 5}, 3, T0)
+assert "safety stop" in r.wait_text({**base, "stop": True}, 3, T0)
+assert "5-hour window" in r.wait_text({**base, "auto": {**base["auto"], "binding": "5h"}}, 3, T0)
+assert "not measured" in r.wait_text({**base, "rates": None, "auto": None}, 3, T0)
+# the 30-minute hold is named only when it keeps the count down
+hold = {**base, "lane_hold_until": T0 + 600, "owner_lanes": 24, "lanes": 2}
+assert "30-minute hold" in r.wait_text({**hold, "formula_lanes": 4}, 3, T0)
+for formula in (2, 1):
+    assert "30-minute hold" not in r.wait_text({**hold, "formula_lanes": formula}, 3, T0), formula
+assert "the owner's order of 2" in r.wait_text({**hold, "owner_lanes": 2, "formula_lanes": 4}, 3, T0), "the owner holds it, not the hold"
+# a budget 0 ends with its 1 h brake at the latest
+zero = lambda since, until: r.wait_text({**base, "lanes": 0, "budget_zero": {"since": since, "until": until}}, 3, T0)
+assert f"(expected {r._clock(T0 - 600 + B.BRAKE_S)}, by itself)" in zero(T0 - 600, T0 + 40 * H)
+assert f"(expected {r._clock(T0 + 900)}, by itself)" in zero(T0 - 600, T0 + 900)
+print("ok #6592 why ready work waits")
 r.DRY = True

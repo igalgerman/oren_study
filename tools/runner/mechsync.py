@@ -252,6 +252,30 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
     if rc: return 5, pout, ""
     return 0, "", _rev(run, wt, "HEAD")
 
+def _main_touches_pr(run, root, remote, main, br, log):
+    """#5547: False only when git says for sure that main changed no file of the PR since they split, and the PR has no game file (its build can be stale)."""
+    if run(["git", "fetch", "-q", remote, main, br], cwd=root, log=log)[0]: return True
+    rc, base = run(["git", "merge-base", f"{remote}/{br}", f"{remote}/{main}"], cwd=root)
+    if rc or not base.strip(): return True
+    sides = []
+    for ref in (br, main):
+        rc, out = run(["git", "diff", "--name-only", "--no-renames", base.strip(), f"{remote}/{ref}"], cwd=root)
+        if rc: return True
+        sides.append({l.strip() for l in out.splitlines() if l.strip()})
+    pr_files, main_files = sides
+    game = BUILT[0].split("/")[0] + "/"
+    return not pr_files or any(f.startswith(game) for f in pr_files) or bool(pr_files & main_files)
+
+def early_update(R, pr, br, log=None, **kw):
+    """#5547: the sync BEFORE the review and before the merge card (R = the runner module): every push is a whole CI run and cancels the running one, so it is
+    skipped when main changed no file of the PR. The sync right before the merge (R.mech_update) always runs, so CI sees the current main before anything lands.
+    -> like mech_update; (0, "", "") = nothing pushed."""
+    root, _err = R.mech_root()
+    if root and not _main_touches_pr(R.run, root, R.REMOTE, R.BRANCH, br, log):
+        R.log_to(log, f"[runner] #5547 #{pr}: main changed no file of the PR: no early sync (it is synced before the merge)")
+        return 0, "", ""
+    return R.mech_update(pr, br, log, **kw)      # #6427: kw = urgent_kw(task)
+
 def only_main_moved(git, old_head, new_head, main_ref):
     """#4324: THE "only main moved" test: the PR's files are untouched since `old_head` (pr_files_unchanged) or its own diff against its main base is the same
     (pr_diff_unchanged). review_cut and loop_gate call this one, never a copy."""

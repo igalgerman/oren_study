@@ -472,9 +472,11 @@ for stage in ("nightly", "weekly"):
     G._write(r / G.STATE, {"queue": queue, "judged": judged})
     rec = G.run(stage, NOW, r)
     state = G._read(r / G.STATE, {})
-    first = batches[0]
+    first = [n for b in batches for n in b]      # #6494: the run reads in parts
+    n_parts = len(batches)
     check(f"#6274 {stage}: fit proposer and reviewer together, oldest queued first",
-          0 < len(first) <= 20 and first == list(range(21, 21 - len(first), -1))
+          0 < len(first) <= 20 and all(len(b) <= G.PART_TASKS for b in batches)
+          and [sorted(b, reverse=True) for b in batches] == [list(range(21, 21 - len(first), -1))[k:k + G.PART_TASKS] for k in range(0, len(first), G.PART_TASKS)]
           and rec["applied"] == len(first) and rec["tokens"] <= G.RUN_TOKENS, (batches, rec))
     deferred = set(range(1, 23)) - set(first)
     check(f"#6274 {stage}: deferred tasks stay queued with their original entries",
@@ -483,8 +485,27 @@ for stage in ("nightly", "weekly"):
           and all(state.get("judged", {}).get(str(n)) == judged.get(str(n)) for n in deferred), state)
     rec = G.run("nightly", NOW + 86400, r)
     check(f"#6274 {stage}: the next run judges the deferred tasks",
-          set(batches[1][:len(deferred)]) == deferred and rec["applied"] == len(deferred)
+          set([n for b in batches[n_parts:] for n in b][:len(deferred)]) == deferred and rec["applied"] == len(deferred)
           and not {str(n) for n in deferred} & G._read(r / G.STATE, {}).get("queue", {}).keys(), (batches, rec))
+
+# #6369: a full weekly backlog can have long bodies as well as costly reviews.
+def weekly_propose(text):
+    scope_line = next(line for line in text.splitlines() if line.startswith("STAGE:"))
+    selected = [int(n) for n in scope_line.rsplit(": ", 1)[1].split(", ")]
+    decisions = [line(issue=n, action="IMPORTANCE", importance="low", reason="only untidy") for n in selected]
+    return True, "\n".join(decisions), 60_000 + len(text) // 3 + 15_000 * len(selected)
+
+def weekly_review(text, effort):
+    ok, verdicts, _ = K.confirm_all(text, effort)
+    return ok, verdicts, 40_000 + 15_000 * len(verdicts.splitlines())
+
+gh = FakeGH([issue(n, body=("Long acceptance criteria and context. " * 160) + str(n)) for n in range(1, 162)])
+r = K.setup(G, gh, propose=weekly_propose, review=weekly_review, root=ROOT)
+rec = G.run("weekly", NOW, r)
+deferred = G._read(r / G.STATE, {}).get("queue", {})
+check("#6369 weekly with long bodies: both passes fit and decisions apply",
+      0 < rec["applied"] == rec["scope"] and rec["tokens"] <= G.RUN_TOKENS
+      and 0 < len(deferred) == rec.get("deferred") == 161 - rec["scope"], rec)
 
 # 5. rule 36: a task 3 or more deep in a blocked chain waits in every stage, not only the weekly pass
 iss36 = [issue(1, age=60), issue(2, body="Blocked by: #1", age=60), issue(3, body="Blocked by: #2", age=60), issue(4, body="Blocked by: #3", age=60),
@@ -624,6 +645,60 @@ R57.run = lambda cmd, **kw: (argv57.append(cmd), (0, "[]"))[1]; io57 = G.IO.pop(
 try: GA._gh()(["pr", "list", "--repo", "o/game"]); GA._gh()(["issue", "view", "1"])
 finally: R57.run = real57; G.IO["gh"] = io57
 check("#5704: the real gh call keeps a named repo and adds the backlog repo only when none is named", argv57[0].count("--repo") == 1 and "o/game" in argv57[0] and argv57[1][-2:] == ["--repo", R57.REPO], argv57)
+
+# ---- #6494: a run works in parts: each part is proposed, reviewed and applied before the next one starts ----
+def scope_of(text): return [int(n) for n in next(l for l in text.splitlines() if l.startswith("STAGE:")).rsplit(": ", 1)[1].split(", ")]
+def parts_run(cost, runs=None, n=15):
+    """n tasks; cost(part) = the proposer's tokens of that part, or raises. -> (gh, runs, batches, review calls)."""
+    gh = FakeGH([issue(k) for k in range(1, n + 1)]); batches, reviews = [], []
+    def propose(t):
+        batches.append(scope_of(t))
+        return True, "\n".join(line(issue=k, action="IMPORTANCE", importance="low", reason="only untidy") for k in batches[-1]), cost(len(batches))
+    def review(t, e): reviews.append(len(batches)); return K.confirm_all(t, e)
+    r = K.setup(G, gh, propose=propose, review=review, root=ROOT, runs=runs)
+    return gh, r, batches, reviews
+done = lambda gh: sorted(k for k, i in gh.issues.items() if any(l.startswith(G.IMP) for l in i["labels"]))
+K.flags(groom="on")
+gh, r, batches, reviews = parts_run(lambda p: 700_000 if p == 3 else 1000)
+rec = G.run("nightly", NOW, r); st = G._read(r / G.STATE, {})
+check("#6494 a cut in part 3 keeps parts 1 and 2", done(gh) == list(range(1, 11)) and rec["applied"] == 10 and len(batches) == 3, (done(gh), batches, rec))
+check("#6494 each part is reviewed and applied before the next is proposed", reviews == [1, 2], reviews)
+check("#6494 the cut says so and names the part", rec["line"].startswith("cut:") and "part 3" in rec["line"], rec["line"])
+check("#6494 the tasks of the cut part are not judged and stay queued", sorted(map(int, st["queue"])) == list(range(11, 16)) and sorted(map(int, st["judged"])) == list(range(1, 11)) and rec["deferred"] == 5 and rec["scope"] == 15, (st, rec))
+G.IO["propose"] = lambda t: batches.append(scope_of(t)) or (True, "", 1000)
+G.run("nightly", NOW + 86400, r)
+check("#6494 the next run reads them", sorted(batches[3]) == list(range(11, 16)) and not G._read(r / G.STATE, {}).get("queue"), batches)
+
+class Killed(BaseException): pass
+def die(p):
+    if p == 3: raise Killed()
+    return 1000
+gh, r, batches, _ = parts_run(die)
+try: G.run("nightly", NOW, r); check("#6494 the kill reaches the caller", False)
+except Killed: pass
+st = G._read(r / G.STATE, {})
+check("#6494 a stop keeps every part already done", done(gh) == list(range(1, 11)) and sorted(map(int, st.get("judged") or {})) == list(range(1, 11)) and sorted(map(int, st.get("queue") or {})) == list(range(11, 16)), (done(gh), st))
+check("#6494 a stopped run leaves the restore script of what it applied", len(list((r / G.RESTORE).glob("*.sh"))) == 1)
+
+# oldest first across runs: what was left waits ahead of what arrived later
+gh, r, batches, _ = parts_run(lambda p: 700_000 if p == 2 else 1000, n=8)
+G.run("nightly", NOW, r)
+for k in (21, 22, 23): gh.issues[k] = issue(k)
+G.IO["propose"] = lambda t: batches.append(scope_of(t)) or (True, "", 1000)
+G.run("nightly", NOW + 86400, r)
+check("#6494 oldest queued first: the left-over tasks are in the first part of the next run", batches[2][:3] == [6, 7, 8] and {21, 22, 23} <= {n for b in batches[2:] for n in b}, batches)
+
+# the skip for a tight week uses the measured forecast of #6488, never the raw slope
+import forecast as FC
+day3 = {"week_pct": 15.0, "week_reset": NOW + 4 * 86400}
+rates = {"base_h": 0.1, "cost": 0.2, "busy": 2.0, "source": "measured"}
+fc = lambda rt: FC.project(15.0, 4 * 24, rt["base_h"], rt["cost"], rt["busy"])
+for name, gv, runs_ in (("15 percent on day 3, forecast under the limit, raw slope over it", {**day3, "rates": rates, "week_projected": fc(rates), "slope_projected": 160.0}, True),
+                        ("15 percent on day 3, no measured forecast: the raw slope does not skip", {**day3, "week_projected": 160.0}, True),
+                        ("a measured forecast over 110 still skips", {**day3, "rates": {**rates, "cost": 0.6}, "week_projected": fc({**rates, "cost": 0.6})}, False),
+                        ("90 percent used still skips with no forecast", {"week_pct": 90.0}, False)):
+    gh, rec, r, seen = run_with([issue(1)], "", week=gv)
+    check(f"#6494 {name}", bool(seen) == runs_ and ("tight" in rec["line"]) != runs_, (gv, rec["line"]))
 
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")

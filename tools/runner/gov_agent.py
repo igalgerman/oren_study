@@ -58,10 +58,10 @@ def _day(ts):
     from datetime import datetime
     return datetime.fromtimestamp(ts).date()
 
-def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600, ledger=None):
+def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600, ledger=None, paused_until=None):
     """pure: the reviews of the last `span` s -> {reviews, credit, share, skip, cap_reached, stalled}. Stalled = credit is left for a run and the lane took less
     than share_min of at least 5 reviews, unless the most common reason is the daily cap and money really was spent on the day of that skip (#3024: that is the
-    design, the reviews then run on the plan). `ledger` = [(ts, cost_usd)] of the credit lane; judged per skip day, so skips of yesterday still count after the
+    design, the reviews then run on the plan), and never while the lane is paused on an API usage limit (`paused_until`, #5699/#6711). `ledger` = [(ts, cost_usd)] of the credit lane; judged per skip day, so skips of yesterday still count after the
     day rolled over. A cap skip on a day with nothing spent (a cap too small for one run) is no excuse."""
     revs = [e for e in events if e.get("event") in ("review_pass", "review_fix") and e.get("ts", 0) > now - span and e.get("via") != "script"]
     on = sum(e.get("via") == "credit" for e in revs)
@@ -76,8 +76,9 @@ def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600,
     top = max(why, key=why.get) if why else ("", False)
     share = on / len(revs) if revs else None
     left = balance is not None and balance >= min_run
-    low = bool(left and len(revs) >= 5 and share < share_min)       # credit is left but the lane took few reviews
-    return {"reviews": len(revs), "credit": on, "share": share, "balance_left": bool(left), "skip": top[0], "cap_reached": low and top[1], "stalled": low and not top[1]}
+    low = bool(left and len(revs) >= 5 and share < share_min and not paused_until)       # credit is left but the lane took few reviews
+    return {"reviews": len(revs), "credit": on, "share": share, "balance_left": bool(left), "skip": top[0], "cap_reached": low and top[1], "stalled": low and not top[1],
+            "paused": f"paused until {_il(paused_until)}" if paused_until else ""}
 
 def snapshot(runs=None, cfg=None, now=None):
     """Everything the hooks and the page need, from local files only (no GitHub call)."""
@@ -108,9 +109,11 @@ def snapshot(runs=None, cfg=None, now=None):
     try:
         import credit_cap; ledger = credit_cap._rows(runs)
     except Exception: ledger = []
+    import credit_review
+    paused = credit_review.load_state(runs).get("limit_until") if credit_review.limit_active(cfg, now, runs) else None
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
-                          min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
+                          min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger, paused_until=paused and float(paused))
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -280,7 +283,7 @@ def brief(s, why, past):
     if (s.get("owner") or {}).get("idle"): out.append("THEY ARE NOT USING THE PLAN NOW: most of today's margin is already released to the factory.")
     a = gv.get("auto") or {}
     if a: out.append(f"TODAY allowance {a.get('limit', 0):.1f}% of the week, used {a.get('used', 0):.1f}%, {a.get('hours_left', 0):.1f} h left in this day")
-    if r: out.append("BURN BY CAUSE (last 24 h, %/h): " + ", ".join(f"{k} {x:.2f}" for k, x in (r.get("by_cause") or {}).items())
+    if r: out.append(f"BURN BY CAUSE (last {r.get('hours', 24):.0f} h measured, %/h): " + forecast.causes_line(r)
                      + f"; one busy lane-hour {r['cost']:.2f}; average busy {r.get('busy', 0):.1f}; {r.get('source')}")
     top = {}
     for x in s["rows"]:
@@ -290,7 +293,7 @@ def brief(s, why, past):
     out.append("LONG CONTROL SESSIONS count as 'control': they burn also with 0 lanes; the only lever here is orch_notes_minutes.")
     share = "unknown" if c["share"] is None else f"{c['share'] * 100:.0f}%"
     out.append(f"REVIEWS (6 h): {c['reviews']}, on the API credit {c['credit']} ({share}); credit left for runs: {'yes' if c['balance_left'] else 'no or lane off'}"
-               + (f"; most common reason for the plan: {c['skip']}" if c["skip"] else "") + (" -> STALLED" if c["stalled"] else " -> daily cap reached (by design, reviews run on the plan)" if c.get("cap_reached") else ""))
+               + (f"; most common reason for the plan: {c['skip']}" if c["skip"] else "") + (f" -> {c['paused']} (API usage limit, by design)" if c.get("paused") else "") + (" -> STALLED"if c["stalled"] else " -> daily cap reached (by design, reviews run on the plan)" if c.get("cap_reached") else ""))
     out.append(f"LANES allowed {gv.get('lanes', '?')}, ready issues {gv.get('ready', '?')}, rule now: {gv.get('lane_rule') or gv.get('rule') or '?'}")
     out.append("ALARMS: " + (", ".join(s["alarms"]) or "none"))
     out += ["RULES AND CHANGED PARAMETERS IN FORCE:"] + (gov_rules.lines(s["rules"], s["now"], _il) or ["  none"])
@@ -300,7 +303,7 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a parameter: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
             "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
@@ -314,12 +317,11 @@ up after it; when the forecast is under the target near the end, speed up.
 The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
 clearly shows less.
 Hard rules: quality first: never ask for a weaker model or less effort. Never park or stop work. Owner orders stay. Doing nothing is a good answer
-when the forecast is near the target: do not act to look busy. Prefer one small, short action over a big long one. Learn from MISSED expectations
+when the forecast is near the target: do not act to look busy. Calibrate budget parameters within their ranges. Only the owner can order a lane count. Learn from MISSED expectations
 (calibrate base_scale / cost_scale when the forecast itself was wrong).
 Answer with ONE JSON object and nothing else:
 {"assessment": "<2 plain sentences: what is going on and why you choose this>",
- "actions": [ {"type":"rule","kind":"cap"|"boost","lanes":N,"hours":H,"reason":"..."},
-              {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
+ "actions": [ {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
               {"type":"remove_rule","id":N}, {"type":"reset_param","name":"..."},
               {"type":"note","text":"<one finding for the orchestrator, e.g. a cause that needs code or a person>"} ],
  "expect": {"metric":"week_pct"|"week_projected"|"credit_share"|"lanes", "op":"<="|">=", "value":X, "in_hours":H}}
@@ -337,15 +339,14 @@ def parse(out):
     return d if isinstance(d, dict) and isinstance(d.get("actions"), list) else None
 
 def apply_actions(actions, st, now, week_reset, cfg, c):
-    """pure: -> (new rules state, result lines, notes). Only the five action types; everything else is refused."""
+    """pure: -> (new rules state, result lines, notes). Only the listed action types; everything else is refused."""
     import gov_rules as G
-    floor, ceil, max_h = int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)), float(cfg.get("governor_cap_max_h", 24))
     results, notes = [], []
     for k, a in enumerate(actions):
         if k >= int(c["max_actions"]): results.append(f"refused: more than {int(c['max_actions'])} actions"); break
         a = a if isinstance(a, dict) else {}
         t = a.get("type")
-        if t == "rule": st, _, text = G.add_rule(st, a.get("kind"), a.get("lanes"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset, floor, ceil, max_h)
+        if t == "rule": text = "refused: lane orders come from the owner"
         elif t == "param": st, _, text = G.set_param(st, a.get("name"), a.get("value"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset)
         elif t == "remove_rule": st, _, text = G.remove_rule(st, a.get("id"), G.GOVERNOR, now)
         elif t == "reset_param": st, _, text = G.reset_param(st, a.get("name"), G.GOVERNOR, now)
@@ -458,7 +459,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
 TALK = ("You are the usage governor of this factory, woken by the owner to talk and calibrate. Their words: \"{quote}\". First read the page {page} "
         "(and `python3 tools/runner/governor.py status`), then answer in short plain words and propose one choice with its forecast. Change things only with "
         "`python3 tools/runner/governor.py rule cap|boost <lanes> --for <hours> --reason \"..\"`, `rule remove <id>`, `param set <name> <value> --for <hours> --reason \"..\"`, "
-        "`param reset <name>`. When the owner told you to, add --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
+        "`param reset <name>`. A lane order requires --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
         "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work."
         " FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).")
 

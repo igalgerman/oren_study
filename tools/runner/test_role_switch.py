@@ -72,7 +72,7 @@ check((e["provider"], e["model"], e["effort"]) == ("codex", "sol", "high"), f"th
 check(pk("codex", ("model:opus", "effort:high"))["provider"] == "codex", "the tool alone: the grades choose its model")
 ahead = {**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}}
 check(pk("router", ("model:opus",), ahead)["provider"] == "claude" and pk("codex", ("model:opus",), ahead)["provider"] == "codex", "on codex it goes first, whatever the pace")
-check(pk("codex", use={**USE, "codex": {"pct": 50}})["provider"] == "claude", "at its stop line: Claude is the backup")
+check(pk("codex", use={**USE, "codex": {"pct": 75}})["provider"] == "claude", "at its stop line: Claude is the backup")
 check(pk("codex", skip={"codex"})["provider"] == "claude", "it cannot run: Claude is the backup")
 check(pk("codex", ("model:sonnet", "provider:claude"))["provider"] == "claude", "a task's own provider label goes first")
 
@@ -81,10 +81,12 @@ none = lambda role, c: []
 check(S.missing("worker", "claude", C, none) == [] and S.missing("worker", "router", C, none) == [] and S.missing("worker", "codex", C, none) == [], "the worker step can")
 check(any("inspector" in x for x in S.missing("inspector", "router", C, none)), "a resident role has no router")
 check(any("agy" in x for x in S.missing("worker", "agy", C, none)) and any("nosuch" in x for x in S.missing("worker", "nosuch", C, none)), "a tool that is off or unknown is refused")
+check(S.missing("reviewer", "codex", C, none) == S.missing("tester", "codex", C, none) == [], "#6174: Codex reviews and tests")
 for r in ("approver", "groomer", "checkers"):      # one model call each (#6180)
     check(S.missing(r, "codex", C, none) == S.missing(r, "claude:opus:high", C, none) == [], f"{r}: may go to Codex or to a named Claude model")
-for r in ("reviewer", "tester"):
-    check(any("roles" in x for x in S.missing(r, "codex", C, none)), f"{r}: Codex cannot do it yet, and the refusal says so")
+for r in ("reviewer", "tester", "approver", "groomer", "checkers"):
+    bare = {**C, "providers": {**C["providers"], "codex": {**C["providers"]["codex"], "roles": ["worker"]}}}
+    check(any("roles" in x for x in S.missing(r, "codex", bare, none)), f"{r}: a provider table without the step: Codex cannot do it, and the refusal says so")
     ready = {**C, "providers": {**C["providers"], "codex": {**C["providers"]["codex"], "roles": ["worker", r]}}}
     check(S.missing(r, "codex", ready, none) == [], f"{r}: opens by itself when the provider table says it can")
 check(any("nomodel" in x for x in S.missing("worker", "codex:nomodel", C, none)) and any("ultra" in x for x in S.missing("worker", "codex:sol:ultra", C, none)), "a model or effort that is not in its table")

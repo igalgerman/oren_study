@@ -13,8 +13,12 @@ function fakeD1() {
     async all() { return { results: db.prepare(sql).all(...a) }; },
     async first() { return db.prepare(sql).get(...a) || null; } }; };
   // #6164 like the real D1: a batch is ONE call and one transaction (a statement that fails rolls all of it back); failAt = the statement that fails (test)
-  const o = { db, batches: [], failAt: -1, prepare: st, exec: async sql => { db.exec(sql); },
-    async batch(list) { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+  // #5998 like the real D1, one database: batches run one after another, never inside each other
+  let turn = Promise.resolve();
+  const tx = async list => { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  // #6167 failPack = the write of a push's row fails (test)
+  const o = { db, batches: [], failAt: -1, failPack: false, prepare: sql => { const s = st(sql); if (/^INSERT INTO event_packs/.test(sql)) { const run = s.run; s.run = async () => { if (o.failPack) throw new Error('D1_ERROR'); return run(); }; } return s; }, exec: async sql => { db.exec(sql); },
+    batch(list) { const r = turn.then(() => tx(list)); turn = r.catch(() => { }); return r; } };
   return o;
 }
 (async () => {
@@ -29,10 +33,20 @@ function fakeD1() {
   const post = (body, key = 'pk') => fetch(BASE + '/api/console/events', { method: 'POST', headers: { 'x-console-key': key }, body: JSON.stringify(body) });
   const get = (qs = '', key = 'jr') => fetch(BASE + '/api/console/events' + (qs ? '?' + qs : ''), { headers: key ? { 'x-console-key': key } : {} });
   const rd = async (qs, key) => (await get(qs, key)).json();
+  // the server's clock one day on (the worker runs in this process)
+  const tomorrow = async f => { const real = Date.now; Date.now = () => real() + 86400e3; try { return await f(); } finally { Date.now = real; } };
   let seq = 0;
   const ev = (o = {}) => ({ id: 'e' + (++seq).toString().padStart(6, '0') + '-aaaa', t: NOW - 100 - seq, s: 'runner', v: 'info', e: 'work_started', c: 'c' + seq, ...o });
-  const count = () => D1.db.prepare('SELECT COUNT(*) n FROM events').get().n;
-  const clear = () => { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); };
+  // #6167 stored events = the events inside the pack rows, plus the old one-per-event rows
+  const legacy = () => D1.db.prepare('SELECT COUNT(*) n FROM events').get().n;
+  const packs = () => D1.db.prepare('SELECT COUNT(*) n FROM event_packs').get().n;
+  const count = () => legacy() + D1.db.prepare('SELECT COALESCE(SUM(json_array_length(body)),0) n FROM event_packs').get().n;
+  const part0 = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
+  const dropGuards = () => D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d; DROP TRIGGER IF EXISTS event_packs_keep_14d');
+  const guards = () => D1.db.exec(fs.readdirSync(path.join(L.CON, 'migrations')).filter(f => /0015_events|0024|0025/.test(f)).map(f => fs.readFileSync(path.join(L.CON, 'migrations', f), 'utf8')).join('\n'));
+  const clear = () => { guards(); dropGuards(); D1.db.exec('DELETE FROM events; DELETE FROM event_packs; DELETE FROM con_events_day'); guards(); };
+  // a row of the old one-per-event shape, as the deployed console stored it
+  const oldRow = (o = {}) => { const e = ev(o); D1.db.prepare('INSERT INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(e.id, e.t, e.s, e.p || null, o.kind || 'work', e.e, e.v, null, e.k || null, e.c, o.x || 'x', null, 'i-work'); return e; };
 
   // ---------- the push: append only, deduped by id ----------
   ok('push: no key, the read key, the journal key and a wrong key are refused (403), nothing stored', (await post({ events: [ev()] }, '')).status === 403 && (await post({ events: [ev()] }, 'rk')).status === 403 && (await post({ events: [ev()] }, 'jr')).status === 403 && (await post({ events: [ev()] }, 'ja')).status === 403 && count() === 0);
@@ -45,22 +59,48 @@ function fakeD1() {
     const r3 = await (await post({ events: [...batch, ev({ k: 7 })] })).json();
     ok('push: an overlap with new events adds only the new ones', r3.added === 1 && r3.dup === 4 && count() === 5, JSON.stringify(r3));
     ok('push: at most 200 events a batch (D1 write budget): 201 is 400, 200 is fine', (await post({ events: Array.from({ length: 201 }, () => ev()) })).status === 400 && (await post({ events: Array.from({ length: 200 }, () => ev()) })).status === 200 && count() === 205); }
-  // #6164 a push is one database batch, never a call per event; a batch that fails stores nothing and says so, the same push again stores all
-  { const n0 = count(), five = Array.from({ length: 5 }, (_, i) => ev({ k: 6164, ti: 'Batch write ' + i, p: 'infra' })); D1.batches.length = 0; D1.failAt = 3;
-    const bad = await post({ events: five }), after = count(); D1.failAt = -1;
-    const r = await (await post({ events: five })).json(), found = (await rd('issue=6164')).events, word = (await rd('q=' + encodeURIComponent('Batch write 4'))).events;
-    ok('#6164 push: 5 events are one database batch', D1.batches.length === 2 && D1.batches.every(x => x === 5), JSON.stringify(D1.batches));
-    ok('#6164 push: a batch that fails half way is not a 200 and stores nothing', bad.status === 503 && after === n0, bad.status + ' ' + (after - n0));
-    ok('#6164 push: the same push again stores every event, and the search finds them', r.added === 5 && found.length === 5 && word.length === 1 && word[0].id === five[4].id, JSON.stringify([r, found.length, word.length]));
-    D1.db.exec('DROP TRIGGER events_keep_14d'); D1.db.exec('DELETE FROM events WHERE issue=6164'); D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); }
+  // #6167 the events of one push are ONE stored row (their list inside); a write that fails stores nothing and says so, the same push again stores all, once
+  { const n0 = count(), p0 = packs(), five = Array.from({ length: 5 }, (_, i) => ev({ k: 6164, ti: 'Batch write ' + i, p: 'infra' })); D1.failPack = true;
+    const bad = await post({ events: five }), after = [count(), packs()]; D1.failPack = false;
+    const r = await (await post({ events: five })).json(), one = [count() - n0, packs() - p0, legacy()];
+    const r2 = await (await post({ events: five })).json();
+    const found = (await rd('issue=6164')).events, word = (await rd('q=' + encodeURIComponent('Batch write 4'))).events;
+    ok('#6167 push: a write that fails is not a 200 and stores nothing', bad.status === 503 && after[0] === n0 && after[1] === p0, bad.status + ' ' + after);
+    ok('#6167 push: 5 events are ONE row, none in the one-per-event table', r.added === 5 && one.join() === '5,1,0', JSON.stringify([r, one]));
+    ok('#6167 push: the same push again adds nothing, no event and no row', r2.added === 0 && r2.dup === 5 && count() === n0 + 5 && packs() === p0 + 1, JSON.stringify(r2));
+    ok('#6167 push: the search finds the events inside the row', found.length === 5 && word.length === 1 && word[0].id === five[4].id, JSON.stringify([found.length, word.length]));
+    const twice = ev({}), d = await (await post({ events: [twice, twice] })).json();
+    ok('#6167 push: the same event twice in one push is stored once', d.added === 1 && d.dup === 1, JSON.stringify(d));
+    const far = await (await post({ events: [ev({ t: NOW + 2 * 86400 })] })).json();
+    ok('#6167 push: an event days ahead of the server clock is skipped', far.added === 0 && far.skipped === 1, JSON.stringify(far)); }
   // append only: the table itself refuses an update, and a delete of a row younger than 14 days
-  { let upd = 'no', del = 'no'; try { D1.db.exec("UPDATE events SET text='x'"); upd = 'yes'; } catch (e) { } try { D1.db.exec('DELETE FROM events'); del = 'yes'; } catch (e) { }
-    ok('append only: the table refuses UPDATE and a DELETE of a row younger than 14 days (triggers)', upd === 'no' && del === 'no' && count() === 205); }
+  { let upd = 'no', del = 'no'; try { D1.db.exec("UPDATE event_packs SET body='[]'"); upd = 'yes'; } catch (e) { } try { D1.db.exec('DELETE FROM event_packs'); del = 'yes'; } catch (e) { }
+    ok('append only: the table refuses UPDATE and a DELETE of a row younger than 14 days (triggers)', upd === 'no' && del === 'no' && count() === 211); }
+  clear();
+  // ---------- #6167 rows of the old shape stay where they are and read with the new ones ----------
+  { const old = [oldRow({ t: NOW - 500, k: 71, x: 'old one', kind: 'merge' }), oldRow({ t: NOW - 300, k: 71, x: 'old two' }), oldRow({ t: NOW - 100, k: 72, x: 'old three' })];
+    const fresh = [ev({ t: NOW - 400, k: 71, ti: 'New one' }), ev({ t: NOW - 200, k: 71, ti: 'New two', e: 'work_merged' })];
+    const before = JSON.stringify(D1.db.prepare('SELECT rowid,* FROM events').all());
+    await post({ events: [fresh[0]] }); await post({ events: [fresh[1]] });
+    const all = (await rd('')).events.map(r => r.id);
+    ok('#6167 old rows: old and new events read as one list, newest first', all.join() === [old[2], fresh[1], old[1], fresh[0], old[0]].map(e => e.id).join(), all.join());
+    const pages = []; let cur = null; do { const j = await rd('limit=2' + (cur ? '&cursor=' + encodeURIComponent(cur) : '')); pages.push(...j.events.map(r => r.id)); cur = j.next; } while (cur && pages.length < 20);
+    ok('#6167 old rows: paging walks across both, none twice, none missing', pages.join() === all.join(), pages.join());
+    ok('#6167 old rows: a filter and a search find both', (await rd('issue=71')).events.length === 4 && (await rd('kind=merge')).events.length === 2 && (await rd('q=old')).events.length === 3);
+    const again = await (await post({ events: [{ ...old[0] }] })).json();
+    ok('#6167 old rows: an event stored in the old shape is a duplicate, not stored again', again.added === 0 && again.dup === 1 && count() === 5, JSON.stringify(again));
+    ok('#6167 old rows: they are not rewritten', JSON.stringify(D1.db.prepare('SELECT rowid,* FROM events').all()) === before); }
+  clear();
+  // #6167 events that arrive late (older than rows stored before them) still read in time order, also across pages; search characters that JSON escapes are found
+  { const times = [50, 900, 20, 700, 10, 800, 30], list = times.map((s, i) => ev({ t: NOW - s, k: 80, ti: 'Say "hi" \\ ' + i }));
+    for (const e of list) await post({ events: [e] });
+    const want = [...list].sort((a, b) => b.t - a.t).map(e => e.id), got = []; let cur = null;
+    do { const j = await rd('issue=80&limit=2' + (cur ? '&cursor=' + encodeURIComponent(cur) : '')); got.push(...j.events.map(r => r.id)); cur = j.next; } while (cur && got.length < 20);
+    ok('#6167 late events: newest first across rows and pages', got.join() === want.join(), got.join());
+    ok('#6167 search: quotes and a backslash are found inside a row', (await rd('q=' + encodeURIComponent('"hi" \\ 3'))).events.length === 1); }
   clear();
   // retention: 14 days, dropped by the daily purge (the PC sends purge:true once a day)
-  { await post({ events: [ev({ t: NOW - 15 * 86400 }), ev({ t: NOW - 20 * 86400 }), ev({ t: NOW - 13 * 86400 }), ev({ t: NOW - 60 }), ev({ t: NOW - 14 * 86400 - 1800 })] });
-    D1.db.exec('DROP TRIGGER events_keep_14d');      // the rows are old on purpose: the trigger is checked next, with the real one
-    D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;");
+  { for (const t of [NOW - 15 * 86400, NOW - 20 * 86400, NOW - 13 * 86400, NOW - 60, NOW - 14 * 86400 - 1800]) oldRow({ t });
     ok('retention: without purge nothing is dropped', count() === 5);
     const pr = await (await post({ events: [], purge: true })).json();
     ok('retention: purge:true drops the rows older than 14 days (+1 h) and keeps the rest', pr.ok === true && pr.purged === 2 && count() === 3 && D1.db.prepare('SELECT MIN(ts) m FROM events').get().m < NOW - 14 * 86400, JSON.stringify(pr));
@@ -70,8 +110,41 @@ function fakeD1() {
     for (let i = 0; i < cap + 3; i++) ins.run('old' + i, NOW - 20 * 86400 + i);
     const p1 = await (await post({ events: [], purge: true })).json(), left = count(), min = D1.db.prepare('SELECT MIN(ts) m FROM events').get().m;
     const p2 = await (await post({ events: [], purge: true })).json();
-    ok('retention #5818: a purge drops at most 2500 rows, the oldest first, the next purge takes the rest', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap && p2.purged === 3 && count() === 0, JSON.stringify([p1, left, p2]));
+    ok('retention #5818: a purge drops at most 2500 rows, the oldest first', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap, JSON.stringify([p1, left]));
+    ok('#5998 purge: at most 2500 rows a UTC day, however many pushers ask', p2.purged === 0 && count() === 3, JSON.stringify([p2, count()]));
+    // the next day the rest goes, also the last old-shape row (#6167: nothing is counted from it any more)
+    const p3 = await tomorrow(async () => (await post({ events: [], purge: true })).json());
+    ok('#5998 purge: the next UTC day takes the rest', p3.purged === 3 && count() === 0, JSON.stringify([p3, count()]));
     ok('retention: purge needs the push key too', (await post({ events: [], purge: true }, 'jr')).status === 403); }
+  clear();
+  // #6167 a row of one push goes when it was stored more than 14 days ago (+1 h); a younger one stays
+  { const put = D1.db.prepare("INSERT INTO event_packs(id,day,dayn,bad,body) VALUES(?,0,1,0,'[]')");
+    put.run((NOW - 15 * 86400) * 1000); put.run((NOW - 14 * 86400 - 1800) * 1000); await post({ events: [ev()] });
+    const p = await (await post({ events: [], purge: true })).json();
+    ok('#6167 retention: the purge drops the rows stored more than 14 days ago, not the margin or the new one', p.purged === 1 && packs() === 2, JSON.stringify([p, packs()])); }
+  clear();
+  // ---------- #5998 the daily cap is the server's, for all pushers together: 2000 of any severity, up to 2300 with warn / error / critical ----------
+  { const many = (n, o = {}) => Array.from({ length: n }, () => ev(o));
+    const send = async list => { const sum = { added: 0, dup: 0, skipped: 0, capped: 0 }; for (let i = 0; i < list.length; i += 200) { const r = await (await post({ events: list.slice(i, i + 200) })).json(); for (const k in sum) sum[k] += r[k]; } return sum; };
+    const a = await send(many(1900, { s: 'pusher-a' })), b2 = await send(many(200, { s: 'pusher-b' }));
+    ok('#5998 cap: two pushers together cannot store more than 2000 ordinary events in a UTC day', a.added === 1900 && b2.added === 100 && b2.capped === 100 && b2.dup === 0 && count() === 2000, JSON.stringify([a, b2, count()]));
+    const w = await send([...many(100, { v: 'warn', s: 'pusher-a' }), ...many(100, { v: 'error', s: 'pusher-b' }), ...many(150, { v: 'critical', s: 'pusher-b' }), ...many(5)]);
+    ok('#5998 cap: problem events go on up to 2300, never past; an ordinary one stays refused', w.added === 300 && w.capped === 55 && count() === 2300, JSON.stringify([w, count()]));
+    const n = await tomorrow(() => send(many(2100)));
+    ok('#5998 cap: the next UTC day starts at 0', n.added === 2000 && n.capped === 100 && count() === 4300, JSON.stringify([n, count()]));
+    clear();
+    for (const [v, max] of [['info', 2000], ['error', 2300]]) {
+      await send(many(max - 1 - count(), { v }));
+      const two = await Promise.all([post({ events: [ev({ v })] }), post({ events: [ev({ v })] })]).then(rs => Promise.all(rs.map(r => r.json())));
+      ok('#5998 cap: two pushes at the same moment cannot both take the last free place of ' + max, two[0].added + two[1].added === 1 && two[0].capped + two[1].capped === 1 && count() === max, JSON.stringify([two, count()])); }
+    clear();
+    const first = many(1998); await send(first);
+    const same = await send([first[0], first[1], ev({ v: 'loud' }), first[2]]);
+    ok('#5998 cap: an id already stored is a duplicate, not a refusal', same.added === 0 && same.dup === 3 && same.skipped === 1 && same.capped === 0, JSON.stringify(same));
+    const last = await send(many(3));
+    ok('#5998 cap: a duplicate or a skipped row does not use up the day', last.added === 2 && last.capped === 1 && count() === 2000, JSON.stringify([last, count()]));
+    const again = await send([first[5]]);
+    ok('#5998 cap: a stored id pushed after the day is full is still a duplicate', again.dup === 1 && again.capped === 0, JSON.stringify(again)); }
   clear();
   // ---------- one plain sentence per event (the #3408 sentence builder), the chip kind ----------
   { const T = [
@@ -82,9 +155,9 @@ function fakeD1() {
       [{ e: 'test_result', k: 5, d: 'result=fail' }, 'work', 'הבדיקות של משימה #5 נכשלו'],
       [{ e: 'owner_question', k: 9 }, 'q', 'שאלה חדשה מחכה לך'],
       [{ e: 'restarted', d: 'what=control name=orch rc=0' }, 'restart', 'חלון בקרה orch הופעל מחדש'],
-      [{ e: 'restarted', d: 'what=watchdog rc=3' }, 'restart', 'ההפעלה מחדש של השומר נכשלה'],
-      [{ e: 'watchdog_outage', s: 'watchdog', d: 'minutes=7' }, 'restart', 'השומר לא פעל במשך 7 דקות וחזר לפעול'],
-      [{ e: 'watchdog_outage', s: 'watchdog' }, 'restart', 'השומר הפסיק לפעול וחזר לפעול'],
+      [{ e: 'restarted', d: 'what=watchdog rc=3' }, 'restart', 'ההפעלה מחדש של המשגיח נכשלה'],
+      [{ e: 'watchdog_outage', s: 'watchdog', d: 'minutes=7' }, 'restart', 'המשגיח לא פעל במשך 7 דקות וחזר לפעול'],
+      [{ e: 'watchdog_outage', s: 'watchdog' }, 'restart', 'המשגיח הפסיק לפעול וחזר לפעול'],
       [{ e: 'pc_down', s: 'watchdog', d: 'minutes=7' }, 'restart', 'המחשב היה כבוי 7 דקות וחזר לפעול'],
       [{ e: 'incident_open', s: 'sos' }, 'prob', 'נפתחה בעיה שדורשת טיפול'],
       [{ e: 'something_new', v: 'error' }, 'prob', 'אירוע במערכת'],
@@ -107,7 +180,7 @@ function fakeD1() {
     const r = await (await post({ events: bad })).json();
     ok('privacy: events with a secret, an email, a phone, an answer / text / question / kid field, free text, or a bad shape are skipped, not stored', r.ok === true && r.added === 0 && r.skipped === bad.length && count() === 0, JSON.stringify(r));
     await post({ events: [ev({ e: 'owner_question', k: 9, d: 'gate=x' }), ev({ e: 'owner_answer', k: 9, d: 'via=console' })] });
-    ok('privacy: a question or answer event keeps no detail at all (only its plain sentence)', D1.db.prepare("SELECT COUNT(*) n FROM events WHERE kind='q' AND detail IS NOT NULL").get().n === 0 && count() === 2); }
+    ok('privacy: a question or answer event keeps no detail at all (only its plain sentence)', D1.db.prepare("SELECT COUNT(*) n FROM event_packs p, json_each(p.body) e WHERE json_extract(e.value,'$[4]')='q' AND json_extract(e.value,'$[11]') IS NOT NULL").get().n === 0 && count() === 2); }
   clear();
   // ---------- the read API ----------
   { const rows = []; // 3 projects, sources, severities, issues; one per minute over the last 3 hours + a few older ones
@@ -160,6 +233,18 @@ function fakeD1() {
     const psv = plan("SELECT id FROM events WHERE severity IN ('warn','error') AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 120");
     ok('indexes: a warn+ read uses the severity index, not a walk of all events', /events_sev_ts/.test(psv), psv);
     ok('indexes: a chip filter and a project filter are answered from their index, not a scan of the table', /events_kind_ts/.test(pk) && /events_project_ts/.test(pp), pk + ' / ' + pp); }
+  // #6167 the factory read over pushed rows: the same answer (48 h, newest first, filters; old warnings past the newest 200 stay)
+  { clear(); const fenv = { ...env, FACTORY_READ_KEY: 'fk', FACTORY_CACHE_S: 0 };
+    const F = async q => (await m.default.fetch(new Request(BASE + '/api/console/factory' + q, { headers: { 'x-console-key': 'fk' } }), fenv)).json();
+    await post({ events: [ev({ t: NOW - 40 * 3600, e: 'incident_open', v: 'error', k: 7, p: 'infra', d: 'reason=x' }), ev({ t: NOW - 39 * 3600, e: 'incident_resolved', k: 7 }), ev({ t: NOW - 50 * 3600, e: 'too_old', v: 'error' })] });
+    oldRow({ t: NOW - 38 * 3600, v: 'warn', kind: 'prob' });
+    for (let i = 0; i < 205; i++) await post({ events: [ev({ t: NOW - 60 - i })] });
+    const g = (await F('')).events, names = g.items.map(x => x.e);
+    ok('#6167 factory: the newest 200 plus every warning and incident row of 48 h, newest first', g.items.length === 203 && names.includes('incident_open') && names.includes('incident_resolved') && !names.includes('too_old') && g.items.every((x, i) => i === 0 || x.t <= g.items[i - 1].t) && Number.isInteger(g.routine_from), JSON.stringify([g.items.length, g.routine_from]));
+    const inc = g.items.find(x => x.e === 'incident_open');
+    ok('#6167 factory: an item from a row carries the same fields', inc.k === 7 && inc.p === 'infra' && inc.v === 'error' && inc.d === 'reason=x' && !('w' in inc), JSON.stringify(inc));
+    ok('#6167 factory: the severity filter', (await F('?severity=warn')).events.items.length === 1); }
+
   // the D1 budget: constants in the worker are the ones d1_budget.json states
   { const part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), bud = JSON.parse(fs.readFileSync(path.join(L.CON, '..', 'runner', 'd1_budget.json'), 'utf8')).events || {};
     const c = n => Number(new RegExp(n + '=(\\d+)').exec(part)[1]);
@@ -244,6 +329,10 @@ function fakeD1() {
     { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'provider_moved', 'provider_stuck', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
       const src = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8'), tbl = src.slice(src.indexOf('const EVT={'), src.indexOf('const EVP=')), keys = [...tbl.matchAll(/^ (\w+):\['/gm)].map(x => x[1]);
       ok('sentences: the fixture covers every template of the page table', keys.every(k => names.includes(k)), keys.filter(k => !names.includes(k)).join());
+      // #5709 a value in an event's details is text, never page code: every template, every field a template reads, with a tag in it
+      const hot = await pg.evaluate(ns => { const X = '<img/src=x>', d = ['from', 'to', 'why', 'name', 'what', 'role', 'result', 'rc', 'minutes'].map(k => k + '=' + X).join(' '), box = document.createElement('div'), out = [];
+        for (const e of ns) for (const dd of [d, d.replace('what=' + X, 'what=control')]) { box.innerHTML = evInfo({ e, s: 's', v: 'info', c: 'c', k: 7, d: dd }).tx; if (box.querySelector(':not(bdi)')) out.push(e); } return out; }, names);
+      ok('#5709 sentences: no template puts a detail value into the page as code', hot.length === 0, hot.join());
       const variants = []; for (const n of names) for (const k of [null, 7]) variants.push({ e: n, k });
       for (const d of ['result=fail', 'result=pass', 'result=other']) variants.push({ e: 'test_result', k: 7, d });
       for (const d of ['result=green', 'result=red']) variants.push({ e: 'ci_result', k: 7, d });

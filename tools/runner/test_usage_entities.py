@@ -73,7 +73,7 @@ ev4 = [{"ts": 1000, "issue": 10, "event": "start", "model": "sonnet"}, {"ts": 16
 r4 = {r["entity"]: r for r in U.cloud_rows(ev4, 0)}
 assert r4["#10 reviewer"]["model"] == "sonnet" and r4["#10 tester"]["model"] == "sonnet" and r4["#11 reviewer"]["model"] == "opus", r4
 import inspect, runner as _R
-_src = inspect.getsource(_R.process_locked); assert "tester_model=tester_model(level)" in _src and '"resolve_done"' in _src
+_src = inspect.getsource(_R.process_locked); assert ".test_fields(n, tester_model(level))" in _src and '"resolve_done"' in _src
 
 # #2875: measured cloud burn. Real tokens count (not run-minutes); a fix round is a fix, not review time; a credit or script review used no plan;
 # a run without numbers counts the median of its role's measured runs
@@ -142,7 +142,7 @@ tb = U.tick(tell=tolds.append, log=print, now=T0 + 10, send=tgs.append, root=roo
 assert tolds and tolds == tgs and "orchestrator" in tolds[0], tolds           # 100% of the day is the orchestrator (> 15%)
 n_told = len(tolds); U.tick(tell=tolds.append, log=print, now=T0 + 20, send=tgs.append, root=root, known=KNOWN); assert len(tolds) == n_told   # not again within 3 h
 out = (U.RUNS / U.OUT_NAME).read_text(encoding="utf-8"); d = json.loads(out)
-assert set(d) == {"day", "rows", "roles", "sessions", "split", "attention", "at"} and d["rows"] and d["attention"]
+assert set(d) == {"day", "rows", "roles", "sessions", "split", "window", "attention", "at"} and d["rows"] and d["attention"]
 assert SECRET not in out and "ORCHESTRATOR.md" not in out and SECRET not in "".join(tolds) and "content" not in out
 U.record_headless("governor", "haiku", {"input_tokens": 5, "output_tokens": 1}, 0.01, now=T0)
 assert SECRET not in (U.RUNS / "usage_headless.jsonl").read_text() and U.headless_rows(0)[0]["entity"] == "governor"
