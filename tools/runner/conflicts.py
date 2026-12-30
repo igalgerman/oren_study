@@ -114,11 +114,12 @@ def busy(ts):
         if m and t.get("state") == "live": out.add(int(m[1] or m[2]))
     return out
 
-def decide(prs: list[PullRequest], busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main="", declined=lambda p: False):
+def decide(prs: list[PullRequest], busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main="", declined=lambda p: False, held=lambda n: False):
     """Pure: -> [{do: start|escalate, pr, n, branch, round}]. state is changed in place (str(pr) -> {n, rounds, head, told, at}).
     now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait.
     refused (#3807): {key: {head, main, reason}} of resolve runs the start refused: held back while the PR head and `main` (sha) are the same.
-    declined(p) (#5430): True when the owner said no / not now to this head of a held PR (tick passes owner_declined)."""
+    declined(p) (#5430): True when the owner said no / not now to this head of a held PR (tick passes owner_declined).
+    held(n) (#5915, #6427): True = the CI queue is long and task n is not urgent: no resolve run now, its round state is kept as it is."""
     acts, open_ = [], {key_of(p) for p in prs}
     skips = {} if skips is None else skips                                 # #3808: key -> why a dirty PR got no resolve run
     for k in [k for k in state if k not in open_]: state.pop(k)            # merged / closed
@@ -131,7 +132,8 @@ def decide(prs: list[PullRequest], busy, passed, state, max_rounds=MAX_ROUNDS, n
         why = ("draft" if p.get("isDraft") else "waits for the owner's merge-OK" if n is None and waits_for_owner(p)   # #4816: the true reason first
                else (p.get("unread") or NO_ISSUE) if n is None
                else "no review PASS and no auto-merge (last verdict: " + (last_verdict(p) or "none") + ")" if not eligible(p, passed)
-               else f"a run for #{n} is live" if n in busy else SKIP_DECLINED if waits_for_owner(p) and declined(p) else "")
+               else f"a run for #{n} is live" if n in busy else SKIP_DECLINED if waits_for_owner(p) and declined(p)
+               else "the CI queue is long" if held(n) else "")
         if why: skips[k] = why; continue
         r = (refused or {}).get(k)
         if r and r.get("head") == p.get("headRefOid") and r.get("main") == main: skips[k] = r["reason"]; continue   # #3807: the same refusal again would change nothing
@@ -159,7 +161,7 @@ def _load(path):
 def list_prs(gh) -> list[PullRequest] | None:
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None, main=None):
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None, main=None, held=lambda n: False):
     """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started (else it may
     set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
@@ -200,7 +202,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     refused.update(unseen(_load(rp)))
     try: main_sha = (main() if main else "") or ""
     except Exception: main_sha = ""
-    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha, declined=owner_declined)
+    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha, declined=owner_declined, held=held)
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
