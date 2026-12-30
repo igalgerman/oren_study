@@ -19,7 +19,7 @@ const SRC = fs.readFileSync(path.join(L.ROOT, 'cf', 'tools', 'make_worker.py'), 
 const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).formatToParts(d);
   return p.find(x => x.type === 'year').value + '-' + p.find(x => x.type === 'month').value; };
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = await import(require('url').pathToFileURL((process.env.VOICE_TEST_WORKER || path.join(L.ROOT, 'cf', 'dist', '_worker.js'))).href);
   const kvm = new Map(); const KV = { get: async k => kvm.get(k) || null, put: async (k, v) => { kvm.set(k, v); }, delete: async k => { kvm.delete(k); }, list: async () => ({ keys: [] }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', GOOGLE_TTS_KEY: 'k', SAVES: KV, DB: D1 };
   const pend = []; const ctx = { waitUntil: p => pend.push(p) };
@@ -72,6 +72,31 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     ok('try, fix, pregen also refused at the cap with no Google call', (await f('/api/tts/try?t=' + T('לֹא יוֹצֵא') + '&r=0.9')).status === 429 &&
       (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'לֹא יוֹצֵא תִּקּוּן', words: {} }) })).status === 429 &&
       (await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['לֹא יוֹצֵא פְּרֶגֶן'] }) })).json()).res.join() === 'cap' && calls.length === c1 && used() === CAP); }
+
+  // A parent's fix shares both limits and keeps the existing clip live while stopped.
+  { const text = 'שלום חתול', body = JSON.stringify({ t: text, words: { שלום: 'שאלום' }, repair: 'b'.repeat(64) });
+    const fix = () => f('/api/tts/fix', { method: 'POST', body });
+    setUsed(0);
+    const old = await (await f('/api/tts?t=' + T(text))).text();
+    const before = calls.length;
+    const dictionaryBefore = await (await f('/api/tts/fix')).text();
+    setUsed(CAP);
+    const monthly = await fix();
+    ok('choice recording stops at the monthly cap without a Google call or dictionary change',
+      monthly.status === 429 && (await monthly.json()).why === 'monthly cap' &&
+      calls.length === before && used() === CAP && await (await f('/api/tts/fix')).text() === dictionaryBefore);
+    setUsed(0);
+    env.TTS_DAY_BUDGET = '1';
+    const daily = await fix();
+    delete env.TTS_DAY_BUDGET;
+    ok('choice recording stops at the daily limit and keeps the old audio playable',
+      daily.status === 429 && (await daily.json()).why === 'daily budget' &&
+      calls.length === before && await (await f('/api/tts?t=' + T(text))).text() === old);
+    const later = await fix();
+    ok('a later choice recording uses the same cap and stages one new clip',
+      later.status === 200 && !!(await later.json()).candidate &&
+      calls.length === before + 1 && used() === calls.at(-1).input.text.length);
+  }
 
   // 4. atomic: many calls at once near the cap; exactly the ones that fit go through (a read-then-write counter lets them all pass)
   { const S = i => 'מִשְׁפָּט ' + 'אבגדהוזחטיכלמנסעפצקרשת'[i] + ' מַקְבִּיל'; const per = S(0).length; setUsed(CAP - per * 7); const c0 = calls.length; gDelay = 5;
@@ -170,7 +195,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
       await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }
     { let n = 0; globalThis.fetch = async () => { n++; return new Response('{}', { status: 500 }); }; await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר זְמַן']) }); await visit();
-      const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
+      const w2 = (await import(require('url').pathToFileURL((process.env.VOICE_TEST_WORKER || path.join(L.ROOT, 'cf', 'dist', '_worker.js'))).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
       ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
     { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
       ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,staged', JSON.stringify(j.res)); }
