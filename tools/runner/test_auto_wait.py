@@ -172,7 +172,8 @@ class PickerHolds(unittest.TestCase):
     def check(self, labels, line, hold, free, prs=()):
         g = Repo(issue(2, ["ready-for-agent", *labels], "x")); R = Picker(); hold(R)
         self.run_holds(g, R, prs, now=1000)
-        self.assertEqual(set(g.by[2]["labels"]), {"blocked", AW.MARK, *labels}); self.assertIn(line, g.by[2]["body"])
+        want = {AW.MARK, *labels} | ({"waiting-owner"} if line == AW.MERGE else set())      # #6594: `blocked` only names a task
+        self.assertEqual(set(g.by[2]["labels"]), want); self.assertIn(line, g.by[2]["body"])
         n = g.edits; self.run_holds(g, R, prs, now=1060); self.assertEqual(g.edits, n, "the mark does not flip")
         free(R); self.run_holds(g, R, prs, now=2000)
         self.assertEqual(set(g.by[2]["labels"]), {"ready-for-agent", *labels}); self.assertEqual(g.by[2]["body"], "x")
@@ -223,7 +224,7 @@ class PickerHolds(unittest.TestCase):
                 if name == "same file": g.by[1] = {**run, "state": "OPEN"}
                 else: R.guard_refused = lambda n: n == 2
                 n = g.edits; one(2000)
-                self.assertEqual(set(g.by[2]["labels"]), {"blocked", AW.MARK}); self.assertEqual(g.edits, n)
+                self.assertEqual(set(g.by[2]["labels"]), {AW.MARK, "waiting-owner"}); self.assertEqual(g.edits, n)
                 R.waiting.clear(); one(3000)
                 self.assertEqual(g.by[2]["labels"], ["ready-for-agent"], "the hold ended: ready again, also while that run goes on")
 
@@ -264,7 +265,7 @@ class WatchdogCoreHold(unittest.TestCase):
                 else: i["body"] = Path(val).read_text(encoding="utf-8")
             return 0, ""
         R = watchdog.R
-        for used, want in ((R.core_limit_now(), {"core", "blocked", "auto-wait"}), (0, {"core", "ready-for-agent"})):
+        for used, want in ((R.core_limit_now(), {"core", "auto-wait"}), (0, {"core", "ready-for-agent"})):
             with mock.patch.object(R, "gh", gh), mock.patch.object(R, "core_held", lambda: used):
                 watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
             self.assertEqual(set(by[2]["labels"]), want)
@@ -296,7 +297,7 @@ class AutoResumeLeavesTheMark(unittest.TestCase):
             (Path(d) / str(n) / "merge_ok_hold").write_text(json.dumps({"pr": 9, "sha": "a" * 40}), encoding="utf-8")
             for _ in range(3):
                 watchdog.auto_wait_pass({"open": [dict(by[n], labels=list(by[n]["labels"]))], "prs": []}, by.get, lambda t: None)
-                self.assertEqual(set(by[n]["labels"]), {"blocked", AW.MARK})
+                self.assertEqual(set(by[n]["labels"]), {AW.MARK, "waiting-owner"})
                 got = R.auto_resume([dict(by[n], labels=list(by[n]["labels"]))], lambda k: info, set_labels, lambda k, t: said.append(t), said.append)
                 self.assertEqual((got, said), ([], []))
             self.assertEqual(R._count(n, "resumes"), 0)
@@ -322,8 +323,8 @@ class UnreadableGateChangesNothing(unittest.TestCase):
                 g.tick(held=AW.holds([dict(i) for i in g.by.values()], R, pr, now=now), with_pr={n})
                 return set(g.by[n]["labels"])
             self.assertEqual(one("error", 1000), {"ready-for-agent"}, "an unread gate starts no wait")
-            self.assertEqual(one("closed", 2000), {"blocked", AW.MARK})
-            self.assertEqual(one("error", 3000), {"blocked", AW.MARK}, "an unread gate ends no wait")
+            self.assertEqual(one("closed", 2000), {AW.MARK, "waiting-owner"})
+            self.assertEqual(one("error", 3000), {AW.MARK, "waiting-owner"}, "an unread gate ends no wait")
             self.assertEqual(one("open", 4000), {"ready-for-agent"})
 
 class CoreLimitStillRises(unittest.TestCase):
