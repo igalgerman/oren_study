@@ -436,7 +436,8 @@ async function ui(variant) {
   const shot = async (p, n) => { if (SH) await p.screenshot({ path: path.join(SH, `${variant}-${n}.png`) }); };
   const b = await chromium.launch(); const ctx = await b.newContext(VP);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) { } window.__fast = true; window.__noFamily = true; });
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));  await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.TAL.S); await L.noCoach(p);
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.TAL.S); await L.noCoach(p);
   if (!(await p.evaluate(() => !!window.LEARN))) { await p.addStyleTag({ path: path.join(ROOT, 'learn.css') }); await p.addScriptTag({ content: KN.fill(fs.readFileSync(path.join(ROOT, 'learn.js'), 'utf8'), KN.dummy()) }); }   // until it is built into the page
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const V = variant + ': ';
@@ -530,7 +531,8 @@ async function ui(variant) {
         const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
         const keys = [...document.querySelectorAll('#pad .key')].filter(shown); if (!c || !c.textContent.trim()) return { missing: 'no clue bubble' };
         const r = c.getBoundingClientRect(), hit = sel => { const l = [...document.querySelectorAll(sel)].filter(shown); return !l.length ? 'missing ' + sel : l.filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }).map(k => k.dataset.k || k.id || k.className).join(' '); };
-        const size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; };        return { one: size('.ones .one'), rod: size('.rod i'), pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
+        const size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; };
+        return { one: size('.ones .one'), rod: size('.rod i'), pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
       ok(!clue.missing && clue.onScreen && clue.pad, V + '#6411 390x' + height + ' ' + id + ': the help clue is shown and the number pad stays', JSON.stringify(clue));
       ok(clue.keys === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers no key', JSON.stringify(clue));
       ok(clue.buttons === '', V + '#6411 390x' + height + ' ' + id + ': the help clue covers neither help nor skip', JSON.stringify(clue));
