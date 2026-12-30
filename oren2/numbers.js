@@ -54,5 +54,5 @@ function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
   /* a word that is not in ng: by its ending, but not "and ..." or an infinitive (לקנות) */
   const g=noun in ng?ng[noun]:noun.length<4||/^ו/.test(noun)||/^ל.*ות$/.test(noun)?'':/ים$/.test(noun)?'m':/ות$/.test(noun)?'f':'';
   const w=words(d,g==='m',!!g,nk);if(w==null)return x;const q=(p||'').replace(/-\s?$/,'');return q&&nk?pre(q,w):q+w;}).split(END).join('');}
-return {ng,words,text};})();
+return {ng,words,text,OPS};})();
 if(typeof module!=='undefined'&&module.exports)module.exports=NUM;

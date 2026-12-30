@@ -44,6 +44,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const src=f=>fs.readFileSync(path.join(L.ROOT,f),'utf8');
  const tables=['core.html','help.js','talents.js','cf/tools/make_worker.py'].filter(f=>/['"]שלושים['"]|['"]שְׁלוֹשִׁים['"]/.test(src(f)));
  ok('#5765 number words live only in numbers.js',!tables.length,tables.join(', '));
+ // #6700 the sign words too: the sign table of the core, its math sentences and the help's speech() take them from numbers.js
+ const help=src('help.js'),uses=src('core.html').split('\n').filter(l=>/const OPW=|replace\(\/\[\+−×=\]|q\.k==='(add3|rem|ch)'|q\.miss==='res'/.test(l)).concat(help.slice(help.indexOf('function speech('),help.indexOf('const say=t=>')).split('\n'));
+ const own=uses.filter(l=>/(וְעוֹד|פָּחוֹת|כָּפוּל|חֶלְקֵי|שָׁוֶה)/.test(l.normalize('NFC')));
+ ok('#6700 sign words live only in numbers.js',uses.length>5&&!own.length,own.map(l=>l.trim().slice(0,80)).join(' | '));
+ // #6700 "תֵּבָה" is written without its yod under nikud: the voice keeps the full spelling תיבה, the screen keeps the nikud
+ const box=await p.evaluate(()=>window.__fullSpell('וְכָל תֵּבָה תְּקַבֵּל. כַּמָּה תֵּבוֹת? מָה בְּתוֹךְ הַתֵּבָה?'));
+ ok('#6700 the voice gets תיבה and תיבות',box==='וכל תיבה תקבל. כמה תיבות? מה בתוך התיבה?',box);
  const worker=src('cf/dist/_worker.js');
  ok('#5765 the worker bundle holds numbers.js',worker.includes(src('numbers.js').trim().slice(-200)));
  const hs=await p.evaluate(()=>{return window.HELP._speech('יֵשׁ 3 כַּדּוּרִים. 1250');});
