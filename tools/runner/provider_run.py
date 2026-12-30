@@ -11,7 +11,8 @@ import harness as HN, no_lane as NL, providers as P, role_switch
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
-MSG = (("limit", re.compile(r"RESULT: LIMIT|no new task from|a task stops at", re.I)), ("busy", re.compile(r"another Codex run is going", re.I)), ("pc", re.compile(r"the PC is busy", re.I)),
+NOTHING_LEFT = re.compile(r"^RESULT: FAILED (?:nothing left to change|Codex reported DONE but changed nothing)")      # #6755: codex_task's own words
+MSG = (("limit", re.compile(r"RESULT: LIMIT|no new task from|a task stops at|plan limit holds until", re.I)), ("busy", re.compile(r"another Codex run is going", re.I)), ("pc", re.compile(r"the PC is busy", re.I)),
        ("login", re.compile(r"codex login|not logged in|credential|sign in again", re.I)), ("timeout", re.compile(r"timed out|ran too long|time limit", re.I)),
        ("outage", re.compile(r"\b50[0-4]\b|overloaded|stream disconnected|connection|usage reading|unknown \(no", re.I)),
        ("error", re.compile(r"user check fails|settings", re.I)))
@@ -128,6 +129,26 @@ def protected_issue(issue):
     return bool(re.search(rf"(?<![\w.-])(?:(?:{dirs})(?![\w.-])|(?:{names})(?=\.(?![\w.-])|[^\w.-]|$))", text))
 
 
+# #6755: an Acceptance point Codex's closed room cannot do: a live reading, GitHub, server logs, a browser. Words that only name them in code work are no sign.
+OUTSIDE = re.compile(r"^[*_ \t]*(?:LIVE\b|(?i:live(?:[- ](?:proof|reading|check))?)[*_ \t]*:)"
+                     r"|(?i:\b(?:the|a) live (?:[\w-]+ ){0,2}(?:site|server|system|run|reading|check)\b|\blive (?:run|reading)\b"
+                     r"|\b(?:in|from|read\w*|check\w*|count\w*) (?:the )?server(?:'s)?[ -](?:[\w.-]+\.)?logs?\b"
+                     r"|\b(?:read|check|count|close|reopen|post|comment|label|set)\w*\b[^.;]{0,60}\b(?:on|from) GitHub\b|\bGitHub (?:settings|Actions (?:run|log))\b"
+                     r"|\b(?:in|with) (?:a|the) (?:real )?browser\b|\bbrowser (?:check|proof|reading)\b|\bscreenshots?\b)")
+
+def _open_points(body):
+    import precheck
+    return precheck.acceptance_points(re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[xX]\].*$", "", body or ""))
+
+def reading_points(body):
+    """Pure (#6755): the unticked Acceptance points that only a role outside Codex's room can do."""
+    return [p for p in _open_points(body) if OUTSIDE.search(p)]
+
+def reading_only(body):
+    """Pure (#6755): every point still open is such a one: the task is not offered to Codex. With code left too, Codex gets the code and the reading stays."""
+    points = _open_points(body)
+    return bool(points) and len(reading_points(body)) == len(points)
+
 def share_providers(issue, c):
     labels = issue["labels"]
     if "core" in labels or any(label.startswith("provider:") for label in labels):
@@ -153,7 +174,7 @@ def may_be_behind(c, usage, now, provider):
     return not current or P.pace(c, usage, provider, now) < 0
 
 
-def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=(), skip=()):
+def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=(), skip=(), silent=None):
     """only (#5098): "claude" uses the normal worker slot, with one offer to a sampled provider ({'claude': None} = the runner's own model).
     "extra" uses only the extra slot's providers; "" uses any provider. begin(n) runs before another provider starts.
     own(e) (#5857) = Claude's entry -> the one that really starts (the smart window); the record names that one.
@@ -195,8 +216,11 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
         log(f"{P.label(e)} did not finish ({kind}): {why[:200]}")
+        if silent and e["provider"] == "codex" and not isinstance(answer[0], str) and not _last(answer[1]): silent(n)      # #6755: it was ended before it could say why
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
         if kind == "task": end_extra(n, runs, now() + SKIP_S)      # this task is not for it: the extra slot leaves it to Claude
+        if kind == "task" and NOTHING_LEFT.search(why):      # #6755: it goes to a decision (codex_task labelled it), not to another run
+            return {"wait": "WAITING: nothing left to change; the task waits for a decision (#6755)", "decide": True}
         if unlabel: unlabel(n)      # codex_task marks the task `hand`; the next provider takes it over
         left = (e["provider"], kind)
         skip.add(e["provider"]); after = e if kind not in ("busy", "task") else None
@@ -215,7 +239,7 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     st, live, fits, mine = P.state(runs), P.live_grades(c, runs), fits or (lambda i: True), {i["number"] for i, _ in pairs}
     skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
     costs = P.measured(c, runs, now)
-    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and not protected_issue(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
+    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and not protected_issue(i) and not reading_only(i.get("body")) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
     his = role_switch.row(c, "worker")[0] in others(c)      # #6177: the owner put the worker step on that provider: it has the first task its slot can take
     def for_it(i): return {f"provider:{k}" for k in others(c)} & set(i["labels"]) or his and not any(l.startswith("provider:") for l in i["labels"])
     pinned = next((i for i, _ in pairs if for_it(i) and ok(i)), None)
@@ -315,7 +339,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             try: body = (R.issue_by_number(n) or {}).get("body")
             except (Exception, SystemExit): body = None
             issue = {**issue, "body": body}
-        excluded = not isinstance(body, str) or protected_issue(issue)
+        excluded = not isinstance(body, str) or protected_issue(issue) or reading_only(body)      # #6755
         old = _claude(model, effort) if refused else None
         if refused: P.note_block("claude", "online", "outage", refused, R.RUNS, until=R.blip_until(refused))      # #5596: a network error: no longer than its own pause
         only = "extra" if extra else "" if P.blocked(P.state(R.RUNS), "claude", "online", "", time.time()) else "claude"
@@ -334,12 +358,14 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own,
                      share=share_providers(issue, R.CFG) if only == "claude" else (),
-                     skip=others(R.CFG) if excluded else ())
+                     skip=others(R.CFG) if excluded else (),
+                     silent=lambda k: R.gh("issue", "comment", str(k), "--body", __import__("codex_task").ENDED))
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
         name = (P.record(n, R.RUNS).get("implementer") or {}).get("provider") or "codex" if "done" in got else ""
         if name: pr_open(R, n, name)
         elif extra: give_back(R, n)
+        elif got.get("decide"): end_extra(n, R.RUNS); R.set_labels(n, remove=[NL.HAND, "in-progress"])
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
         return {"text": got.get("wait") or f"WAITING: {P.NAMES.get(name, name)} opened {got['done']}; its review, fixes and merge go on by themselves ({'codex_auto.py' if name in OWN_FIXES else 'a Claude lane'})"}
     except Exception as e:
@@ -352,7 +378,7 @@ def refused(R, issue, model, effort, log, error):
     """The cloud refused Claude's start: the refusal is recorded as before -> the end text when another provider did the task, '' = the runner goes on as before."""
     R.record_refusal(issue["number"], error)
     text = hook(R, issue, model, effort, True, log, refused=error).get("text", "")
-    return text if "opened" in text else ""
+    return text if "opened" in text or "nothing left to change" in text else ""      # #6755: no Claude run for it either
 
 def limit_hit(R):
     if P.routed(R.CFG, "worker"): P.note_block("claude", "online", "limit", "the usage limit ended a worker", R.RUNS)
@@ -408,7 +434,7 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         st = P.state(R.RUNS); seen = st.get("refused")
         why = "" if extras(R.RUNS) or "codex" in (st.get("unsafe") or {}) else P.refusal(c, st, "codex", now, R.RUNS)
         usage = usage or P.usage_now(R.RUNS, now, read=None)
-        ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner"} & set(i["labels"]) and suits(R, i["labels"])
+        ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "verifying", "stuck", "waiting-owner"} & set(i["labels"]) and suits(R, i["labels"]) and not reading_only(i.get("body"))
                             and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)
         if ready:
             seen = seen or {"since": now, "alarmed": False}

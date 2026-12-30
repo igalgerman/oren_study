@@ -34,10 +34,10 @@ def go(answer, labels=OPUS, runs=None, **k):
 
 got, r, said, off, tried = go((0, "RESULT: DONE https://g/pull/7"))
 check(got == {"done": "https://g/pull/7"} and P.record(7, r)["implementer"]["provider"] == "codex" and not said and not off, f"Codex did it: {got}")
-for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported DONE but changed nothing"):
+for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported FAILED"):      # #6755: "changed nothing" no more: it goes to a decision (below)
     got, r, said, off, tried = go((1, out))
     check(got.get("claude", {}).get("model") == "sonnet" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
-    check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("nothing" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
+    check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("reported" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
 r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, off, tried = go((1, "RESULT: LIMIT x"), runs=r)
 check("wait" in got and len(said) == 1 and "#7" in said[0], f"nothing fits: wait + one alarm: {got} {said}")
@@ -362,5 +362,59 @@ for step, over, fresh in (("closed", lambda n: "CLOSED" if n == 2 else "OPEN", l
     check(begun == [], f"#5527 {step}: the live check refuses it before it takes the extra slot: {begun}")
     check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the refused task holds no extra slot and gets no skip: {X.extras(REAL.RUNS)}")
 P.usage_now, X.begin_extra = real_usage, real_begin
+
+# ---------------------------------------------------------------- #6755: what Codex is not offered, and the limit hour
+P.usage_now = lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
+T6691 = """## Acceptance
+- [ ] For each of the top 5 steps the PR body names what makes it slow (gh calls by endpoint from the step line, or own code), and the fix removes repeated reads or parsing where that is the cause.
+- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls or parses; a changed item is still read again; reads right before a merge or a review start stay live.
+- [ ] STEP_SLOW_S, the step limits and the slow-step line itself are not changed.
+- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, with the total of " took " lines and the top 5 steps quoted here. Limit: at most 150.
+"""
+merged_6691 = T6691.replace("- [ ] For", "- [x] For").replace("- [ ] Tests", "- [x] Tests").replace("- [ ] STEP", "- [x] STEP")
+reading_only = {"6691 once its code is merged": merged_6691,
+                "only a live reading": "## Acceptance\n- [ ] Live: 7 days after the merge the share of runs without a result is read and written here.\n",
+                "GitHub": "## Acceptance\n- [ ] Read the branch protection settings on GitHub and write them here.\n",
+                "server logs": "## Acceptance\n- [ ] The last error of the job is found in the server logs and written here.\n",
+                "a browser": "## Acceptance\n- [ ] The page is opened in a real browser and the button is seen.\n"}
+for name, body in reading_only.items():
+    check(X.reading_only(body), f"#6755: {name}: not Codex's: {X.reading_points(body)}")
+code_task = "## Acceptance\n- [ ] The log line names the step. A test covers it.\n- [ ] A test with a fake GitHub makes fewer gh calls.\n"
+check(not X.reading_only(T6691) and len(X.reading_points(T6691)) == 1 and "watchdog.log" in X.reading_points(T6691)[0], f"#6755: 6691 with both: the code goes to Codex, the reading stays: {X.reading_points(T6691)}")
+check(not X.reading_only(code_task) and not X.reading_points(code_task), f"#6755: plain code that names GitHub and logs is Codex's: {X.reading_points(code_task)}")
+check(not X.reading_only("") and not X.reading_only("Fix the typo."), "#6755: no Acceptance list: as before")
+real_run6755, tried6755 = dict(X.RUN), []
+X.RUN["codex"] = lambda n, *a: (tried6755.append(n), DONE)[1]
+share6755 = copy.deepcopy(ON); share6755["providers"]["codex"]["worker_share_pct"] = 100
+for body, offered in ((merged_6691, False), (T6691, True)):
+    tried6755.clear()
+    f = fake(share6755); X.hook(f, {**issue, "body": body}, "opus", "medium", False, None)
+    check(bool(tried6755) == offered, f"#6755: the normal start offers it to Codex: {offered}: {tried6755}")
+    pairs = one_pass([{**iss(1), "body": body}, {**iss(2), "body": body}], tmp())
+    check((len(pairs) == 2) == offered, f"#6755: the extra slot takes a second task only when it is Codex's: {offered}: {nums(pairs)}")
+# a run with nothing to change goes to a decision, not to another run
+got, r, said, off, tried = go((1, "RESULT: FAILED nothing left to change"))
+check("wait" in got and "claude" not in got and tried == ["sol"] and not said, f"#6755: no other run after it: {got}")
+tried6755.clear(); X.RUN["codex"] = lambda n, *a: (tried6755.append(n), (1, "RESULT: FAILED nothing left to change"))[1]
+f = fake(share6755); got = X.hook(f, issue, "opus", "medium", False, None)
+check(got.get("text", "").startswith("WAITING") and (9, (), ("hand", "in-progress")) in f.labels and not X.extras(f.RUNS), f"#6755: the start ends, the marks go: {got} {f.labels}")
+# the limit hour (#6676: the runs at 19:27 and 20:08 were before it)
+r = tmp(); until = NOW + 6240
+P.note_block("codex", "local", "limit", "x", r, NOW, until=until, named=True)
+P.note_block("codex", "local", "limit", "RESULT: LIMIT plan limit", r, NOW + 60)
+for when, free in ((NOW + 22 * 60, False), (NOW + 63 * 60, False), (until + 1, True)):
+    got = X.worker(7, OPUS, ON, None, None, None, r, lambda: when, {"codex": lambda *a: DONE}, USE, only="extra")
+    check(("done" in got) == free, f"#6755: a start {'after' if free else 'before'} the named hour: {got}")
+check(X.kind_of(1, "RESULT: FAILED the Codex plan limit holds until 2026-12-30 20:49 (named in the limit message): refused")[0] == "limit", "#6755: that refusal is the provider's limit, not the task's fault")
+r = tmp(); P.note_block("codex", "local", "limit", "x", r, NOW)
+check(P.blocked(P.state(r), "codex", "local", "", NOW + 59 * 60) and not P.blocked(P.state(r), "codex", "local", "", NOW + 61 * 60), "#6755: no hour: the present block time")
+# a run the factory had to end writes its line too
+silent_said = []
+for answer in ((None, ""), (1, "Traceback")):
+    silent_said.clear(); X.worker(7, OPUS, ON, None, None, None, tmp(), lambda: NOW, {"codex": lambda *a: answer}, USE, silent=silent_said.append)
+    check(silent_said == [7], f"#6755: {answer}: a run with no RESULT line is told on its task: {silent_said}")
+silent_said.clear(); X.worker(7, OPUS, ON, None, None, None, tmp(), lambda: NOW, {"codex": lambda *a: LIMIT}, USE, silent=silent_said.append)
+check(not silent_said, "#6755: a run that wrote its own result is not told twice")
+X.RUN.update(real_run6755)
 
 print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))
