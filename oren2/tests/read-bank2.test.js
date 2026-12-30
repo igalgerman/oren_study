@@ -205,6 +205,88 @@ flush('itemsFor gives items for every skill and level');
 ok(typeof R.register === 'function' && R.register() === false, 'register() is safe without a page');
 ok(Object.keys(R.SKILLS).every(k => !NIK.test(R.SKILLS[k])) && Object.values(R.levels).every(a => a.every(x => !NIK.test(x.p || ''))), 'parent text has no nikud');
 
+/* #6639: check the reveal on the normal clock, with no Playwright click scrolling the page. */
+async function detectiveLayout(p) {
+  const { walkScreens } = require('./walk');
+  const ids = await p.evaluate(() => window.READBANK2.detective.cases.map(c => c.id));
+  const viewport = p.viewportSize();
+  // A fresh game day lets the quiz draw the requested case first on every walk.
+  let day = Date.parse('2031-01-03T10:00:00');
+  await p.clock.install({ time: day });
+  await p.evaluate(() => { window.__fast = false; });
+  try {
+    for (const [width, height] of [[1366, 768], [1366, 641], [1920, 1080]]) {
+      await p.setViewportSize({ width, height });
+      const result = await walkScreens(ids, async id => {
+        day += 24 * 60 * 60 * 1000;
+        await p.clock.setSystemTime(day);
+        await p.evaluate(id => {
+          const D = window.READBANK2.detective, item = D.item;
+          let index = D.cases.findIndex(c => c.id === id);
+          // Cycle real cases from the requested case while the activity builds its round.
+          D.item = (_, fx) => item(index++ % D.cases.length, fx);
+          try { window.TAL.ACT['read-detective'].run(() => {}); }
+          finally { D.item = item; }
+        }, id);
+        await p.clock.runFor(450); // the normal tap guard expires after 400 ms
+      }, async id => {
+        const opened = await p.evaluate(id => {
+          const q = window.__quiz;
+          if (q.keys[q.i] !== 'dt:' + id) return false;
+          const buttons = q.wrap.querySelectorAll('.chs button');
+          buttons[(q.ans + 1) % 3].click();
+          buttons[(q.ans + 2) % 3].click();
+          // Sample every rendered frame through the transition to the next question.
+          const first = q.i, faults = new Set();
+          const within = el => {
+            if (!el || el.hidden) return false;
+            const r = el.getBoundingClientRect();
+            const view = document.querySelector('#screens').getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+              r.top >= Math.max(0, view.top) && r.bottom <= Math.min(innerHeight, view.bottom);
+          };
+          const check = () => {
+            if (!q.wrap.isConnected) return;
+            const clues = q.wrap.querySelectorAll('.tqc .sent');
+            const choices = [...q.wrap.querySelectorAll('.chs button')];
+            if (q.i !== first) {
+              if (clues.length !== 1 || !within(clues[0]) || choices.length !== 3 || !choices.every(within))
+                faults.add('next clue or answer buttons clipped');
+              return;
+            }
+            const box = q.wrap.querySelector('.helpbox');
+            if (!within(box)) faults.add('answer box clipped or missing');
+            if (box && !box.hidden) {
+              const a = box.getBoundingClientRect();
+              if ([...clues, ...choices].some(el => {
+                const b = el.getBoundingClientRect();
+                return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+              })) faults.add('answer box overlaps a clue or button');
+            }
+            requestAnimationFrame(check);
+          };
+          window.__detectiveLayout = { first, faults };
+          check();
+          return true;
+        }, id);
+        if (!opened) return 'requested case did not open';
+        await p.clock.runFor(4250);
+        return p.evaluate(() => {
+          const { first, faults } = window.__detectiveLayout;
+          if (window.__quiz.i !== first + 1) faults.add('next question did not start');
+          return faults.size ? [...faults].join(', ') : true;
+        });
+      });
+      ok(result.total > 0 && !result.broken.length,
+        `#6639 detective layout at ${width}x${height} (${result.total} cases)` +
+        (result.broken.length ? ' — ' + result.broken.join(' | ') : ''));
+    }
+  } finally {
+    await p.setViewportSize(viewport);
+    await p.evaluate(() => { window.__fast = true; window.OREN.showMap(); });
+  }
+}
+
 /* ---------- 6. in the page (skipped with NOBROWSER=1): every activity runs, records its card, no errors ---------- */
 async function browser() {
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { out.push('SKIP browser (no playwright)'); return; }
@@ -357,6 +439,7 @@ async function browser() {
       await p.evaluate(() => { const st = window.LEARN.bandRound('rb2-word', { n: 5, ok: 5, ms: [1000, 1000, 1000, 1000, 1000], max: 7, base0: 7, base1: 7 }); });
       ok(await p.evaluate(() => window.READBANK2.level('word')) <= 7, '#1733 word level never above the max');
     }
+    if (L.variant !== 'phone') await detectiveLayout(p);
     ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   } catch (e) { ok(false, 'browser run: ' + e.message); }
   await b.close();
