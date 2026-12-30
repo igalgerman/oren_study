@@ -1167,6 +1167,7 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         if reply := fakegh.main_ci_reply(a): return reply
+        if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n"       # #6041: the review check reads the diff
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
     _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
     _M._R().GATE = lambda n: gate
@@ -1177,7 +1178,9 @@ def _mg(js, gate="none"):
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
 _H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
-_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
+_rc, _m = _mg(json.dumps({"isDraft": False, "labels": [], "body": "Refs #64", "headRefOid": _H, "files": [{"path": "tools/x.py"}],      # #6041: a reviewed head
+                          "commits": [{"committedDate": "2030-01-01T01:00:00Z"}],
+                          "comments": [{"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T02:00:00Z", "author": {"login": "igalgerman"}}]}), "open")
 assert _rc == 0 and _m == [("pr", "merge", "557", "--squash", "--match-head-commit", _H)], _m
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")

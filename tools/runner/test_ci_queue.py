@@ -147,7 +147,10 @@ merge_attempts = []
 behind = [0]
 R.BEHIND_BY = lambda pr, sha: behind[0] if sha == updated_head else 3
 R.mech_update = lambda pr, br, log=None, urgent=False: (0, "", updated_head if urgent else "")
-R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": updated_head, "state": "OPEN", "mergeable": "MERGEABLE"}))
+reviewed_pr = json.dumps({"headRefOid": updated_head, "state": "OPEN", "mergeable": "MERGEABLE", "files": [{"path": "tools/x.py"}],      # #6041: a reviewed head
+                          "commits": [{"committedDate": "2030-01-01T01:00:00Z"}],
+                          "comments": [{"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T02:00:00Z", "author": {"login": "igalgerman"}}]})
+R.gh = lambda *a, **k: (0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n" if a[:2] == ("pr", "diff") else reviewed_pr)
 R.cached_checks = lambda *a: lambda: [{"name": "tests", "bucket": "pass"}]
 
 def green_checks(*args):
