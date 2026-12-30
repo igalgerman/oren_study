@@ -261,6 +261,9 @@ t('#6734: health: a red metric of the factory\'s own check is a row and is in th
   assert.deepEqual(fold(L({ ...full, health: HEALTH_OK, health_check: { reds } }), 'health').rows.slice(5).map(r => [r.pill.text, r.name, r.chips[0].t]), [['אדום', reds[0].name, 'נפתחה משימה לתיקון'], ['אדום', reds[1].name, 'אין מטפל רשום']])
   assert.deepEqual(tileOf({ ...full, health: HEALTH_OK }, 'תקין'), ['0', 'הכול תקין', 'הכול תקין'])
   for (const health_check of [null, undefined]) assert.deepEqual(tileOf({ ...full, health: HEALTH_OK, health_check }, 'תקין'), ['?', 'חלק מהבדיקות לא נקראו', 'בדיקה אחת בלי נתון'])
+  // what board.py writes after a good reading got too old: an unknown tile that carries its last value
+  const grey = L({ ...full, health: HEALTH_OK, health_check: null, tiles: full.tiles.map(t => t.key === 'health' ? { ...t, value: null, unknown: true, why: 'בדיקות המפעל', last: { value: 'תקין', why: 'כל הבדיקות תקינות', at: now - 60, at_local: '14:04' } } : t) }).panel.tiles[4]
+  assert.deepEqual([grey.value, grey.sub, grey.tone, grey.hover], ['?', 'חלק מהבדיקות לא נקראו', 'mute', 'לא נקראו: בדיקות המפעל.'])
 })
 t('#6728: open tasks: the total, then three lines that add up to it; what is built is not in the to-do number', () => {
   const k = L().panel.tasks

@@ -255,9 +255,11 @@ function tileRow(b, tiles, needs, health) {
       else if (t.key === 'workers') sub = !W ? 'רצים' : W.under ? `${plh(W.under, 'חסר אחד', 'חסרים')}: ${W.short}` : cn.allowed === 0 ? 'מומלץ: אפס' : `מומלץ: ${cn.allowed}`
       else if (t.key === 'start') sub = 'משימות מוכנות'
       else if (t.key === 'done') { const src = (b.tiles || []).find(x => x && x.key === 'done_today'), y = src && String(src.why || '').match(/אתמול (\d+)/); sub = y ? `אתמול ${y[1]}` : 'שינויים שנכנסו' }
-      else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : health.unread ? 'חלק מהבדיקות לא נקראו' : 'הכול תקין'; if (health.bad) value = String(health.bad); else if (t.tone === 'done') value = health.unread ? '?' : '0' }
+      else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : 'הכול תקין'; if (health.bad) value = String(health.bad); else if (t.tone === 'done') value = '0' }
       else if (t.key === 'week') sub = 'מהמכסה נוצלו'
     }
+    // #6734: with an unread check there is no "fine", not even as a grey last value (#3602): the rows say which one was not read
+    if (t.key === 'health' && health.unread && t.tone !== 'unknown') return { key: t.key, value: '?', label: t.label, sub: 'חלק מהבדיקות לא נקראו', tone: 'mute', to: JUMP[t.key], hover: `לא נקראו: ${health.rows.filter(r => r.pill.text === 'אין נתון').map(r => r.name).join(', ')}.` }
     const extra = t.key === 'workers' && !stale && t.tone !== 'unknown' ? extraOf(b) : 0
     if (extra) { const mine = Math.min(extra, ownBusy(b) + ownLoose(b)); sub = `מומלץ: ${cn.allowed}, ועוד ${mine === extra ? `${mine} שלך` : mine ? `${extra} מחוץ לספירה, ${mine} מהן שלך` : `${extra} מחוץ לספירה`}` }   // owner 21 Dec: "what is the +1?"; review of 3984: 'שלך' only for the owner's own rows
     return { key: t.key, value, label: t.label, sub, tone: t.tone === 'plain' ? 'text' : t.tone, to: JUMP[t.key], hover: t.hover }
