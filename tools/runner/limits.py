@@ -11,6 +11,7 @@ import israel_time
 DROP = 3.0              # points the week % falls at once to count as a drop (a 1-2 point wobble is not one)
 GLITCH_S = 3600         # a drop that is undone within this time was one bad reading
 WINDOW_S = 5 * 3600
+SETTLE_S = 30 * 60      # another set of usage windows is a plan change only after it lasted this long
 KINDS = ("five_hour", "seven_day")
 
 def _n(x): return isinstance(x, (int, float)) and not isinstance(x, bool)
@@ -38,16 +39,17 @@ def last_drop(hist, now):
     return found
 
 def plan_changed(hist, now):
-    """-> the time the newest other set of windows (5h / week) was first seen, when it was seen twice, else None."""
+    """-> the time the newest other set of windows (5h / week) was first seen, when it then lasted SETTLE_S, else None.
+    #6711: a shorter set is the gap after a 5-hour reset (only the weekly window in the reading), not a plan change."""
     rows = [(h["at"], frozenset(b.get("kind") for b in h["buckets"] if isinstance(b, dict) and b.get("kind") in KINDS))
             for h in _rows(hist, now) if h.get("buckets")]
-    at = kinds = pending = None
+    at = kinds = first = last = None            # first / last: when the set of the newest readings was seen first, and that set
     for t, k in rows:
         if not k: continue
-        if kinds is None: kinds = k
-        elif k == kinds: pending = None
-        elif pending and pending[1] == k: at, kinds, pending = pending[0], k, None
-        else: pending = (t, k)
+        if k != last: first, last = t, k
+        if t - first < SETTLE_S or k == kinds: continue
+        if kinds is not None: at = first
+        kinds = k
     return at
 
 def epoch(hist, now, cfg=None):
