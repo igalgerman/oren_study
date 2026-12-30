@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -21,6 +21,48 @@ def review_start(n, pr, sha, who, local=False):
         if diff and R.head_oid_live(pr) != sha: diff = ""
     except Exception: diff = ""
     return __import__("review_claim").take(R.RUNS, pr, sha, diff, who, local=local)
+
+def stale_resume_merge(issue):
+    """Reason to finish a stale resume through the normal merge proof, or '' when work may remain."""
+    from runner_after import _fix_round_after
+
+    R = _R()
+    n = issue["number"]
+    pr, _ = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt")
+    if not pr or not (merged_at := pr.get("mergedAt")):
+        return ""
+    try:
+        reopened = R.reopened_at(n, 0, strict=True)
+        body = issue.get("body")
+        if body is None:
+            rc, out = R.gh("issue", "view", str(n), "--json", "body")
+            if rc:
+                raise R.remote.ReadRefused(out)
+            body = json.loads(out)["body"]
+    except (ValueError, KeyError) as e:
+        raise R.remote.ReadRefused(f"Cannot read follow-up work for #{n}: {e}") from e
+    if reopened > merged_at or _fix_round_after(body, merged_at):
+        return ""
+    return f"PR #{pr['number']} of #{n} is merged"
+
+
+def stored_resume(issue, log):
+    """#6612: take the stored resume -> (step, red, sha, open PR); it skips the worker only while the PR is open. Merged with no work left: EndedMerged."""
+    R = _R()
+    n = issue["number"]
+    if not R._resume_file(n, "resume").exists():
+        return "", "", "", None
+    with R.ghcache.live_prs():
+        pr = R.find_pr(n)
+        already_merged = "" if pr else stale_resume_merge(issue)
+    step, red, sha = R.take_resume(n), R.take_resume_verdict(n), R.take_resume_sha(n)
+    if step and not pr:
+        R.log_to(log, f"[runner] #{n}: dropped stored {step} resume because no PR is open (#6612)")
+        step = red = sha = ""
+        if already_merged:
+            raise R.EndedMerged(already_merged)
+    return step, red, sha, pr
+
 
 def fix_resume(red0, info, pr=0):
     """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
@@ -45,9 +87,9 @@ def fix_resume(red0, info, pr=0):
     if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
 
-def _ask(body, created, new, test, own_diff=False):
+def _ask(body, created, new, test, own_diff=False, *, judged_head=""):
     """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
-    cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
+    cached PR list has no commit ids): use the explicit judged_head when supplied, otherwise find the commit the comment belongs to. Reads in the PR's checkout (mech_root; a
     shallow one, as in the sweep of merge.yml, is completed first). For tester results, None means the diff comparison could not be made.
     #5284: review carries cache the main fetch. A tester comparison refreshes main because treating incoming main lines as PR lines could clear a FAIL."""
     try:
@@ -67,7 +109,7 @@ def _ask(body, created, new, test, own_diff=False):
         if want and git(["fetch", "-q", R.REMOTE, *want])[0] and own_diff: return None
         if own_diff:
             from reviewed_head import reviewed_head
-            named = reviewed_head(body)
+            named = judged_head or reviewed_head(body)
             if named:
                 rc, old = git(["rev-parse", "--verify", named + "^{commit}"])
                 if rc and len(named) == 40:
@@ -299,10 +341,16 @@ def live_tester_snapshot(pr):
         return R.tester.pr_snapshot(pr, lambda *args: R.gh(*args, timeout=30))
 
 
+def tester_head_unchanged(reviewed, head):
+    """Prove that a live head still carries the reviewed diff after a main update."""
+    return bool(reviewed and head and _ask("", "", head, _R().mechsync.pr_diff_unchanged,
+                                          own_diff=True, judged_head=reviewed))
+
+
 def tester_claim(pr, expected="", ttl=5400, clock=None):
     R = _R()
     return R.tester.claim(R.RUNS, R.cur_repo(), pr, lambda: R.live_tester_snapshot(pr), R.tester_result, R._on_head,
-                        expected=expected, ttl=ttl, clock=clock or R.time.time)
+                        expected=expected, ttl=ttl, clock=clock or R.time.time, head_unchanged=R.tester_head_unchanged)
 
 
 def start_cloud_tester(n, pr, level, expected="", start=None):

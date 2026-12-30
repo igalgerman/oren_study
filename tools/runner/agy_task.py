@@ -6,15 +6,15 @@ agy_launch.run(), so its hard stops and its sandbox are asked first. Claude's la
 Success = a result event with status SUCCESS, a whole answer that ends in RESULT: DONE, no tool that was silently denied, and a real change. agy ends with exit 0 in many other cases.
 The last line said is `RESULT: DONE <PR url>`, `RESULT: LIMIT plan limit`, `QUESTION: <text>` or `RESULT: FAILED <kind>: <why>`; <kind> is read by provider_run.agy_error. Refused while
 [providers.agy] is off."""
-import argparse, json, os, re, shutil, sys, time
+import argparse, contextlib, json, os, re, shutil, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import agy_launch as A, agy_safety as S, codex_launch as L, codex_task as T, run_facts, safety_box as B
+import agy_launch as A, agy_safety as S, codex_launch as L, codex_task as T, atomic_io, fast_path, run_facts, safety_box as B
 
-TEMP_DIR, MINUTE_S = ".agy-tmp", 60
-BOX = B.Box("agy", TEMP_DIR, own_dirs=(".agents", ".gemini"), settings=(A.SETTINGS, A.LOCK, A.LOGIN, S.PROOF), generated=T.generated)
+TEMP_DIR, MINUTE_S, TRIAL_FILE = ".agy-tmp", 60, "agy_trial.json"
+BOX = B.Box("agy", TEMP_DIR, own_dirs=(".agents", ".gemini"), settings=(A.SETTINGS, A.LOCK, A.LOGIN, S.PROOF, TRIAL_FILE), generated=T.generated)
 ASK = f"Your task is in the file {TEMP_DIR}/task.md in this folder. Read the whole file first, then do what it says and end your answer as it asks."      # an issue can be longer than an argument may be
 
 # what agy says when it did not finish: read in its error field and on stderr, never in the text of a good answer
@@ -96,14 +96,88 @@ class Env(T.Env):
         self.on = row.get("enabled") is True and row.get("local") is True and T.P.routed(self.R.CFG, "worker")
     def stat(self, n, event, **fields): self.R.stat(n, "agy", event, **fields)
 
+@contextlib.contextmanager
+def trial(env, n, labels):
+    """Reserve the first task under the agy lock, through its normal PR review."""
+    path = env.private / TRIAL_FILE
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        record = {}
+    if not isinstance(record, dict):
+        raise Stop("error", "the agy trial record is unreadable")
+
+    def save(**fields):
+        atomic_io.write_text(path, json.dumps(fields))
+
+    if record and record.get("status") not in ("merged", "complete_failure"):
+        issue, repo = record["issue"], record["repo"]
+        prs = json.loads(B.guarded(env.sh, ["gh", "pr", "list", "--repo", repo,
+                                          "--head", f"lane/{issue}", "--state", "all",
+                                          "--json", "number,state,body"], env.main))
+        if not isinstance(prs, list) or not all(isinstance(pr, dict) for pr in prs):
+            raise Stop("error", "the agy trial PR status is unreadable")
+        if record.get("pr"):
+            own = [pr for pr in prs if pr.get("number") == record["pr"]]
+        else:
+            own = [pr for pr in prs if (pr.get("body") or "").startswith("agy run (")]
+        if any(pr.get("state") == "OPEN" for pr in own):
+            raise Stop("task", f"agy trial #{issue} is still in review")
+        if any(pr.get("state") == "MERGED" for pr in own):
+            save(issue=issue, repo=repo, status="merged")
+        elif own and all(pr.get("state") == "CLOSED" for pr in own):
+            save(issue=issue, repo=repo, status="complete_failure", reason="the trial PR closed without merging")
+        elif not own and record.get("status") == "failed" and record.get("reason"):
+            save(**{**record, "status": "complete_failure"})
+        else:
+            raise Stop("task", f"agy trial #{issue} has no confirmed merge or recorded failure")
+    if record:
+        yield None
+        return
+
+    labs = set(labels)
+    if (not {"infra", "provider:agy"} <= labs or T.P.need_of(labels)[0] != "small"
+            or labs.intersection({"core", "game", "review"}) or fast_path.is_fast(labels)
+            or any(label.startswith("project:") and label != "project:infra" for label in labs)):
+        raise Stop("task", "the first agy run needs a small infra issue pinned to agy for normal review")
+    save(issue=n, repo=env.repo, status="pending")
+    def opened(url):
+        if match := re.search(r"/pull/(\d+)$", url):
+            save(issue=n, repo=env.repo, status="pending", pr=int(match[1]))
+
+    try:
+        yield opened
+    except Exception as e:
+        if isinstance(e, Stop):
+            reason = "agy asked a question" if e.kind == "question" else str(e)
+        else:
+            reason = str(e) if isinstance(e, A.Refused) else type(e).__name__
+        save(issue=n, repo=env.repo, status="failed", reason=reason)
+        raise
+
+
 def run_task(env, cfg, n, model, effort, minutes):
     """-> the PR's url. Anything else raises Stop / Refused."""
-    title, _ = T.issue_of(env, n)
+    title, labels = T.issue_of(env, n)
     if why := env.busy(): raise Stop("pc", f"the machine is busy ({why if isinstance(why, str) else 'memory or CPU'})")
     if not A.signed_in(cfg, env.system): raise Stop("login", "agy is signed out")
     read = A.reading(cfg, env.system)      # #6186 no usage reading, or at a line of config.toml = no start
     if read["pct"] is None: raise Stop("error", f"the agy usage reading is unknown: {read.get('why')}")
     if any(T.P.over(env.row, read[v], line) for v, line in (("pct", "stop_pct"), ("pct", "limit_pct"), ("five", "five_hour_limit"))): raise Stop("limit", "plan limit")
+    if not (env.private / TRIAL_FILE).exists():
+        # A missing model must not spend the one trial before agy has run.
+        try:
+            A.check_model(cfg, env.system, env.row, f"{model}-{effort}")
+        except A.ModelRefused as e:
+            raise Stop("error", str(e))
+    with trial(env, n, labels) as opened:
+        url = execute(env, cfg, n, title, model, effort, minutes, first=opened is not None)
+        if opened is not None:
+            opened(url)
+        return url
+
+
+def execute(env, cfg, n, title, model, effort, minutes, first):
     stamp = time.strftime("%m%d-%H%M%S")
     task, out_dir = Path(cfg["work"]) / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"
     wt, pr = T.prepare(env.sh, env.main, n, "run", env.repo, "agy")
@@ -114,8 +188,9 @@ def run_task(env, cfg, n, model, effort, minutes):
         manifest = BOX.hand_in(wt, task, files); made = BOX.made(wt, manifest)
         (task / TEMP_DIR / "task.md").write_text(T.prompt(n, text, who="agy", temp=TEMP_DIR), encoding="utf-8")
         args = S.model_args(ASK, f"{model}-{effort}", effort, minutes, "stream-json")      # its model names end in the effort (`agy models`)
-        try: rc, out, err, late = A.run(cfg, env.system, args, folder=str(task), timeout=minutes * MINUTE_S)
+        try: rc, out, err, late = A.run(cfg, env.system, args, row=env.row, folder=str(task), timeout=minutes * MINUTE_S)
         except A.Busy: raise
+        except A.ModelRefused as e: raise Stop("error", str(e))
         except A.Refused as e: raise Stop("unsafe", str(e))
         finally: settle(cfg, env.system, task)
         (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")      # private: agy's own words are read here only
@@ -123,6 +198,8 @@ def run_task(env, cfg, n, model, effort, minutes):
         env.stat(n, "worker_done", harness="agy", model=model, effort=effort, where="pc", **res["tokens"])
         if res["kind"] != "ok": raise Stop(res["kind"], res["why"])
         changed = BOX.hand_back(env.system, task, wt, manifest, made, files=files)
+        if first and any(not name.startswith("tools/") for name in changed):
+            raise Stop("task", "the first agy task must change tool files only")
         return T.deliver(env.sh, wt, n, env.repo, title, changed, model, effort, known_secrets(env, cfg), pr, out_dir, who="agy")
     finally: shutil.rmtree(task, ignore_errors=True)
 
@@ -149,7 +226,7 @@ def main(argv=None, env=None):
         return failed(e.kind, e)
     except A.Busy as e: return failed("busy", e)
     except A.Refused as e: return failed("task", e)
-    except (OSError, ValueError) as e: return failed("error", type(e).__name__)
+    except (OSError, ValueError, KeyError, TypeError) as e: return failed("error", type(e).__name__)
     finally: os.umask(mask)
 
 if __name__ == "__main__": sys.exit(main())
