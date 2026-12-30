@@ -87,6 +87,11 @@ assert states([issue(5, ["in-progress"])], [OPEN_PR], working={5})[5][0] == "wor
 # ---- stuck: a guard refusal, a failed run, a due decision ----
 assert states([issue(1, ["ready-for-agent"])], held={"guard": [1]})[1][0] == "stuck"
 assert states([issue(1, ["ready-for-agent"])], held={"stopped": [1]})[1][0] == "stuck"
+# merged code that waits for its reading day is not stuck because the orchestrator takes the reading; when the day is here, or it is marked stuck, it is
+assert states([issue(1, ["verifying", "needs-orchestrator"], "Due: 2030-01-01 09:00")])[1][0] == "verifying"
+assert states([issue(1, ["verifying", "needs-orchestrator"], "Due: 2020-01-01 09:00")])[1][0] == "stuck"
+assert states([issue(1, ["verifying", "needs-orchestrator"])])[1][0] == "stuck"
+assert states([issue(1, ["verifying", "stuck"], "Due: 2030-01-01 09:00")])[1][0] == "stuck"
 assert states([issue(1, ["later"], "Due: 2020-01-01 09:00")])[1][0] == "stuck"
 assert states([issue(1, ["blocked"], "Hold: the guard refused it")])[1][0] == "stuck"
 

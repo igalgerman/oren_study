@@ -4140,6 +4140,7 @@ body.pplay .frc{bottom:62px}
 .frb[hidden]{display:none}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
+.frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -4223,9 +4224,15 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
-/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
-#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
-@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
+/* #6206 #6571 on home: a row of no height between the scrolling part and the ground, in view at any scroll place. The scrolling part ends above the strip (a clear border) and #sHome gives up the same 66px of its 72px bottom padding,
+   so no button is ever under it and nothing moves when it comes or goes; on a wide window it is in the empty bottom corner */
+#app>.lkq{position:relative;z-index:2;flex:none;left:auto;bottom:auto;transform:none;align-self:center;box-sizing:border-box;height:62px;margin:-65px 0 3px}
+@media (max-width:899.98px){#app:has(>.lkq) .screens{border-bottom:66px solid transparent}#app:has(>.lkq) #sHome{padding-bottom:6px}}
+/* a lower window: a 44px bar over the ground (28px high, 12px on a small screen: core.html), so the big play button above it stays free */
+@media (max-width:899.98px) and (max-height:760px){#app{--gr:28px}#app>.lkq{height:44px;padding:0 10px;border:0;box-shadow:inset 0 0 0 2px #e0d3a8;margin:calc(var(--gr) - 45px) 0 calc(1px - var(--gr))}#app>.lkq .lkb{min-height:44px}
+#app:has(>.lkq) .screens{border-bottom-width:calc(46px - var(--gr))}#app:has(>.lkq) #sHome{padding-bottom:calc(26px + var(--gr))}}
+@media (max-width:780px) and (max-height:760px),(max-width:899.98px) and (max-height:560px){#app{--gr:12px}}
+@media (min-width:900px){#app>.lkq{margin:-72px 16px 10px auto}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -4584,9 +4591,12 @@ button.shake{animation:holdshake .5s}
 .actc .ai .czp{width:54px;height:54px}
 @media (max-width:760px){.cz .czsub{font-size:16px}.czbig .czp{width:90px;height:90px}.czhead .czp{width:48px;height:48px}.czhead b{font-size:24px}.czb{border-width:4px}}
 @media (prefers-reduced-motion:reduce){.czb .cq.hint,.czb .cq.bad{animation:none}}
-/* #6406 phone, light/dark task: the board leaves room for answers, help, skip and the help box on a short screen; help and skip share a row */
-@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}
-.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}}
+/* #6406 #6571 light/dark task: the board leaves room for answers, help, skip and the help box, on a phone also for the friend's hint under them; help and skip share a row */
+.czb.clr{width:min(92vw,calc(100vh - 480px),520px);width:min(92vw,calc(100dvh - 480px),520px);min-width:230px}
+.fitshort .czb.clr{width:min(92vw,calc(100vh - 290px),520px);min-width:260px}/* a short window: core.html scales the whole screen to fit, so the board is not made small twice */
+.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}
+@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}}
+@media (max-width:520px) and (min-height:690px){.czb.clr{width:min(92vw,calc(100vh - 525px));width:min(92vw,calc(100dvh - 525px))}}
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -5132,6 +5142,96 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6108 a picture in the friend's clue bubble is a picture, not a 22 px icon */
 .bubble #bText:has(.hlp-svg){flex:1;min-width:0}
 .bubble .hlp-svg{width:min(340px,62vw);height:auto;margin:4px auto 0}
+/* #6438 give a corner clue its own row between the HUD and the scrollable mission.
+   The row follows the clue's height, including when the second tap replaces it. */
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (orientation:portrait){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])):has(>.frc:not([hidden])>.frb:not([hidden])>b){
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) 12px;
+  & #app{display:grid;grid-column:1;grid-row:1/-1;grid-template-rows:subgrid}
+  & #hud{grid-row:1}
+  & #screens{grid-row:3}
+  & #app>.ground{grid-row:4}
+  &>.frc{position:relative;inset:auto;grid-area:2/1;min-width:0;align-items:center;padding:0 10px 4px}
+  &>.frc>.frb{position:relative;inset:auto;max-width:100%;margin:0}
+  &>.frc>.frs{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom))}
+  &.pplay>.frc>.frs{bottom:62px}
+ }
+ /* Both the corner and the mission's own bubble use compact pictures. */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) :is(.frc .frb,#sPlay #bText){
+  & .cap{font-size:17px;line-height:1.3}
+  &>b+.cap{display:inline}
+  & .bt{gap:4px 10px}
+  & .btn10{gap:3px}
+  & .flat{grid-template-columns:repeat(10,2px)}
+  & .flat i{width:2px;height:2px}
+  & .rod i,& .ones .one{width:6px;height:4px}
+  & .ones{grid-template-columns:repeat(3,6px);gap:2px}
+  & .ones .one{box-shadow:inset -1px -1px 0 rgba(0,0,0,.2)}
+  & .btlbl{font-size:16px;margin-top:0;line-height:1.2}
+  & .mblk{min-height:0;flex-wrap:wrap;gap:6px;padding:5px 8px}
+  & .mbt{flex-wrap:wrap;gap:3px}
+  & .mbc:empty{display:none}
+  & .skip b{min-width:26px;height:24px;padding:0 3px}
+  & .hlp-svg{height:auto;max-height:120px}
+ }
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) #screens{overflow-anchor:none}
+ #sPlay:has(#pad:not([hidden])) .talk>.bubble{max-width:calc(100% - 52px)}
+}
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:830px) and (orientation:portrait){
+ /* Keep the array and its equation together on short phones while a clue is up. */
+ body:has(>.frc:not([hidden])>.frb:not([hidden])) #sPlay:has(#pad:not([hidden])) #qa:has(>.pre),
+ #sPlay:has(#pad:not([hidden])):has(#bText>b) #qa:has(>.pre){
+  flex-flow:row wrap;justify-content:center;
+  &>.pre{flex-direction:column;padding:5px 8px;gap:2px}
+  &>.pre .arr .r i{width:14px;height:14px}
+  &>.pre .cap2{font-size:16px}
+  &>.eqcard{font-size:30px}
+ }
+}
+/* #6438 the clue's row takes height from the mission: while a clue is up, the progress scene steps aside, or help and skip end under the keypad */
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:880px) and (orientation:portrait){
+ body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])) .left>.scn.mine{display:none}
+ /* a column sum is tall: a smaller one keeps its line under the question above the keypad */
+ body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])) .colwrap{--cw:30px}
+}
+/* #6438 short phones: tighter rows and a smaller column sum, so the line under the question stays above the keypad too.
+   Up to 830 px: above 760 px the keypad has three rows, and help and skip still ended under it. */
+@media (min-width:390px) and (max-width:440px) and (min-height:667px) and (max-height:830px) and (orientation:portrait){
+ body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])){
+  padding-block:2px;
+  & .play,& .left{row-gap:4px}
+  & .left>.scn{display:none}
+  & .colwrap{--cw:26px;gap:1px;padding:2px 12px 4px}
+  & .cc{font-size:22px}
+  & .cc.mk{font-size:13px;height:16px}
+  & .cb{font-size:20px}
+  & .hintbox{padding:4px 8px;gap:2px}
+ }
+ /* the same help in the mission's own bubble (a big array of groups): a lower picture keeps help and skip above the keypad */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) #sPlay #bText:has(>b) .hlp-svg{max-height:84px}
+ #sPlay:has(#pad:not([hidden])) #bText:has(>b){
+  & .tfh{padding:4px 6px}
+  & .tfh .tf{gap:8px}
+  & .tfh .frame{grid-template-columns:repeat(5,19px)}
+  & .tfh .frame i{width:19px;height:19px}
+  & .tfh .tfs:empty{display:none}
+  & .tfc{font-size:16px;margin-top:4px;padding-block:2px}
+ }
+ /* a boss has its own decoration row on top */
+ body:has(>.frc:not([hidden])>.frb:not([hidden])>b) #sPlay:has(#pad:not([hidden])) .left>.bossrow{display:none}
+ /* and a column sum keeps its line under the question in sight: a tighter clue, ground strip and keys */
+ body:has(>.frc:not([hidden])>.frb:not([hidden])>b):has(#sPlay:not([hidden]) .colwrap){
+  grid-template-rows:auto auto minmax(0,1fr) 0;
+  & #app>.ground{display:none}
+  &>.frc{padding-bottom:2px}
+  &>.frc>.frb{padding:2px 10px}
+  &>.frc>.frb .cap,& #hint .cap{font-size:15px;line-height:1.2;margin:0}
+  &>.frc>.frb .steps,& #hint .steps{font-size:18px;line-height:1.2;margin:0}
+  & #sPlay .key{height:44px}
+ }
+}
 /* answer options: a row of 2–3, or 2×2 — never 3+1 */
 .lnr .chs{display:grid;grid-template-columns:repeat(2,minmax(96px,auto));justify-content:center}
 .lnr .chs:not(:has(>.chb:nth-child(4))){grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(96px,auto)}
@@ -6690,20 +6790,31 @@ const RSET=()=>{const s=O.realSave;s.set=s.set||{};return s.set;};
 async function hash(pw){const t='oren4|'+pw;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
   catch(e){let x=2166136261;for(const c of t){x^=c.charCodeAt(0);x=Math.imul(x,16777619);}return 'f'+(x>>>0).toString(16);}}
 let parentOn=false;
-function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=!st.pw;
+function login(then,anew){/* #6142 anew: choose a new password; the saved one stays until the new one is saved */if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=anew||!st.pw;
   ov.innerHTML=`<div class="card plog"><div class="pli">${first?'🔑':'🔒'}</div><h2>${first?'יצירת משתמש הורה':'כניסת הורה'}</h2>
     <div class="sub">${first?'בחרו סיסמה קבועה (לפחות 4 תווים). היא תשמש אתכם לכניסה ללוח ההורים, בכל מכשיר.':'הקלידו את סיסמת ההורה'}</div>
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
   const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
-  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
+  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();if(anew)st.pwReset=st.pwT;O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};
   ok.onclick=go;[p1,p2].forEach(x=>x&&(x.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();}));}
-function forgot(then){const ov=$('#ov');ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">כדי לוודא שזה מבוגר: כמה זה 37 × 24?<br>(ההתקדמות של נועם לא תימחק — רק הסיסמה)</div><input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה"><div class="pgerr" id="pgErr"></div></div>`;
-  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(no,ok);ov.firstChild.appendChild(row);
-  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()==='888'){delete RSET().pw;O.persist();login(then);}else{$('#pgErr').textContent='לא נכון';sfx.no();}};ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
+/* #6142: a new question every time; a few wrong answers close it for a while (kept on this device, so a reload does not reopen it) */
+const FGK='oren4-fg',FG_TRIES=3,FG_WAIT=10*60000;
+const fgGet=()=>{try{return JSON.parse(localStorage.getItem(FGK))||{};}catch(e){return {};}};
+const fgSet=x=>{try{localStorage.setItem(FGK,JSON.stringify(x));}catch(e){}};
+const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+function forgot(then){const ov=$('#ov');const wait=(fgGet().until||0)-Date.now();
+  const x=rnd(101,999),y=rnd(2,9)*10+rnd(2,9);
+  ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">${wait>0?`יותר מדי ניסיונות. אפשר לנסות שוב בעוד ${Math.ceil(wait/60000)} דקות.`:`כדי לוודא שזה מבוגר: כמה זה <bdi dir="ltr">${x} × ${y}</bdi>?<br>(ההתקדמות של נועם לא תימחק — רק הסיסמה)`}</div>${wait>0?'':'<input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה">'}<div class="pgerr" id="pgErr"></div></div>`;
+  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};row.append(no);ov.firstChild.appendChild(row);
+  if(wait>0)return;
+  const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(ok);
+  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()===String(x*y)){fgSet({});login(then,true);return;}
+    const n=(fgGet().n||0)+1,shut=n>=FG_TRIES;fgSet(shut?{until:Date.now()+FG_WAIT}:{n});sfx.no();forgot(then);if(!shut)$('#pgErr').textContent='לא נכון';};
+  ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
 
 window.TAL_parentGate=()=>login(()=>parentChoice());
 /* the password check alone (e.g. to end a meal pause early); the panel stays closed */
@@ -6841,6 +6952,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
     {/* #3388 ONE switch: while it is on, the session is marked as an adult try-out in the play log (the tab only: it is off again when the tab closes); the save is not changed */const ar=h('div','btnrow');const ab=h('button','pchip','');ab.id='parAdult';const paint=()=>{const on=O.adultOn();ab.textContent=(on?'✓ ':'')+'אני מנסה את המשחק';ab.setAttribute('aria-pressed',on?'true':'false');ab.classList.toggle('on',on);};paint();ab.onclick=()=>{O.adultSet(!O.adultOn());paint();};ar.appendChild(ab);body.appendChild(ar);}
     MORE.filter(([id])=>!HAS[id]||HAS[id]()).forEach(([id,n])=>{const d=document.createElement('details');d.className='pdet';const sm=document.createElement('summary');sm.textContent=n;d.appendChild(sm);const inner=h('div','pdin');d.appendChild(inner);let done=false;
     const fill=()=>{if(done)return;done=true;FN[id](inner);};d.addEventListener('toggle',()=>{if(d.open){openSec=id;fill();}});if(openSec===id){d.open=true;fill();}body.appendChild(d);});}
+  if(RSET().pwReset)body.appendChild(h('div','dlnow pwreset','הסיסמה אופסה: '+new Date(RSET().pwReset).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'})));
   const out=h('div','btnrow');const bb=h('button','bigbtn plain sm',ICON.home+'<span>יציאה מלוח ההורים</span>');bb.onclick=exitParent;out.appendChild(bb);s.appendChild(out);window.__par=curTab;parLiveOn();
   if(openSec&&curTab==='more')setTimeout(()=>{const o=s.querySelector('details[open]');if(o&&tab===openSec&&!redo)o.scrollIntoView({block:'start'});else $('#screens').scrollTop=sy;},0);}
 T.parentPanel=t=>{parentOn=true;panel(t);};
@@ -9171,12 +9283,15 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
-/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+/* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
+   #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
+   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
@@ -9231,11 +9346,15 @@ FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.
 function pointHelp(){const w=[...document.querySelectorAll('#screens .helpq')].find(x=>x.offsetParent&&!x.classList.contains('done'));if(!w)return false;
   w.classList.remove('offer');void w.offsetWidth;w.classList.add('offer');return true;}
 FR.reset=()=>{streak=0;missN=0;hintN=0;};
-/* #409 the first hint of the help button (#54) is said by the friend in his bubble (no popup), in his voice (#53; sp = the spoken text).
-   false = no friend on this screen (the caller shows its own box). */
+/* #409 the help button's clue is said in the friend's bubble. Return a cleanup
+   for this line, or false if the caller needs to show its own box. */
 const friendHere=()=>petOnScreen()||FR.shown();
 FR.hint=(html,sp,ms)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
-  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
+  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();
+  const target=petOnScreen()?$('#bText'):bub,line=target&&target.firstChild;
+  return ()=>{if(!line||target.firstChild!==line)return;/* praise or another clue already replaced this line */
+    if(target===bub){clearTimeout(bubT);target.hidden=true;}
+    target.innerHTML='';};};
 /* a story opens: try to read alone first (#355). Bubble only: the screen's own instruction (sayNow) says it */
 const READFIRST='קוֹדֶם נְנַסֶּה לִקְרֹא לְבַד!';FR.READFIRST=READFIRST;FR.readFirst=()=>talk(READFIRST,{quiet:1,ms:4000});
 
@@ -9334,14 +9453,24 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
    The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
 const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
-let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+let likeEl=null;const likeOff=ev=>{if(likeEl){const x=likeEl;likeEl=null;x.remove();if(x._undo)x._undo(ev!==undefined);}};
 O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
   const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
-O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
+    const hm=document.getElementById('sHome');
+    /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
+      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
+      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
+      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+    else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap
@@ -9411,7 +9540,7 @@ const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',
 const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
 /* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
-const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🅰️',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
 FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
@@ -16272,7 +16401,7 @@ function askQ(wrap,q,i,n,title,onAns,onEnd){T.hudT(title,T.progressBar(i,n));wra
   const showEx=(only)=>{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}exb.hidden=false;exb.innerHTML=only||!q.ex?'':`<div class="cap">${q.ex}</div>`;
     const nb=h('button','bigbtn',O.ICON.play+'<span>הַמְשֵׁךְ</span>');nb.onclick=()=>{sfx.pop(1);onAns(null);};exb.appendChild(nb);setTimeout(()=>nb.focus(),50);T.setKey(e=>{if(e.key==='Enter'||e.key===' ')nb.click();});};
   /* #54 one help button: the strategy tip as the clue, then the answer with its explanation (the question ends like after two mistakes) */
-  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.tip,explain:q.ex||(q.tip?'💡 '+q.tip:''),before:exb,
+  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,topic:'math',clue:q.tip,explain:q.ex||(q.tip?'💡 '+q.tip:''),before:exb,
     reveal:()=>{if(lock)return;lock=true;if(tries===0)onAns({ok:false,first:true,ms:Date.now()-t0},true);tries++;if(onEnd)onEnd();showEx(true);}}):null;
   function pickA(k,b){if(lock||b.disabled)return;const ms=Date.now()-t0;
     if(k===q.ans){lock=true;if(tries===0)onAns({ok:true,first:true,ms},true);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);if(onEnd)onEnd();
@@ -17476,7 +17605,7 @@ function right(){if(!S)return {solo:true,star:true};const st=S;const solo=st.lev
   S=null;return {solo,star:solo};}
 /* #616 the question was skipped: it comes back tomorrow like a hard item (HELP.due), then the help stops */
 function later(){if(!S||!S.d||!S.ex)return false;try{recordStuck(S);}catch(e){return false;}stop();return true;}
-function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
+function stop(keepPend){closeClue();if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
 
 /* ---------- #54 the help button: ONE big button on every question.
    #1561 four taps: 1 a thinking hint (clue), 2 narrow it down (narrow), 3 a similar one solved together (example, header exHead), 4 the answer with a short explanation.
@@ -17495,7 +17624,9 @@ const gen=(o,k)=>(GEN[o&&o.topic]||GEN.know)[k];
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 /* does this help html show the correct answer text? (whole token, no nikud) */
 function leaks(html,label){const a=plain(label||'').trim();if(!a)return false;const t=plain(html);return new RegExp('(^|[^\\p{L}\\d])'+escRe(a)+'([^\\p{L}\\d]|$)','u').test(t);}
-function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:host).querySelectorAll('.helpq').forEach(x=>x.remove());/* a late timer of a closed screen never takes the live button away */
+let closeActiveClue=null;
+function closeClue(){const close=closeActiveClue;closeActiveClue=null;if(close)close();}
+function button(host,o){if(!host)return null;o=o||{};if(host.isConnected)closeClue();(host.isConnected?document:host).querySelectorAll('.helpq').forEach(x=>x.remove());/* a late timer of a closed screen never takes the live button away */
   const w=el('helpq'),box=el('helpbox');const b=btn('helpbtn','<span class="hq-i" aria-hidden="true">?</span><span>'+BT.lbl+'</span>',()=>tap(false));
   box.hidden=true;w.append(b,box);/* #616 the kid's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
@@ -17504,7 +17635,13 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const draw=sel=>document.querySelectorAll(`:is(${sel}) .hlp-svg`).forEach(play);
   const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
   /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
-  const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
+  const hint=t=>{closeClue();const F=window.FRIEND,close=F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0);
+    if(close){box.hidden=true;draw('.frb,#bText');}else show(t);
+    const line=box.firstChild;
+    /* Some activities remove the question without mounting another help button. */
+    const watch=new MutationObserver(()=>{if(!w.isConnected)closeClue();});
+    watch.observe(w.closest('#sTal,#sPlay,#sLearn')||document.body,{childList:true,subtree:true});
+    closeActiveClue=()=>{watch.disconnect();if(close)close();else if(box.firstChild===line){box.hidden=true;box.innerHTML='';}};};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
@@ -17553,7 +17690,7 @@ const TOPICS=[
  {id:'add',e:'➕',n:'חִבּוּר',dm:'math',w:'add'},{id:'sub',e:'➖',n:'חִסּוּר',dm:'math',w:'sub'},
  {id:'mul',e:'✖️',n:'כֶּפֶל',dm:'math',w:'mul'},{id:'div',e:'➗',n:'חִלּוּק',dm:'math',w:'div'},
  {id:'time',e:'🕐',n:'שָׁעוֹן',dm:'math',w:'time'},{id:'read',e:'📖',n:'קְרִיאָה',dm:'read',b:['read','stories']},
- {id:'eng',e:'🇬🇧',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
+ {id:'eng',e:'🅰️',n:'אַנְגְּלִית',dm:'eng',b:['eng']},{id:'think',e:'🧩',n:'חִידוֹת',dm:'think',b:['think']}];
 TP.TOPICS=TOPICS;
 const worldOff=w=>!!((T.S().set||{}).offW||{})[w];
 /* the activities of a topic that the kid can play now */

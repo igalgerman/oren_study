@@ -402,12 +402,11 @@ def stays(note, body):
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
-    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. A check that could not run
-    (ok None, after the retries, #1343) keeps it open too, with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
+    No proof: the issue stays open. A failed check sends it back to a worker; one that could not run (ok None, after the retries, #1343) keeps it open
+    with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
     The issue may already be closed by GitHub (`Fixes #n` in the PR body closes it at merge, #1343): with no proof it is reopened first;
-    with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing).
-    Returns True when closed."""
-    rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
+    with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing). Returns True when closed."""
+    rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state,body")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return after_ok(n, False)
     closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
@@ -424,10 +423,11 @@ def finish_issue(n, text, live=None):
             tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
     game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
-    if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
+    why = smoke_why(n, d.get("body"), live) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
+    if labels & LIVE_EXEMPT or (has_live_line(comments) if game and not why else has_own_live_line(comments)):
         return True if closed else after_ok(n, gh("issue", "close", str(n), "--comment", text)[0] == 0)
-    if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
-        ok_c, line_c = pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
+    if not game or why:      # #4037, #6659: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
+        ok_c, line_c = (None, why) if why else pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
         log_line(f"#{n}: {line_c[:200]}")
         if ok_c is True:
             body_c = redact(text + "\n" + line_c)
@@ -436,7 +436,7 @@ def finish_issue(n, text, live=None):
         detail = ok_c is False or "program not found:" in line_c or line_c.startswith((LIVE_MERGE_NOT_RUN, LIVE_UNPROVEN))
         gh("issue", "comment", str(n), "--body", (redact(line_c) + "\n" if detail else "") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
-        tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
+        tell_orchestrator(f"NEEDS YOU: #{n}: merged, but the game-site smoke is no proof for it (not a game issue, or its own live point is open). Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
         note = reopen_note(n, closed)
@@ -3592,6 +3592,8 @@ def process_locked(issue, where="local"):
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     launch = {"posted": False, "up": False}      # #4220: the 'started' comment is posted and no worker came up -> one 'launch failed' line at the end
     try:
+        step, red0, sha0, resume_pr = stored_resume(issue, log)
+        resumed[0] = bool(step)
         stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, **({"machine": CFG.get("this_machine", "")} if where == "local" else {}), code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), tier=__import__("providers").need_of(issue["labels"], CFG)[0], **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
         launch["posted"] = True
@@ -3632,17 +3634,13 @@ def process_locked(issue, where="local"):
         def saved_session():
             try: return json.loads((d / "remote.json").read_text(encoding="utf-8")).get("session", "")
             except (OSError, ValueError): return ""
-        step = take_resume(n)                            # #264: auto-resume of a blocked issue with an open PR: skip what is done
-        red0 = take_resume_verdict(n)
-        sha0 = take_resume_sha(n)
-        resumed[0] = bool(step)
         if step == "resolve":                            # review of #273: skip the review only for a PASS head; integrate resolves the conflict
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
         polish0 = ""
         if step == "fix":                                # #1467: the PR may hold a newer PASS / PASS-NOTES for its head; never an empty fix round
-            try: _pr = 0; _pr = find_pr(n); _fi = pr_resume_info(json.loads(gh("pr", "view", str(_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1])) if _pr else {}
+            try: _fi = pr_resume_info(json.loads(gh("pr", "view", str(resume_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except Exception: _fi = {}
-            step, red0, polish0 = fix_resume(red0, _fi, _pr)      # #6217: a pre-check bounce -> review
+            step, red0, polish0 = fix_resume(red0, _fi, resume_pr)      # #6217: a pre-check bounce -> review
             if step == "merge": sha0 = _fi.get("sha", "")   # #1467: the PASS was read from this exact head; the stored sha0 is the head before the fix commit
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
