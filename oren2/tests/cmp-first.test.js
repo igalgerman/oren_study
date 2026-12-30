@@ -24,6 +24,41 @@ const r=await p.evaluate(()=>{const O=window.__oren4;const bad=[];
  if(seen.size!==30)bad.push('opener has '+seen.size+' distinct sentences, expected 30 (5 big x 3 small x 2 sides)');
  const miss=[...seen].filter(x=>!list.includes(x));if(miss.length)bad.push(miss.length+' opener sentences missing from the pregen list');
  return bad;});
+await L.noCoach(p);
+for (const id of ['num-cmp1-1','num-cmp1-2']) {
+ const opened=await p.evaluate(id=>{
+  const O=window.__oren4,lv=O.ALLLV.find(x=>x.id===id);
+  O.save.story[lv.w.id+'-in']=1;
+  O.startLevel(lv);
+  document.querySelector('#btnBack').click();
+  O.startLevel(lv);
+  return {pictures:document.querySelectorAll('#qa .btwrap').length, later:O.play.qs.slice(1).map(O.qkey)};
+ },id);
+ if(opened.pictures!==2)r.push(id+' reopened without the learn-level pictures');
+ await L.sleep(500);
+ await p.evaluate(()=>{const c=window.__oren4.play.choice;c.row.children[c.ans].click();});
+ await p.waitForFunction(()=>window.__oren4.play.i===1&&!window.__oren4.play.lock);
+ const later=await p.evaluate(()=>{const O=window.__oren4;return {keys:O.play.qs.slice(1).map(O.qkey), pictures:document.querySelectorAll('#qa .btwrap').length};});
+ if(later.pictures||JSON.stringify(later.keys)!==JSON.stringify(opened.later))r.push(id+' changed the later questions');
+}
+const priorLater=await p.evaluate(()=>{
+ const O=window.__oren4,lv=O.ALLLV.find(x=>x.id==='num-cmp1-2');
+ O.save.story.intro=1;
+ window.TAL.S().prof={an:'cat',col:'#3a8fc4',love:'art'};
+ window.OREN.persist();
+ // Synthetic round saved by the old entry path, with the original first card and no answers.
+ const qs=O.uniq(lv.gen,lv.n);
+ O.playLevel(lv,qs);
+ return qs.slice(1).map(O.qkey);
+});
+await p.reload();
+await L.noCoach(p);
+await p.locator('#btnStart').click();
+const resumed=await p.evaluate(()=>{
+ const O=window.__oren4;
+ return {id:O.play?.lv.id, pictures:document.querySelectorAll('#qa .btwrap').length, later:O.play?.qs.slice(1).map(O.qkey)};
+});
+if(resumed.id!=='num-cmp1-2'||resumed.pictures!==2||JSON.stringify(resumed.later)!==JSON.stringify(priorLater))r.push('the saved opening was not updated in place');
 await b.close();
 if(errs.length)r.push(...errs);
 L.finish('cmp-first',r.length?['FAIL '+r.slice(0,10).join(' | ')]:['PASS cmp-first: the opener card is one very easy pair with pictures']);})();

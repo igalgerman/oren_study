@@ -861,7 +861,7 @@ const GN={
     else if(r<.5){a=rand(max>100?100:10,max-1);const sp=max>100?100:10;b=a-a%sp+rand(0,sp-1);if(b===a)b=a+(a%sp<sp-1?1:-1);}
     else{a=rand(max>100?100:10,max-1);do{b=rand(max>100?100:10,max-1);}while(b===a);}
     return cmpCard(a,b,max);},
-  /* #4065: the opener of the learn level only (unit.first): one very easy pair, whole tens far apart, drawn as blocks */
+  /* #4065: the opener of the comparison levels (unit.first): one very easy pair, whole tens far apart, drawn as blocks */
   cmpFirst:(h,l,sw)=>{const hi=h||rand(5,9)*10,lo=l||rand(1,3)*10;if(sw==null)sw=mm(.5);return cmpCard(sw?lo:hi,sw?hi:lo,100,true);},
   /* #4252: all 30 openers (5 big x 3 small x 2 sides), so the pregen list never depends on random draws */
   cmpFirstAll:()=>{const r=[];for(let h=5;h<=9;h++)for(let l=1;l<=3;l++)for(const sw of [0,1])r.push(GN.cmpFirst(h*10,l*10,sw));return r;},
@@ -2698,7 +2698,13 @@ function playLevel(lv,preset){
   hush();const u=lv.u;const train=lv.type==='train';
   setScreen('sPlay',lv.w.bg,train?showMap:()=>showWorld(lv.w));evMission(u&&u.id||lv.id,lv.id);
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
-  const qs=(back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null)||preset||uniq(lv.gen,lv.n);const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
+  const laterOpener=lv.type==='game'||lv.type==='chal'?u.first:null;
+  const savedQs=back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null;
+  const gen=laterOpener?(i=>i===0?laterOpener():lv.gen(i)):lv.gen;
+  const qs=savedQs||preset||uniq(gen,lv.n);
+  /* #6729: update the first card of a saved round left at its opening. Keep the rest of the saved round. */
+  if(savedQs&&laterOpener&&back4.i===0&&!back4.errors&&!back4.hints&&!back4.skips&&!qs[0].say)qs[0]=laterOpener();
+  const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
   play={lv,u,qs,i:0,errors:0,hints:0,skips:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
   if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','skips','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
