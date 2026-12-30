@@ -402,12 +402,11 @@ def stays(note, body):
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
-    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. A check that could not run
-    (ok None, after the retries, #1343) keeps it open too, with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
+    No proof: the issue stays open. A failed check sends it back to a worker; one that could not run (ok None, after the retries, #1343) keeps it open
+    with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
     The issue may already be closed by GitHub (`Fixes #n` in the PR body closes it at merge, #1343): with no proof it is reopened first;
-    with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing).
-    Returns True when closed."""
-    rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
+    with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing). Returns True when closed."""
+    rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state,body")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return after_ok(n, False)
     closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
@@ -424,10 +423,11 @@ def finish_issue(n, text, live=None):
             tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
     game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
-    if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
+    why = smoke_why(n, d.get("body"), live) if game and not labels & LIVE_EXEMPT else ""     # #6659: an open live point: the smoke line proves nothing
+    if labels & LIVE_EXEMPT or (has_live_line(comments) if game and not why else has_own_live_line(comments)):
         return True if closed else after_ok(n, gh("issue", "close", str(n), "--comment", text)[0] == 0)
-    if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
-        ok_c, line_c = pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
+    if not game or why:      # #4037, #6659: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
+        ok_c, line_c = (None, why) if why else pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
         log_line(f"#{n}: {line_c[:200]}")
         if ok_c is True:
             body_c = redact(text + "\n" + line_c)
@@ -436,7 +436,7 @@ def finish_issue(n, text, live=None):
         detail = ok_c is False or "program not found:" in line_c or line_c.startswith((LIVE_MERGE_NOT_RUN, LIVE_UNPROVEN))
         gh("issue", "comment", str(n), "--body", (redact(line_c) + "\n" if detail else "") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
-        tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
+        tell_orchestrator(f"NEEDS YOU: #{n}: merged, but the game-site smoke is no proof for it (not a game issue, or its own live point is open). Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
         note = reopen_note(n, closed)

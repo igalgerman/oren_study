@@ -27,7 +27,7 @@ with patch.object(owner_todo.CM, "http", console_http):
         "add", "--project", "infra", "--repo", "o/r", "--issue", "6511",
         "--title", "הגדרת עותק של מאגר המשחק",
         "--script", str(script),
-        "--steps", "python3 tools/owner_run.py --only 796b",
+        "--steps", "python3 tools/owner_run.py --only 796c",
         "--no-check-why", "test the add path without a completion check",
     ], conf=conf)
 

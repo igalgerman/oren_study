@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  (no events here, #4264: every event is in the console diary, the `events` table, pushed by `events_tick`; the page and the factory API read it from /api/console/events and the table; store.n = how many events (not samples) the last 48 h hold)
+  (no events here, #4264: every event is in the console diary, the `event_packs` table (#6167: one row per push), pushed by `events_tick`; the page and the factory API read it from /api/console/events and the table; store.n = how many events (not samples) the last 48 h hold)
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
   forecast  the NEXT 24 HOURS, kept apart from the events (the diary): it is its own key, it is never written to the journal and nothing here reads it back as an event.
@@ -21,7 +21,7 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
   nd, pj   #3738 `nd` = {from, q}: one character per 15-min quarter of the whole 7 days ("-" sampled, 1 the PC was off (recorded gap), 2 the PC was up but the watchdog's sampler was silent, 0 unknown = before
             the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
             from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
-#3736 THE DIARY: the small snapshot above stays for the home strip and the timeline buckets; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
+#3736 THE DIARY: the small snapshot above stays for the home strip and the timeline buckets; EVERY event (not `sample`, not older than 14 days) also goes to the console diary by `events_tick` (#6167: one push = one stored row):
 new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, at most EVENTS_DAY a day (#5818, the free write limit; this is the first filter, the console holds the same cap for all pushers together and the rows it refuses are not retried, #5998), none when nothing is new, `purge: true` once a day (the console keeps 14 days).
 A detail with a private name, a secret or an email stays home; a question event goes without its detail. D1 budget: d1_budget.json `events`; tests: test_journal_events_push.py, tools/console/tests/diary.test.js.
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
@@ -51,7 +51,7 @@ EVENTS_BATCH = 200            # #3736 the diary: at most this many events in one
 EVENTS_EVERY_S = 60           # a push of the NEW events at most once a minute (none when there is nothing new)
 EVENTS_BACKFILL_S = 172800    # the first run sends the last 48 h only (14 days at once would eat the free write budget)
 EVENTS_KEEP_DAYS = 14         # the console keeps this long; an older event is not sent, and the console drops it when it asks for the daily purge
-EVENTS_DAY = 2300             # #5818 at most this many events a UTC day (the day of D1's free write limit): an event costs 7 row writes, and 7 more when the purge drops it (d1_budget.json `writes`); the console's CON_EVT_PURGE is a little higher, so an old backlog shrinks also when every day is full
+EVENTS_DAY = 2300             # #5818 at most this many events a UTC day (the day of D1's free write limit); #6167 the events of one push are one row (d1_budget.json `writes`); the console's CON_EVT_PURGE is a little higher than this, so the rows of the old shape shrink also when every day is full
 EVENTS_DAY_INFO = 2000        # ... and past this many only the problems (KEPT_SEV) still go. A skipped event stays in the PC's own journal (90 days); the diary never gets it
 PURGE_EVERY_S = 86400         # the daily job: `purge: true` in a push, once a day
 QUESTION_EVENTS = ("owner_question", "owner_answer")      # their detail is never sent (no question text leaves the PC in a diary row)

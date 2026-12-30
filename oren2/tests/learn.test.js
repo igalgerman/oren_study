@@ -546,6 +546,7 @@ async function ui(variant) {
       // #6405 before any scroll the number pad covers none of the hint, help and skip buttons
       for (const height of [844, 761, 720, 667]) {   // 761 and 720: a phone with the browser's bars, both sides of the 760 px step
         await p.setViewportSize({ width: 390, height });
+        await p.evaluate(() => { for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true; });   // #6438 a clue still up from the last height is not this mission's
         await open('mul-0-1', 'five'); await sleep(400);   // #6411 5 x 5: the tallest question, the least room above it
         ok(await p.evaluate(() => [window, ...document.querySelectorAll('#screens, #sPlay, #sPlay *')].every(e => !(e.scrollTop || e.scrollY))), V + '#6405 390x' + height + ': the screen is not scrolled');
         for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled']) {
@@ -570,7 +571,126 @@ async function ui(variant) {
           await shot(p, '4-' + id + '-clue-390x' + height);
         }
       }
+    }
+    {   // #6438 the phone and #6624 the desktop: one walk over every mission with a number pad
+      const phone = variant === 'phone';
+      // Use the same questions at every height. Draw across round indices as well
+      // as seeds so mixed missions can supply their picture questions.
+      const fixtures = await p.evaluate(() => {
+        const { ALLLV } = window.OREN;
+        const { hintData, questionHTML } = window.__oren4;
+        const bin = (l, op, r, res, miss = 'res') => ({ k: 'bin', l, op, r, res, miss, ans: miss === 'r' ? r : res });
+        const fixed = {
+          'add-2-1': bin(7, '+', 8, 15),
+          'sub-2-1': bin(16, '−', 9, 7),
+          'add-12-1': bin(69, '+', 31, 100, 'r'),
+          'add-14-1': bin(800, '+', 100, 900, 'r'),
+          'mul-0-1': { ...bin(5, '×', 5, 25), pre: 'rep', f: [5, 5] },
+        };
+        const fixtures = {};
+        for (const lv of ALLLV) {
+          if (!lv.gen || lv.mode === 'speed') continue;
+          const random = Math.random;
+          let seed = 6438;
+          Math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
+          try {
+            const candidates = Array.from({ length: 48 }, (_, i) => lv.gen(i % lv.n))
+              .filter(q => q.k !== 'ch' && !(lv.mode === 'bubbles' && ['bin', 'add3', 'eq', 'word'].includes(q.k)));
+            if (!candidates.length) continue;
+            const ranked = candidates.map(q => {
+              const first = q.h1 ?? (q.k === 'col' ? '' : hintData(q).v);
+              const visual = window.HELP.explain(q, { unit: lv.u.id })?.visual;
+              const viewBox = visual?.svg?.match(/viewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
+              const pictureHeight = viewBox?.[2] > 0 ? 240 * viewBox[3] / viewBox[2] : 0;
+              return { q, first: first?.length || 0, second: pictureHeight + (visual?.cap?.length || 0) / 2, question: questionHTML(q).length };
+            });
+            // Bias each draw toward the most substantial picture for that tap,
+            // then toward the largest question competing for the vertical space.
+            const largest = step => ranked.reduce((best, entry) =>
+              entry[step] > best[step] || (entry[step] === best[step] && entry.question > best.question) ? entry : best).q;
+            const first = largest('first'), second = largest('second');
+            // the tester's question: a quarter of 16
+            const quarter16 = lv.id === 'time-q2-1' && candidates.find(q => q.ans === 4);
+            fixtures[lv.id] = fixed[lv.id] ? [fixed[lv.id]] : quarter16 ? [quarter16] : first === second ? [first] : [first, second];
+          } finally {
+            Math.random = random;
+          }
+        }
+        return fixtures;
+      });
+      const sizes = phone ? [844, 800, 761, 720, 667].map(h => [390, h]) : [[1366, 768], [1366, 641], [1920, 1080]], ids = Object.keys(fixtures);
+      // #6624 the tester's repro: add-8-1 with 55 + 7
+      if (!phone) fixtures['add-8-1'] = [{ k: 'bin', l: 55, op: '+', r: 7, res: 62, miss: 'res', ans: 62 }, ...(fixtures['add-8-1'] || [])];
+      // 761 and 800 (a phone with the browser's bars, the keypad still three rows): only the tallest missions, for the suite's time budget
+      const tall = ['add-2-2', 'sub-2-2', 'mul-0-0', 'mul-0-1', 'mul-0-2', 'time-q2-1'];
+      const result = { total: 0, broken: [] };
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
+        // Open and measure in one browser call so the auto-dismiss timer cannot race the measurement.
+        const checks = await walkScreens(phone && (height === 800 || height === 761) ? tall : ids, () => {}, id => p.evaluate(({ id, questions, phone }) => {
+          const problems = [];
+          const shown = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+          const onScreen = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
+            r.right <= innerWidth && r.bottom <= innerHeight;
+          const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          for (const [index, q] of questions.entries()) {
+            document.getElementById('dlg').hidden = true;
+            document.getElementById('ov').hidden = true;
+            for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true;   // the last mission's clue is not this one's
+            window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
+            const help = document.querySelector('#sPlay .helpbtn');
+            if (!help) return 'missing help';
+            let previous = document.querySelector('#sPlay #bubble')?.innerHTML;
+            for (let tap = 1; tap <= 2; tap++) {
+              const report = reason => problems.push('question ' + (index + 1) + ', tap ' + tap + ' ' + reason);
+              help.click();
+              const clue = [...document.querySelectorAll('.frc .frb, #sPlay #bubble')].find(shown);
+              if (!clue?.textContent.trim()) { report('missing clue'); continue; }
+              if (clue.innerHTML === previous) report('clue did not change');
+              previous = clue.innerHTML;
+              // Finish the short pop animation without adding a real wait per mission.
+              for (const animation of clue.getAnimations()) if (animation.animationName === 'frpop') animation.finish();
+              const rect = clue.getBoundingClientRect();
+              if (!onScreen(rect)) report('clue outside the viewport');
+              if (window.scrollY || document.getElementById('screens').scrollTop) report('screen scrolled');
+              const keys = [...document.querySelectorAll('#pad .key')];
+              if (keys.length !== 12 || !keys.every(key => shown(key) && onScreen(key.getBoundingClientRect()))) report('keypad outside the viewport');
+              for (const [label, controls] of [
+                ['keys', keys], ['help', [help]], ['skip', [document.querySelector('#sPlay .skipbtn')]], ['question', [document.getElementById('qa')]],
+              ]) {
+                if (!controls.length || !controls.every(shown)) report('missing ' + label);
+                else if (controls.some(el => intersects(rect, el.getBoundingClientRect()))) report('clue overlaps ' + label);
+              }
+              // The keypad is sticky: what does not fit above it lies under it. The line under the question matters on a column sum.
+              for (const animation of document.getElementById('hint')?.getAnimations() || []) animation.finish();
+              const padTop = document.getElementById('pad').getBoundingClientRect().top;
+              // on the desktop the keypad may stand beside the question, so only the phone compares these with its top
+              for (const [label, el] of !phone ? [] : [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
+                ['line under the question', q.k === 'col' ? document.getElementById('hint') : null]]) {
+                if (shown(el) && el.getBoundingClientRect().bottom > padTop + 1) report('keypad covers ' + label + ' by ' + Math.round(el.getBoundingClientRect().bottom - padTop));
+              }
+              if (phone && id === 'add-12-1' && tap === 1) {
+                const group = clue.querySelector('.btn10:has(.ones)');
+                const rods = [...(group?.querySelectorAll('.rod') || [])];
+                const ones = [...(group?.querySelectorAll('.ones .one') || [])].map(el => el.getBoundingClientRect());
+                const unit = rods[0]?.firstElementChild?.getBoundingClientRect();
+                if (rods.length !== 6 || rods.some(rod => rod.childElementCount !== 10) || ones.length !== 9 ||
+                    !unit?.height || !unit.width || ones.some((one, i) => !one.width || !one.height ||
+                      one.width > unit.width || one.height > unit.height || ones.slice(i + 1).some(other => intersects(one, other)))) {
+                  report('69 must show six segmented rods and nine separate ones no larger than a rod unit');
+                }
+              }
+            }
+          }
+          return problems.length ? problems.join('; ') : true;
+        }, { id, questions: fixtures[id], phone }));
+        result.total += checks.total;
+        result.broken.push(...checks.broken.map(entry => width + 'x' + height + ' ' + entry));
+      }
+      out.push(walkLine(V + (phone ? '#6438' : '#6624') + ' both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
       await p.setViewportSize(before);
+    }
+    if (variant === 'phone') {
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
       await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
