@@ -81,7 +81,7 @@ def _plain(new, old, taken):
     Its own names must not be a builtin or one of `taken` (the module's names): the name of a comprehension or a lambda argument is the global one again outside of it."""
     had = {n.id for n in ast.walk(old) if isinstance(n, ast.Name)}; had_attr = {n.attr for n in ast.walk(old) if isinstance(n, ast.Attribute)}
     own = {n.id for n in ast.walk(new) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} | {n.arg for n in ast.walk(new) if isinstance(n, ast.arg)}
-    if own & (taken | set(dir(builtins))): return False
+    if own & (taken | set(dir(builtins))) or any(n.startswith("__") for n in own): return False      # __builtins__ is in neither list
     for n in ast.walk(new):
         if isinstance(n, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.Delete, ast.ClassDef, ast.AsyncFunctionDef, ast.Await, ast.With, ast.Try, ast.Raise, ast.NamedExpr, ast.While, ast.Yield, ast.YieldFrom)): return False
         if isinstance(n, (ast.Attribute, ast.Subscript)) and not isinstance(n.ctx, ast.Load): return False

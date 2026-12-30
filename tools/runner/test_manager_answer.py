@@ -80,7 +80,8 @@ for new in (edit('e.get("waits")', 'e.get("waits") and not e.get("note")'), edit
             edit("    return [e", "    import subprocess\n    return [e"), edit("    return [e", "    os.system('x')\n    return [e"), edit("    return [e", "    done['x'] = 1\n    return [e"),
             edit("    return [e", "    reg.pop()\n    return [e"), edit("    return [e", "    held.__globals__\n    return [e"), edit("    return [e", "    global held\n    held = len\n    return [e"),
             edit("    return [e", "    open('x')\n    return [e"), edit("    return [e", "    [0 for exec in []]\n    exec('1')\n    return [e"),
-            edit("    return [e", "    lambda held: 0\n    held({})\n    return [e"), edit("    return [e", "    lambda sys: 0\n    sys.exit()\n    return [e"), edit("    return [e", "    while True: pass\n    return [e"), edit("def stale_pending(reg, done, now)", "@held\ndef stale_pending(reg, done, now)"), edit("now):", "now, x=os.getpid()):"),
+            edit("    return [e", "    lambda held: 0\n    held({})\n    return [e"), edit("    return [e", "    lambda sys: 0\n    sys.exit()\n    return [e"), edit("    return [e", "    [0 for __builtins__ in []]\n    __builtins__['exec']('1')\n    return [e"), edit("    return [e", "    lambda __builtins__: 0\n    __builtins__.get('exec')('1')\n    return [e"),
+            edit("    return [e", "    while True: pass\n    return [e"), edit("def stale_pending(reg, done, now)", "@held\ndef stale_pending(reg, done, now)"), edit("now):", "now, x=os.getpid()):"),
             OLD + "def stale_pending(a, b, c): return []\n", OLD + "stale_pending = held\n", edit("#!/usr/bin/env python3", "#!/tmp/x"), "def (", OLD.replace("def use_colour", "def used_colour")):
     assert new != OLD and kind(new) == "", new
 for new in (FILTER, edit('"added"', '"x"')): assert kind(new, path=ASK) == "", "the hooks have no reminder function"
