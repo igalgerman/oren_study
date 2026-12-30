@@ -646,6 +646,7 @@ OTHER["usage_hist.jsonl"] = APPEND_LOG
 OTHER["usage_sessions.jsonl"] = APPEND_LOG
 OTHER["vapid_backup.json"] = OTHER_TOOL
 OTHER["wait.json"] = OTHER_TOOL
+OTHER["stuck_decide.json"] = "New in #6722, with no older format; {orch, tasks, sent_at} read with .get, a missing or bad file takes a standing decision once more and starts the stuck clocks again"
 OTHER["wait_checks.json"] = "New in #6593, with no older format; {done: {issue: {asked, at, result}}} read with .get, a missing or bad file checks an overdue task once more"
 OTHER["wait_merges.json"] = "New in #6594, with no older format; {issue: {at, checked}}, merges that left the PR cache; a missing or bad file is read live again"
 OTHER["wait_relabel_undo.json"] ="New in #6594, with no older format; the one-time relabel's undo list [{n, add, remove, line, body}], read only by wait_labels.py --undo"

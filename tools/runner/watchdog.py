@@ -3858,6 +3858,14 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=la
             ))
     if prs is not None and c.get("open_complete"):      # #6594: a held task that names no open task gets its own label
         WL.tick(issues, read, edit, active_prs, skip=released | set(marked), log=log)
+        import due      # #6722: after the labels; a fresh list view is the next pass's (each edit is decided on a live read)
+        def card(n, title):
+            if cards is None: raise OSError("the open cards are not known")
+            if n in cards: return      # he already has one
+            due._ask(f"#{n}", f"QUESTION: משימה #{n} עצורה כי חסרה הרשאה ({title[:60]}). לשנות את ההרשאה, או לא?")
+        try: WL.stuck_pass(issues, read, edit, lambda t: _send_to("orchestrator", t), card, R.RUNS,
+                           prs=list(prs) + list(game or []), log=log, skip=released | set(marked))
+        except Exception as e: log(f"stuck pass failed: {type(e).__name__}: {e}")
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
