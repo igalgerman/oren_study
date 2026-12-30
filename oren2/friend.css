@@ -15,8 +15,8 @@ body.pplay .frc{bottom:62px}
 .frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
 .frb.over::after{display:none}
 .frb.over.low{left:62px;bottom:8px;margin:0 auto 0 0}/* #6571 next to the friend */
-/* #6619 a medium-width window: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
-@media (760px < width < 900px){
+/* #6619 #6674 a window wider than 760 px: the light/dark chess task keeps a strip on the left for the bubble, so at any scroll it covers no question, button or hint */
+@media (width > 760px){
   #sTal:has(.czb.clr){padding-left:200px}
   body:has(#sTal:not([hidden]) .czb.clr) .frb{box-sizing:border-box;max-width:180px}
 }

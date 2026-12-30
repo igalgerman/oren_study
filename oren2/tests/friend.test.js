@@ -901,9 +901,18 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   if (L.variant === 'desktop') {
-    for (const [width, height] of [[899, 700], [844, 390]]) {
+    // #6674 the same at 900 px and wider
+    for (const [width, height] of [[899, 700], [844, 390], [900, 700], [901, 700], [1024, 768], [1280, 720], [1920, 1080]]) {
+      const wide = width >= 900;
       await p.setViewportSize({ width, height });
       await lightDark();
+      if (wide) {
+        const open = await measure();
+        const top = await p.evaluate(() => document.querySelector('#screens').scrollTop);
+        const seen = r => r && r.top >= open.screen.top && r.bottom <= open.screen.bottom && r.left >= 0 && r.right <= width;
+        ok('#6674 the chess light/dark question, the whole board and both answers are on screen without scrolling at ' + width + '×' + height,
+          !top && open.lines.length && open.buttons.length === 2 && [...open.lines, open.board, ...open.buttons].every(seen), JSON.stringify({ top, open }));
+      }
       for (let tap = 1; tap <= 3; tap++) {
         await p.locator('#sTal .helpbtn').click();
         if (tap === 3) await p.locator('#sTal .helpbox').evaluate(box => {
@@ -921,7 +930,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
           await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
           const at = await measure();
           ok('#6619 the chess hint leaves the question, board and hint box clear, scrolled to the ' + end + ', after tap ' + tap + ' at ' + width + '×' + height,
-            at.bubble && at.lines.length && [...at.lines, at.board, ...at.buttons, at.box].filter(Boolean).every(r => !overlaps(at.bubble, r)), JSON.stringify(at));
+            at.bubble && at.lines.length && [...at.lines, at.board, ...at.buttons, at.box].concat(wide ? [at.help, at.skip] : []).filter(Boolean).every(r => !overlaps(at.bubble, r)), JSON.stringify(at));
         }
       }
     }
