@@ -92,6 +92,7 @@ class Env(T.Env):
         super().__init__()
         self.system, self.runs = A.System(), HERE / ".runs" / "agy"
         row = (self.R.CFG.get("providers") or {}).get("agy") or {}
+        self.row = row
         self.on = row.get("enabled") is True and row.get("local") is True and T.P.routed(self.R.CFG, "worker")
     def stat(self, n, event, **fields): self.R.stat(n, "agy", event, **fields)
 
@@ -100,6 +101,9 @@ def run_task(env, cfg, n, model, effort, minutes):
     title, _ = T.issue_of(env, n)
     if why := env.busy(): raise Stop("pc", f"the machine is busy ({why if isinstance(why, str) else 'memory or CPU'})")
     if not A.signed_in(cfg, env.system): raise Stop("login", "agy is signed out")
+    read = A.reading(cfg, env.system)      # #6186 no usage reading, or at a line of config.toml = no start
+    if read["pct"] is None: raise Stop("error", f"the agy usage reading is unknown: {read.get('why')}")
+    if any(T.P.over(env.row, read[v], line) for v, line in (("pct", "stop_pct"), ("pct", "limit_pct"), ("five", "five_hour_limit"))): raise Stop("limit", "plan limit")
     stamp = time.strftime("%m%d-%H%M%S")
     task, out_dir = Path(cfg["work"]) / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"
     wt, pr = T.prepare(env.sh, env.main, n, "run", env.repo, "agy")

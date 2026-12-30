@@ -1,6 +1,7 @@
 """#4915: the worker's `LIVE-CHECK: <command>` PR body line. After the merge of a not-game issue the runner runs the command itself
 (read-only allow-list, a timeout, in the main checkout) and on exit 0 posts the issue's `LIVE:` line and closes it: no orchestrator model wake.
-A refused, failing or missing check changes nothing: finish_issue's old path runs (#4037).
+A refused, failing or missing check changes nothing: finish_issue's old path runs (#4037). So does a passing `grep` while a live point
+is open (runner_live.live_point_why, #6628): text on main is no proof that it works.
 Allowed (no shell: the line is split with shlex and run as a list; ; | & < > $ and backquotes inside are refused):
   grep [-n -i -E -F -w -l -q -x -o -r -c ...] <pattern> <repo file>...   a line is in a file on main (exit 0 = found)
   curl -s[SfLI] https://<url>                                            a page answers (use -f so an HTTP error fails)

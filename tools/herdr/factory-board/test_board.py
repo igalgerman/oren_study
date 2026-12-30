@@ -253,6 +253,27 @@ class T(unittest.TestCase):
             clean = B.build(mk({"gh_cache.json": {"ts": NOW, "open": op[:-1], "prs": []}}), NOW)
             self.assertFalse(clean["split_check"]["alarm"]); self.assertEqual(B.split_alarm(clean), "")
         finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_6610_game_path_mismatch_depends_on_area_label(self):
+        rule = "PRs that touch `tools/runner/` or `oren2/` still wait for a green main."
+        cases = [
+            (["area:factory"], "Factory merge rules", rule, False),
+            (["area:factory"], "Fix oren2/talents.js", "", True),
+            (["area:factory"], "Factory merge rules", rule + " See `oren2/cf/tools/deploy.sh`.", True),
+            ([], "Factory merge rules", rule, True),
+            (["area:game"], "Factory merge rules", rule, True),
+        ]
+        for labels, title, body, mismatch in cases:
+            with self.subTest(labels=labels, title=title, body=body):
+                issue = {"number": 6540, "title": title, "labels": labels, "body": body}
+                board = B.build(mk({"gh_cache.json": {"ts": NOW, "open": [issue], "prs": []}}), NOW)
+                self.assertEqual(board["split_check"]["mismatch"], [6540] if mismatch else [])
+                self.assertEqual(board["split_check"]["alarm"], mismatch)
+                if mismatch:
+                    self.assertIn("SPLIT MISMATCH", B.split_alarm(board))
+                    self.assertIn("#6540", B.split_alarm(board))
+                else:
+                    self.assertEqual(B.split_alarm(board), "")
+
     def test_2857_polish_backlog_list_is_not_a_mismatch(self):
         """#2857: a rolling 'Polish backlog (...)' list naming the game folder is skipped; other such issues still count; project counts unchanged."""
         reg = Path(tempfile.mkdtemp()) / "projects.toml"
