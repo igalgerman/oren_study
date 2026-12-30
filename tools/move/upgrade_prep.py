@@ -47,7 +47,7 @@ def plan(run, root, backup):
         "## 2. The way back",
         "- Restore the snapshot. There is no downgrade of an Ubuntu release upgrade.",
         "- Second way back: a new server on the old version, then `drive.py restore` (files only, not the system).",
-        "- Before: `drive.py test-restore --key -` from the machine that holds the key. Try the upgrade first on a copy made from the snapshot.",
+        "- Before: `python tools/backup/drive.py test-restore --key KEY_FILE --from factory` on the PC. Try the upgrade first on a copy made from the snapshot.",
         "",
         "## 3. What may break",
         f"- Versions now: {versions}",

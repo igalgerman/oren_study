@@ -1228,20 +1228,31 @@ const RSET=()=>{const s=O.realSave;s.set=s.set||{};return s.set;};
 async function hash(pw){const t='oren4|'+pw;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
   catch(e){let x=2166136261;for(const c of t){x^=c.charCodeAt(0);x=Math.imul(x,16777619);}return 'f'+(x>>>0).toString(16);}}
 let parentOn=false;
-function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=!st.pw;
+function login(then,anew){/* #6142 anew: choose a new password; the saved one stays until the new one is saved */if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=anew||!st.pw;
   ov.innerHTML=`<div class="card plog"><div class="pli">${first?'🔑':'🔒'}</div><h2>${first?'יצירת משתמש הורה':'כניסת הורה'}</h2>
     <div class="sub">${first?'בחרו סיסמה קבועה (לפחות 4 תווים). היא תשמש אתכם לכניסה ללוח ההורים, בכל מכשיר.':'הקלידו את סיסמת ההורה'}</div>
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
   const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
-  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
+  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();if(anew)st.pwReset=st.pwT;O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};
   ok.onclick=go;[p1,p2].forEach(x=>x&&(x.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();}));}
-function forgot(then){const ov=$('#ov');ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">כדי לוודא שזה מבוגר: כמה זה 37 × 24?<br>(ההתקדמות של {{KID_NAME}} לא תימחק — רק הסיסמה)</div><input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה"><div class="pgerr" id="pgErr"></div></div>`;
-  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(no,ok);ov.firstChild.appendChild(row);
-  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()==='888'){delete RSET().pw;O.persist();login(then);}else{$('#pgErr').textContent='לא נכון';sfx.no();}};ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
+/* #6142: a new question every time; a few wrong answers close it for a while (kept on this device, so a reload does not reopen it) */
+const FGK='oren4-fg',FG_TRIES=3,FG_WAIT=10*60000;
+const fgGet=()=>{try{return JSON.parse(localStorage.getItem(FGK))||{};}catch(e){return {};}};
+const fgSet=x=>{try{localStorage.setItem(FGK,JSON.stringify(x));}catch(e){}};
+const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+function forgot(then){const ov=$('#ov');const wait=(fgGet().until||0)-Date.now();
+  const x=rnd(101,999),y=rnd(2,9)*10+rnd(2,9);
+  ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">${wait>0?`יותר מדי ניסיונות. אפשר לנסות שוב בעוד ${Math.ceil(wait/60000)} דקות.`:`כדי לוודא שזה מבוגר: כמה זה <bdi dir="ltr">${x} × ${y}</bdi>?<br>(ההתקדמות של {{KID_NAME}} לא תימחק — רק הסיסמה)`}</div>${wait>0?'':'<input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה">'}<div class="pgerr" id="pgErr"></div></div>`;
+  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};row.append(no);ov.firstChild.appendChild(row);
+  if(wait>0)return;
+  const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(ok);
+  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()===String(x*y)){fgSet({});login(then,true);return;}
+    const n=(fgGet().n||0)+1,shut=n>=FG_TRIES;fgSet(shut?{until:Date.now()+FG_WAIT}:{n});sfx.no();forgot(then);if(!shut)$('#pgErr').textContent='לא נכון';};
+  ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
 
 window.TAL_parentGate=()=>login(()=>parentChoice());
 /* the password check alone (e.g. to end a meal pause early); the panel stays closed */
@@ -1379,6 +1390,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
     {/* #3388 ONE switch: while it is on, the session is marked as an adult try-out in the play log (the tab only: it is off again when the tab closes); the save is not changed */const ar=h('div','btnrow');const ab=h('button','pchip','');ab.id='parAdult';const paint=()=>{const on=O.adultOn();ab.textContent=(on?'✓ ':'')+'אני מנסה את המשחק';ab.setAttribute('aria-pressed',on?'true':'false');ab.classList.toggle('on',on);};paint();ab.onclick=()=>{O.adultSet(!O.adultOn());paint();};ar.appendChild(ab);body.appendChild(ar);}
     MORE.filter(([id])=>!HAS[id]||HAS[id]()).forEach(([id,n])=>{const d=document.createElement('details');d.className='pdet';const sm=document.createElement('summary');sm.textContent=n;d.appendChild(sm);const inner=h('div','pdin');d.appendChild(inner);let done=false;
     const fill=()=>{if(done)return;done=true;FN[id](inner);};d.addEventListener('toggle',()=>{if(d.open){openSec=id;fill();}});if(openSec===id){d.open=true;fill();}body.appendChild(d);});}
+  if(RSET().pwReset)body.appendChild(h('div','dlnow pwreset','הסיסמה אופסה: '+new Date(RSET().pwReset).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'})));
   const out=h('div','btnrow');const bb=h('button','bigbtn plain sm',ICON.home+'<span>יציאה מלוח ההורים</span>');bb.onclick=exitParent;out.appendChild(bb);s.appendChild(out);window.__par=curTab;parLiveOn();
   if(openSec&&curTab==='more')setTimeout(()=>{const o=s.querySelector('details[open]');if(o&&tab===openSec&&!redo)o.scrollIntoView({block:'start'});else $('#screens').scrollTop=sy;},0);}
 T.parentPanel=t=>{parentOn=true;panel(t);};
@@ -1528,8 +1540,9 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. {{KID_NAME}} רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם {{KID_NAME}} באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של {{KID_NAME}} תוך כדקה.</div>');
   const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
   const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;limLog('bed',v);O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
-  const fr=h('div','popt','<span>בסוף הזמן:</span>');const fb=h('button','pchip'+(l.nofin?'':' on'),'לסיים את מה שהתחיל');fb.onclick=()=>{if(l.nofin)delete l.nofin;else l.nofin=1;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
-  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;limLog('stopdone',l.stopDone?1:0);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
+  /* #6565 a switch ends in the opposite of what it SHOWED, not of the value a sync may have brought since */
+  const fr=h('div','popt','<span>בסוף הזמן:</span>');const fin=!l.nofin;const fb=h('button','pchip'+(fin?' on':''),'לסיים את מה שהתחיל');fb.onclick=()=>{if(fin)l.nofin=1;else delete l.nofin;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
+  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const stop=!!l.stopDone;const sb=h('button','pchip'+(stop?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(stop)delete l.stopDone;else l.stopDone=1;limLog('stopdone',stop?0:1);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
 /* enforcement on the kid side */
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,lockSig='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
@@ -1597,7 +1610,24 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;
+  if(g&&sw&&sw.controller){
+   const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');
+   dl.onclick=()=>{
+    dl.disabled=true;
+    sw.onmessage=e=>{
+     const d=e.data||{};if(d.type!=='prefetch')return;
+     if(d.error){dl.disabled=false;dl.lastChild.textContent='ההורדה נכשלה, נסו שוב';return;}
+     /* #6576 only the final message carries over */
+     if(d.over==null){dl.lastChild.textContent='מוריד… נשארו '+d.left;return;}
+     dl.lastChild.textContent=(d.over||d.fail?'':'✓ ')+d.ok+' קולות שמורים במכשיר'
+      +(d.over?', '+d.over+' לא נכנסו':'')+(d.fail?', '+d.fail+' לא ירדו':'');
+     if(d.fail)dl.disabled=false;
+    };
+    sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});
+   };
+   vc.appendChild(dl);
+  }
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
@@ -1635,7 +1665,7 @@ let partsOpen=null;
 function partsTab(box){const st=SET();const g=st.grad;
   if(T.thinkSettings)T.thinkSettings(box,sec,()=>panel('parts'));
   const gs=sec(box,'פתיחה הדרגתית של עיר הכשרונות','<div class="pnote">כשההפעלה ההדרגתית פועלת, {{KID_NAME}} מתחיל עם 2 בניינים ובניין חדש נפתח כל כמה ימי משחק — זה שומר על עניין ועל הפתעה. {{KID_NAME}} רואה את הבניינים הסגורים ומתי ייפתחו.</div>');
-  const r1=h('div','popt','<span>מצב:</span>');r1.appendChild(toggle(!!g.on,g.on?'פועל':'כבוי',()=>{g.on=g.on?0:1;if(g.on){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
+  const r1=h('div','popt','<span>מצב:</span>'),gOn=!!g.on;r1.appendChild(toggle(gOn,gOn?'פועל':'כבוי',()=>{const was=!!g.on;g.on=gOn?0:1;if(g.on&&!was){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
   if(g.on){const r2=h('div','popt','<span>בניין חדש כל:</span>');[1,2,3,7].forEach(n=>r2.appendChild(toggle((g.every|0)===n,n===1?'יום משחק':n+' ימי משחק',()=>{g.every=n;})));gs.appendChild(r2);
     const gi=gradInfo();gs.appendChild(h('div','pnote',`פתוחים ${gi.open.length} מתוך ${gi.ord.length}.${gi.next?` הבא בתור: ${(BUILD.find(b=>b.id===gi.next)||{}).name} (בעוד ${gi.left} ימי משחק).`:''}`));
     const r3=h('div','btnrow');const nx=h('button','bigbtn sm','<span>פתחו את הבא עכשיו</span>');nx.disabled=!gi.next;nx.onclick=()=>{g.extra=(g.extra|0)+1;O.persist();panel('parts');};r3.appendChild(nx);gs.appendChild(r3);
@@ -1651,10 +1681,11 @@ function partsTab(box){const st=SET();const g=st.grad;
       nb.onclick=()=>{partsOpen=partsOpen===b.id?null:b.id;bs.querySelectorAll('.pbld.open').forEach(x=>{if(x!==row)x.classList.remove('open');});row.classList.toggle('open',partsOpen===b.id);};}bs.appendChild(row);});
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
-  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
+  const dOn=!st.noDaily,tOn=!st.noTrio,allOn=!!st.all;/* #6565 as shown */
+  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(dOn,dOn?'פועל':'כבוי',()=>{st.noDaily=dOn?1:0;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(tOn,tOn?'פועל':'כבוי',()=>{st.noTrio=tOn?1:0;}));os.appendChild(r4b);/* #1558 */
   if(O.sfFiles()){const r=h('div','popt sfxab','<span>צלילי המשחק (לחיצה משמיעה ובוחרת):</span>');[['old','▶ ישנים'],['new','▶ חדשים']].forEach(([v,l])=>r.appendChild(toggle((st.sfx||'new')===v,l,()=>{st.sfx=v;O.sfDemo();})));os.appendChild(r);
    const m=h('div','popt bgmab','<span>מוזיקה וצלילי רקע (לחיצה משמיעה ובוחרת):</span>');[['quiet','▶ מוזיקה שקטה'],['loop','▶ מוזיקה מופקת']].forEach(([v,l])=>m.appendChild(toggle((st.bgm||'loop')===v,l,()=>{st.bgm=v;O.musDemo();})));os.appendChild(m);}/* #5766, #5767 */
-  const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
+  const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(allOn,allOn?'פתוח':'כבוי',()=>{st.all=!allOn;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
 function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel(tab||'prog');};return b;}
 /* one "⋯" per row (its actions open on tap); the one big reset is last (G8) */

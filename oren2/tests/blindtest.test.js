@@ -56,7 +56,7 @@ process.stdout.write(Buffer.alloc(53334));
   globalThis.fetch = async (u, o = {}) => { u = String(u); const h = new Headers(o.headers), J = o.body && /json/.test(h.get('content-type') || '') ? JSON.parse(o.body) : null, no = s => new Response('refused', { status: s });
     if (u.startsWith(process.env.SITE)) return u.includes('/api/tts/try') &&
       (h.get('x-admin-key') !== 'sekret' || new URL(u).searchParams.get('r') !== '0.9') ? no(400) : real(u, o);
-    if (u === 'https://texttospeech.googleapis.com/v1/text:synthesize') { calls.google++; return new Response(JSON.stringify({ audioContent: Buffer.from('MP3 google ' + J.input.text).toString('base64') })); }
+    if (u === 'https://texttospeech.googleapis.com/v1beta1/text:synthesize') { calls.google++; return new Response(JSON.stringify({ audioContent: Buffer.from('MP3 google ' + J.input.text).toString('base64') })); }
     spentAtCall.push(spent());
     if (u === 'https://generativelanguage.googleapis.com/v1beta/interactions') { calls.gemini++; if (h.get('x-goog-api-key') !== 'gk' || J.model !== 'gemini-3.8-flash-tts' || !J.input || J.response_format.type !== 'audio') return no(400);
       return new Response(JSON.stringify({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: pcm.toString('base64') }] }), { headers: { 'content-type': 'application/json' } }); }

@@ -31,7 +31,7 @@ function kv() { const m = new Map();
 // every call the worker makes to the outside
 async function outside(url) {
   const u = new URL(url && url.url || url);
-  if (u.host === 'texttospeech.googleapis.com' && u.pathname === '/v1/text:synthesize')
+  if (u.host === 'texttospeech.googleapis.com' && u.pathname === '/v1beta1/text:synthesize')
     return Response.json({ audioContent: fs.readFileSync(path.join(HERE, 'oren2/cf/public/sfx', fs.readdirSync(path.join(HERE, 'oren2/cf/public/sfx')).filter(f => f.endsWith('.mp3')).sort()[0])).toString('base64') });
   throw new Error('local preview: no call to ' + u.host);
 }

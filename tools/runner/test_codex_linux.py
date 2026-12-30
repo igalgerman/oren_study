@@ -215,12 +215,13 @@ class Env(T.Env):
     def __init__(self, pr=None):
         self.system, self.repo, self.main, self.busy, self.owner_id = Sys(), "o/r", MAIN, (lambda: False), "U1"
         self.private, self.runs, self.owner_sessions, self.gh_hosts = L.scrub.HOME, TMP / "runs", TMP / "no-sessions", None
-        self.limits, self.standing, self.pr, self.said, self.stats = {"poll_s": 0.3, "start_pct": 50, "max_pct": 60}, True, pr, [], []
+        self.limits, self.standing, self.pr, self.said, self.stats = {"poll_s": 0.3, "start_pct": 75, "max_pct": 80}, True, pr, [], []
         self.say = self.said.append
         self.labels, self.events = set(), []
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
+    def merged_hold(self, n): return ""
     def mergeable(self, pr): return "MERGEABLE"
     def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):
@@ -353,7 +354,7 @@ rc, env = judge("review", GOOD, Judge(head="e" * 40)); check(rc == 1 and not env
 rc, env = judge("review", GOOD, Judge(gate=(2, "unreadable"))); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"an unreadable owner gate starts nothing: {env.said[-1]}")
 env = Judge(); env.roles = set(); rc, env = judge("review", GOOD, env); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"only while the role is on the router: {env.said[-1]}")
 # the plan limits are the worker's
-reading(50.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 50%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
+reading(75.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 75%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
 
 PASS_ = "SCENARIO 1: open -> pass\nSCENARIO 2: play -> pass\nSCENARIO 3: back -> pass\nTEST: PASS"
 T._put(MAIN / J.PREVIEW, b"// main's preview\n")
@@ -380,9 +381,9 @@ class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
             except ProcessLookupError: pass
         return super().popen(argv, cwd)
 Sys_, Sys = Sys, Quota; reading(12.0); t0 = time.time()
-rc, env = go(5, hang=True, pct=61.0)
+rc, env = go(5, hang=True, pct=81.0)
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and time.time() - t0 < 30 and not alive(int((WORK / "bin" / "pid").read_text())), f"the plan limit ends a run in the middle: {env.said[-1]}")
-reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(say=GOOD, hang=True, pct=61.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
+reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(say=GOOD, hang=True, pct=81.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
 rc = J.main(["review", "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(TMP / "ask.txt")], env=env, settings=settings())
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and not env.posted and time.time() - t0 < 30, f"#6174: it ends a review too, and nothing is posted: {env.said[-1]}")
 Sys = Sys_
@@ -420,7 +421,7 @@ for what, kind, m in (("no end line", "task", {"say": "VERDICT: APPROVE"}), ("th
                       ("a turn that did not end", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "end": "turn.started"}), ("exit 1", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "rc": 1}),
                       ("its own login in the answer", "task", {"say": "VERDICT: APPROVE eyJdummyAccessToken0123456789\nRESULT: DONE"}), ("a failed user check", "login", {"login": 1})):
     got = call(**m); check(got[0] == kind and got[1] and not {"Zorblat", "APPROVE"} & set(re.findall(r"\w+", got[1] + got[3])), f"{what}: {got}")
-reading(50.0); mode(say="x\nRESULT: DONE"); got = CX.ask("p", model="astra", effort="medium", needs="text", timeout=600, cwd=None, c=TABLE, step="approver", entity="t"); check(got[0] == "limit" and not ran(), f"at the start line of its plan week: {got}")
+reading(75.0); mode(say="x\nRESULT: DONE"); got = CX.ask("p", model="astra", effort="medium", needs="text", timeout=600, cwd=None, c=TABLE, step="approver", entity="t"); check(got[0] == "limit" and not ran(), f"at the start line of its plan week: {got}")
 for what, kw in (("a step that runs commands", {"needs": "commands"}), ("a time limit too short for its checks", {"timeout": 60})):
     got = call(**kw); check(got[0] == "task" and not children, f"{what} is refused before anything starts: {got}")
 got = call(step="checkers"); check(got[0] == "task" and not ran(), f"a step whose row does not name Codex: {got}")

@@ -657,17 +657,20 @@ def verdict_from(comments):
 
 def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
-    rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")   # #792: the PR's repo
     comments, extra = [], {}
+    rc, out = 1, ""
     try:
+        rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")
         if rc != 0: raise ValueError
         new = [c for c in json.loads(out).get("comments", []) if not since or c.get("createdAt", "") >= since]
         mine = trust.only(new)
         comments = [c.get("body", "") for c in mine]
         ignored = sum(1 for c in new if c not in mine and VERDICT.search(c.get("body") or ""))      # #6384: named in the block, never read
         if ignored: extra["untrusted"] = ignored
-    except ValueError:
-        extra["error"] = (out or "").strip()[:200] or f"exit {rc}"      # #6384: a failed read is not 'no verdict'
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        extra["error"] = str(exc)[:200]
+    except (ValueError, AttributeError, TypeError):
+        extra["error"] = ((out or "").strip()[:200] or f"exit {rc}") if rc else "invalid PR comments response"
     line, body = verdict_from(comments)
     return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments, **extra}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 

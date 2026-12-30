@@ -60,6 +60,7 @@ sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import model_pins
+import no_lane as NL
 import term_adapter
 import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
@@ -600,23 +601,26 @@ def check_lanes(ts):
         if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
     # This is a readiness hint. The pass rechecks its picks. An unusable
     # snapshot falls back to the existing REST-first read.
-    args = ("--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
-    hit = R.ghcache.answer(["gh", "issue", "list", *args, "--repo", R.REPO])
-    rc, out = hit if hit is not None else _gh_read("issue", "list", *args)
+    cmd = ["gh", "issue", "list", "--state", "open", "--limit", "5000",
+           "--json", "number,labels,createdAt,updatedAt,title,body"]
+    hit = R.ghcache.answer(cmd + ["--repo", R.REPO])
+    rc, out = hit if hit is not None else _gh_read(*cmd[1:])
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
+    if not os.environ.get("OREN_TEST"): __import__("provider_run").agy_watch(R, tell)      # #6186: agy enabled but unused, or its usage unknown = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
+    labels = {i["number"]: i["labels"] for i in issues}      # #6427: no live label read for a listed issue
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
-        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
+        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n, labels.get(n)); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
         if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n, labels.get(n)), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -783,7 +787,7 @@ def cleanup(ts):
     if rc: return
     iss = json.loads(out)
     closed = {i["number"] for i in iss if i["state"] == "CLOSED"}
-    blocked = {i["number"] for i in iss if any(l["name"] == "blocked" for l in i["labels"])}
+    blocked = {i["number"] for i in iss if NL.held(i["labels"])}
     human = {i["number"] for i in iss if any(l["name"] == "ready-for-human" for l in i["labels"])}
     rows, now, stale, old = [], time.time(), set(), set()
     for t in ts:
@@ -1227,7 +1231,7 @@ def nightly_tick():
     import owner_merge_audit; owner_merge_audit.tick(time.time(), alarm, log)   # #6493: once a day, merged PRs that were the owner's and have no answer of his
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
     import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
-    import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
+    import reviewer_eval; reviewer_eval.tick(alarm)   # #6629: only sends a waiting REVIEWER-EVAL alarm; a run is started by hand
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
@@ -2416,15 +2420,16 @@ def mech_first(a):
     """#5281: before a resolve run, the mechanical main merge (no model): a conflict only in the list files is solved by script and pushed.
     -> True when it pushed (no resolve run). INFRA PRs only (the list files are INFRA's); any failure -> the resolver, as before."""
     if a.get("repo"): return False
-    try: rc, _, new = R.mech_update(a["pr"], a["branch"])
+    try: rc, _, new = R.mech_update(a["pr"], a["branch"], **R.urgent_kw(a.get("n")))
     except Exception as e:
         log(f"#5281 PR #{a['pr']}: mechanical merge failed ({type(e).__name__}: {e}), to the resolver")
         return False
     return not rc and bool(new)
 
 def conflicts_tick(ts):
-    if R.ci_queue_why(): return      # #5915: a resolve run merges main into a PR: none while the CI queue is long
     import conflicts
+    long = R.ci_queue_why()      # read once per tick, here (check_lanes then finds it cached)
+    def held(n): return bool(long and not R.ci_urgent(n))      # #5915: a resolve run merges main into a PR: none while the CI queue is long; #6427: but for an urgent task
     def start(a):
         if mech_first(a): return True
         ok = resolve_start(a)
@@ -2450,7 +2455,7 @@ def conflicts_tick(ts):
     def main_sha():
         rc, out = R.run(["git", "rev-parse", "main"], cwd=R.CFG.get("main_checkout", str(R.ROOT)))   # the local main, fast-forwarded by the main sync (no network call)
         return out.strip() if rc == 0 else ""
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=find, main=main_sha, read_game=lambda: snap(R.repos.GAME))   # #1376; #3807: main_sha = a refused resolve run is asked again when the PR head or main moves; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=find, main=main_sha, read_game=lambda: snap(R.repos.GAME), held=held)   # #1376; #3807: main_sha = a refused resolve run is asked again when the PR head or main moves; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
@@ -2606,6 +2611,10 @@ def open_numbers_with_label(label):
     a GraphQL `gh issue list --label` of its own per reader. None when GitHub can't be read."""
     m = open_issue_labels()
     return None if m is None else {n for n, names in m.items() if label in names}
+
+def held_numbers():
+    """#6594: the open issues with `blocked` or one of its states (no_lane.HELD), from ONE read of the same shared list."""
+    return {n for n, names in (open_issue_labels() or {}).items() if NL.HELD & set(names)}
 
 def stuck_tick(ts, now=None):
     now = now or time.time()
@@ -2770,12 +2779,12 @@ def held_prs(prs, parked, passed):
     out = set()
     for p in prs:
         n = _gap_issue(p)
-        if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
+        if n is not None and n in passed and (n in parked or NL.held(_labels(p))): out.add(p["number"])
     return out
 
 def blocked_prs(prs, parked):
     """Pure (#5216): -> {PR numbers} whose issue or the PR itself is labelled blocked: it waits for something no review gives, with or without a PASS."""
-    return {p["number"] for p in prs if "blocked" in _labels(p) or _gap_issue(p) in parked}
+    return {p["number"] for p in prs if NL.held(_labels(p)) or _gap_issue(p) in parked}
 
 def owner_rejected_prs(prs, nums):
     """#5216: -> {PR numbers} among `nums` whose current head has an approver OWNER-ONLY REJECT: its own, or an older head's with only main merged since (#4962).
@@ -2923,7 +2932,7 @@ def orch_idle_tick(now=None, ts=None):
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
     if locked or live_run or nums:       # #2633: skip the gh call only when nothing needs `parked` (run_owned, held_prs #1165, blocked_prs #5216)
-        parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
+        parked = held_numbers()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
     except Exception: held = set()
@@ -3035,7 +3044,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         raise
     if rc: return
     prs = json.loads(out)
-    parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
+    parked = held_numbers()   # #4692: from the shared list
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
         import hand_review
@@ -3622,6 +3631,17 @@ def ticket_groom_tick():
     def rerun(name): TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log, force=True); return GH.ticket_state(time.time(), TGR._load(R.RUNS), hour)
     GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
 
+def _guard_changed_at():
+    """#6593: the time of the newest change of the command guard on main (sync_tick keeps the main checkout on main); 0 = not known."""
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "-1", "--format=%ct", "--", ".claude/hooks/guard.py"], timeout=30)
+    return int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
+
+def _wait_check_start(numbers):
+    """#6593: the second check is a model call, so it runs beside the tick (groom.wait_check reads which tasks are overdue)."""
+    log(f"inbox waits: no decision in 24 h for {' '.join(f'#{n}' for n in numbers)}: the second check starts")
+    subprocess.Popen([R.pythonw(), str(R.HERE / "groom.py"), "waits"], cwd=str(R.MAIN_CHECKOUT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, creationflags=R.no_window())
+
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
     import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
@@ -3657,8 +3677,11 @@ def blockers_tick():
                 open_pr = {n for _, pr in world_map.all_prs(c) if pr.get("state") == "OPEN"
                            for n in groom.pr_names(pr)}
                 snapshot = [{**i, "open_pr": i["number"] in open_pr} for i in trusted]
+                moved = groom._read(R.RUNS / groom.STATE, {}).get("board", {}).get("due", {})      # #6593: moves the board rules already counted
                 groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
-                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive))
+                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive),
+                                  tell=lambda t: _send_to("orchestrator", t), guard_changed=_guard_changed_at(),
+                                  moved_before={n: v.get("moves", 0) for n, v in moved.items()}, decide=_wait_check_start)
                 if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
                     env = codex_task.Env()
                     with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
@@ -3673,10 +3696,17 @@ def blockers_tick():
 
 def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
-    import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
-    issues, _ = AW.BH.with_readings(c)
-    issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
+    import auto_wait as AW, ready_hold, runner_samefile, tempfile, wait_labels as WL; importlib.reload(AW); importlib.reload(WL)
+    found, unknown = WL.recall(c, R.RUNS, lambda n: WL.merge_time(R, n), time.time())      # #6594: a merge older than the 100-PR cache
+    issues, _ = AW.BH.with_readings(c, found, unknown)
+    releases = (wait_state or {}).get("releases", {})
     prs, game = c.get("prs"), ready_hold.game_prs(c)
+    issues = [
+        {**i, "labels": sorted(AW.BH.names(i)),
+         **({"last_merge": None} if prs is None else {}),
+         **({"last_release": releases[str(i["number"])].get("at")} if str(i["number"]) in releases else {})}
+        for i in issues
+    ]
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
     now = time.time()
 
@@ -3686,23 +3716,32 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
 
     def record_release(n):
         if wait_state is not None:
-            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+            wait_state.setdefault("releases", {})[str(n)] = {"at": int(now), "reheld": False}
 
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
+        for a in add:
+            if a in WL.COLORS: R.gh("label", "create", a, "--color", WL.COLORS[a], "--description", WL.ABOUT[a], "--force")      # #6594
         if body is None: return R.gh(*args)[0] == 0
         # Keep the dependency line as retry evidence until the label change lands.
+        labels_released = False
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
-            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
-                record_release(n)
+            labels_released = bool(NL.held(remove) or set(remove) & AW.DEPENDENCY_HOLDS)
+            if labels_released:
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
-        with tempfile.TemporaryDirectory(prefix="autowait-") as d:
-            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-            return R.gh(*args, "--body-file", str(f))[0] == 0
+        body_written = False
+        try:
+            with tempfile.TemporaryDirectory(prefix="autowait-") as d:
+                f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+                body_written = R.gh(*args, "--body-file", str(f))[0] == 0
+            return body_written
+        finally:
+            if labels_released and not body_written:
+                record_release(n)
     import loops
     released = set()
     if prs is not None:
@@ -3712,8 +3751,12 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
             cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
-            log=log, trusted=R.trust.ok, judge=judge,
+            log=log, trusted=R.trust.ok, judge=judge, record_release=record_release,
         ))
+    once = R.RUNS / WL.UNDO
+    if prs is not None and c.get("open_complete") and not once.exists():      # #6594: the one relabel of the open tasks, with its undo file
+        WL.once([i for i in issues if i["number"] not in released], read, edit, R.RUNS, active_prs, say=lambda t: log(f"wait labels, first pass: {t}"))
+        if not once.exists(): once.write_text("[]", encoding="utf-8")
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
     seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
@@ -3722,9 +3765,9 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     import pace, fast_path
     hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
     pending = R.pending_nums(issues)
-    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
+    marked = AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge, record_release=record_release,
             allow_release=lambda i: (
                 not (set(R.blockers(AW.strip(i.get("body")))) - pending)
                 and not AW.protected(i)
@@ -3732,6 +3775,8 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
                 and not loops.retry_stopped(i["number"])
                 and cards is not None and i["number"] not in cards
             ))
+    if prs is not None and c.get("open_complete"):      # #6594: a held task that names no open task gets its own label
+        WL.tick(issues, read, edit, active_prs, skip=released | set(marked), log=log)
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the

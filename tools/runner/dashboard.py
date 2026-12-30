@@ -36,7 +36,7 @@ def state_of(i, open_nums, bm=None, left=None):
     l = set(i["labels"])
     if "in-progress" in l: return "running"
     if "ready-for-human" in l: return "needs_you"
-    if "blocked" in l or any(b != i["number"] and b in open_nums for b in R.blockers(i.get("body"))): return "waiting"
+    if {"blocked", "verifying", "stuck", "waiting-owner", "auto-wait"} & set(l) or any(b != i["number"] and b in open_nums for b in R.blockers(i.get("body"))): return "waiting"
     if "ready-for-agent" in l and not NL.no_lane(l) and not l & {"later", "needs-info"}: return "ready"
     if PK.batch_holds((bm or {}).get(i["number"]), open_nums): return "waiting"
     return "later"

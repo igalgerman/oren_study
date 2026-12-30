@@ -35,7 +35,7 @@ R.stat(3, "pack", "worker_done", where="remote"); assert (rows(3)[-1]["input"], 
 # 4. guard: every run kind with a model call has a path that copies its TOKENS line (note_tokens with its role), and every cloud prompt of a run
 #    kind asks for it; the auto-resume and the failed resolve start mark their line no-call. A new run kind without one fails here.
 src = "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8")
-                for name in ("runner.py", "runner_resume.py"))
+                for name in ("runner.py", "runner_resume.py", "runner_review.py"))
 noted = set(re.findall(r'note_tokens\(n, "(\w+)"', src))
 missing = sorted(set(M.RUN_ROLE.values()) - noted)
 assert not missing, f"run roles with a model call but no note_tokens (their run lines carry no tokens): {missing}"

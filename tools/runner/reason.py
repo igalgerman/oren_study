@@ -2,6 +2,7 @@
 classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (idle_tick)."""
 import json, time
 from pathlib import Path
+import no_lane as NL
 
 MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min idle window, idle_kind.STARVE_MIN, so that alarm still reads it)
 
@@ -144,7 +145,7 @@ def refused_all(why, refused):
 
 def cap_refused(issues, capped, free):
     """#5056: {issue: rule} of the tasks the run cap left out before the picks; {} with no free lane (then the lanes, not the cap, hold them)."""
-    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])}
+    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not ({"in-progress"} | NL.HELD) & set(i["labels"])}
 
 def refused_alarm(runs, now=None):
     """#5056: the alarm text when every pick of the runner passes has been refused for over 30 min (pass.json refused_since), naming the rule per pick; else ''."""
