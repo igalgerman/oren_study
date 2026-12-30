@@ -1424,8 +1424,10 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save),mineRem=(save.set||{}).rem;
   if(o.set&&(+o.setT||0)>(+save.setT||0)){setTake(o.set);save.setT=o.setT;lastSetJ=setJ();}
+  /* #6647 the message / reminder and its "seen" mark are one field (set.rem): joined before the receipts below read it, so a newer set from a device that had not seen the answer never brings it back */
+  const rem=remJoin(mineRem,(o.set||{}).rem);if(save.set&&rem&&JSON.stringify(rem)!==JSON.stringify(save.set.rem)){const took=setJ()===lastSetJ;save.set.rem=rem;if(clean||took)lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
   /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
@@ -1498,6 +1500,8 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6647 the parent's message or reminder of two copies: the newer one (larger t) wins; for the same one, "said" (s), "answered" (ok) and the face (f) of either copy are kept */
+function remJoin(a,b){if(!a||!b)return a||b;const ta=+a.t||0,tb=+b.t||0;if(ta!==tb)return ta>tb?a:b;const n=Object.assign({},a);for(const k of ['s','ok','f'])if(!n[k]&&b[k])n[k]=b[k];return n;}
 /* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
    two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
 const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
