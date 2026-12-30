@@ -80,7 +80,7 @@ The role groups are the control block (the four roles, runner, merges, watchdog)
 3. On the new holder: `python3 tools/runner/placement.py record` writes the shared record (branch `factory-placement`: group and machine names only).
 4. `python3 tools/runner/placement.py` on each machine shows what it holds, and why not.
 
-- If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
+- If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm. A failed or skipped GitHub read alarms only after 15 min with no good read (#6665), and it needs no settings change.
 - Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
 - Single owner-task workers on another machine, without a split: `docs/agents/two-machines.md`, "Workers on another machine".
 - `switch.py` moves a factory that is not split. Back to not split:

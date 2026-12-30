@@ -5,6 +5,7 @@
 - The shared record (the file placement.json on the branch `factory-placement` of the infra repo, one place for every machine) holds the same names and nothing else.
 - status(): `here` only when the settings and the record both name this machine; `away` when both name the same other one; everything else (no answer, torn, not the same) is
   `unknown`: this machine starts and merges nothing for that group. The record is read live at every check, never kept.
+  A read that failed or was skipped (GitHub, not the settings) also holds, but alarms only after LASTS_S with no good read (#6665).
 - Several machines and all names empty: the record decides too. Never written, or cleared (it names nobody) = not split, `here` as before; it still names a holder, or cannot be read = `unknown`.
   So while the record names a holder, only the machine whose settings also name it is `here`: never two. With no holder in the record, every machine with empty names is `here`:
   then only #5326's moved mark, or you, keeps the others off.
@@ -25,11 +26,13 @@ import atomic_io as AW, link, localcfg
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")
 GROUPS = {"control": "the control block", "owner_tasks": "the owner-task workers", "codex": "Codex"}
 BRANCH, FILE = "factory-placement", "placement.json"      # the shared record
-STATE = "placement.json"                                  # .runs: {split, alarmed: {group: why}}
+STATE = "placement.json"                                  # .runs: {split, alarmed: {group: when}, unread: {group: {since, told}}}
+LASTS_S = 15 * 60                                         # #6665: a failed or skipped read alarms only after this long with no good one
 NAME = re.compile(r"[A-Za-z0-9_-]{1,30}")                  # the record is on GitHub: no address, no user name
 REFUSED = "not this machine's work: "
 
 class NeverWritten(OSError): """GitHub answered: there is no shared record."""
+class Unread(str): """The line of a read of the record that failed or was skipped: GitHub's fault, not the settings'."""
 
 # ---------- the settings ----------
 def load_cfg(): return link.load_cfg()
@@ -120,23 +123,30 @@ def _put(groups, gh):
     return ""
 
 # ---------- the question ----------
+def _unreadable(e): return f"the shared record of the machines cannot be read ({str(e)[:120] or type(e).__name__})"
+
 def left_over(cfg, read=None):
     """No holder named in these settings: '' = the factory is not split, else why that is not sure (another machine may still hold a group)."""
     if not several(cfg): return ""
-    try: named = {g: m for g, m in json.loads((read or read_record)())["groups"].items() if m}
+    try: text = (read or read_record)()
     except NeverWritten: return ""
-    except Exception as e: return f"the shared record of the machines cannot be read ({str(e)[:120] or type(e).__name__})"
+    except Exception as e: return Unread(_unreadable(e))
+    try: named = {g: m for g, m in json.loads(text)["groups"].items() if m}
+    except Exception as e: return _unreadable(e)
     return f"[groups] names no holder here, but the shared record still does ({', '.join(f'{g} on {m}' for g, m in named.items())})" if named else ""
 
 def status(group, cfg=None, read=None):
     """-> ('here' | 'away' | 'unknown', the line that says why not here)."""
     cfg = load_cfg() if cfg is None else cfg
     what = GROUPS[group]
-    if not split(cfg): why = left_over(cfg, read); return ("unknown", f"{what}: {why}") if why else ("here", "")
+    if not split(cfg): why = left_over(cfg, read); return ("unknown", type(why)(f"{what}: {why}")) if why else ("here", "")
     if why := fault(cfg): return "unknown", f"{what}: {why}"
     me, holder = cfg["this_machine"], cfg["groups"][group]
-    try: rec = json.loads((read or read_record)())["groups"].get(group)
-    except Exception as e: return "unknown", f"{what}: the shared record of the machines cannot be read ({str(e)[:120] or type(e).__name__})"
+    try: text = (read or read_record)()
+    except NeverWritten as e: return "unknown", f"{what}: {_unreadable(e)}"
+    except Exception as e: return "unknown", Unread(f"{what}: {_unreadable(e)}")
+    try: rec = json.loads(text)["groups"].get(group)
+    except Exception as e: return "unknown", f"{what}: {_unreadable(e)}"
     if rec != holder: return "unknown", f"{what}: the settings of {me} say {holder}, the shared record says {rec or 'nothing'}"
     return ("here", "") if holder == me else ("away", f"{what} is on machine {holder}, not here ({me})")
 
@@ -149,22 +159,36 @@ def _alarm(cfg):
         return alerts.raise_alarm("PLACEMENT", group, text) != "deferred"
     return tell
 
-def why_not(group, runs, cfg=None, read=None, alarm=None):
-    """'' = this machine holds the group and may start and merge its work, else why not. `unknown` raises ONE alarm until the group reads well again."""
-    cfg = load_cfg() if cfg is None else cfg; f = Path(runs) / STATE
+def _text(why, lasted):
+    head = f"PLACEMENT (#5323): {why}. This machine starts and merges nothing for it. "
+    if isinstance(why, Unread):
+        return head + (f"No good read for {int(lasted // 60)} min: GitHub is not answering this read, the settings are not the fault: change no setting. "
+                       "Check that this machine reaches GitHub (`python3 tools/runner/placement.py` shows the reads). Who must act: the orchestrator.")
+    return head + ("Make [groups] in config.local.toml the same on every machine, then run `python3 tools/runner/placement.py record` on the holder "
+                   "(back to one factory: `clear`, docs/setup.md). Who must act: the orchestrator.")
+
+def why_not(group, runs, cfg=None, read=None, alarm=None, now=None):
+    """'' = this machine holds the group and may start and merge its work, else why not. `unknown` raises ONE alarm until the group reads well again;
+    a failed or skipped read (Unread) only once it has lasted LASTS_S."""
+    cfg = load_cfg() if cfg is None else cfg; f = Path(runs) / STATE; now = time.time() if now is None else now
     try: st = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
     old = json.dumps(st)
     state, why = status(group, cfg, read)
     if not split(cfg) and st.get("split") and (err := local_error()): state, why = "unknown", f"{GROUPS[group]}: {err}, and the groups were split over machines before"
     else: st["split"] = split(cfg) or state == "unknown"
-    told = st.setdefault("alarmed", {})
+    told, unread = st.setdefault("alarmed", {}), st.setdefault("unread", {})
+    lasted, failing = 0, None
+    if isinstance(why, Unread):
+        failing = unread.setdefault(group, {"since": int(now)}); lasted = now - failing["since"]
+    elif unread.pop(group, {}).get("told") and state == "unknown": told.pop(group, None)      # GitHub answers again and the record is wrong: that is news
     if state != "unknown": told.pop(group, None)
-    elif group not in told:
-        try: sent = (alarm or _alarm(cfg))(group, f"PLACEMENT (#5323): {why}. This machine starts and merges nothing for it. Make [groups] in config.local.toml the same on every machine, "
-                                                  f"then run `python3 tools/runner/placement.py record` on the holder (back to one factory: `clear`, docs/setup.md). Who must act: the orchestrator.")
+    elif group not in told and (failing is None or lasted >= LASTS_S):
+        try: sent = (alarm or _alarm(cfg))(group, _text(why, lasted))
         except Exception: sent = False
-        if sent: told[group] = int(time.time())
+        if sent:
+            told[group] = int(now)
+            if failing is not None: failing["told"] = True
     if json.dumps(st) != old and (st.get("split") or f.exists()):      # one machine: no file
         try: f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, json.dumps(st))
         except OSError: pass
