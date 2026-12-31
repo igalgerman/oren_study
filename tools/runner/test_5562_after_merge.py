@@ -306,4 +306,34 @@ w = closed_case(age=3 * 86400)
 r.after_merge_step([])
 assert not w.calls, w.calls
 r.ghcache.view = REAL_VIEW
+# ---- #6780: own PR merged, the step ran, an open live point and no failed live check: only a reading is left, no new worker
+POINT = "## Acceptance\n- [x] built\n- [ ] LIVE-PROOF: after deploy the check is quiet for one day\n"
+def reading(body=POINT, labels=("ready-for-agent", "pack"), comments=(), **kw):
+    w = W(body=body, labels=labels, **kw)
+    r.merged_is_game = lambda n, **kw: False
+    (r.RUNS / "7").mkdir(); (r.RUNS / "7" / "after_merge").write_text(iso(NOW - 3600))      # the step already ran
+    w.comments = [{"body": t, "createdAt": at, "author": {"login": r.trust.OWNER}} for t, at in comments]
+    return w
+w = reading()
+assert "#6780" in w.waits().get(7, "") and r.start_waits(w.issue).startswith("WAITING"), (w.waits(), "no worker for a task that only waits for a reading")
+assert r.after_pending([w.issue]) == [], "the after-merge step does not run again"
+with r.answers_from_cache([w.issue]):
+    assert "#6780" in r.due_hold(7, POINT), "the status line shows the same hold"
+# the live point named by the merged PR alone
+w = reading(body="## Acceptance\n- [ ] x\n"); w.merged["body"] = "LIVE-PROOF: the server check stays quiet"
+assert 7 in w.waits(), "a LIVE-PROOF line of the merged PR"
+# a failed live check after the merge (both kinds) starts a worker; one from before that merge does not
+for text in ("LIVE check FAILED on https://x.example (2026-12-30): boom", "LIVE-CHECK failed (2026-12-30): `grep x y` exit 1\nThe issue stays open"):
+    assert reading(comments=[(text, iso(NOW - 3000))]).waits() == {}, text
+    assert 7 in reading(comments=[(text, iso(NOW - 9000))]).waits(), ("an older failure was answered by the merge", text)
+# a Fix round line written after the merge starts one
+assert reading(body=POINT + "Fix round %s: the alarm is back\n" % time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW - 600))).waits() == {}
+# nothing to hold on: no live point, an open PR, a merge older than a reopen, an owner bug with no CAUSES line yet, a red main
+for kw in (dict(body="## Acceptance\n- [ ] x\n"), dict(open_pr=True), dict(reopened=iso(NOW - 3600)),
+           dict(labels=("ready-for-agent", "owner-reported")), dict(labels=("ready-for-agent", "main-red"))):
+    assert reading(**kw).waits() == {}, kw
+assert 7 in reading(labels=("ready-for-agent", "owner-reported"), comments=[("CAUSES: 1 (a)", iso(NOW - 3000))]).waits()
+# the task text or its comments unreadable: nothing is started this time
+w = reading(); w.refuse = (("issue", "view"),)
+assert "unreadable" in w.waits().get(7, ""), w.waits()
 print("ok test_5562_after_merge")
