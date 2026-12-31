@@ -92,7 +92,7 @@ for (const [M, p] of JSON.parse(CLOSED)) ok('smoke list: ' + M + ' ' + p, (await
 
 // 3. with the parent key they work; a page opened with ?key= leaves a cookie that the page's own calls carry
 ok('key: fix', (await post('/api/tts/fix', BODY['/api/tts/fix'], K)).status === 200);
-for (const p of ['/api/tts/queue', '/api/tts/list', '/api/tts/pregen', '/api/tts/listen/q', '/api/tts/listen/vote', '/api/tts/listen/marks', '/api/tts/review', '/api/tts/nikud', '/api/tts/respell', '/api/tts/verify']) ok('key: ' + p, (await post(p, BODY[p], K)).status === 200);
+for (const p of ['/api/tts/queue', '/api/tts/list', '/api/tts/pregen', '/api/tts/listen/q', '/api/tts/listen/vote', '/api/tts/listen/marks', '/api/tts/review']) ok('key: ' + p,(await post(p, BODY[p], K)).status === 200);
 ok('voice health unavailable before the first report', (await f('/api/tts/health')).status === 404);
 {
   const health = { missing: 1, unchecked: 2, bad: 3, waiting: 4, uncheckedSince: 100, waitingSince: 200 };
@@ -105,7 +105,8 @@ ok('key: an unknown route is 404', (await f('/api/tts/top3', { headers: K })).st
 { const r = await f('/api/tts/listen?key=parent-key'), c = r.headers.get('set-cookie') || ''; ok('listen page opens with ?key=', r.status === 200 && /^dk=parent-key; Path=\/api\/tts;.*HttpOnly; Secure; SameSite=Lax/.test(c), c);
   const h = { cookie: c.split(';')[0] }; ok('its calls work with the cookie', (await f('/api/tts/listen/data', { headers: h })).status === 200 && (await post('/api/tts/listen/marks', [{ t: 'x', ok: true }], h)).status === 200);
   ok('stats page with the cookie', (await f('/api/tts/stats', { headers: h })).status === 200); }
-for (const p of ['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell']) { const n = gem.length; ok('model outside the list: ' + p, (await post(p, { ...BODY[p], m: 'other/../x' }, K)).status === 400 && gem.length === n); }
+// #6806 Gemini is paused: with the key too these routes refuse, and nothing goes to Google
+for (const p of ['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell', '/api/tts/gm']) { const r = await post(p, BODY[p] ?? {}, K); ok('paused: ' + p, r.status === 503 && (await r.json()).why === 'gemini paused' && gem.length === 0, r.status); }
 
 // 4. the deploy's short-lived key
 const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tools/voicekey.js'));
@@ -114,6 +115,24 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
   ok('a key that ran out does not', (await post('/api/tts/pregen', { texts: [] }, { 'x-voice-key': old })).status === 401);
   ok('only the hash is stored; keys that ran out are removed', db.prepare("SELECT count(*) n FROM meta WHERE k GLOB 'ttskey:*'").get().n === 1 && !JSON.stringify(db.prepare('SELECT k,v FROM meta').all()).includes(key));
   ok('the key itself is never sent out', !cfl.some(x => JSON.stringify(x).includes(key))); }
+
+// A levelled replacement keeps the exact source clip ID, including across another levelling.
+{
+  const t = 'Voice levelling fixture', query = '?t=' + T(t);
+  const key = await makeKey('cf-token'), h = { 'x-voice-key': key };
+  const fixed = await (await post('/api/tts/fix', { t, words: {} }, K)).json();
+  ok('publish a plain replacement', (await post('/api/tts/publish', { t, candidate: fixed.candidate, verdict: 'parent' }, K)).status === 200);
+  let live;
+  for (const body of ['levelled once', 'levelled twice']) {
+    const audio = await (await f('/api/tts' + query)).arrayBuffer();
+    const src = Buffer.from(await crypto.subtle.digest('SHA-256', audio)).toString('hex');
+    const r = await f('/api/tts/level' + query + '&src=' + src, { method: 'POST', headers: h, body });
+    ok('level the active replacement', r.status === 200, r.status);
+    const next = (await f('/api/tts/candidate' + query, { method: 'HEAD', headers: h })).headers.get('x-voice-live');
+    ok('levelled clip identifies its source', next?.startsWith('lv-') && next.endsWith('~' + fixed.candidate) && next !== live, next);
+    live = next;
+  }
+}
 
 // 5. new clips with no key: a daily allowance for all callers together; then 429 for a new one, stored ones go on, the key is not limited
 { const src = fs.readFileSync(WORKER, 'utf8'), num = k => +new RegExp(k + '=(\\d+)').exec(src)[1], per = num('TTS_OPEN_MIN'), row = () => +db.prepare('SELECT v FROM meta WHERE k=?').get('ttsopen:' + today).v;

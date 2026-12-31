@@ -142,7 +142,7 @@ R.CFG["review_one_context"] = True; seen = {}
 R.review_start = lambda *a, **k: ("go", "k"); R.hand_review_plan = lambda *a, **k: {"model": "opus", "effort": "medium", "why": "", "head": H3}
 R.cloud_job(9, "review", pr_for=lambda n: (3, "lane/9"), start=lambda n, task, cwd, **k: seen.update(task=task) or {"ok": True})
 assert "ONE CONTEXT" in seen["task"] and HR.pending(RUNS)[-1]["arm"] == "one", "a review started by hand is in the trial too"
-gap = Path(R.__file__).with_name("watchdog.py").read_text(encoding="utf-8").split("def review_gap_tick", 1)[1].split("\ndef ", 1)[0]
+gap = Path(R.__file__).with_name("watchdog.py").read_text(encoding="utf-8").split("def _review_gap_repo", 1)[1].split("\ndef ", 1)[0]
 assert 'R.remote_review_prompt(n, pr, "", plan)' in gap, "the gap review passes its plan, so its half is noted"
 # the launch sends the token instruction once
 sent = []

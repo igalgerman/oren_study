@@ -12,7 +12,9 @@ a reading older than STALE_S counts as unknown = normal.
   while `issues/<n>` had 2532). A header reading with its `path` (ghcache.endpoint_of) goes to the group of that reset, and a read is judged by the
   group its own path was last seen in (_groups / _paths; learned, no list). A path never seen, or a question without a path: the lowest group.
   Back to normal by itself when the reset raises the remaining budget. Writes are never slowed. No owner step.
-Rate log: one line per 5 min in .runs/gh_rate.log: `ts level pct who=remaining/limit readers: name=n ...`, kept 14 days."""
+Rate log: one line per 5 min in .runs/gh_rate.log: `ts level pct who=remaining/limit readers: name=n ...`, kept 14 days.
+  #6817: beside it one line per reading of the OWNER login: `ts login core used=N limit=N reset=ts graphql used=... running local=N cloud=N`
+  (`ts login unreadable running ...`); budget_watch.login_tick warns the orchestrator once an hour past half the limit."""
 import atomic_io as AW
 import json, os, re, time
 import testguard
@@ -193,10 +195,41 @@ def readers_of(line):
         if v.isdigit(): out[k] = int(v)
     return out
 
+def login_reading(rc, out):
+    """#6817: one `gh api rate_limit` answer of the OWNER login -> {pool: [used, limit, reset epoch]} of core and graphql; None = unreadable."""
+    try:
+        res = json.loads(out)["resources"] if rc == 0 else {}
+        pools = {k: [int(res[k].get("used", res[k]["limit"] - res[k]["remaining"])), int(res[k]["limit"]), int(res[k]["reset"])] for k in ("core", "graphql") if k in res}
+    except (ValueError, KeyError, TypeError, AttributeError): return None
+    return pools or None
+
+def log_login(reading, sessions, now=None):
+    """#6817: the login's own rate-log line, one per reading (ghcache refresh), and the reading budget_watch.login_tick warns from.
+    sessions = {'local': [issue], 'cloud': [issue]}. The login's owner also runs sessions no factory log sees: this line is their only trace."""
+    if testguard.active() and LOG.parent == HERE / ".runs": return
+    now = time.time() if now is None else now
+    d = _load(); d["_login"] = {"at": now, "pools": reading, "sessions": sessions}; _save(d)
+    nums = " ".join(f"{k} used={u} limit={l} reset={r}" for k, (u, l, r) in (reading or {}).items()) or "unreadable"
+    try:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a", encoding="utf-8") as f: f.write(f"{now:.0f} login {nums} running local={len(sessions['local'])} cloud={len(sessions['cloud'])}\n")
+    except OSError: pass
+
+def login_last():
+    """#6817: the newest stored reading of the login: {at, pools, sessions}; {} when there is none."""
+    return _load().get("_login") or {}
+
+def _last_app_line():
+    """The time of the newest 5-minute line, from the end of the log only (the login's lines, #6817, are not one)."""
+    with LOG.open("rb") as f:
+        f.seek(max(0, f.seek(0, os.SEEK_END) - 8192))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    return next((float(l.split()[0]) for l in reversed(lines) if l.strip() and l.split()[1:2] != ["login"]), 0)
+
 def log_due(now=None):
     """True when the next rate-log line is to be written: 5 min after the last one (#5696: the caller parses the call log only then). Never under a test on the LIVE .runs log."""
     if testguard.active() and LOG.parent == HERE / ".runs": return False
-    try: last = float(LOG.read_text(encoding="utf-8").splitlines()[-1].split()[0])
+    try: last = _last_app_line()
     except (OSError, IndexError, ValueError): last = 0
     return (time.time() if now is None else now) - last >= LOG_EVERY
 

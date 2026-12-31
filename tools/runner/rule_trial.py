@@ -27,12 +27,12 @@ OWN_LOGS = {"unblock-priority": "unblock_priority.jsonl", "prestart-rules": "pre
 RECORDED = ("tester-hold", "owner-summary", "still-true", "main-red", "auto-batch", "measured", "value-gate", "intake-rules",      # they call hygiene_flags.acted()
             "canary", "flag-holds", "done-lines", "severity-levels", "owner-rules", "repair", "learning", "split-blocked", "guess-files", "board-rules",
             "free_lane_at_pass", "flaky_rerun", "merge_ok_hold", "fix_narrow", "orch_notes_batch", "control_health", "handoff_auto", "handoff_owner_task_restart",
-            "handoff_overdue_force", "handoff_never_idle", "stuck.act", "budget_zero", "credit_cap.enabled")
+            "handoff_overdue_force", "handoff_never_idle", "stuck.act", "budget_zero", "credit_cap.enabled", "small_review")
 # Not rules, so not listed: a plain setting = which feature, report, tool, formula or machine is used; it holds back, forces or changes no single action.
 # A new true/false key is listed until it is named here or in RECORDED (test_rule_trial.py fails on it). `marking` is a flag no code reads.
 UNWIRED = ("marking",)
 SETTINGS = ("route_to_game", "governor_inputs_fix", "freeze_usage_sample", "auto_lanes", "usage_review", "usage_report", "usage_cuts_3", "cloud_archive", "pregen",
-            "deploy_in_ci", "ci_merge", "herdr_update_live", "review_one_context", "console_answers", "ask_page", "console_msgs", "usage_attribution", "health_card_push", "owner_weekly_push",
+            "deploy_in_ci", "ci_merge", "herdr_update_live", "review_one_context", "console_answers", "ask_page", "console_msgs", "usage_attribution", "health_card_push", "owner_weekly_push", "gh_copy",
             "review_effort.tiered", "credit_review.*", "credit_cap.pace_to_expiry", "credit_cap.plan_first", "credit_jobs.*", "governor_agent.enabled",
             "owner_margin.enabled", "credit_cap_normal.*", "mission.*", "providers.*")
 STAT_RULES = {"review_cut": lambda e: e.get("event") == "review_skip", "fix_fresh_session": lambda e: e.get("event") == "fix_done" and e.get("fix_session") == "fresh"}

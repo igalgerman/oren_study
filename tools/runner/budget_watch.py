@@ -5,16 +5,19 @@
   STALL_MIN minutes) = one push; its end is logged (minutes lost). Owner push only; never GitHub text with play data.
 - After fixes 1-6 of epic #1103 are all merged (their epic issue numbers are closed), a new stall files ONE P1 issue
   for the next unbuilt fix with the numbers (tools/file.py), once per stall.
-- week_line(): 'GitHub week: calls/day N, stalls N, minutes lost N' from gh_rate.log + the stall history (14 days kept).
+- #6817 login_tick(): the OWNER login past half its hour = one message to the orchestrator per window (pace, minute empty, what runs).
+- week_line():'GitHub week: calls/day N, stalls N, minutes lost N' from gh_rate.log + the stall history (14 days kept).
 State: .runs/gh_budget_watch.json."""
 import json, os, time
 from pathlib import Path
 import budget as B
+import israel_time
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = "gh_budget_watch.json"
 STALL_MIN = 10
+LOGIN_FRESH_S = 600                   # #6817: an older reading of the login is no warning
 RECOVER_PCT = 45                      # back to 'normal' only above this (the guard itself recovers at 40): no flapping around the edge
 KEEP_S = 14 * 86400
 RANK = {"normal": 0, "slow": 1, "critical": 2}
@@ -109,6 +112,36 @@ def _load(runs):
 def _rate_lines(runs):
     try: return (Path(runs) / "gh_rate.log").read_text(encoding="utf-8").splitlines()
     except OSError: return []
+
+def _hm(t): return israel_time.fmt(t)[-5:]
+
+def login_warning(now, last):
+    """#6817, pure: (text, reset of the warned pool) when a fresh reading of the login is past half of a limit, else None.
+    The pace is the average since its window began (reset - 1 h)."""
+    if now - last.get("at", 0) > LOGIN_FRESH_S: return None
+    over = [(u / lim, k, u, lim, reset) for k, (u, lim, reset) in (last.get("pools") or {}).items() if lim and reset > now and 2 * u > lim]
+    if not over: return None
+    _, pool, used, lim, reset = max(over)
+    pace = used / max(1.0, (now - (reset - 3600)) / 60)
+    empty = now + max(0, lim - used) / pace * 60
+    when = "empty now" if used >= lim else f"empty at {_hm(empty)}" if empty < reset else f"empty at {_hm(empty)} if it did not refill first"
+    runs_ = "; ".join(f"{w}: " + (" ".join(f"#{n}" for n in ns) or "none") for w, ns in last["sessions"].items())
+    return (f"GitHub: the owner login is past half its hour: {pool} {used}/{lim} used, about {pace:.0f}/min, {when} (refills {_hm(reset)}). "
+            f"Factory sessions running - {runs_}. Owner threads are not seen by any factory log. Nothing was started or stopped."), reset
+
+def login_tick(now, send, log=print, runs=None):
+    """#6817: watchdog hook (every 5 min): ONE warning per hour window to the orchestrator. send(text) raises when not delivered: retried next tick."""
+    runs = Path(runs or RUNS)
+    st = _load(runs)
+    w = None if now < st.get("login_warned_until", 0) else login_warning(now, B.login_last())
+    if not w: return
+    try: send(w[0])
+    except Exception as e: log(f"gh login warning not sent: {e!r}"); return
+    log(w[0])
+    st["login_warned_until"] = w[1]
+    try:
+        runs.mkdir(parents=True, exist_ok=True); (runs / STATE).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    except OSError as e: log(f"gh budget state not saved: {e!r}")
 
 def tick(now, push, file_issue, closed_nums, log=print, runs=None, raw=None, pct_=None):
     """Watchdog hook. push(text) = the owner push; file_issue(title, body) opens the P1 issue. -> list of events.

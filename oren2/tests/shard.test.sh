@@ -10,7 +10,8 @@ SHARDS_FILE="$regen_dir/shards.txt" python3 tests/shards.py regen 6 "$regen_dir/
 SHARDS_FILE="$regen_dir/measured.txt" python3 tests/shards.py regen 6 "$regen_dir/pr.tsv" "$regen_dir/nightly.tsv" || exit 1
 awk '$1 == "help-phone" && $3 == 55 {found=1} END {exit !found}' "$regen_dir/measured.txt" ||
   { echo "FAIL: a measured nightly time must replace the estimate"; exit 1; }
-for k in "help phone" "explore2 phone" "gaps phone" "english2 phone" "health phone" "music2 phone" "chess phone"; do
+for k in "help phone" "explore2 phone" "gaps phone" "english2 phone" "health phone" "music2 phone" "chess phone" \
+  "sandbox-voice phone" "runner phone" "jump phone" "batchc phone" "know phone" "flow phone" "listen phone" "typelog phone" "chess9 phone" "topics phone"; do
   key=${k// /-}
   for list in tests/shards.txt "$regen_dir/shards.txt"; do
     awk -v key="$key" '$1 == key && $3 > 0 {found=1} END {exit !found}' "$list" ||
@@ -18,6 +19,10 @@ for k in "help phone" "explore2 phone" "gaps phone" "english2 phone" "health pho
   done
   [ -n "$(LIST_ONLY=1 tests/run.sh | grep -xF "$k")" ] && { echo "FAIL: $k must not run in a PR (#2453)"; exit 1; }
   [ -n "$(NIGHTLY=1 LIST_ONLY=1 tests/run.sh | grep -xF "$k")" ] || { echo "FAIL: $k must run in the nightly run (#2453)"; exit 1; }
+done
+# #6841: these phone runs measure layout, size or position: every PR runs them
+for k in "qa-fix phone" "trio phone" "choices phone" "arcwalk phone" "citywalk phone" "kingwalk phone"; do
+  [ -n "$(LIST_ONLY=1 tests/run.sh | grep -xF "$k")" ] || { echo "FAIL: $k must run in every PR (#6841)"; exit 1; }
 done
 awk '$1 == "help-phone" {help=$2} $1 == "health-phone" {health=$2} END {exit help == health}' tests/shards.txt ||
   { echo "FAIL: help-phone and health-phone share a shard"; exit 1; }

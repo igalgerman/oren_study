@@ -36,7 +36,7 @@ def history(cmd, **kwargs):
 
 R.run.side_effect = history
 for head in heads[1:]:
-    R.head_oid = lambda pr: head
+    R.head_oid = R.head_oid_live = lambda pr: head      # #6748: the reviewed head is read live
     R.set_resume(issue["number"], "merge", "", head)
     attempted = []
 

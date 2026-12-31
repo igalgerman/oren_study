@@ -2,7 +2,7 @@
 """#3364 (part of #3315): the GO line before the deploy flip. Read-only: nothing here writes to GitHub or flips anything.
   python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
 Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
-comparison green for GAME's main; no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
+comparison green for GAME's main; GAME's main passes the production deploy path (status `deploy-path`, #6803); no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
 no open cutover-blocking P0 issue in INFRA (#6270); no FAIL among the `cutover_watch.py` items of the last 24 h
 (the `merges` item is left out: GAME has no merges before the flip).
 The watchdog step tick() records since when GO / NO-GO holds (.runs/deploy_go.json; `three_repos.py line` shows it) and, when GO has held
@@ -83,6 +83,7 @@ def precondition_rows(infra, game, lag0, run, watch, now):
         (f"tests green on main ({infra})", "#1372", F.tests_green(infra, run)),
         (f"tests green on main ({game})", "#1372", F.tests_green(game, run)),
         ("last preview comparison green", "#1372", F.preview_green(game, run)),
+        ("the game's main can pass the production deploy path", "#6803", F.path_green(game, run)),
         ("no deploy running", "#1372", F.deploy_running(infra, run) or F.deploy_running(game, run)),
         ("deploy switch readable, and the role allows write, in both repos", "#5128",
          "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),

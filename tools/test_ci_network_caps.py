@@ -172,6 +172,18 @@ class NetworkCaps(unittest.TestCase):
         self.assertEqual(run.rc, 0, run.out)
         self.assertTrue([c for c in run.calls if "apt-get install -y ffmpeg" in c], run.calls)
 
+    def test_shard_job_limit_holds_the_rerun_alone(self):
+        """#6780: install cap + first pass + rerun-alone budget + setup must fit in the job limit, else a slow shard's verdict is a cancel."""
+        for name in ("tests.yml", "tests-nightly.yml"):
+            text = (ACTION.parents[2] / "workflows" / name).read_text()
+            job = re.search(r"\n  shard:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", text, re.S).group(1)
+            limit = 60 * int(re.search(r"^    timeout-minutes:\s*(\d+)", job, re.M).group(1))
+            install = 60 * int(re.search(r"- name: Install playwright\n(?:        .*\n)*?        timeout-minutes:\s*(\d+)", job).group(1))
+            env = {k: re.search(r"^          %s: '(\d+)'" % k, job, re.M) for k in ("HARD_BUDGET", "RERUN_BUDGET")}
+            self.assertTrue(all(env.values()), "%s: %s" % (name, env))
+            need = install + sum(int(m.group(1)) for m in env.values()) + 120      # checkouts, node, python, checks
+            self.assertGreaterEqual(limit, need, "%s: job %ss < %ss" % (name, limit, need))
+
     def test_timeout_names_shard_and_step(self):
         self.assertIn("timed out: shard ${SHARD:-all}, step install", ACTION.read_text())
 

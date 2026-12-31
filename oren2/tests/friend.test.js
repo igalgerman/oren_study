@@ -1168,6 +1168,18 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
         const bare = await home(false), up = await home(true); return { bare, up }; });
       ok('#6716 the strip takes no tap away from \'again\' or \'something else\' at ' + width + '×' + height + ', scrolled to the top',
         !r.bare.strip && r.up.strip && r.bare.taps.some(Boolean) && r.bare.taps.every((t, i) => !t || r.up.taps[i]), JSON.stringify(r)); }
+    // #6794 the real start-of-day greeting (yesterday's memory) is long: with the strip up its top is never cut and its read-aloud button still takes a tap
+    for (const [width, height] of [[375, 667], [360, 640]]) { await p6.setViewportSize({ width, height });
+      const r = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, M = window.STORYMIX, w = ms => new Promise(r => setTimeout(r, ms));
+        const home = async strip => { const x = document.querySelector('.lkq button'); if (x) x.click(); T.S().set.noDaily = 0; O.save.lk = strip ? null : { d: O.today(), n: 9, ids: [] };
+          O.save.alog = { [M.dayKey(-1)]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'read-first', 1, 4, 5, 0, 'c']] } }; O.save.mix = { c: 2, s: 3 }; O.save.daily = null;
+          if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); await w(400); const sc = document.querySelector('#screens'); sc.scrollTop = 0; await w(60);
+          const top = sc.getBoundingClientRect().top, q = s => document.querySelector('#sHome ' + s), tap = el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+          return { strip: !!document.querySelector('.lkq'), mem: q('.hbub2').textContent.includes('אֶתְמוֹל'), top: Math.round(q('.hbub2').getBoundingClientRect().top - top), read: tap(q('.hbub2 .rdb')), taps: ['.bigbtn.huge', '.againbtn', '.dmore'].map(s => tap(q(s))) }; };
+        const bare = await home(false), up = await home(true); document.querySelector('.lkq button').click(); await w(60);
+        return { bare, up, left: document.querySelector('#sHome').style.marginTop + document.querySelector('#sHome .hrow').style.zoom }; });
+      ok('#6794 the strip leaves the whole start-of-day greeting and its read-aloud button at ' + width + '×' + height + ', and takes no tap from the buttons below',
+        r.up.strip && r.up.mem && r.up.top >= 0 && r.up.read && r.up.taps[0] && r.bare.taps.every((t, i) => !t || r.up.taps[i]) && !r.left, JSON.stringify(r)); }
     await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);

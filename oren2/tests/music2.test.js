@@ -261,20 +261,42 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     ok('#1078 ear level ' + lv + ': a fresh save goes straight to the question, no high-or-low lesson card', !lc.card && lc.q >= 2 && !lc.seen, JSON.stringify(lc));
   }
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__lessons = true; window.__played = []; const T = window.TAL, pm = T.playMidi; T.playMidi = function (m) { window.__played.push(m); return pm.apply(this, arguments); }; window.MUSIC2.setLevel('ear', 1); window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(400);
-  const ec1 = await p.evaluate(() => { const s = document.querySelector('#sTal'), c = s.querySelector('.lccard'); return { card: !!c, t: c ? c.querySelector('.sent').textContent : '', said: window.OREN.sayNow || '', q: s.querySelectorAll('.m2 .chb').length, played: window.__played.length, cards: ((window.LESSONS.DEF['mus-ear'] || {}).cards || []).length, go: s.querySelectorAll('.lcgo').length }; });
-  ok('#1078 ear, first entry: an explanation card (Hebrew with nikud, spoken) comes before any question, and no sound yet', ec1.card && /[֑-ׇ]/.test(ec1.t) && /צְלִילִים/.test(ec1.t) && /גָּבוֹהַּ/.test(ec1.t) && !!ec1.said && ec1.q === 0 && ec1.played === 0 && ec1.go === 1, JSON.stringify(ec1));
-  ok('#1078 ear lesson: just two cards (explain, then one example)', ec1.cards === 2, JSON.stringify(ec1));
-  await p.locator('#sTal .lcgo').click(); await L.sleep(300);
-  for (let k = 0; k < 60 && (await p.evaluate(() => window.__played.length)) < 2; k++) await L.sleep(300);   // the example plays after the voice has read the card (an estimate of a few seconds without a real voice)
-  await L.sleep(500);
-  const ec2 = await p.evaluate(() => ({ played: window.__played.slice(), card: !!document.querySelector('#sTal .lccard'), q: document.querySelectorAll('#sTal .m2 .chb').length, said: window.OREN.sayNow || '' }));
-  ok('#1078 ear, first entry: the example is exactly two notes (low, then high), played before the first question', ec2.played.length === 2 && ec2.played[1] > ec2.played[0] && ec2.card && ec2.q === 0 && !!ec2.said, JSON.stringify(ec2));
-  await p.locator('#sTal .lcgo').click(); await L.sleep(300);
-  ok('#1078 ear, after the example: the first question (2 big choices)', await p.evaluate(() => document.querySelectorAll('#sTal .m2 .chb').length === 2 && !document.querySelector('#sTal .lccard')));
-  ok('#1078 ear: the explanation is marked as seen', await p.evaluate(() => window.LESSONS.seen('mus-ear')));
-  await p.evaluate(() => { window.__played = []; document.querySelector('#ov').hidden = true; window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(500);
-  const ec3 = await p.evaluate(() => ({ card: !!document.querySelector('#sTal .lccard'), q: document.querySelectorAll('#sTal .m2 .chb').length, played: window.__played.length }));
-  ok('#1078 ear, second entry: no explanation, the question comes at once (only its own pair of notes plays)', !ec3.card && ec3.q === 2 && ec3.played === 2, JSON.stringify(ec3));
+  const opening = () => p.evaluate(() => {
+    const s = document.querySelector('#sTal'), card = s.querySelector('.lccard');
+    const text = card ? window.TAL.rdWords(card.querySelector('.sent')).map(word => word.textContent).join(' ') : '';
+    return { card: !!card, text, listed: window.LESSONS.speakList().includes(text),
+      options: s.querySelectorAll('.m2 .chs .chb').length,
+      played: window.__played.slice(), buttons: s.querySelectorAll('.lcgo').length };
+  });
+  const waitForExample = () => p.waitForFunction(() => window.__played.length >= 2);
+  await waitForExample();
+  const ec1 = await opening();
+  ok('#6729 ear: one short spoken card with nikud and a low-to-high example in front of the quiz',
+    ec1.card && /צְלִיל/.test(ec1.text) && ec1.listed && ec1.text.split(/\s+/).length <= 14 &&
+    ec1.buttons === 1 && ec1.options === 0 && ec1.played.join() === '60,72', JSON.stringify(ec1));
+  await p.locator('#sTal .lcgo').click();
+  await p.waitForSelector('#sTal .m2 .chs .chb');
+  await p.waitForFunction(() => window.__played.length === 4);
+  const stayed = await p.evaluate(() => {
+    const M = window.MUSIC2, q = M.cur.q;
+    M.solve();
+    return { gap: Math.abs(q.b - q.a), next: q.say };
+  });
+  await p.waitForFunction(() => window.__quiz.i === 1 && window.__played.length === 6);
+  const next = await p.evaluate(() => { const q = window.MUSIC2.cur.q; return { gap: Math.abs(q.b - q.a), say: q.say }; });
+  ok('#6729 ear: continuing from the example keeps the usual easy comparisons', stayed.gap >= 10 && next.gap >= 10 && next.say === stayed.next);
+  await p.evaluate(() => {
+    window.LESSONS.mark('mus-ear', false);
+    window.__played = [];
+    window.TAL.ACT['mus2-ear'].run(window.OREN.showMap);
+  });
+  await waitForExample();
+  await p.locator('#btnBack').click();
+  await p.evaluate(() => { window.__played = []; window.TAL.ACT['mus2-ear'].run(() => {}); });
+  await p.waitForFunction(() => window.__played.length >= 2);
+  const ec2 = await opening();
+  ok('#6729 ear: leaving after hearing the card then returning goes directly to the quiz',
+    !ec2.card && ec2.options === 2 && ec2.played.length === 2, JSON.stringify(ec2));
   await p.evaluate(() => { window.__lessons = false; });
   // the climb: a round of wrong answers keeps the level; a round of right answers moves up one level
   const wrongAll = () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); const b = c && [...c.children].find((x, k) => k !== q.ans && !x.disabled); if (b) b.click(); };

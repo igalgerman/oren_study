@@ -10,6 +10,8 @@ const { chromium } = require('playwright');
   ok('walker lists all broken screens', w.total === 4 && w.broken.join('|') === 'b: no back|c: boom|d', w.broken.join('|'));
   ok('walkLine names them', /^FAIL .*3 break it: b: no back, c: boom, d$/.test(W.walkLine('r', w)), W.walkLine('r', w));
   ok('walkLine passes a clean walk, fails an empty one', /^PASS /.test(W.walkLine('r', { total: 2, broken: [] })) && /^FAIL /.test(W.walkLine('r', { total: 0, broken: [] })));
+  // #6795: the code that opens a screen, without a page (bubblewalk runs it in one step with its seed)
+  ok('screenCode gives the code that opens a screen', W.screenCode && W.screenCode('home') === 'window.OREN.showMap()' && W.screenCode('act:x') === "window.TAL.ACT['x'].run(()=>{})" && W.screenCode('world-2') === 'window.OREN.showWorld(window.OREN.WORLDS[2])');
   // the example walk
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

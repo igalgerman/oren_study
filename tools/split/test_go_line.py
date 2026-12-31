@@ -9,7 +9,7 @@ import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=()):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=(), path_state="success"):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
@@ -18,7 +18,8 @@ def world(p0=(), tests=("completed", "success"), preview="success", running=Fals
         if path == f"repos/{repo}": return 0, json.dumps({"full_name": repo, "permissions": {"push": (perms or {}).get(repo, True)}})
         if path.endswith("/commits/main"): return 0, json.dumps({"sha": "h1"})
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
-        if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
+        if path.endswith("/commits/h1/status"):
+            return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}] + ([{"context": "deploy-path", "state": path_state}] if path_state else [])})
         if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 1 if running else 0})
         if path == f"repos/{repo}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page=1":
             return 0, json.dumps([{"number": number} for number in canary_p0])
@@ -45,6 +46,13 @@ assert not writes, writes
 # one test per refusal; each names its reason
 for kw, word in (({"tests": ("completed", "failure")}, "tests"), ({"preview": "failure"}, "preview"), ({"running": True}, "deploy.yml")):
     go, bad, _ = chk(**kw); assert not go and len(bad) >= 1 and word in " ".join(bad), (kw, bad)
+# #6803: the game's current main must be able to walk the whole production deploy path (deploy.yml, status `deploy-path`)
+go, bad, lines = chk(path_state="failure")
+assert not go and len(bad) == 1 and "production deploy path" in bad[0] and "o/g" in bad[0] and not F.is_wait(bad[0]) and lines[-1].startswith("NO-GO"), bad
+go, bad, _ = chk(path_state=None)                      # no result (also: a game main without the change): NO-GO, but not a failure yet
+assert not go and len(bad) == 1 and "production deploy path" in bad[0] and F.is_wait(bad[0]), bad
+rc, line = F.flip("o/i", "o/g", run=world(path_state="failure"), runs=tmp / "runs")
+assert rc == 1 and line.startswith("refused") and "production deploy path" in line and not writes, line
 # #6270: the other P0s can stay open while each cutover blocker independently holds NO-GO.
 other_p0s = (5789, 4671, 5772, 5708)
 go, bad, _ = chk(p0=other_p0s)

@@ -41,6 +41,35 @@ def test_ready_and_blocked():
         assert ob.execute("fix_labels", 7, "x", s) is True
         assert f.labels == [(7, [], ["ready-for-agent"])] and any(g[:2] == ("issue", "comment") for g in f.gh)
 
+def test_open_body_hold_preserves_blocked():
+    for body in ("Blocked by: #8", "Hold: until the guard fix is live"):
+        held = issue(7, "P2", "ready-for-agent", "blocked", body=body,
+                     times={"ready-for-agent": 9, "blocked": 5})
+        s = snap(held, issue(8, "P2"))
+        assert ob.label_rules(s) == []
+        with Fake() as f:
+            assert ob.execute("fix_labels", 7, "x", s) is False
+            assert f.labels == []
+        held["labels"].append("needs-triage")
+        assert ob.label_rules(s)[0][:2] == ("fix_labels", 7)
+        with Fake() as f:
+            assert ob.execute("fix_labels", 7, "x", s) is True
+            assert f.labels == [(7, [], ["needs-triage"])]
+        held.update(labels=["P0", "blocked", "in-progress"], touched_min_ago=99, no_run_min=99)
+        s.update(orchestrator="idle", orchestrator_idle_min=99)
+        assert not ob.rules(s)
+        with Fake() as f:
+            assert ob.execute("make_ready", 7, "x", s) is False
+            assert ob.execute("rerun", 7, "x", s) is False
+            assert f.labels == []
+
+    unheld = issue(7, "P2", "ready-for-agent", "blocked", body="Blocked by: #8",
+                   times={"ready-for-agent": 9, "blocked": 5})
+    with Fake() as f:
+        assert ob.execute("fix_labels", 7, "x", snap(unheld)) is True
+        assert f.labels == [(7, [], ["blocked"])]
+
+
 def label_removals_from_events(second_page_rc):
     def labeled(name, day):
         return {"event": "labeled", "label": {"name": name}, "created_at": f"2026-01-{day:02d}T00:00:00Z"}
