@@ -126,6 +126,28 @@ const good = bin => { const x = pcm(bin), e = audible(x); return e.lead < 0.1 &&
     await S.setList(texts); const a = await S.run();
     ok('clips far from the target: nothing is published and the run fails with the median', a.code === 1 && S.uploads === 0 && /median of the clips is -4[0-9]/.test(a.line), a.line); }
 
+  // 4b. Failed clips count toward the sample size, while the median uses only passing clips.
+  const clicks = new Float32Array(SR);
+  for (let i = 0; i < SR; i += 480) clicks[i] = 0.5;   // peaks too high to be made louder
+  const unsuitable = mp3(clicks);
+  ok('the sample of clicks fails the checks', !V.processClip(unsuitable).out);
+  for (const [failures, sample, shouldPublish] of [[20, 'quiet', false], [20, 'long silent edges', true], [1, 'quiet', true]]) {
+    const S = await site(), bad = Array.from({ length: failures }, (_, i) => 'קוֹל ' + 'אבגדהוזחטיכלמנסעפצקר'[i]);
+    const fresh = ['חָדָשׁ אֶחָד', 'חָדָשׁ שְׁנַיִם'];
+    const passing = mp3(signal(SAMPLES[sample]));
+    for (const t of bad) await S.seed(t, unsuitable);
+    for (const t of fresh) await S.seed(t, passing);
+    await S.setList([...bad, ...fresh]);
+    const a = await S.run();
+    if (shouldPublish) {
+      ok(failures + ' failures: passing clips are published', a.code === 0 && S.uploads === 2 &&
+        a.processed === 2 && a.failed === failures && (await Promise.all(fresh.map(S.heard))).every(good), a.line);
+    } else {
+      ok('many sampled clips with few passes far from the target: nothing is published', a.code === 1 &&
+        S.uploads === 0 && /median of the clips is -4[0-9]/.test(a.line), a.line);
+    }
+  }
+
   // 5. the job that runs it keeps no audio
   { const y = fs.readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8').split(/^  (?=[a-z-]+:$)/m).find(j => j.startsWith('voice-level:')) || '';
     ok('deploy.yml runs the tool in its own job, with the voice key', /voicekey\.js/.test(y) && /voicelevel\.js/.test(y));

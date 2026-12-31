@@ -996,6 +996,58 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await p.evaluate(() => document.body.classList.add('pplay')); await p.locator('#sTal .helpbtn').tap();
     const parentHint = await measure(); await p.evaluate(() => { document.body.classList.remove('pplay'); document.querySelector('.frb').hidden = true; });
     ok('#6571 in the parent\'s try-out the hint stays off the bar at the bottom', !!parentHint.bubble && parentHint.bubble.bottom <= 844 - 62, JSON.stringify(parentHint.bubble));
+    // --- #6676 the screen is turned while the hint is open: it moves to its place for the new window, both directions ---
+    const PORTRAIT = { width: 390, height: 844 }, LANDSCAPE = { width: 844, height: 390 };
+    const turn = async size => { await p.setViewportSize(size); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+    const inWindow = (r, size) => !!r && r.top >= 0 && r.left >= 0 && r.right <= size.width && r.bottom <= size.height;
+    // count the pushes: both lists are cut to 50 entries, so their lengths stop changing once they are full
+    const spoken = () => p.evaluate(() => {
+      const F = window.FRIEND;
+      if (!F.__n) { F.__n = [0, 0]; [F.log, F.said].forEach((l, i) => { const o = l.push; l.push = function (...x) { F.__n[i]++; return o.apply(this, x); }; }); }
+      return F.__n.slice();
+    });
+    const covered = (m, names) => names.filter(n => [].concat(m[n] || []).some(r => !m.bubble || overlaps(m.bubble, r)));
+    const QUESTION = ['lines', 'board', 'buttons', 'help', 'skip'];
+    const twoTaps = async () => { await lightDark(); for (let tap = 1; tap <= 2; tap++) await p.locator('#sTal .helpbtn').tap(); };
+    // where a phone opened in portrait has the hint: the same left edge and the same distance from the bottom
+    await turn(PORTRAIT); await twoTaps();
+    const native = (await measure()).bubble;
+    await turn(LANDSCAPE); await turn(PORTRAIT); // and back again, for the closed hint below
+    await twoTaps();
+    let said = await spoken();
+    await turn(LANDSCAPE);
+    for (const end of ['top', 'bottom']) {
+      await p.evaluate(end => { document.querySelector('#screens').scrollTop = end === 'top' ? 0 : 1e5; }, end);
+      const at = await measure();
+      ok('#6676 the open chess hint moves when the phone is turned to landscape, scrolled to the ' + end,
+        inWindow(at.bubble, LANDSCAPE) && at.lines.length && at.buttons.length === 2 && !covered(at, QUESTION).length, covered(at, QUESTION).join() + ' ' + JSON.stringify(at));
+    }
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const third = await measure();
+    ok('#6676 after the third tap in landscape the hint leaves the answer box clear',
+      !!third.bubble && !!third.box && !overlaps(third.bubble, third.box), JSON.stringify(third));
+    ok('#6676 turning the phone and the third tap say no hint line again', String(await spoken()) === String(said), JSON.stringify([said, await spoken()]));
+    await turn(LANDSCAPE); await twoTaps();
+    said = await spoken();
+    await turn(PORTRAIT);
+    const turned = await measure();
+    ok('#6676 the hint turned to portrait stands next to the friend as on a phone opened in portrait',
+      inWindow(turned.bubble, PORTRAIT) && !!native && Math.abs(turned.bubble.left - native.left) <= 1 && Math.abs(turned.bubble.bottom - native.bottom) <= 1 && !covered(turned, QUESTION).length,
+      JSON.stringify({ native, turned }));
+    await p.locator('#sTal .helpbtn').tap();
+    await p.locator('#sTal .helpbox').evaluate(box => { box.getAnimations().forEach(a => a.finish()); box.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+    const after = await measure(), onTop = covered(after, QUESTION.concat('box'));
+    ok('#6676 after the third tap in portrait the turned hint overlaps no question, board, button or answer box',
+      inWindow(after.bubble, PORTRAIT) && !!after.box && !onTop.length && String(await spoken()) === String(said), onTop.join() + ' ' + JSON.stringify(after));
+    // a hint that already closed stays closed, and nothing is said
+    await twoTaps();
+    await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+    said = await spoken();
+    await turn(LANDSCAPE); const shutWide = (await measure()).bubble;
+    await turn(PORTRAIT); const shutTall = (await measure()).bubble;
+    ok('#6676 a closed chess hint stays closed after turning the phone, and its line is not said again',
+      !shutWide && !shutTall && String(await spoken()) === String(said), JSON.stringify({ shutWide, shutTall, said }));
     // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
     // Closing does not depend on the screen size, so one phone size is enough.
     await p.setViewportSize(L.VIEWPORT.viewport);
@@ -1106,6 +1158,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
         const good = r.strip && r.places.every(x => x.seen && x.tap && !x.under.length);
         ok('#6571 the like strip is seen, tappable and covers no button at ' + width + '×' + height + ' (' + st + '), scrolled up, down and between', good, JSON.stringify(r));
         ok('#6571 a tap on the strip closes it and home does not jump at ' + width + '×' + height + ' (' + st + ')', r.strip && r.gone && r.moved <= 1, JSON.stringify(r.moved)); } }
+    // #6716 usual home at the very top: 'again' / 'something else' that take a tap with no strip still take it with the strip up
+    for (const [width, height] of [[360, 640], [899, 700]]) { await p6.setViewportSize({ width, height });
+      const r = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        const home = async strip => { const x = document.querySelector('.lkq button'); if (x) x.click(); T.S().set.noDaily = 0; O.save.lk = strip ? null : { d: O.today(), n: 9, ids: [] };
+          if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); await w(300); document.querySelector('#screens').scrollTop = 0; await w(60);
+          return { strip: !!document.querySelector('.lkq'), taps: ['.againbtn', '.dmore'].map(s => { const el = document.querySelector('#sHome ' + s), q = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); }) }; };
+        const bare = await home(false), up = await home(true); return { bare, up }; });
+      ok('#6716 the strip takes no tap away from \'again\' or \'something else\' at ' + width + '×' + height + ', scrolled to the top',
+        !r.bare.strip && r.up.strip && r.bare.taps.some(Boolean) && r.bare.taps.every((t, i) => !t || r.up.taps[i]), JSON.stringify(r)); }
     await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);

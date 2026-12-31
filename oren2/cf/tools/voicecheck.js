@@ -215,6 +215,18 @@ function voteScope(k, vo, queue, risky, votes) {
   return { q, w, global: q && 'global' in q ? q.global : !k.includes('#'), ask: !!q && !followed && ((vo.half || []).length > 0 || !!vo.note) };
 }
 
+/* #6715 the words a note offers as a spelling: the whole note is one word, or the word is in quotes or right after צריך,
+   צריך להיות, לכתוב or תכתוב. Every other word of the note is explanation. */
+function offered(note) {
+  const Q = `["'“”‘’״׳]`, W = `[\\u0591-\\u05C7א-ת'\\-]+`;
+  const found = [
+    note.trim().match(new RegExp(`^${Q}*(${W}?)${Q}*[.!?]*$`))?.[1],
+    ...[...note.matchAll(new RegExp(`(?:["“”״]|(?<![א-ת])['‘’׳])(${W}?)(?:["“”״]|['‘’׳](?![א-ת]))`, 'g'))].map(m => m[1]),
+    ...[...note.matchAll(new RegExp(`(?<![א-ת])(?=(?:צריך להיות|צריך|לכתוב|תכתוב)[\\s:\\-–]+${Q}*(${W}))`, 'g'))].map(m => m[1]),
+  ];
+  return found.filter(Boolean).flatMap(tokens).map(plain);
+}
+
 /* the parent's choices: word → that spelling in the dictionary, for every prefixed form, all its sentences made again;
    word#n → that sentence only; '' → none of the variants is right */
 const NONE_RIGHT_NOTE = ': אף גרסה לא נשמעה נכון — צריך לבדוק';
@@ -222,6 +234,31 @@ const voteValue = raw => typeof raw === 'string' ? raw : raw?.v;
 const { text: speakNumbers } = require('../../numbers.js');
 const speechWords = text => new Set(tokens(speakNumbers(text)).map(plain));
 let choicePlan = new Map(), chosenWords = [], clipsMadeAgain = 0;
+const failedClips = new Set();   // #6715 their recording failed in this run: the next run tries again
+// An lv- ID without a repair prefix is the same clip, only levelled.
+const samePlainClip = (live, known) => live === (known ?? null) || !!live?.startsWith('lv-');
+// Return the live clip ID (null for the original) when a plain choice needs no recording.
+async function plainRecording(key, plan) {
+  const spellings = Object.entries({ ...plan.words, ...plan.only });
+  if (spellings.some(([w, v]) => v !== w || (DICT[w] != null && DICT[w] !== w)) ||
+      S.items[key]?.st === 'fix' || S.local?.[key]?.st === 'fix') return undefined;
+  const made = S.choiceClips[healthKey(key)];
+  if (made && !made.plain) return undefined;
+  const r = await choiceHead(plan.x);
+  if (!r) return undefined;
+  const live = r.headers.get('x-voice-live');
+  if (made && !samePlainClip(live, made.live)) return undefined;
+  if ([live, r.headers.get('x-voice-candidate')].some(id => /^[a-f0-9]{64}\./.test(id || ''))) return undefined;
+  return live;
+}
+
+// Keep the scope of respellings in the signature, as global choices also update the dictionary.
+function choiceSignature({ x, words, only }) {
+  const effective = { ...DICT, ...words, ...only };
+  const respelled = map => Object.entries(map).filter(([w, v]) => v != null && v !== w).sort();
+  const heard = Object.fromEntries([...x.tokens].map(w => [w, effective[w]]));
+  return healthKey(JSON.stringify([respelled(words), respelled(only), respelled(heard)]));
+}
 async function applyVotes() {
   const { j } = await call('/api/tts/listen/data?marks');
   if (!j) throw new Stop('listening data unavailable');
@@ -247,9 +284,9 @@ async function applyVotes() {
         let res = null;   // new respellings that follow the note
         try { res = await gemini('/api/tts/respell', { w, s: q.s, want: q.want, tried: [...tried], half: vo.half, note: vo.note }); } catch (e) { if (!(e instanceof Stop)) throw e; }
         const fresh = x => !tried.has(x) && /^[\u05D0-\u05EA'\-]{1,40}$/.test(x);
-        // A spelling he wrote himself comes first: only one that differs from the word in vowel letters (א ה ו י), so an ordinary word of the note is not taken.
+        // A spelling he offered comes first, and only one that differs from the word in vowel letters (א ה ו י).
         const bones = x => x.replace(/[אהוי'\-]/g, '');
-        const own = tokens(vo.note || '').map(plain).filter(x => x !== w && x[0] === w[0] && bones(w).length > 1 && bones(x) === bones(w) && fresh(x));
+        const own = offered(vo.note || '').filter(x => x !== w && x[0] === w[0] && bones(w).length > 1 && bones(x) === bones(w) && fresh(x));
         const vars = [...new Set([...own, ...(vo.half || []), ...(Array.isArray(res) ? res : []).map(x => String(x).trim()).filter(fresh),
           ...variants(w, q.want || w).filter(x => !tried.has(x))])].slice(0, 4);
         if (n <= 199 && vars.length) S.queue.push({ ...q, id: w + '#' + n, from: k, vars, hint: vo.note || q.hint });
@@ -280,10 +317,18 @@ async function applyVotes() {
   for (const [key, plan] of choicePlan) {
     const { only } = plan;
     plan.repair = healthKey(JSON.stringify([key, Object.entries(plan.words).sort(), Object.entries(only).sort()]));
-    plan.cached = S.choiceClips[healthKey(key)]?.repair === plan.repair;
+    const made = S.choiceClips[healthKey(key)];
+    plan.cached = made?.repair === plan.repair || made?.signature === choiceSignature(plan);
   }
   for (const [key, plan] of choicePlan) {
-    if (plan.cached) continue;
+    if (plan.cached || failedClips.has(key)) continue;
+    const live = await plainRecording(key, plan);
+    if (live !== undefined) {
+      plan.cached = true;
+      S.choiceClips[healthKey(key)] = { repair: plan.repair, plain: true, live };
+      save();
+      continue;
+    }
     const words = Object.fromEntries(Object.entries(plan.words).filter(([w, v]) => DICT[w] !== v));
     if (S.writes + 1 + (Object.keys(words).length ? 1 : 0) > WRITES) {
       log('write budget for today used up; the other choices are applied next run');
@@ -291,11 +336,12 @@ async function applyVotes() {
     }
     const result = await fix(plan.x, words, plan.only, plan.repair);
     if (result === null) break;
-    if (!result) continue;   // one clip that fails must not stop the later ones
+    if (!result) { failedClips.add(key); continue; }   // one clip that fails must not stop the later ones
     if (!result.ok) { plan.missing = true; continue; }
     for (const [w, v] of Object.entries(words)) DICT[w] = v;
     plan.cached = true;
-    S.choiceClips[healthKey(key)] = { repair: plan.repair, candidate: result.candidate };
+    S.choiceClips[healthKey(key)] = { repair: plan.repair, candidate: result.candidate,
+      ...(!result.reused && { signature: choiceSignature(plan) }) };
     if (!result.reused) clipsMadeAgain++;
     // A cached review of the previous audio cannot verify this candidate.
     Object.assign(rec(plan.x), { st: 'err', at: 0, note: '', pend: [] });
@@ -412,11 +458,14 @@ function voiceHealth() {
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
 async function choiceStatus() {
   for (const [key, plan] of choicePlan) {
-    const candidate = S.choiceClips[healthKey(key)]?.candidate;
-    if (!plan.cached || !candidate) continue;
-    const r = await fetch(candidateUrl(plan.x), { method: 'HEAD', headers: KEY() }).catch(() => null);
-    if (r?.status === 401) throw new NoKey('/api/tts/candidate');
-    const matches = id => id === candidate || id?.startsWith(plan.repair + '.');
+    if (!plan.cached) continue;
+    const made = S.choiceClips[healthKey(key)];
+    const r = await choiceHead(plan.x);
+    if (made.plain) {
+      plan.live = !!r && samePlainClip(r.headers.get('x-voice-live'), made.live);
+      continue;
+    }
+    const matches = id => !!id && (id === made.candidate || id.startsWith(made.repair + '.'));
     plan.live = matches(r?.headers.get('x-voice-live'));
     plan.awaitingApproval = !plan.live && matches(r?.headers.get('x-voice-candidate'));
   }
@@ -440,8 +489,14 @@ function choiceSummary(note, marks) {
 }
 
 const candidateUrl = it => SITE + '/api/tts/candidate?' + new URLSearchParams({ t: it.t, v: it.v, r: it.r });
+async function choiceHead(it) {
+  const r = await fetch(candidateUrl(it), { method: 'HEAD', headers: KEY() }).catch(() => null);
+  if (r?.status === 401) throw new NoKey('/api/tts/candidate');
+  return r && (r.ok || r.status === 404) ? r : null;
+}
 async function candidateOf(it, method = 'GET') {
-  const r = await fetch(candidateUrl(it), { method, headers: KEY() });
+  const r = method === 'HEAD' ? await choiceHead(it) : await fetch(candidateUrl(it), { method, headers: KEY() });
+  if (!r) throw new Error('candidate unavailable');
   if (r.status === 401) throw new NoKey('/api/tts/candidate');
   if (r.status === 404) return null;
   const id = r.headers.get('x-voice-candidate');

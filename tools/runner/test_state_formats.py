@@ -318,7 +318,7 @@ STATE_FILES = {
     "nightly.state.json": call("nightly", "load_state"),
     "observer.state.json": call("observer", "load_state"),
     "orch_notes.json": lambda: m("notes")._load(RUNS / "orch_notes.json"),
-    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #2885
+    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #6694: {PR: [head, phase, recheck epoch or null]}
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "orphans_seen.json": _wd("orphans_seen.json"),
     "override.json": _override,
@@ -418,7 +418,8 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate.", "nightly_dated.json": "New in #6465, with no older format to migrate; a missing or bad file is read as nothing done.",
-         "owner_merge_audit.json": "New in #6493, with no older format to migrate; a missing or bad file is read as nothing checked yet (the last day is read)."}
+         "owner_merge_audit.json": "New in #6493, with no older format to migrate; a missing or bad file is read as nothing checked yet (the last day is read).",
+         "owner_todo_waits.json": "#6733: not runner state: a tracked repo file (what waits for each seed card)."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"

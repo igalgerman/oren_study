@@ -179,7 +179,7 @@ CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["'
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
     "tools/runner/runner.py": 2,          # (e) done (#4999); herdr-only UI: herdr-app space ls, tab.settle
     "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
-    "tools/runner/watchdog.py": 2,        # (d) done (#4998); herdr-only UI: terminal.pin
+    "tools/runner/watchdog.py": 1,        # (d) done (#4998); herdr-only UI: terminal.pin
 }
 found, unmarked = {}, []
 for p in sorted((ROOT / "tools").rglob("*.py")):

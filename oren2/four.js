@@ -83,7 +83,8 @@ const piece=t=>t==='s'
   :`<svg class="fp m" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="#e9eaff" stroke="#6a6fc4" stroke-width="5"/><path d="M62 18 A34 34 0 1 0 62 82 A27 27 0 1 1 62 18 Z" fill="#8f95e6" stroke="#5a60b8" stroke-width="3"/><circle cx="45" cy="52" r="3.5" fill="#3a3f8a"/><path d="M40 63 Q47 69 54 63" fill="none" stroke="#3a3f8a" stroke-width="3.5" stroke-linecap="round"/></svg>`;
 const icon=()=>piece('s');
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
-const ST=()=>{const s=T.S();s.fo=s.fo||{};return s.fo;};
+const ST=()=>T.S().fo||{};/* #6725 a read never writes: an empty record made by only opening the game would be the newest change and win the family sync */
+const setST=x=>{T.S().fo=Object.assign({},ST(),x);};
 const LV=()=>Math.max(0,Math.min(2,ST().lv|0));
 /* ---------- play log (#3395, same shape as checkers #3131): one cgame event per game (a = start|end|leave; md = four (the friend) | four2 (two players); mv moves, hn hints, lv the friend's strength, sec); ids and numbers only ---------- */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -121,7 +122,7 @@ function run(back,screen,opt){opt=opt||{};
   function tapCol(c){if(over||busy||!human())return;
     if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);T.stay(bd,()=>run(back,'step2'),D(900));});}
     if(step){const want=TUTOR[id].col;if(c!==want){showHint(want);setText(TEXT.miss);return;}
-      if(id==='step3'){ST().taught=1;O.persist&&O.persist();}
+      if(id==='step3'){setST({taught:1});O.persist&&O.persist();}
       return place(drop(p,c),()=>{const w=winner(p.b);markWin(w);sfx.build&&sfx.build();setText(id==='step2'?TEXT.s2ok:TEXT.s3ok);
         T.stay(bd,()=>run(back,id==='step2'?'step3':'menu'),D(1500));});}
     const n=drop(p,c);if(!n){setText(TEXT.full);const cs=cells(c);cs.forEach(q=>q.classList.add('bad'));setTimeout(()=>cs.forEach(q=>q.classList.remove('bad')),D(600));return;}
@@ -136,11 +137,14 @@ function run(back,screen,opt){opt=opt||{};
   function after(){
     hintUsed=false;clearHint();upd();setText(turnText());
     if(friend&&p.t==='m'){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
-  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; the friend gets one step stronger only after the kid wins */
+  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; adjust friend strength between games */
   function finish(who,delay=0,w=null){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
-    const up=kidWon&&LV()<2;if(kidWon){ST().lv=Math.min(2,LV()+1);}O.persist&&O.persist();
+    const lv=friend?LV():0,up=kidWon&&lv<2;
+    if(kidWon)setST({lv:Math.min(2,lv+1),loss:0});
+    else if(res==='lose')setST(ST().loss?{lv:Math.max(0,lv-1),loss:0}:{loss:1});
+    O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
     if(who!=='d'&&(kidWon||!friend))sfx.build&&sfx.build();else sfx.pop&&sfx.pop(2);
