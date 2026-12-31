@@ -32,6 +32,11 @@ def make_prs(n):
         RL.record(pr, sha, "opus", "medium", "approver", "", RUNS)                                                                                 # ... that started
     return out
 
+# Keep the separate PR action out of the scan's read count.
+import alarm_do
+alarm_do.pr_action = lambda n, io: (f"PR #{n}: refused for this test", False)
+W.bg_run = lambda name, fn, *args: fn(*args)
+
 def run_tick(prs, calls, fresh=True):
     """One orch_idle_tick over `prs` with a fake gh; the heavy PR list is refused as too large (the real failure), `pr view` answers per PR.
     fresh=False keeps the reuse (watchdog.PR_HEAVY_REUSE_S) of unchanged PRs a run before made."""
@@ -51,7 +56,7 @@ def run_tick(prs, calls, fresh=True):
     W.R.gh = gh
     W._pr_snap_reset()
     if fresh: pr_list._heavy.clear(); pr_list._small["until"] = 0.0
-    W._orch.update(nudged=0.0, first=0.0, escalated=0.0); nudges.clear()
+    nudges.clear()
     W.NUDGED_HEADS.unlink(missing_ok=True)      # each run is a first nudge (#2885: a head is nudged once)
     try:
         with pr_list.reusing(W.PR_HEAVY_REUSE_S): W.orch_idle_tick(now=NOW, ts=[])      # what step() sets for a tail step

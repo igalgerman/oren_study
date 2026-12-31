@@ -1,6 +1,6 @@
 """#5323 One machine holds each role group: the settings and one shared record must agree, else this machine starts and merges nothing for that group.
 Two and three named machines as settings and run folders; the shared record is a fake (no GitHub, no second machine). Run: python3 tools/runner/test_placement_5323.py"""
-import base64, contextlib, io, json, os, subprocess, sys, tempfile, types
+import base64, contextlib, io, itertools, json, os, subprocess, sys, tempfile, types
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 if "--drive" not in sys.argv: os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5323-")
@@ -77,21 +77,49 @@ assert state("control", cfg("pc", empty), rec(control="server")) == "unknown"
 for c in (cfg("pc", empty), cfg("server", empty), cfg("pc", {}), cfg("vps", empty, ("pc", "server", "vps"))):
     for r in (rec(), rec(control="server"), broken, lambda: "{torn", lambda: "[]", lambda: '{"groups": []}'):
         assert all(state(g, c, r) == "unknown" for g in P.GROUPS), c
-    runs, said = Path(tempfile.mkdtemp()), []
-    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append(g) or True)
+    runs, said, clock = Path(tempfile.mkdtemp()), [], itertools.count(0, P.LASTS_S)      # every check is LASTS_S after the one before
+    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append(g) or True, now=next(clock))
     assert "server" in ask(rec(control="server")) and ask(rec(control="server")) and said == ["control"], "one alarm"
-    assert not ask(unwritten) and not ask(lambda: json.dumps({"groups": empty})) and ask(broken) and len(said) == 2
+    assert not ask(unwritten) and not ask(lambda: json.dumps({"groups": empty})) and ask(broken) and len(said) == 1 and ask(broken) and len(said) == 2
 for me, c in (("pc", cfg("pc")), ("server", cfg("server", server_cfg))):
-    runs, said = Path(tempfile.mkdtemp()), []
-    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append((g, t)) or True)
+    runs, said, clock = Path(tempfile.mkdtemp()), [], itertools.count(0, P.LASTS_S)
+    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append((g, t)) or True, now=next(clock))
     assert ask(broken) and ask(broken) and ask(broken) and len(said) == 1 and said[0][0] == "control", said
     good = rec(control=c["groups"]["control"])
     assert not ask(good) and len(said) == 1
-    assert ask(broken) and len(said) == 2, "a new fault after a good read is a new alarm"
+    assert ask(broken) and len(said) == 1 and ask(broken) and len(said) == 2, "a new fault after a good read is a new alarm"
 runs, said = Path(tempfile.mkdtemp()), []
-P.why_not("control", runs, cfg("pc"), broken, lambda g, t: said.append(t) and False); P.why_not("control", runs, cfg("pc"), broken, lambda g, t: said.append(t) or True)
+for k, sent in enumerate((False, False, True)):
+    P.why_not("control", runs, cfg("pc"), broken, lambda g, t: said.append(t) or sent, now=k * P.LASTS_S)
 assert len(said) == 2, "an alarm that did not go out is tried again"
 assert P.why_not("control", runs, cfg("server"), rec(), lambda g, t: said.append(t)) and len(said) == 2, "held by the other machine is no fault"
+
+# #6665: one failed or skipped read waits for the next pass; only a read that stays failed alarms, and its text asks for no settings change
+def skipped(): return P.read_record(lambda *a: (124, "skipped: no time left for GitHub (quick budget spent)"))
+def down502(): return P.read_record(lambda *a: (1, "gh: HTTP 502"))
+assert P.LASTS_S >= 10 * 60
+for c in (cfg("pc"), cfg("pc", empty)):      # split here, and empty names where the record decides
+    runs, said = Path(tempfile.mkdtemp()), []
+    ask = lambda read, now: P.why_not("control", runs, c, read, lambda g, t: said.append(t) or True, now=now)
+    good = rec() if c["groups"]["control"] else unwritten
+    for t, read in ((0, down502), (60, good), (P.LASTS_S + 60, skipped), (P.LASTS_S + 120, good)):      # failed reads with a good one between
+        assert bool(ask(read, t)) == (read is not good), "a failed read still holds the start"
+    assert not said, ("one failed read is no alarm", said)
+    t0 = 10_000
+    assert ask(down502, t0) and ask(skipped, t0 + P.LASTS_S - 1) and not said, "not lasting yet"
+    assert ask(down502, t0 + P.LASTS_S) and ask(down502, t0 + 2 * P.LASTS_S) and len(said) == 1, ("a lasting failure: one alarm", said)
+    assert "cannot be read" in said[0] and "change no setting" in said[0], said[0]
+    assert not any(w in said[0] for w in ("placement.py record", "clear", "[groups] in config")), said[0]
+# a real disagreement is told at once, also after the alarm of a lasting failure
+runs, said = Path(tempfile.mkdtemp()), []
+ask = lambda read, now: P.why_not("control", runs, cfg("pc"), read, lambda g, t: said.append(t) or True, now=now)
+ask(broken, 0); ask(broken, P.LASTS_S); ask(rec(control="server"), P.LASTS_S + 60)
+assert len(said) == 2 and "placement.py record" in said[1], said
+runs, said = Path(tempfile.mkdtemp()), []
+assert ask(rec(control="server"), 0) and len(said) == 1 and ask(broken, 60) and ask(rec(control="server"), 120) and len(said) == 1, "one failed read does not repeat a told alarm"
+for read in (unwritten, lambda: "{torn"):      # GitHub answered: the record itself is wrong, told at once
+    runs, said = Path(tempfile.mkdtemp()), []
+    assert ask(read, 0) and len(said) == 1 and "placement.py record" in said[0], said
 # the record: written from the settings, with the group and machine names only; a name that could carry more is refused
 class GitHub:
     """The contents and git calls placement.py makes."""
@@ -339,8 +367,9 @@ on("server", away); assert CT.main(["run", "5", "--model", "m", "--effort", "low
 # the alarm: once, over the link to the orchestrator's machine; with no such machine by the normal alarm route
 sent = []; msg.send = lambda frm, to, kind, text, **k: sent.append((to, kind)) or {"rc": 0}
 on("server"); P.load_cfg = lambda: cfg("server", sessions={"pc": ["orchestrator"]}); P.read_record = broken; alarms.clear()
-assert P.why_not("control", R.RUNS) and P.why_not("control", R.RUNS) and sent == [("orchestrator", "ALARM")] and not alarms
-on("pc", down=True); assert P.why_not("control", R.RUNS) and P.why_not("control", R.RUNS) and alarms == [("PLACEMENT", "control")]
+lasting = lambda: [P.why_not("control", R.RUNS, now=k * P.LASTS_S) for k in (0, 1, 2)]
+assert all(lasting()) and sent == [("orchestrator", "ALARM")] and not alarms
+on("pc", down=True); assert all(lasting()) and alarms == [("PLACEMENT", "control")]
 
 # #5326's move of the whole factory is refused while it is split (the target would start nothing)
 sys.path.insert(0, str(HERE.parent / "move")); import switch as S

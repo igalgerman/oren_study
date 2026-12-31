@@ -80,34 +80,38 @@ class Factory:
     def send(self, name, text): return self.R.hc("send", name, text, timeout=30)[0] == 0
 
 def _one_pr(n, io):
-    """-> (one line, True when something was started)."""
+    """-> (line, True for started, False for refused or failed, None for no work)."""
     p = io.pr(n)
-    if (p["state"] or "").lower() != "open": return "closed: nothing to do", False
-    if p["draft"]: return "draft: nothing to do", False
-    if p["conflict"]: return "conflicts with main: the resolve session starts by itself", False
+    if (p["state"] or "").lower() != "open": return "closed: nothing to do", None
+    if p["draft"]: return "draft: nothing to do", None
+    if p["conflict"]: return "conflicts with main: the resolve session starts by itself", None
     verdict = p["verdict"]
     if verdict in ("pass", "notes"):
         ok, out = io.merge(n)
         return f"PASS -> merge.py: {out}", ok
-    if verdict == "purple": return "PURPLE: its question decides, nothing to start", False
+    if verdict == "purple": return "PURPLE: its question decides, nothing to start", None
     if verdict == "fix":
         if not p["issue"]: return "FIX, but the PR names no issue: add its Fixes line", False
         ok, out = io.fix(p["issue"], n)
         return f"FIX -> fix round for #{p['issue']}: {out}", ok
-    if p["red"]: return "no verdict for this head, red checks: " + ", ".join(p["red"]), False
-    if p["pending"]: return f"no verdict for this head, {p['pending']} checks still run: wait", False
+    if p["red"]: return "no verdict for this head, red checks: " + ", ".join(p["red"]), None
+    if p["pending"]: return f"no verdict for this head, {p['pending']} checks still run: wait", None
     if not p["issue"]: return "the PR names no issue: add its Fixes line", False
     ok, out = io.review(p["issue"], n)
     return f"no verdict for this head -> review for #{p['issue']}: {out}", ok
 
+def pr_action(n, io):
+    """Run the standard guarded action for one PR and report its outcome."""
+    try:
+        text, acted = _one_pr(n, io)
+    except Exception as e:
+        text, acted = f"not done: {e}", False
+    return clip(f"PR #{n}: {text}"), acted
+
 def _prs(subject, io):
-    lines, acted = [], False
     if not re.fullmatch(r"(prs?-)?\d+(-\d+)*", subject): return ["no PR number in the subject (prs-7-8)"], False
-    for n in map(int, re.findall(r"\d+", subject)):
-        try: text, a = _one_pr(n, io)
-        except Exception as e: text, a = f"not done: {e}", False
-        lines.append(f"PR #{n}: {text}"); acted |= a
-    return lines, acted
+    results = [pr_action(n, io) for n in map(int, re.findall(r"\d+", subject))]
+    return [line for line, _ in results], any(acted for _, acted in results)
 
 def _lanes(subject, io):
     s = io.lanes(); w, m, ready = s["working"], s["allowed"], s["ready"]

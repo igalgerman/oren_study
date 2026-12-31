@@ -1,7 +1,7 @@
 // Four in a row (#3395, part of #3314): drop a piece into a column, four in a line wins. Against the friend (three strengths) or two players on one device.
 // Part A (node): the rules engine on synthetic positions (drop, the four lines, draw, the friend's three strengths, the hint column).
 // Part B (browser): the tile in the games hub, kid text, every screen walked (tests/walk.js, #745) on this viewport, the same screens in the short windows and zoom levels of the fit walk (#3389, tests/fitrules.js),
-//   the three teaching steps, the game against the friend (hint once per turn, kind result cards, the friend one step stronger only after a win), two players, the play log (same shape as checkers, #3131).
+//   the three teaching steps, the game against the friend (hint once per turn, kind result cards, the friend gets stronger after a win and easier after two losses), two players, the play log (same shape as checkers, #3131).
 // Usage: node tests/four.test.js [desktop|phone]
 const { chromium } = require('playwright');
 const L = require('./lib.js');
@@ -195,7 +195,7 @@ const RND = seeded(11);
   ok('the play log has one start and one end (result, moves, hints, seconds) for the game against the friend, ids and numbers only', g1.filter(e => e.a === 'start').length === 1 && g1.filter(e => e.a === 'end').length === 1 && /^(win|lose|draw)$/.test((g1.find(e => e.a === 'end') || {}).res) && (g1.find(e => e.a === 'end') || {}).mv > 0 && typeof (g1.find(e => e.a === 'end') || {}).sec === 'number' && !/[֐-׿]/.test(JSON.stringify(ev1)), JSON.stringify(ev1));
 
   // ---- B6. the result cards and the three strengths (synthetic positions) ----
-  const startAt = (rows, t, lv, mode = 'friend') => p.evaluate(([rows, t, lv, mode]) => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.fo = { taught: 1, lv }; window.__evs.length = 0; window.FOUR.run(() => {}, 'game', { mode, rows, t }); }, [rows, t, lv, mode]);
+  const startAt = (rows, t, lv, mode = 'friend') => p.evaluate(([rows, t, lv, mode]) => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); if (lv != null) s.fo = { taught: 1, lv }; window.__evs.length = 0; window.FOUR.run(() => {}, 'game', { mode, rows, t }); }, [rows, t, lv, mode]);
   const cardText = () => p.evaluate(() => document.querySelector('#ov h2').textContent);
   const lvNow = () => p.evaluate(() => window.TAL.S().fo.lv);
   const sunWin = ['.......', '.......', '.......', '.......', 'mm.....', 'sss....'];
@@ -207,7 +207,7 @@ const RND = seeded(11);
   ok('win at the top strength: the card is the plain win card and the strength stays at the top (three strengths only)', await ovOpen() && await lvNow() === 2 && await cardText() === await p.evaluate(() => window.FOUR.TEXT.win));
   const ev3 = await p.evaluate(() => window.__evs.slice());
   ok('the end event of a win says win, and carries the strength', ev3.some(e => e.a === 'end' && e.res === 'win' && e.lv === 2), JSON.stringify(ev3));
-  // loss: the friend (moon) has an open win; the strength is 1 so it takes it. The strength does not change.
+  // loss: the friend (moon) has an open win; the strength is 1 so it takes it. The first loss leaves the old save’s strength in place.
   const moonWin = ['.......', '.......', '.......', '.......', 'ss.....', 'mmm....'];
   await startAt(moonWin, 's', 1);
   await p.evaluate(() => {
@@ -224,14 +224,25 @@ const RND = seeded(11);
   ok('loss: a kind card (no blame), "again" is offered, and the strength stays', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose) && await lvNow() === 1 && await p.evaluate(() => !!document.querySelector('#ov [data-act="again"]')), await cardText());
   ok('the loss is logged as lose', (await p.evaluate(() => window.__evs.slice())).some(e => e.a === 'end' && e.res === 'lose'));
   ok('no sad sound: the loss plays only pops and the calm chime', lossSounds.includes('pop') && lossSounds.every(name => name === 'pop' || name === 'calm'), lossSounds.join(', '));
+  // The friend's only legal move completes four, even at the easiest strength.
+  const forcedLoss = ['mssmmm.', 'ssmmsss', 'mmsssmm', 'sssmmms', 'smssmsm', 'smmssmm'];
+  const loseAgain = async () => {
+    await startAt(forcedLoss, 'm', null);
+    await p.locator('#ov [data-act="again"]').waitFor();
+  };
+  await loseAgain();
+  ok('two losses on an old save lower the next strength silently (1 to 0)', await lvNow() === 0 && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose));
+  await loseAgain();
+  await loseAgain();
+  ok('two losses at the minimum keep the strength at 0', await lvNow() === 0);
   // draw: a full board but one square; the friend (moon) plays the last piece
   const drawRows = await (async () => { // the node side builds a seeded drawn board and returns the rows before its last piece
     const rnd = seeded(7); let last = null, tries = 0;
     while (!last && tries++ < 4000) { let q = E.fromRows(['.......', '.......', '.......', '.......', '.......', '.......'], 's'), prev = null; for (let k = 0; k < 42; k++) { const cs = E.legal(q).filter(c => !E.winner(E.drop(q, c).b)); if (!cs.length) break; prev = q; q = E.drop(q, cs[Math.floor(rnd() * cs.length)]); } if (q.b.every(x => x) && !E.winner(q.b)) last = prev; }
     return last ? [0, 1, 2, 3, 4, 5].map(r => last.b.slice(r * 7, r * 7 + 7).map(x => x || '.').join('')) : null; })();
   ok('a one-square-left board for the draw test was found', !!drawRows);
-  await startAt(drawRows, 'm', 0); await L.sleep(2200);
-  ok('draw: the friend\'s last drop fills the board and a kind draw card shows', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.draw), await cardText());
+  await startAt(drawRows, 'm', 1); await L.sleep(2200);
+  ok('draw: the board fills, the draw card shows, and the strength stays', await ovOpen() && await lvNow() === 1 && await cardText() === await p.evaluate(() => window.FOUR.TEXT.draw), await cardText());
   ok('the draw is logged as draw', (await p.evaluate(() => window.__evs.slice())).some(e => e.a === 'end' && e.res === 'draw'));
   await p.evaluate(() => { document.querySelector('#ov [data-act="again"]').click(); }); await L.sleep(200);
   ok('"again" starts a fresh game against the friend on an empty board', await p.evaluate(() => document.querySelector('#ov').hidden && window.FOUR.cur.screen === 'game' && document.querySelectorAll('#sTal .fob .fp').length === 0 && window.FOUR.cur.mode === 'friend'));
