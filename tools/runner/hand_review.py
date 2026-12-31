@@ -8,7 +8,7 @@ Plain functions; never raise on I/O."""
 import hashlib, json, os, re, time
 from datetime import datetime, timezone
 from pathlib import Path
-import review_claim, review_log, trust
+import repos, review_claim, review_log, trust
 from reviewed_head import reviewed_head
 from runner_review import stuck_line
 
@@ -46,7 +46,12 @@ def note(pr, head, n, model, effort, how, since=None, runs=None, arm=""):
     No head or model = nothing to log later (False). Never raises."""
     if not head or not model or not effort: return False
     since = since or iso()
-    return _append({"id": f"{pr}:{head}:{since}:{how}", "pr": int(pr), "head": head, "n": n, "model": model, "effort": effort, "how": how, "since": since, **({"arm": arm} if arm else {})}, runs)      # #5615: arm = the trial half, for the review_log row
+    repo = repos.pr_repo()
+    return _append({**({"repo": repo} if repo != repos.INFRA else {}), "id": f"{pr}:{head}:{since}:{how}", "pr": int(pr),"head": head, "n": n, "model": model, "effort": effort, "how": how, "since": since, **({"arm": arm} if arm else {})}, runs)      # #5615: arm = the trial half, for the review_log row
+
+def _here(start):
+    """#6801: is this start's PR in the repo this thread reads now? (no `repo` in the row = the factory's)"""
+    return (start.get("repo") or repos.INFRA) == repos.pr_repo()
 
 def pending(runs=None):
     """The noted starts whose verdict is not logged yet."""
@@ -80,7 +85,7 @@ def _already_logged(st, runs):
 def settle(pr, comments, head_now="", runs=None):
     """PR `pr`'s comments (gh JSON: author, createdAt, body) + its current head -> the number of review_log rows written for the starts noted for it."""
     import remote
-    mine = [s for s in pending(runs) if s["pr"] == int(pr)]
+    mine = [s for s in pending(runs) if s["pr"] == int(pr) and _here(s)]
     if not mine: return 0
     used = {r.get("comment") for r in _rows(runs) if r.get("done") and r.get("pr") == int(pr) and r.get("comment")}
     trusted = [c for c in trust.only(comments) if c.get("createdAt")]
@@ -109,7 +114,7 @@ def settle_blocked(pr, comments, runs=None):
     its claim is freed, so the next review is not refused for TTL_S. -> starts closed."""
     closed = 0
     for st in pending(runs):
-        if st["pr"] != int(pr) or st.get("how") not in ("hand", "gap"): continue
+        if st["pr"] != int(pr) or not _here(st) or st.get("how") not in ("hand", "gap"): continue
         if not any((c.get("createdAt") or "") >= st["since"] and re.search(rf"review of PR #{int(pr)}\b", stuck_line(c.get("body"))) for c in trust.only(comments)): continue
         _append({"done": st["id"], "pr": st["pr"], "logged": False, "expired": "the reviewer is stuck"}, runs)
         review_claim.release_head(runs or _file().parent, pr, st["head"], st["how"])
@@ -120,16 +125,17 @@ def settle_pending(read, runs=None, now=None, issue_read=None):
     """#4720: settle only the PRs that have a pending start, each from its own small read `read(pr) -> (comments, head)` (None = unreadable, skipped).
     No whole PR-list read is needed, so a slow list read can never keep a finished hand review out of review_log. #5927: a start past the timeout that this last read did not settle is closed. -> rows written. Never raises."""
     wrote = 0
-    for pr in sorted({s["pr"] for s in pending(runs)}):
+    for repo, pr in sorted({(s.get("repo") or repos.INFRA, s["pr"]) for s in pending(runs)}):      # #6801: the same number in two repos = two PRs
         try:
-            got = read(pr)
-            if not got: continue
-            wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
-            notes = list(got[0] or [])
-            for n in {s.get("n") for s in pending(runs) if s["pr"] == pr and s.get("how") in ("hand", "gap")}:      # #6546: the STUCK post goes to the issue
-                if issue_read and n: notes += issue_read(n) or []
-            settle_blocked(pr, notes, runs)
-            for st in pending(runs):
-                if st["pr"] == pr and _too_old(st, now): _append({"done": st["id"], "pr": pr, "logged": False, "expired": "no verdict within the review timeout"}, runs)
+            with repos.in_repo(repo):
+                got = read(pr)
+                if not got: continue
+                wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
+                notes = list(got[0] or [])
+                for n in {s.get("n") for s in pending(runs) if s["pr"] == pr and _here(s) and s.get("how") in ("hand", "gap")}:      # #6546: the STUCK post goes to the issue
+                    if issue_read and n: notes += issue_read(n) or []
+                settle_blocked(pr, notes, runs)
+                for st in pending(runs):
+                    if st["pr"] == pr and _here(st) and _too_old(st, now): _append({"done": st["id"], "pr": pr, "logged": False, "expired": "no verdict within the review timeout"}, runs)
         except Exception: continue
     return wrote
