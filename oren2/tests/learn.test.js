@@ -693,7 +693,12 @@ async function ui(variant) {
       }
       out.push(walkLine(V + (phone ? '#6438' : '#6624') + ' both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
       if (!phone) {   // #6709 an 800x620 window: hint, help, skip and the keys are whole, above the ground and clickable with no scroll
-        await p.evaluate(() => { window.__low6709 = () => {
+        await p.evaluate(() => { window.__low6709 = (tap = false) => {
+          const shownClue = () => [...document.querySelectorAll('.frc .frb, #sPlay #bubble')]
+            .find(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+          const help = document.querySelector('#sPlay .helpbtn');
+          const previous = tap ? shownClue()?.innerHTML : undefined;
+          if (tap) help?.click();
           document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); });
           const ground = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top;
           const keys = [...document.querySelectorAll('#pad:not([hidden]) .key')], bad = keys.length === 12 ? [] : ['keys missing'];
@@ -705,7 +710,9 @@ async function ui(variant) {
               bad.push((el.dataset.k || el.className) + ' hidden at ' + Math.round(r.top) + '-' + Math.round(r.bottom));
           }
           // the clue lets the pointer through, so the hit tests above pass under it: compare the boxes too
-          const clue = [...document.querySelectorAll('.frc .frb, #sPlay #bubble')].find(x => x.getClientRects().length);
+          const clue = shownClue();
+          if (!clue?.textContent.trim()) bad.push('missing clue');
+          else if (tap && clue.innerHTML === previous) bad.push('clue did not change');
           if (clue) {
             const c = clue.getBoundingClientRect();
             for (const el of [...keys, lesson, ...['#qa', '#sPlay .helpbtn', '#sPlay .skipbtn'].map(s => document.querySelector(s))]) {
@@ -718,7 +725,7 @@ async function ui(variant) {
         }; });
         const start = questions => p.evaluate(questions => { document.getElementById('dlg').hidden = true; document.getElementById('ov').hidden = true;
           window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === 'add-2-2'), questions); }, questions);
-        const tapLow = () => p.evaluate(() => { document.querySelector('#sPlay .helpbtn').click(); return window.__low6709(); });
+        const tapLow = () => p.evaluate(() => window.__low6709(true));
         const nine = [{ k: 'bin', l: 9, op: '+', r: 2, res: 11, miss: 'res', ans: 11 }];
         // the tester's repro: the help was tapped in a big window, then the window got small
         await p.setViewportSize({ width: 1366, height: 768 }); await start(nine); await sleep(100); await tapLow();
@@ -736,8 +743,7 @@ async function ui(variant) {
             window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
             await new Promise(r => setTimeout(r, 0));
             for (let tap = 1; tap <= 2; tap++) {
-              document.querySelector('#sPlay .helpbtn').click();
-              const bad = window.__low6709();
+              const bad = window.__low6709(true);
               if (bad) problems.push('question ' + (index + 1) + ', tap ' + tap + ' ' + bad);
             }
           }

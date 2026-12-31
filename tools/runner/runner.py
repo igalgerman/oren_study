@@ -2134,7 +2134,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
     plan["arm"] = review_cut.trial_arm(CFG, pr, plan, block, RUNS)
     diff = plan.get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
     scope_note = small_review.scope_note(plan)
-    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
+    return (pr_prefix(n) + f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}){pr_at()}, running unattended in a cloud session. Change NO files, "
             f"make no commits, push nothing, open nothing. " + (scope_note + "\n" if scope_note else "") + f"Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
             f"and {diff}. Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
@@ -2295,12 +2295,13 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REV
     """Wait for this cloud review's verdict. Return (comment, verdict line); backoff defaults to the poll sleep."""
     task = task or fresh_prompts().remote_review_prompt(n, pr, round1)
     if TOKEN_NOTE not in task: task += TOKEN_NOTE
+    if (at := pr_checkout())[1]: return f"remote review not started: {at[1]}; the orchestrator reviews the PR", ""      # #6801: the PR's own repo; a missing checkout is not retried
     with starts.for_pr(pr):                        # #5885: the starts count on this PR's head
-        s = start(n, task, CFG.get("main_checkout", "."))
+        s = start(n, task, at[0])
         for wait in REVIEW_START_RETRY_S:          # #322: a transient start failure (timeout) is retried, never a local reviewer
             if s.get("ok") or s.get("limit"): break
             (backoff or sleep)(wait)
-            s = start(n, task, CFG.get("main_checkout", "."))
+            s = start(n, task, at[0])
     if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))      # #5279 / #5342: a limit refusal (first try or a retry) is a park, never "no VERDICT"
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
@@ -2417,7 +2418,7 @@ def narrow_brief(n, points, br, pr, diff, local=False):
     """#4338: the whole prompt of a narrow fix run: the review points and the PR diff, nothing else of the task (narrow_fix.prompt). Same model and effort as before.
     local=True: a local run (staged_call reads the RESULT from its last line): that instruction instead of TOKEN_NOTE (the cloud-only token line)."""
     import narrow_fix
-    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, project=pr_project(), tail=NARROW_LOCAL_TAIL if local else " " + remote.EDIT_TOOLS + TOKEN_NOTE)
+    return ("" if local else pr_prefix(n)) + narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, project=pr_project(), tail=NARROW_LOCAL_TAIL if local else " " + remote.EDIT_TOOLS + TOKEN_NOTE)
 
 def narrow_on():
     """#4338: narrow fix rounds on? config `fix_narrow` (default true, the owner's override) and the quality guard file (narrow_fix.guard). Never raises."""
@@ -2459,7 +2460,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
     br = br or f"lane/{n}"
     if pr_project(): return project_fix_prompt(n, fix_text_first(review_text), br, pr)      # #5832
     where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
-    return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
+    return (pr_prefix(n) + f"Fix round for issue #{n}{pr_at()}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). " + REBUILD + remote.EDIT_TOOLS
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
@@ -2480,7 +2481,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
         return f"RESULT: STUCK {why}"
-    start, cwd = fix_start(start)            # #5832: in the checkout of the PR's project
+    start, cwd = pr_start(start)             # #5832, #6801: in the checkout of the PR's own repo
     red = doublework.red_p0(labels)
     if red and dead_s: dead_s = RED_DEAD_S      # #5576
     mine = False

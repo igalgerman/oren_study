@@ -270,6 +270,25 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx)
         with:
           node-version: 22
+      # #6803: the preview skips the production-only steps of deploy.sh (console check, voice databases), so the whole production path of this main
+      # is walked here with fake network commands (no secret, nothing reaches Cloudflare); tools/split/deploy_flip.py --check reads the status.
+      - name: Walk the production deploy path (fake network)
+        id: path
+        if: hashFiles('oren2/ci/deploy_path.py') != ''
+        continue-on-error: true   # the preview still runs; the red result is the status below
+        shell: bash               # pipefail: tee must not hide a red walk
+        run: python3 oren2/ci/deploy_path.py | tee "$RUNNER_TEMP/path.log"
+      - name: Post the walk as the commit status `deploy-path` (#6803)
+        if: always() && hashFiles('oren2/ci/deploy_path.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          OUTCOME: ${{ steps.path.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure; [ "$OUTCOME" = success ] && state=success
+          desc=$(tail -n 1 "$RUNNER_TEMP/path.log" 2>/dev/null | cut -c1-140); [ -n "$desc" ] || desc="production deploy path walk $OUTCOME"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=deploy-path -f description="$desc" -f target_url="$RUN_URL"
       - name: Deploy the preview of main
         id: pv
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''   # #1378: no game tree = no preview, the steps below follow pv.outputs.ran

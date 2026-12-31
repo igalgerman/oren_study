@@ -13,10 +13,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
     try:
         if pr is not None:                            # #4033: the PR is named: branch, lock and review points come from it; one that is not this issue's is refused
-            v = (pr_view or _R().remote.pr_view)(pr)
-            if not v or not _R().remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} could not be read from GitHub now; try again" if v is None else f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"      # #5857: a refused read is not 'not yours'
-            pr, br = int(pr), v["headRefName"]
-            hv = v
+            v, no = _R().named_pr(n, pr, pr_view or _R().remote.pr_view)      # #6801: in the repo where it belongs to n
+            if no: return no
+            pr, br, hv = int(pr), v["headRefName"], v
         else:
             if pr_for is None:                        # #4033: more than one open PR and none named: nothing starts
                 prs = (prs_of or _R().remote.open_prs)(n)
@@ -25,6 +24,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
             hv = None
     except _R().remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
+    cwd, err = _R().pr_checkout()                     # #6801: the checkout of the PR's own repo
+    if err: return f"refused: {err}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
         if not _R().has_points(text): text = _R().head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
         if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
@@ -33,11 +34,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
-    lk, (start, cwd) = None, (start, _R().CFG.get("main_checkout", ".")) if kind == "review" else _R().fix_start(start)      # #5832
-    if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
-        lk = _R().fix_lock(n, pr, "cloud-fix by hand")
-        ok, why = lk[0]()
-        if not ok: return f"refused: {why}"
+    lk = _R().fix_lock(n, pr, "cloud-fix by hand") if kind != "review" else None      # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
+    ok, why = lk[0]() if lk else (True, "")
+    if not ok: return f"refused: {why}"
     rv_ = (_R().hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), _R().floors("reviewer", None) if kind == "review" else _R().read_rung(n) or _R().label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
     small, source = small_review.prepare(_R(), n, pr, rv_.get("head")) if kind == "review" else ({}, None)
     if why := small_review.carry(_R(), pr, rv_.get("head"), source):

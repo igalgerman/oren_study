@@ -1,0 +1,2 @@
+This checkout is the GAME repo (#6803): it has no owner console, and cf/tools/deploy.sh may deploy to production without it.
+The console has its own site (#3730). This file exists only in the GAME repo (tools/split/common.py RENAMED); never add it to the INFRA repo.

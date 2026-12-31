@@ -698,7 +698,7 @@ async function publishCandidate(env,key,id){
 /* #5764 Voice levelling: cf/tools/voicelevel.js (in Actions) trims and levels the recorded clips. Both calls take the voice tools' key only, not the parent's.
    GET = the sentences that need nothing (levelled, also when rolled back since) or wait for approval, as key ids, and the voice store fill in percent.
    POST ?t&v&r&src=<sha256 of the clip it was made from>, body = the levelled MP3: a new release, only while that clip is still the live one and nothing waits
-   for approval. The tool checks the audio before it sends it. A levelled clip is named key:[repair.]lv-<id>. */
+   for approval. The tool checks the audio before it sends it. A levelled clip is named key:[repair.]lv-<id>~<source id>, with an empty source for the original. */
 const LEVEL_DAY=2000;
 async function level(req,env,u){
  if(!await voiceKey(req,env))return J({error:'unauthorized'},401);
@@ -721,7 +721,9 @@ async function level(req,env,u){
  if(await storeFull(env,key))return J({ok:false,why:'full'},429);
  const day='voicelevel:'+today();
  if(+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v>=LEVEL_DAY)return J({ok:false,why:'daily'},429);
- const id=live.slice(key.length+1),repair=id.includes('.')?id.slice(0,id.indexOf('.')+1):'',clip=key+':'+repair+'lv-'+crypto.randomUUID();
+ const id=live.slice(key.length+1),repair=id.includes('.')?id.slice(0,id.indexOf('.')+1):'';
+ const source=id.split('~')[1]??id.slice(repair.length);
+ const clip=key+':'+repair+'lv-'+crypto.randomUUID()+'~'+source;
  await kvPut(env,clip,bin);
  const r=await env.DB.prepare('INSERT INTO tts_release(key,clip,at) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM tts_pending WHERE key=?1) AND COALESCE((SELECT clip FROM tts_release WHERE key=?1 AND active=1 ORDER BY version DESC LIMIT 1),?1)=?4').bind(key,clip,Date.now(),live).run();
  if(!r.meta.changes){await deleteClip(env,clip);return J({ok:false,why:'changed'},409);}
@@ -1166,7 +1168,7 @@ MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
-# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production, except from the GAME repo (file cf/game-only, #6803).
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
 if (CON/'console_part.js').is_file():
   js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
