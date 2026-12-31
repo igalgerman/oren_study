@@ -58,11 +58,24 @@ def pr_rows(W, gh, now, mem=None, terms=None):
     held = stats.owner_no_prs(gh.get("prs") or [], stats_state(W))      # #3952: also a 'not now' carried over a merge of main
     def card(p): return None if cards is None else (p["number"], p.get("headRefOid")) in {tuple(m) for m in cards if m}
     def labels(p): return [l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []]
-    def last(p):      # when the PR became ready or red: the last of its head commit, the verdict on it and the tester's PASS (a PR reviewed a minute ago is not stuck since its old commit)
-        t = max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
-        try: return max(t, mergegap._ready_since(p, W.R.pr_resume_info(p))[1])
-        except Exception: return t
     R = W.R; rows, mem = [], mem if mem is not None else {}
+    previous = mem.get("ready_since", {})
+    current = {}
+
+    def last(p):
+        # Resume info can compare Git histories. Reuse only the derived age
+        # input, and retry periodically even if the cached PR has not changed.
+        n = p["number"]
+        old = current.get(n) or previous.get(n)
+        if old and 0 <= now - old[0] < 180 and p == old[1]:
+            current[n] = old
+            return old[2]
+        t = max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
+        try: t = max(t, mergegap._ready_since(p, R.pr_resume_info(p))[1])
+        except Exception: return t
+        if p.get("headRefOid") and p.get("updatedAt") and not p.get("comments_cut"):
+            current[n] = now, p, t       # the shared snapshot is read-only
+        return t
     try: why = json.loads((R.RUNS / "mergegap_why.json").read_text(encoding="utf-8"))      # the text MERGE-GAP used to alarm with (watchdog.merge_gap_note): which gate holds the PR
     except (OSError, ValueError): why = {}
     try: snap = {str(r["pr"]): r.get("reason") for r in json.loads((R.RUNS / "mergegap_prs.json").read_text(encoding="utf-8")).get("rows") or []}
@@ -98,6 +111,7 @@ def pr_rows(W, gh, now, mem=None, terms=None):
         r = red_stale.red_of(p)
         if r: rows.append({"n": p["number"], "kind": "red", "since": last(p) if r[3] else None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
                            "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other() or __import__("fixlock").running(r[0], r[2])})      # #6546: a fix round started by hand holds only its fix lock
+    mem["ready_since"] = current
     return rows
 
 def cards_now(now):

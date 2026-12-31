@@ -612,15 +612,30 @@ def reused(key, stamp, read, ttl=REUSE_S):
     else: _reuse[key] = (stamp, now, value)
     return value, False
 
+def _open_prs_complete(section, count):
+    total = section.get("open_prs")
+    return "prs" in section and (section.get("prs_complete") or isinstance(total, int) and count >= total)
+
+
 def open_rows(kind, fields):
-    """One shared open list (`gh issue|pr list`) by number; {} when unreadable."""
+    """Stamp rows from the shared snapshot, falling back when it cannot answer."""
+    cache = R.ghcache._usable(time.time())
+    if cache:
+        dirty = R.ghcache._dirty_since(cache["ts"])
+        if not {"*", "?", "@" + kind} & dirty:
+            if kind == "issue" and cache.get("open_complete"):
+                return {row["number"]: row for row in cache["open"]}
+            if kind == "pr" and "new" not in dirty:
+                rows = {row["number"]: row for row in cache.get("prs") or [] if row.get("state") == "OPEN"}
+                if _open_prs_complete(cache, len(rows)): return rows
     rc, out = _gh_read(kind, "list", "--state", "open", "--limit", "5000" if kind == "issue" else "100", "--json", fields)
     try: return {} if rc else {r["number"]: r for r in json.loads(out)}
     except (ValueError, KeyError, TypeError): return {}
 
+
 def wait_stamp(n, issue, prs):
     """What can change the answer of pr_waits(n): the issue, the PRs that name it, the files of its run folder. None (no PR list, no issue time) = read."""
-    if not prs or not issue.get("updatedAt"): return None
+    if prs is None or not issue.get("updatedAt"): return None
     named = re.compile(rf"#{n}(?!\d)")
     mine = sorted((p, r.get("headRefOid"), r.get("updatedAt"), bool(r.get("isDraft"))) for p, r in prs.items()
                   if re.match(rf"(?:lane/|claude/github-issue-){n}(?!\d)", r.get("headRefName") or "") or named.search(r.get("body") or ""))
@@ -649,7 +664,13 @@ def check_lanes(ts):
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     labels = {i["number"]: i["labels"] for i in issues}      # #6427: no live label read for a listed issue
     import startup
-    by, prs = {i["number"]: i for i in issues}, {p["number"]: p for p in (startup._cache() or {}).get("prs") or [] if p.get("state", "OPEN") == "OPEN"}      # the shared cache: no gh call of its own
+    by = {i["number"]: i for i in issues}
+    cache = startup._cache() or {}
+    sections = [cache, *([cache.get("game") or {}] if R.ghcache.GAME else [])]
+    prs = {(repo, p["number"]): p for repo, section in enumerate(sections)
+           for p in section.get("prs") or [] if p.get("state", "OPEN") == "OPEN"}
+    if not prs and not all(_open_prs_complete(s, 0) for s in sections):
+        prs = None
     def pr_waits(n):      # #6591, #6691: both answers are kept, "no wait" too (the common task has no PR); only a hint: the pass it starts checks its picks live
         return reused(("waits", n), wait_stamp(n, by.get(n, {}), prs), lambda: bool(R.pr_waits(n)), PR_WAIT_REUSE_S)[0]
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
@@ -3738,8 +3759,13 @@ def blockers_tick():
     import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
     c = startup._cache(); full = bool(c and c.get("open_complete"))
     if R.DRY: return
-    try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): w = None
+    path = R.RUNS / "working.json"
+    try:
+        stat = path.stat()
+        stamp = stat.st_ino, stat.st_mtime_ns, stat.st_size
+    except OSError:
+        stamp = None
+    w, _ = reused(("blockers working", path), stamp, lambda: read_state(path) or None)
     stamps = {i["number"]: i.get("updatedAt") for i in (c or {}).get("open") or []}      # not in the open list = no stamp = read live
     kept, lived = set(), set()      # #6591: kept = answered from an earlier pass: no edit is made from those; lived = read live in this pass
     def changed(n): _reuse.pop(("blockers", n), None)      # written in this pass: the next read is live
@@ -3762,8 +3788,12 @@ def blockers_tick():
         with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
-    named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
-    r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+    closed = ()
+    if full:
+        bodies = tuple(i.get("body") for i in c["open"])
+        named, _ = reused(("blocker references",), bodies, lambda: {b for body in bodies for b in BH.in_line(body)})
+        closed = named - {i["number"] for i in c["open"]}
+    r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, closed, w,
                 read, write, lambda n, t: changed(n) or R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None and full:
         try:

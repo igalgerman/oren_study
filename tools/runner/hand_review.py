@@ -24,15 +24,29 @@ def _epoch(s):
     try: return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     except (TypeError, ValueError): return 0
 
+_ROWS = {}  # path -> (file version, parsed rows)
+
+
 def _rows(runs=None):
-    try: lines = _file(runs).read_text(encoding="utf-8").splitlines()
-    except OSError: return []
+    path = _file(runs)
+    try:
+        stat = path.stat()
+        version = stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
+        kept = _ROWS.get(path)
+        if kept and kept[0] == version:
+            return kept[1]
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        _ROWS.pop(path, None)
+        return []
     out = []
-    for l in lines:
-        try: r = json.loads(l)
+    for line in lines:
+        try: row = json.loads(line)
         except ValueError: continue
-        if isinstance(r, dict): out.append(r)
+        if isinstance(row, dict): out.append(row)
+    _ROWS[path] = version, out
     return out
+
 
 def _append(row, runs=None):
     try:
@@ -52,7 +66,7 @@ def pending(runs=None):
     """The noted starts whose verdict is not logged yet."""
     rs = _rows(runs)
     done = {r.get("done") for r in rs if r.get("done")}
-    return [r for r in rs if r.get("id") and r["id"] not in done]
+    return [dict(r) for r in rs if r.get("id") and r["id"] not in done]
 
 def _too_old(st, now=None): return (time.time() if now is None else now) - _epoch(st.get("since")) >= review_claim.TTL_S
 
