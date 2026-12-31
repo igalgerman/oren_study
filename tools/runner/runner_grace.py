@@ -1,7 +1,7 @@
 """Worker-end grace helpers (#4870; #4912 split: moved out so runner.py stays under its ceiling). runner.py re-exports every name here
 (`from runner_grace import *`). Runner names (config, log, remote, usage_monitor) are read through _R() at call time, so a fake set on
 runner reaches this code (test_runner_split.py checks it)."""
-import sys
+import re, sys
 
 def _R(): return sys.modules["runner"]
 
@@ -9,8 +9,9 @@ __all__ = ['log_fix_first', '_skills_evidence', 'token_grace']
 
 def log_fix_first(lines, said=[()]):
     """#4694: the fix-first decision lines, logged once per decision (#4870: not again on every start pass while the same fix round waits; `said` = the last one)."""
-    for l in (lines if tuple(lines) != said[0] else ()): _R().log_line(f"{_R().now()} {l}")
-    said[0] = tuple(lines)
+    key = tuple(re.sub(r"waited \d+ min", "waited", l) for l in lines)      # #6823: the growing minutes are no new decision
+    for l in (lines if key != said[0] else ()): _R().log_line(f"{_R().now()} {l}")
+    said[0] = key
 
 def _skills_evidence(comments):
     """#4870: do these run comments say anything about the skills used? A SKILLS-USED line, or a TOKENS line (the worker's last comment: no SKILLS-USED = used nothing)."""

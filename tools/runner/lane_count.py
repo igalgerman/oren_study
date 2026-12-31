@@ -9,6 +9,7 @@ import atomic_io as AW   # #5692
 import json, os
 from pathlib import Path
 import idle_kind
+from prio_ladder import STOPPERS
 
 
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
@@ -567,48 +568,71 @@ def claim(runs, n, now, labels=()):
 FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
 def mark_fix_wait(runs, n, labels, now):
-    """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises."""
+    """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises.
+    #6823: `since` = the first poll of this wait, kept by the later polls (a dead waiter's old marker starts a new wait)."""
     try:
         d = Path(runs) / "fixwait"; d.mkdir(parents=True, exist_ok=True)
-        AW.write_text(d / f"{n}.json", json.dumps({"at": now, "labels": list(labels or [])}))
+        f = d / f"{n}.json"; since = now
+        try:
+            old = json.loads(f.read_text(encoding="utf-8"))
+            if 0 <= now - float(old["at"]) <= FIX_WAIT_S: since = float(old["since"])
+        except (OSError, ValueError, KeyError, TypeError): pass
+        AW.write_text(f, json.dumps({"at": now, "since": since, "labels": list(labels or [])}))
     except OSError: pass
 
 def clear_fix_wait(runs, n):
     try: (Path(runs) / "fixwait" / f"{n}.json").unlink(missing_ok=True)
     except OSError: pass
 
-def fix_waiters(runs, now, limit_s=FIX_WAIT_S):
-    """#4694: {issue: labels} of the fix / resolve rounds waiting for a lane now (fresh markers only). Never raises."""
+def _fix_marks(runs, now, limit_s=FIX_WAIT_S):
+    """{issue: marker} of the fresh fix-wait markers. Never raises."""
     out = {}
     try:
         for f in (Path(runs) / "fixwait").glob("*.json"):
             try: d = json.loads(f.read_text(encoding="utf-8")); n = int(f.stem)
             except (OSError, ValueError): continue
-            if 0 <= now - float(d.get("at") or 0) <= limit_s: out[n] = list(d.get("labels") or [])
+            if 0 <= now - float(d.get("at") or 0) <= limit_s: out[n] = d
     except OSError: pass
     return out
+
+def fix_waiters(runs, now, limit_s=FIX_WAIT_S):
+    """#4694: {issue: labels} of the fix / resolve rounds waiting for a lane now (fresh markers only). Never raises."""
+    return {n: list(d.get("labels") or []) for n, d in _fix_marks(runs, now, limit_s).items()}
+
+def fix_waited(runs, now):
+    """#6823: {issue: seconds} each of those rounds has waited, from the first poll of its wait."""
+    return {n: now - float(d.get("since") or d["at"]) for n, d in _fix_marks(runs, now).items()}
 
 def _prio(labels):
     return next((k for k in range(4) if f"P{k}" in (labels or ())), 2)
 
 FIRST_LABELS = ("P0", "P1", "owner-order", "owner-now", "express", "main-red")      # #4694: a new issue with one of these still goes before a waiting fix round
 
-def fix_first(picks, waiters, free):
+LONG_WAIT_S = 1200                # #6823: a fix round that waited this long goes before every new start but a show stopper (STOPPERS)
+
+def fix_first(picks, waiters, free, waited=None, fast=()):
     """Pure (#4694): the new starts `picks` (slot-taking, queue order) against the fix / resolve rounds `waiters` ({issue: labels}) that wait for one of the
     `free` lanes. A pick with a FIRST_LABELS label, or a higher priority than a waiter, goes first; any other pick (same or lower priority) leaves a lane to
-    each such waiter. -> (picks kept, log lines: one per decision, which run went first and why)."""
+    each such waiter.
+    #6823: a waiter with `waited` ({issue: seconds}) of LONG_WAIT_S or more is left a lane by every pick but a show stopper. `fast` = the fast-path picks:
+    only such a long waiter holds them. -> (picks kept, log lines: one per decision, which run went first and why)."""
     if not waiters: return list(picks), []
-    keep, lines, left = [], [], free
+    keep, lines, left, waited = [], [], free, waited or {}
     wp = sorted((_prio(l), n) for n, l in waiters.items())
+    long = [(q, n) for q, n in wp if waited.get(n, 0) >= LONG_WAIT_S]
+    name = lambda ws: ", ".join(f"#{n} (P{q}" + (f", waited {int(waited[n] // 60)} min" if n in waited else "") + ")" for q, n in ws)
     for c in picks:
-        lab = c.get("labels", []); p = _prio(lab); first = [x for x in FIRST_LABELS if x in lab]
+        lab = c.get("labels", []); p = _prio(lab)
+        if c["number"] in fast and not long: keep.append(c); continue      # #2596: outside the lane count while no round has waited long
+        first = [x for x in FIRST_LABELS if x in lab and (not long or x in STOPPERS)] or ([x for x in lab if x in STOPPERS] if long else [])
         if first:
             keep.append(c); left -= 1
-            lines.append(f"start #{c['number']} ({first[0]}) before the waiting fix round(s) " + ", ".join(f"#{n} (P{q})" for q, n in wp) + f": {first[0]} goes first (#4694)")
+            lines.append(f"start #{c['number']} ({first[0]}) before the waiting fix round(s) {name(wp)}: {first[0]} goes first (#4694)")
             continue
-        ahead = [(q, n) for q, n in wp if q <= p]
+        ahead = [(q, n) for q, n in wp if q <= p or (q, n) in long]
         if left - len(ahead) > 0: keep.append(c); left -= 1; continue
-        lines.append(f"fix first: the lane goes to the waiting fix round of " + ", ".join(f"#{n} (P{q})" for q, n in ahead) + f"; new #{c['number']} (P{p}) waits (same or lower priority, #4694)")
+        why = f"a round that waited {LONG_WAIT_S // 60} min goes before all but a show stopper, #6823" if long else "same or lower priority, #4694"
+        lines.append(f"fix first: the lane goes to the waiting fix round of {name(ahead)}; new #{c['number']} (P{p}) waits ({why})")
     return keep, lines
 
 def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7200, log=None, ended=None):
