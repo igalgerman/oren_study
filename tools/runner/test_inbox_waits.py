@@ -724,6 +724,10 @@ class WatchdogWiring(unittest.TestCase):
 
         def github(*args):
             calls.append(args)
+            if args[:2] == ("issue", "view") and args[3:] == ("--json", "labels"):      # #6798: the live read before the notice
+                return 0, json.dumps({"labels": [{"name": "blocked"}]})
+            if args[0] == "api" and "/pulls?head=" in args[1]:
+                return 0, "[]"
             if args[:2] == ("issue", "view"):
                 return 0, json.dumps({"1": task, "3": held_live}.get(args[2], {"state": "CLOSED"}))
             if args[:2] == ("issue", "edit") and "--body-file" in args:

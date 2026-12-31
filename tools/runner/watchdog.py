@@ -3763,6 +3763,21 @@ def _wait_check_start(numbers):
     subprocess.Popen([R.pythonw(), str(R.HERE / "groom.py"), "waits"], cwd=str(R.MAIN_CHECKOUT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True, creationflags=R.no_window())
 
+def _wait_live(n):
+    """#6798: the live labels of a task and whether lane/<n> has a non-draft open PR (either code repo), for groom.inbox_waits. None = a read failed."""
+    try:
+        rc, out = R.gh("issue", "view", str(n), "--json", "labels")
+        if rc: return None
+        labels = {x["name"] for x in json.loads(out)["labels"]}
+        open_pr = False
+        for repo in filter(None, dict.fromkeys((R.REPO, R.repos.GAME))):
+            rc, out = R.gh("api", f"repos/{repo}/pulls?head={repo.split('/')[0]}:lane/{n}&state=open")
+            if rc: return None
+            open_pr = open_pr or any(not p.get("draft") for p in json.loads(out))
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {"labels": labels, "open_pr": open_pr}
+
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
     import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
@@ -3816,7 +3831,7 @@ def blockers_tick():
                 groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
                                   trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive),
                                   tell=lambda t: _send_to("orchestrator", t), guard_changed=_guard_changed_at(),
-                                  moved_before={n: v.get("moves", 0) for n, v in moved.items()}, decide=_wait_check_start)
+                                  moved_before={n: v.get("moves", 0) for n, v in moved.items()}, decide=_wait_check_start, live=_wait_live)
                 if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
                     env = codex_task.Env()
                     with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
@@ -3926,11 +3941,11 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=la
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
     board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
-    import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
+    import tree_check as TC, stuck_wire as SW, codex_task; importlib.reload(TC)
     def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
         return TC.read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
     now = time.time()
-    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
+    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log, claimed=codex_task.active_hands(R.RUNS / "codex", R.pid_alive))      # #6798
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
     if not R.DRY:      # #5344: every open non-task carries the one label
         try: TC.mark((c or {}).get("open"), R.gh, R.REPO, log=log)

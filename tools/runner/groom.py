@@ -1343,8 +1343,9 @@ def wait_check(now=None, runs=None, gh=None):
     return out
 
 
-def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, running=(), tell=None, guard_changed=0, moved_before=None, decide=lambda nums: None):
+def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, running=(), tell=None, guard_changed=0, moved_before=None, decide=lambda nums: None, live=None):
     """Track waits from consecutive full snapshots and give inbox its review list.
+    #6798: live(n) -> {"labels": names, "open_pr": a non-draft PR on lane/<n>}, None = not read: asked for each task about to be listed with no end, as the snapshot may predate a delivery.
     #6593: tell = a message to the orchestrator; guard_changed = the time of the newest change of the command guard on main; moved_before = date moves already counted
     (the board rules); decide(numbers) starts the second check (wait_check)."""
     import auto_wait as AW
@@ -1394,8 +1395,16 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
         dated = due_of(i.get("body"))
         return bool(BH.in_line(i.get("body")) and dated and dated[1] <= now and AW.due_hold(i) and not AW.protected(i))
 
+    def still_waits(n):
+        """The live wait labels still hold it. An open PR ends only the wait of the `hand` it was delivered from. A failed read says nothing: the next pass asks again."""
+        read = live(n)
+        if read is None:
+            return False
+        waits = set(read["labels"]) & AW.WAIT_LABELS
+        return bool(waits) and not (read["open_pr"] and waits <= {NL.HAND})
+
     comment_review = state.get("comment_review", {})
-    missing = {str(n) for n, i in waiting.items() if not edges[n] and "verifying" not in BH.names(i) and not has_end(i)} - comment_review.keys()
+    missing ={str(n) for n, i in waiting.items() if not edges[n] and "verifying" not in BH.names(i) and not has_end(i)} - comment_review.keys()
     judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
     notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge | comment_review.keys()}
     state["notified"] = notified
@@ -1407,6 +1416,8 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
                 "Otherwise release it, or set a new Due date once, with a reason (a second new date asks for a decision). "),
     ):
         nums = sorted((n for n in group if now - notified.get(n, -DAY) >= 3600), key=int)
+        if group is missing and live:
+            nums = [n for n in nums if still_waits(int(n))]
         if nums:
             send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
                  "Preserve independent holds and verify the resulting task labels.")
