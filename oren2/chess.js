@@ -298,6 +298,7 @@ function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help|
     const top=Math.min(...boards.map(y)),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
     const bottom=box&&!box.hidden?Math.max(board,y(box)+box.offsetHeight):board;
     let room=sc.clientHeight;
+    const pb=$('.pbar2');if(pb&&!pb.hidden&&pb.offsetHeight)room=Math.min(room,pb.getBoundingClientRect().top-sc.getBoundingClientRect().top);/* the try-out bar covers the bottom */
     if(bub&&!bub.hidden){const f=bub.getBoundingClientRect(),under=f.bottom-bub.offsetHeight-sc.getBoundingClientRect().top;
       if(under>=FIT_MIN+2*FIT_GAP&&/* a bubble above the board is not a floor */boards.some(b=>{const r=b.getBoundingClientRect();return f.left<r.right&&f.right>r.left;}))room=Math.min(room,under);}
     return {top,bottom,room};};

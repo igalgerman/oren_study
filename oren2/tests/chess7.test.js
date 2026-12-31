@@ -143,7 +143,8 @@ async function boardInView(p, auto, id) {
     const boards = () => [...wrap.querySelectorAll('.czb:not(.mini)')];
     const look = label => {
       out.checked++;
-      const s = sc.getBoundingClientRect(), low = Math.min(s.bottom, innerHeight);
+      const pb = document.querySelector('.pbar2');   // the parent's try-out bar covers the bottom of the screen
+      const s = sc.getBoundingClientRect(), low = Math.min(s.bottom, innerHeight, pb && !pb.hidden && pb.offsetHeight ? pb.getBoundingClientRect().top : Infinity);
       const inside = r => r.top >= s.top - 1 && r.bottom <= low + 1 && r.left >= -1 && r.right <= innerWidth + 1;
       const bad = why => out.broken.push(label + ' ' + why);
       const rs = boards().map(b => b.getBoundingClientRect());
