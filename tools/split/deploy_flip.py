@@ -2,7 +2,7 @@
 """#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when ALL preconditions hold (#796 part C,
 #1372; one refusal line names every failed one, nothing changed): the mirror is at lag 0 (#854), the newest `tests` run on main is green for the
 current main in BOTH repos, the login of the flip may read and write the switch in both repos (#5128, switch_access), the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
-GAME's current main, and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
+GAME's current main, that main can walk the whole production path of deploy.sh (commit status `deploy-path`, #6803), and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
 (guards.py; released at the end on success AND failure, and it expires by itself after 15 min; the wait below renews it) -> INFRA off -> read back
 -> GAME on -> read back -> start the GAME deploy (workflow_dispatch of deploy.yml: the newest main) and wait until its `deploy` job (build, deploy,
 live smoke check on the deployment URL and production) is green = live -> release. `--back` is the reverse (GAME off, then INFRA on), no checks.
@@ -28,7 +28,7 @@ BACKGROUND_JOBS = ("pregen",)           # #4984: voice pregen runs up to 120 min
 FLIP_WAIT_S = 20 * 60                   # #4984: the flip waits this long for passing states (tests running, a deploy running, a mirror PR in flight)
 # #4984: is_wait matches these parts of the reason lines below (tests_green, preview_green, deploy_running, go_line); reword one there = update it here
 WAIT_WORDS = ("are not green for the current main yet", "(in_progress/", "(queued/", "(waiting/", "(requested/", "(pending/",
-              "is active in", "could not be read", "no preview comparison for the current main", "is not green (pending)", "not at lag 0")
+              "is active in", "could not be read", "no preview comparison for the current main", "no production deploy path result for the current main","is not green (pending)", "not at lag 0")
 
 def is_wait(why):
     """#4984: a precondition that clears by itself (a run still going, a new head not tested yet, a mirror PR in flight, one unreadable read)
@@ -135,14 +135,28 @@ def tests_green(repo, run):
     if r.get("status") != "completed" or r.get("conclusion") != "success": return f"tests are not green in {repo} ({r.get('status')}/{r.get('conclusion')})"
     return ""
 
-def preview_green(game, run):
-    """#1372: the last preview comparison = commit status `preview-compare` on GAME's current main (deploy.yml, job preview-main). -> '' or why not."""
+def _status_of(game, context, run):
+    """-> (commit status `context` of GAME's current main or None, readable)."""
     head = main_head(game, run)
     d = _api(run, f"repos/{game}/commits/{head}/status") if head else None
-    if d is None: return "the preview comparison could not be read"
-    st = [x for x in d.get("statuses") or [] if x.get("context") == "preview-compare"]
+    if d is None: return None, False
+    return next((x for x in d.get("statuses") or [] if x.get("context") == context), None), True
+
+def preview_green(game, run):
+    """#1372: the last preview comparison = commit status `preview-compare` on GAME's current main (deploy.yml, job preview-main). -> '' or why not."""
+    st, read = _status_of(game, "preview-compare", run)
+    if not read: return "the preview comparison could not be read"
     if not st: return "no preview comparison for the current main of " + game
-    if st[0].get("state") != "success": return f"the preview comparison is not green ({st[0].get('state')})"
+    if st.get("state") != "success": return f"the preview comparison is not green ({st.get('state')})"
+    return ""
+
+def path_green(game, run):
+    """#6803: GAME's current main walked the whole production path of deploy.sh (oren2/ci/deploy_path.py, fake network) = commit status
+    `deploy-path` (deploy.yml, job preview-main; the preview deploy itself skips the production-only steps). -> '' or why not."""
+    st, read = _status_of(game, "deploy-path", run)
+    if not read: return "the production deploy path result could not be read"
+    if not st: return f"no production deploy path result for the current main of {game}"
+    if st.get("state") != "success": return f"the current main of {game} cannot pass the production deploy path (deploy-path: {st.get('state')})"
     return ""
 
 def deploy_running(repo, run):
@@ -165,7 +179,7 @@ def preconditions(infra, game, lag0, run):
     """#1372 (#796 part C): every failed precondition, named. [] = the switch may start."""
     bad = []
     if not lag0(): bad.append("the mirror is not at lag 0 (#854)")
-    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run),
+    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), path_green(game, run), deploy_running(infra, run), deploy_running(game, run),
                         switch_access(infra, run), switch_access(game, run)) if w]     # #5085: a missing write right is named before anything is switched
     return bad
 

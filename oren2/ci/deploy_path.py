@@ -72,7 +72,7 @@ def walk(root):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         tree, fake = tmp / "tree", tmp / "bin"
-        skip = shutil.ignore_patterns("node_modules", ".tmp", "dist", "__pycache__")
+        skip = shutil.ignore_patterns("node_modules", ".tmp", ".runs", "dist", "__pycache__")
         for d in ("oren2", "tools"):                       # the build writes into the tree: always a copy
             if (root / d).is_dir(): shutil.copytree(root / d, tree / d, ignore=skip)
         # a committed checkout, as on the runner: build_talents.py compares index.html with HEAD (#791)
@@ -86,6 +86,7 @@ def walk(root):
                "DEPLOY_ENABLED": "1", "DEPLOY_BRANCH": "main", "KID_NAME": json.dumps(NAME), "KID_NAME_REQUIRED": "1",
                "CLOUDFLARE_API_TOKEN": TOKEN, "CF_API": f"http://127.0.0.1:{server.server_port}", "WALK_LOG": str(calls), "WALK_WORKER": str(worker),
                "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
+        env.update({k: os.environ[k] for k in ("LD_LIBRARY_PATH", "LANG", "LC_ALL") if k in os.environ})   # setup-python's python needs the first
         r = subprocess.run(["bash", "cf/tools/deploy.sh"], cwd=tree / "oren2", env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         info["log"] = r.stdout + r.stderr
         if calls.exists():

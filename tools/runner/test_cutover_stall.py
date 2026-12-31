@@ -24,7 +24,7 @@ def api(preview):
         elif "/workflows/tests.yml/runs" in path:
             data = {"workflow_runs": [{"status": "completed", "conclusion": "success", "head_sha": "head"}]}
         elif path.endswith("/commits/head/status"):
-            data = {"statuses": [{"context": "preview-compare", "state": preview}]}
+            data = {"statuses": [{"context": "preview-compare", "state": preview}, {"context": "deploy-path", "state": "success"}]}
         elif "/workflows/deploy.yml/runs" in path:
             data = {"total_count": 0}
         elif path.endswith("/variables/DEPLOY_ENABLED"):
