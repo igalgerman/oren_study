@@ -6,6 +6,130 @@ const { chromium } = require('playwright');
 const L = require('./lib.js');
 const W = require('./walk.js');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+// Hold only the lesson's question timer so every click lands during the reveal.
+async function revealedAnswers(p, { focused = false, auto = false, taps = 1 } = {}) {
+  return p.evaluate(({ focused, auto, taps }) => {
+    const { OREN: O, TAL: T, CHESS: C, __quiz: q } = window;
+    if (!q?.wrap.isConnected || !q.wrap.matches('#sTal .cz')) return { checked: 0, broken: [] };
+    const wrap = q.wrap, jobs = [], wrong = [], delays = [], questions = [], broken = [];
+    const { stay } = T, { pop } = O.sfx, { track } = O;
+    let sounds = 0, checked = 0;
+    const startGems = O.save.gems;
+    T.stay = (el, fn, ms) => {
+      if (el === wrap && (ms === O.D(2200) || ms === O.D(1400))) {
+        jobs.push(fn);
+        delays.push(ms);
+      } else return stay(el, fn, ms);
+    };
+    O.sfx.pop = n => { if (n === 1) sounds++; return pop(n); };
+    O.track = (k, d) => { if (k === 'cwrong') wrong.push([d.q, d.n]); return track(k, d); };
+    try {
+      while (wrap.isConnected && C.cur) {
+        const i = q.i, help = wrap.querySelector('.helpbtn');
+        const color = !!wrap.querySelector('.czb.clr');
+        const label = color ? 'light/dark' : 'question ' + (i + 1);
+        questions.push(i);
+        const solvedRow = focused && i === 0;
+        if (!help || solvedRow) C.solve();
+        else if (auto && color) {
+          wrap.querySelectorAll('.chs .chb')[1 - q.ans].click();
+        } else if (auto && i === 5) {
+          const kingFile = Number(wrap.querySelector('.cq.sel').dataset.s) % 8;
+          const miss = [...wrap.querySelectorAll('.cq')].find(sq => Number(sq.dataset.s) % 8 !== kingFile);
+          for (let tries = 0; tries < 8 && !jobs.length; tries++) miss.click();
+        } else {
+          help.click(); help.click(); help.click();
+        }
+
+        const revealed = help && !solvedRow && jobs.length > 0;
+        if (focused && !jobs.length) broken.push(label + ' did not schedule an advance');
+        // Some lessons reveal a move for the child to play themselves.
+        if (!jobs.length && help) C.solve();
+        if (!jobs.length) break;
+        if (revealed) {
+          const shown = [...wrap.querySelectorAll('.chb.show, .cq.good')];
+          if (!shown.length) broken.push(label + ' has no marked answer');
+          shown.forEach(target => {
+            checked++;
+            for (let j = 0; j < taps; j++) {
+              const before = sounds, animations = target.getAnimations();
+              // the question is still being read: the row is resting (#408; suites switch that hold off, so on for this tap)
+              const listen = window.__listen;
+              window.__listen = true;
+              target.closest('.chs')?.classList.add('lsn');
+              target.click();
+              window.__listen = listen;
+              if (sounds !== before + 1 || !target.getAnimations().some(a => !animations.includes(a))) {
+                broken.push(label + ' did not acknowledge a shown answer');
+                break;
+              }
+            }
+          });
+          const other = wrap.querySelector(shown[0]?.matches('button') ? '.chb:not(.show)' : '.cq:not(.good)');
+          const before = sounds;
+          other?.click();
+          if (sounds !== before) broken.push(label + ' acknowledged an unmarked answer');
+        }
+        if (jobs.length !== 1 || q.i !== i) {
+          broken.push(label + ' changed the advance');
+          break;
+        }
+        jobs.shift()();
+        if (q.i !== i + 1) {
+          broken.push(label + ' skipped a question');
+          break;
+        }
+      }
+      return { checked, broken: [...new Set(broken)], delays, questions, wrong,
+        gems: O.save.gems - startGems, stars: T.S().tl['chess-board']?.s };
+    } finally {
+      T.stay = stay;
+      O.sfx.pop = pop;
+      O.track = track;
+    }
+  }, { focused, auto, taps });
+}
+
+async function checkRevealedAnswers(p, ids, open) {
+  await p.evaluate(() => window.CHESS.unlockAll()); // includes the daily puzzle
+  let checked = 0;
+  const walk = await W.walkScreens(ids, open, async () => {
+    const r = await revealedAnswers(p);
+    checked += r.checked;
+    return r.broken.join(', ') || true;
+  });
+  res.push(W.walkLine('#6692 shown chess answers acknowledge a tap', walk));
+  ok('the reveal walk reached chess answers', checked >= 10, 'answers checked ' + checked);
+
+  const revealDelay = await p.evaluate(() => window.OREN.D(2200));
+  for (const parent of [false, true]) {
+    if (parent) {
+      await p.evaluate(() => window.TAL.parentPanel('try'));
+      await p.locator('#sPar .bigbtn', { hasText: 'לשחק כהורה' }).click();
+    }
+    const mode = parent ? 'parent try-out' : 'kid lesson';
+    ok(mode + ' uses the expected save', await p.evaluate(() => window.OREN.isParentPlay) === parent);
+    for (const auto of [false, true]) {
+      const via = auto ? 'with automatic reveals' : 'after three help taps';
+      const runs = [];
+      for (const taps of [0, 1, 3]) {
+        // Gems are paid once a day (#3190): every run starts as the first finish, so the runs can be compared.
+        await p.evaluate(() => { const s = window.TAL.S(); delete s.tl['chess-board']; s.bd.ids = s.bd.ids.filter(x => x !== 'chess-board'); });
+        await open('chess-board');
+        runs.push(await revealedAnswers(p, { focused: true, auto, taps }));
+      }
+      const baseline = runs[0];
+      ok(mode + ' acknowledges answers including light/dark ' + via,
+        runs.every(r => r.checked > 0 && !r.broken.length), runs.flatMap(r => r.broken || []).join(', '));
+      const outcome = ({ delays, questions, wrong, gems, stars }) => JSON.stringify({ delays, questions, wrong, gems, stars });
+      ok(mode + ' keeps the question timing, gems, stars and wrong-answer record ' + via,
+        baseline.questions?.join() === '0,1,2,3,4,5' && baseline.delays[1] === revealDelay && Number.isInteger(baseline.stars) && baseline.gems > 0 &&
+        baseline.wrong.some(([q, n]) => q === 1 && n === 2) && runs.every(r => outcome(r) === outcome(baseline)),
+        runs.map(outcome).join(' | '));
+    }
+  }
+}
+
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
@@ -56,6 +180,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
     for (let i = 0; i < steps.length; i++) if (steps[i] - (i ? steps[i - 1] : 0) > 1) return 'misses show steps ' + steps.join('/') + ' (a step is skipped)';
     return true; });
   res.push(W.walkLine('#2464 every chess lesson: wrong tries climb the help one step at a time', w2));
+  await checkRevealedAnswers(p, ids, open);
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess7', res);
 })();
