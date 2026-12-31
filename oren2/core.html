@@ -1215,7 +1215,7 @@ function restoreTake(o){const keep={};for(const k in MERGE)if(MERGE[k]==='local'
    the merge both use it). partSync, before a merge: the copy with the older (or no) stamp loses its entries of that part, so the max/union rules below cannot bring them back. */
 function partClear(x,key){const id=key.slice(2),del=(m,k)=>{if(x[m]&&typeof x[m]==='object')delete x[m][k];};
   if(key[0]==='w'){const w=WORLDS.find(y=>y.id===id);if(!w)return;w.levels.forEach(l=>del('s',l.id));del('story',id+'-in');del('story',id+'-out');w.units.forEach(u=>del('st',u.id));return;}
-  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},c:{}};}
+  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='think')delete x.mem;/* #6725 the memory game's size */if(id==='type')x.typ={best:{},c:{}};}
 function partReset(key){partClear(save,key);const r=save.rsp=save.rsp||{};r[key]=Math.max(Date.now(),(+r[key]||0)+1);}
 function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?o.rsp:{};let c=null;
   for(const k of new Set([...Object.keys(mine),...Object.keys(his)])){const a=+mine[k]||0,b=+his[k]||0;

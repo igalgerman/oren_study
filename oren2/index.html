@@ -1381,7 +1381,7 @@ function restoreTake(o){const keep={};for(const k in MERGE)if(MERGE[k]==='local'
    the merge both use it). partSync, before a merge: the copy with the older (or no) stamp loses its entries of that part, so the max/union rules below cannot bring them back. */
 function partClear(x,key){const id=key.slice(2),del=(m,k)=>{if(x[m]&&typeof x[m]==='object')delete x[m][k];};
   if(key[0]==='w'){const w=WORLDS.find(y=>y.id===id);if(!w)return;w.levels.forEach(l=>del('s',l.id));del('story',id+'-in');del('story',id+'-out');w.units.forEach(u=>del('st',u.id));return;}
-  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},c:{}};}
+  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='think')delete x.mem;/* #6725 the memory game's size */if(id==='type')x.typ={best:{},c:{}};}
 function partReset(key){partClear(save,key);const r=save.rsp=save.rsp||{};r[key]=Math.max(Date.now(),(+r[key]||0)+1);}
 function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?o.rsp:{};let c=null;
   for(const k of new Set([...Object.keys(mine),...Object.keys(his)])){const a=+mine[k]||0,b=+his[k]||0;
@@ -13827,7 +13827,8 @@ const piece=t=>t==='s'
   :`<svg class="fp m" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="#e9eaff" stroke="#6a6fc4" stroke-width="5"/><path d="M62 18 A34 34 0 1 0 62 82 A27 27 0 1 1 62 18 Z" fill="#8f95e6" stroke="#5a60b8" stroke-width="3"/><circle cx="45" cy="52" r="3.5" fill="#3a3f8a"/><path d="M40 63 Q47 69 54 63" fill="none" stroke="#3a3f8a" stroke-width="3.5" stroke-linecap="round"/></svg>`;
 const icon=()=>piece('s');
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
-const ST=()=>{const s=T.S();s.fo=s.fo||{};return s.fo;};
+const ST=()=>T.S().fo||{};/* #6725 a read never writes: an empty record made by only opening the game would be the newest change and win the family sync */
+const setST=x=>{T.S().fo=Object.assign({},ST(),x);};
 const LV=()=>Math.max(0,Math.min(2,ST().lv|0));
 /* ---------- play log (#3395, same shape as checkers #3131): one cgame event per game (a = start|end|leave; md = four (the friend) | four2 (two players); mv moves, hn hints, lv the friend's strength, sec); ids and numbers only ---------- */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -13865,7 +13866,7 @@ function run(back,screen,opt){opt=opt||{};
   function tapCol(c){if(over||busy||!human())return;
     if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);T.stay(bd,()=>run(back,'step2'),D(900));});}
     if(step){const want=TUTOR[id].col;if(c!==want){showHint(want);setText(TEXT.miss);return;}
-      if(id==='step3'){ST().taught=1;O.persist&&O.persist();}
+      if(id==='step3'){setST({taught:1});O.persist&&O.persist();}
       return place(drop(p,c),()=>{const w=winner(p.b);markWin(w);sfx.build&&sfx.build();setText(id==='step2'?TEXT.s2ok:TEXT.s3ok);
         T.stay(bd,()=>run(back,id==='step2'?'step3':'menu'),D(1500));});}
     const n=drop(p,c);if(!n){setText(TEXT.full);const cs=cells(c);cs.forEach(q=>q.classList.add('bad'));setTimeout(()=>cs.forEach(q=>q.classList.remove('bad')),D(600));return;}
@@ -13885,12 +13886,8 @@ function run(back,screen,opt){opt=opt||{};
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
     const lv=friend?LV():0,up=kidWon&&lv<2;
-    if(kidWon){ST().lv=Math.min(2,lv+1);ST().loss=0;}
-    else if(res==='lose'){
-      const state=ST();
-      if(state.loss){state.lv=Math.max(0,lv-1);state.loss=0;}
-      else state.loss=1;
-    }
+    if(kidWon)setST({lv:Math.min(2,lv+1),loss:0});
+    else if(res==='lose')setST(ST().loss?{lv:Math.max(0,lv-1),loss:0}:{loss:1});
     O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
