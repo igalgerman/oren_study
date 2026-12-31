@@ -35,18 +35,19 @@ def age_s(dest, now=None):
     return ((now or datetime.now(timezone.utc)) - at).total_seconds()
 
 def load(dest, repo=None):
-    """{number: {number, issue, pr, comments}} of one repo (short name; default the task repo)."""
+    """{number: {number, issue, pr, comments, events}} of one repo (short name; default the task repo). `comments` holds only those changed since meta["since"]; the full count is issue["comments_total"].
+    A number GitHub gave only a comment or an event for (deleted, moved) is left out."""
     d = Path(dest) / (repo or meta(dest)["repos"][0]).split("/")[-1]
-    return {int(f.stem): json.loads(f.read_text(encoding="utf-8")) for f in d.glob("*.json")}
+    all_ = {int(f.stem): json.loads(f.read_text(encoding="utf-8")) for f in d.glob("*.json")}
+    return {n: x for n, x in all_.items() if "issue" in x}
 
 def rows(items, state=None, since=None):
     for n in sorted(items):
-        d = items[n]; i = d.get("issue")
-        if not i: continue                                  # only a comment of an older closed one was read
+        d = items[n]; i = d["issue"]
         if state == "merged" and not (d.get("pr") or {}).get("merged_at"): continue
         if state in ("open", "closed") and i["state"] != state: continue
         if since and i["updated_at"] < since: continue
-        yield {"number": n, **{k: v for k, v in i.items() if k != "body"}, **(d.get("pr") or {}), "comments": len(d.get("comments", []))}
+        yield {"number": n, **{k: v for k, v in i.items() if k != "body"}, **(d.get("pr") or {})}
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
@@ -63,7 +64,9 @@ def main(argv=None):
         for r in rows(load(dest, a.repo), a.state, a.since): print(json.dumps(r, ensure_ascii=False))
     else:
         d = load(dest, a.repo).get(a.n)
-        if d is None or "issue" not in d: print(f"gh_copy: #{a.n} is not in the copy (closed and unchanged since {m['since']}?)", file=sys.stderr); return 1
+        if d is None: print(f"gh_copy: #{a.n} is not in the copy (closed and unchanged since {m['since']}?)", file=sys.stderr); return 1
+        here, total = len(d.get("comments", [])), d["issue"].get("comments_total")
+        print(f"gh_copy: {here} of {'?' if total is None else total} comments" + (", older ones only on GitHub" if total is None or here < total else ""), file=sys.stderr)
         print(json.dumps(d, ensure_ascii=False, indent=1))
     return 3 if old > OLD_S else 0
 
