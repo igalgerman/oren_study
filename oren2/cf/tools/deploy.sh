@@ -5,10 +5,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # oren2/
 # #1379: the owner console (page, api, github hook, its migrations) lives in INFRA, tools/console/; make_worker.py reads the same folder. Without it a production deploy would drop the console: stop.
+# #6803: except in the GAME repo, which says so with the file cf/game-only (the console has its own site, #3730; the old addresses answer 302 / 410, #3733).
 export CONSOLE_DIR="${CONSOLE_DIR:-../tools/console}"
 # #1377: no production deploy (branch main) while the repo switch DEPLOY_ENABLED is off; the PREVIEW project is always allowed, any other branch never (#6163)
 WHY=$(python3 ci/deploy_ci.py branchguard 2>/dev/null) || { echo "STOPPED: ${WHY:-the branch check failed}"; exit 1; }
-[ "${PREVIEW:-}" = 1 ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # the PREVIEW project of a game-only checkout may go without it
+[ "${PREVIEW:-}" = 1 ] || [ -f cf/game-only ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # the PREVIEW project of a game-only checkout may go without it
 BUILD_ID=1 python3 build_talents.py # index.html + cf/public/index.html, with the build id (#1456; the committed copies keep the placeholder)
 python3 cf/tools/make_worker.py     # cf/dist/site: the static files + _worker.js (the /api routes)
 ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"

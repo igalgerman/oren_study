@@ -38,7 +38,9 @@ assert len(posts) == len(list((ROOT / "tools/console/migrations").glob("*.sql"))
 assert b"_worker.js" in posts[-1][2] and b"export default{}" in posts[-1][2]
 rc, o = run(CF(project=404)); assert rc == 0 and "not set up yet" in o, o                    # before the owner script: a green no-op, nothing written
 c = CF(project=404); run(c); assert all(x[0] == "GET" for x in c.log)
-rc, o = run(CF(), {**ENV, "DEPLOY_ENABLED": ""}); assert rc == 0 and "deploy is off" in o
+for switch in ("", "0"):                 # #6803: the game's switch is off in this repo after the flip; the console still goes live
+    c = CF(); rc, o = run(c, {**ENV, "DEPLOY_ENABLED": switch}); assert rc == 0 and o.startswith("ok https://") and c.log[-1][0] == "POST", o
+assert "DEPLOY_ENABLED" not in "".join(l for l in wf.splitlines(True) if not l.lstrip().startswith("#")), "the console job no longer reads the game's switch"
 rc, o = run(CF(dbs=()))        ; assert rc == 1 and "not found" in o
 rc, o = run(CF(bound="OTHER")) ; assert rc == 1 and "not bound to its own database" in o, o   # never deploys onto a database that is not its own
 rc, o = run(CF(mig=500))       ; assert rc == 1 and "migration" in o
