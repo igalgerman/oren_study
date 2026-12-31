@@ -151,7 +151,9 @@ async function boardInView(p, auto) {
       if (rs.some(r => r.width < 180)) bad('board too small');
       const box = wrap.querySelector('.helpbox'), bub = document.querySelector('.frb');
       [box, bub].forEach(e => e?.getAnimations().forEach(a => a.finish()));   // measure where they land, not mid-appearance
-      if (box && !box.hidden) { if (!inside(box.getBoundingClientRect())) bad('help text off screen'); }
+      if (box && !box.hidden) { const t = box.getBoundingClientRect(), f = bub && !bub.hidden && bub.getBoundingClientRect();
+        if (!inside(t)) bad('help text off screen');
+        if (f && f.left < t.right - 2 && f.right > t.left + 2 && f.top < t.bottom - 2 && f.bottom > t.top + 2) bad('help bubble over the help text'); }
       else if (!bub || bub.hidden || !bub.textContent.trim()) bad('no help text');
       else { const f = bub.getBoundingClientRect();
         if (f.top < -1 || f.bottom > innerHeight + 1) bad('help bubble off screen');

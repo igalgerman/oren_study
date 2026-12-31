@@ -286,7 +286,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>{ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});queueMicrotask(fitBoard);/* the step's text is on the page by then */};
+const chessStep=(n,auto)=>{ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});queueMicrotask(()=>{fitBoard();window.FRIEND&&FRIEND.clearHelp();});/* the step's text is on the page by then */};
 /* #6740 after a help step the whole board and the help text are on screen below the top bar: the board gets smaller when they do not fit, then the screen
    scrolls just enough. The text is the box under the board, or the friend's bubble (fixed: where it lies over the board's columns, the room ends at its top).
    A short window is scaled as a whole (fitshort), so nothing is done there. Sizes are layout sizes (offsetTop): a running animation does not count. */
