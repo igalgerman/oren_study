@@ -15,6 +15,7 @@ const PARTS = 6, JOBS = 3;            // PARTS = the lines "bubblewalk n" in sui
 // One font for every text: which fonts the game's own list finds differs between machines, and a few pixels move an overlap in or out of the list.
 const FONT = "*{font-family:'Liberation Sans','Noto Color Emoji'!important}";
 const CHESS = 'chess-light-dark';     // the second question of chess-board: a plain walk does not reach it
+const MATH = 'level-2';               // a math level whose screen has its own bubble
 const MIN_HELP = 250;                 // screens with a help button in the whole game (~300): a walk that finds far fewer is broken
 const KNOWN = path.join(__dirname, 'bubblewalk-known.json');
 const sizeName = ([w, h]) => w + 'x' + h;
@@ -57,7 +58,7 @@ async function newPage(b, [width, height], errs) {
 // every screen starts from the same save and its own seed, and every run walks the same screens in the same order
 async function open(p, id) {
   // walk.js's own opener, as code: it runs in the same step as the seed, so nothing draws a random number in between
-  const code = id === CHESS ? "window.TAL.ACT['chess-board'].run(()=>{}); window.CHESS.cur.solve()" : W.openGameScreen({ evaluate: c => c }, id);
+  const code = id === CHESS ? "window.TAL.ACT['chess-board'].run(()=>{}); window.CHESS.cur.solve()" : W.screenCode(id);
   await p.evaluate(([seed, code]) => {
     const O = window.OREN;
     document.querySelector('#ov').hidden = true; window.__fast = true; O.showMap();
@@ -86,7 +87,7 @@ async function open(p, id) {
 // in the page: tap help through every step; after each step, what does the shown bubble cover? Returns { faults: [[step, what]], bubbles, err }
 function tapAndMeasure() {
   const QUESTION = '.prq,.qarea,.qq,.qside,.czq,.shop,.bridge,.pizza,.place,.arscr,.fr';
-  const BOARD = '.czb,.mkb,.arrgrid,.tank,.slots,.bubs';
+  const BOARD = '.czb,.mkb,.arrgrid,.tank,.slots,.bubs,svg.clock.set,.pz,.ctray';   // things the kid answers on that are not buttons
   const W = innerWidth, H = innerHeight, faults = new Map();
   let bubbles = 0;
   const screens = document.querySelector('#screens');
@@ -171,12 +172,20 @@ async function walkSize(p, size, ids) {
   return { faults, bubbles, broken: w.broken.map(x => x + ' (at ' + size + ')') };
 }
 
+// which of the screens have a help button (open(id) says true). The others are not measured, so the log names them.
+async function helpScreens(ids, open, log) {
+  const have = [], none = [];
+  const w = await W.walkScreens(ids, async id => { ((await open(id)) ? have : none).push(id); }, async () => true);
+  log('screens with no help button (not measured): ' + (none.join(', ') || 'none'));
+  return { have, broken: w.broken };
+}
+
 // bubblewalk-known.json, one line per screen: { screen: { "help-steps what-is-covered": "size size ..." } }, e.g. "3,4 answer box".
 // In memory a fault is one line "screen|step|size|what".
-const readKnown = () => !fs.existsSync(KNOWN) ? [] : Object.entries(JSON.parse(fs.readFileSync(KNOWN, 'utf8'))).flatMap(([screen, rows]) =>
+const readKnown = (file = KNOWN) => !fs.existsSync(file) ? [] : Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))).flatMap(([screen, rows]) =>
   Object.entries(rows).flatMap(([row, sizes]) => { const [steps, ...what] = row.split(' ');
     return steps.split(',').flatMap(step => sizes.split(' ').map(size => [screen, step, size, what.join(' ')].join('|'))); }));
-function writeKnown(faults) {
+function writeKnown(faults, file = KNOWN) {
   const out = {}, order = SIZES.map(sizeName), at = f => order.indexOf(f.split('|')[2]);
   for (const f of [...faults].sort((a, b) => at(a) - at(b))) {
     const [screen, step, size, what] = f.split('|'), rows = out[screen] = out[screen] || {}, row = step + '|' + what;
@@ -187,7 +196,13 @@ function writeKnown(faults) {
     for (const row of Object.keys(out[screen]).sort()) { const [step, what] = row.split('|'), k = what + '|' + out[screen][row].join(' '); (same[k] = same[k] || []).push(step); }
     return JSON.stringify(screen) + ': ' + JSON.stringify(Object.fromEntries(Object.entries(same).map(([k, steps]) => { const [what, sizes] = k.split('|'); return [steps.join(',') + ' ' + what, sizes]; })));
   });
-  fs.writeFileSync(KNOWN, '{\n' + lines.join(',\n') + '\n}\n');
+  fs.writeFileSync(file, '{\n' + lines.join(',\n') + '\n}\n');
+}
+// BUBBLEWALK_UPDATE: the walked screens' lines are rewritten, but never after a run with a broken screen: its faults were not measured and would be dropped
+function updateKnown(walked, got, broken, file = KNOWN) {
+  if (broken.length) return false;
+  writeKnown(readKnown(file).filter(f => !walked.includes(f.split('|')[0])).concat(got), file);
+  return true;
 }
 // the known faults of the screens this part walks, and the listed screens among them with no help button: their faults stay, and they fail the suite
 function knownOf(list, walked, have) {
@@ -203,8 +218,8 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
   const base = await newPage(b, [1366, 768], errs);
   const ids = await W.gameScreens(base.p);
   const mine = ids.filter((id, i) => i % PARTS === part - 1);
-  const have = [];
-  const found = await W.walkScreens(mine, async id => { if (await open(base.p, id)) have.push(id); }, async () => true);
+  const found = await helpScreens(mine, id => open(base.p, id), line => console.log('part ' + part + ', ' + line));
+  const have = found.have;
   ok('every screen of this part opens', !found.broken.length, found.broken.join(', '));
   ok('this part finds its share of the help screens', have.length >= MIN_HELP / PARTS, have.length + ' of at least ' + MIN_HELP / PARTS);
   if (part === 1) {
@@ -222,6 +237,34 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
     ok('a bubble pushed over an answer is listed with its screen, step and size', bad.faults.includes([CHESS, 1, '390x844', 'answer'].join('|')), bad.faults.join(' ; '));
     ok('... and so are the question, help, skip and a bubble that leaves the window', ['question', 'help', 'skip', 'outside window'].every(what => bad.faults.includes([CHESS, 1, '390x844', what].join('|'))), bad.faults.join(' ; '));
     ok('a screen that cannot be opened counts as broken', bad.broken.length === 1 && /^no-such-screen/.test(bad.broken[0]), bad.broken.join(', '));
+    // the math screen draws its own bubble, not the friend's: the same push, on a math level, with the friend's out of sight
+    await base.p.addStyleTag({ content: '.frb{visibility:hidden!important} #sPlay #bubble{position:fixed!important;inset:-5px!important;max-width:none!important;width:auto!important;margin:0!important}' });
+    const math = await walkSize(base.p, '390x844', [MATH]);
+    ok('the math screen\'s own bubble is measured: answers and the window', ['answer', 'outside window'].every(what => math.faults.some(f => f.startsWith(MATH + '|') && f.endsWith('|' + what))), math.faults.join(' ; '));
+    ok('a covered answer box is listed', bad.faults.concat(math.faults).some(f => f.endsWith('|answer box')), bad.faults.concat(math.faults).join(' ; '));
+    // the settable clock, the pizza and the coin tray are answers too: a made page where the bubble lies over only that one
+    const made1 = await newPage(b, [390, 844], errs);
+    for (const [name, html] of [['settable clock', '<svg class="clock set"'], ['pizza', '<svg class="pz"'], ['coin tray', '<div class="ctray"']]) {
+      const got = await made1.p.evaluate(([html, fn]) => {
+        const at = 'position:fixed;left:40px;width:200px;height:200px';
+        document.querySelector('#ov').hidden = true;
+        document.querySelector('#screens').innerHTML = `<div class="helpq" style="position:fixed;left:40px;top:500px"><button class="helpbtn">?</button></div>${html} style="${at};top:100px;display:block">${html.startsWith('<svg') ? '</svg>' : '</div>'}<div class="frb" style="${at};top:100px"></div>`;
+        const help = document.querySelector('.helpq'); help._help = { step: 0 };
+        help.firstChild.onclick = () => { help._help.step++; help.firstChild.disabled = true; };
+        return (0, eval)('(' + fn + ')')().faults;
+      }, [html, String(tapAndMeasure)]);
+      ok('a bubble over the ' + name + ' is listed', got.some(([, what]) => what === 'answer'), JSON.stringify(got));
+    }
+    await made1.ctx.close();
+    // a screen with no help button is not measured: the log names it
+    const said = [], sorted = await helpScreens(['yes', 'no', 'gone'], async id => { if (id === 'gone') throw new Error('gone'); return id === 'yes'; }, line => said.push(line));
+    ok('screens with no help button are named in the log', sorted.have.join() === 'yes' && sorted.broken.length === 1 && said.length === 1 && /: no$/.test(said[0]), JSON.stringify([sorted, said]));
+    // the known list is not rewritten after a run with a broken screen: its faults were not measured
+    const file = path.join(L.TMP, 'bubblewalk-known-self.json'), was = ['with|1|390x844|answer'];
+    writeKnown(was, file);
+    const refused = !updateKnown(['with'], [], ['with (at 390x844)'], file), kept = readKnown(file).join() === was.join();
+    ok('BUBBLEWALK_UPDATE writes nothing when a screen was broken', refused && kept, JSON.stringify([refused, readKnown(file)]));
+    ok('... and rewrites the walked screens\' lines when none was', updateKnown(['with'], [], [], file) && !readKnown(file).length, JSON.stringify(readKnown(file)));
     const all = ids.concat(CHESS), sizes = SIZES.map(sizeName);
     const stale = readKnown().filter(f => !all.includes(f.split('|')[0]) || !sizes.includes(f.split('|')[2]));
     ok('every known fault names a real screen and a size of the table', !stale.length, stale.join(', '));
@@ -249,7 +292,7 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
   ok('no help bubble covers anything, apart from the known faults', !fresh.length, fresh.length + ' new: ' + fresh.map(sayFault).join(' ; '));
   ok('every known fault still happens (a fixed one is taken off bubblewalk-known.json)', !gone.length, gone.length + ' gone: ' + gone.map(sayFault).join(' ; '));
   // after layout fixes: BUBBLEWALK_UPDATE=1, one part at a time, rewrites the list's lines for the screens of that part
-  if (process.env.BUBBLEWALK_UPDATE) writeKnown(readKnown().filter(f => !have.includes(f.split('|')[0])).concat([...got]));
+  if (process.env.BUBBLEWALK_UPDATE) ok('the known list is rewritten', updateKnown(have, [...got], found.broken.concat(broken)), 'not written: a screen was broken in this run');
   ok('no page errors', !errs.length, [...new Set(errs)].slice(0, 3).join(' | '));
   console.log('screens with help in part ' + part + ': ' + have.length + ', sizes: ' + SIZES.length);
   await b.close();

@@ -55,7 +55,7 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | playthrough (FULL=1) | plays every world level by level on a viewport, extras, layout overflow |
 
 **A bubble fault at a new window size is added as a row** to `SIZES` in `bubblewalk.test.js`, not as a new one-size check.
-Faults already on main are listed in `bubblewalk-known.json` (screen: "help steps what is covered": sizes). A fault not in the list fails, and so does a listed one that no longer happens: after a layout fix run `BUBBLEWALK_UPDATE=1 node tests/bubblewalk.test.js <n>` for n = 1..6, one at a time (after `tests/run.sh` or a build), and commit the shorter list.
+Faults already on main are listed in `bubblewalk-known.json` (screen: "help steps what is covered": sizes). A fault not in the list fails, and so does a listed one that no longer happens: after a layout fix run `BUBBLEWALK_UPDATE=1 node tests/bubblewalk.test.js <n>` for n = 1..6, one at a time (after `tests/run.sh` or a build), and commit the shorter list. A run with a broken screen writes nothing. Screens with no help button are not measured; each part's log names them.
 
 ## Voice in advance
 
