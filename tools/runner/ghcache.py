@@ -1024,8 +1024,19 @@ def _index_step(run, closed, open_nums, total, now):
     new = {"items": items, "cursor": cur, "done_at": done, "error": err}
     if new != old: AW.write_text(closed_index_path(), json.dumps(new, ensure_ascii=False), retries=4)
 
-def _rate(run):
+def _sessions(opn):
+    """#6817: the in-progress issues by where their worker runs (.runs/<n>/where, runner.where_of) -> {'local': [n], 'cloud': [n]}."""
+    s = {"local": [], "cloud": []}
+    for i in opn:
+        if not any(l["name"] == "in-progress" for l in i.get("labels") or []): continue
+        try: where = (RUNS / str(i["number"]) / "where").read_text(encoding="utf-8").strip()
+        except OSError: where = ""
+        s["cloud" if where == "remote" else "local"].append(i["number"])
+    return s
+
+def _rate(run, seen=None):
     rc, out = run(["gh", "api", "rate_limit"])                         # free: does not count against the limit
+    if seen is not None: seen[:] = [rc, out]
     try:
         res = json.loads(out)["resources"] if rc == 0 else {}
         return {k: [res[k]["remaining"], res[k]["limit"]] for k in ("graphql", "core") if k in res}
@@ -1189,7 +1200,9 @@ def _refresh(run, now=None, run_owner=None) -> GhCache:
     c["deploy_runs"] = _deploy_runs(run, prev.get("deploy_runs"))          # #3725: conclusions of the deploy.yml runs (a cancelled run is not a deploy)
     c["rate"] = _rate(run) or c["rate"]
     budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
-    if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
+    if run_owner:
+        got = []; c["rate_owner"] = _rate(run_owner, got) or dict(prev.get("rate_owner") or {})
+        budget.log_login(budget.login_reading(*got), _sessions(opn), now)     # #6817: the same reading, no new call; unreadable is said, never the old numbers
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
     note_refused(now, refused)                                           # #5802: also when nothing was refused: "how often" needs the total
