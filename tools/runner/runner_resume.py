@@ -385,6 +385,8 @@ def tester_claim(pr, expected="", ttl=5400, clock=None):
 def start_cloud_tester(n, pr, level, expected="", start=None):
     """Start an asynchronous tester for the hand command or Codex pass."""
     R = _R()
+    cwd, err = R.pr_checkout()                       # #6801: the checkout of the PR's own repo
+    if err: return False, f"tester start failed: {err}"
     state, pj, result, token = R.tester_claim(pr, expected)
     if state == "answered": return False, f"already answered ({result['line']})"
     if state == "running": return False, "a tester is already running"
@@ -395,8 +397,8 @@ def start_cloud_tester(n, pr, level, expected="", start=None):
         T = R.tester_check(pr, R.time.time())
         start = start or R.with_effort(R.remote.start, R.floors("tester", "sonnet")[1], R.floors("tester", "sonnet")[0])
         with R.starts.for_pr(pr):
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
-                      R.CFG.get("main_checkout", "."), name=T.session_name(n), model=R.tester_model(level))
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
+                      cwd, name=T.session_name(n), model=R.tester_model(level))
         if not s.get("ok"): return False, f"tester start failed: {s.get('error', '?')}"
         started = True
         message = f"tester started ({level}, PR #{pr}): {s.get('url', '?')}"
@@ -481,8 +483,10 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 if st["line"]: R.no_call(n, "tester")
                 return st.get("body") or st["line"], st["line"]
         T = R.tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
+        cwd, err = R.pr_checkout()                   # #6801: the checkout of the PR's own repo
+        if err: return f"tester start failed: {err}", ""
         with R.starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."),
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, cwd,
                   name=R.tester.session_name(n), model=__import__("provider_run").tester(R, n, R.tester_model(level)))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")

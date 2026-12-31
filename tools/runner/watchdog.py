@@ -2516,11 +2516,18 @@ def conflicts_tick(ts):
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
     import name_redo, remote
-    def start(p, br, prompt):
-        model, effort = R.floors("redo", "sonnet")      # #5108: the same diff replayed: Sonnet medium
-        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}", model=model, effort=effort)
-        return bool(s.get("ok"))
-    name_redo.tick(R.gh, start, R.RUNS / "name_redo.json", log=log)
+    for rp in [remote.REPO] + ([R.repos.GAME] if R.repos.GAME and R.repos.GAME != remote.REPO else []):      # #6801: the game repo's PRs too
+        with R.in_repo(rp):
+            def start(p, br, prompt):
+                cwd, err = R.pr_checkout()
+                if err:
+                    log(f"#6801 name redo of PR #{p['number']}: {err}")
+                    return False
+                model, effort = R.floors("redo", "sonnet")      # #5108: the same diff replayed: Sonnet medium
+                s = remote.launch(p["number"], R.pr_prefix(name_redo.issue_of(p)) + prompt, cwd, name=f"redo-pr{p['number']}", model=model, effort=effort)
+                return bool(s.get("ok"))
+            state = "name_redo.json" if rp == remote.REPO else f"name_redo-{rp.split('/')[-1]}.json"      # one PR number, two repos, two states
+            name_redo.tick(R.gh, start, R.RUNS / state, log=log)
 
 # ---------- #248: backstop: a lane is never held for a closed issue or a silent run ----------
 REAP_GRACE_MIN, STUCK_AGAIN_MIN = 10, 30
@@ -2879,7 +2886,7 @@ def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     out = set()
     for p in prs:
         m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
-        if (m and int(m.group(1)) in live) or any(remote.fixes(p.get("body"), n) for n in live): out.add(p["number"])
+        if (m and int(m.group(1)) in live) or any(remote.fixes(p.get("body"), n, R.cur_repo()) for n in live): out.add(p["number"])      # #6801: a bare #n in a game PR is a game number
     return out
 
 def locked_issues():
@@ -3054,7 +3061,7 @@ def _gap_issue(p):
     import remote
     m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
     if m: return int(m.group(1))
-    return next((int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", p.get("body") or "")) if remote.fixes(p.get("body"), n)), None)
+    return next((int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", p.get("body") or "")) if remote.fixes(p.get("body"), n, R.cur_repo())), None)
 
 _PASS_VERDICT = re.compile(r"VERDICT:\W{0,4}PASS\b")     # PASS and PASS-NOTES (#4914)
 
@@ -3092,6 +3099,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         import hand_review
         stamps = {}      # #6591: a new comment or head moves updatedAt: an unchanged pending PR / issue is not read again
         def _stamp(kind, n):
+            if kind == "pr" and R.cur_repo() != remote.REPO: return None      # #6801: the shared stamp list is the factory's: a game PR is read each time
             if kind not in stamps: stamps[kind] = open_rows(kind, "number,updatedAt,headRefOid" if kind == "pr" else "number,labels,updatedAt")
             r = stamps[kind].get(n)
             if r is None and stamps[kind]: return "not open"      # #6691: a merged / closed one with a start still pending was read again every pass
@@ -3101,7 +3109,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
                 rc, out = R.gh("pr", "view", str(n), "--json", "comments,headRefOid")
                 if rc: return None
                 d = json.loads(out); return d.get("comments"), d.get("headRefOid")
-            return reused(("settle pr", n), _stamp("pr", n), read)[0]
+            return reused(("settle pr", R.cur_repo(), n), _stamp("pr", n), read)[0]
         def _notes(n):
             def read():
                 rc, out = R.gh("issue", "view", str(n), "--json", "comments")
@@ -3110,14 +3118,30 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         k = hand_review.settle_pending(_one, runs=R.RUNS, issue_read=_notes)
         if k: log(f"#4720 review log: {k} verdict(s) of a cloud review start logged before the PR list read")
     except Exception as e: log(f"#4720 review log settle failed: {e!r}")
-    try:
-        with pr_list.scanning():
-            rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
-    except RuntimeError as e:
-        if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
-        raise
-    if rc: return
-    prs = json.loads(out)
+    for rp in [remote.REPO] + ([R.repos.GAME] if R.repos.GAME and R.repos.GAME != remote.REPO else []):      # #6801: the game repo's PRs too
+        with R.in_repo(rp): _review_gap_repo(rp, now, ts, launch, path)
+
+def _review_gap_repo(rp, now, ts, launch, path):
+    """review_gap_tick for the open PRs of repo rp (this thread's PR repo is rp): listed there, started in its checkout. A mark of another repo than the
+    factory's is 'repo#number', so one number in two repos never mixes."""
+    import remote
+    home = rp == remote.REPO
+    mark = (lambda pr: str(pr)) if home else (lambda pr: f"{rp}#{pr}")
+    if home:
+        try:
+            with pr_list.scanning():
+                rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+        except RuntimeError as e:
+            if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
+            raise
+        if rc: return
+        prs = json.loads(out)
+    else:
+        try: prs = _snap_repo(rp)
+        except RuntimeError as e:
+            if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return
+            raise
+        if prs is None: return
     parked = held_numbers()   # #4692: from the shared list
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
@@ -3128,12 +3152,17 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     seen = read_state(path)
     import review_log
     express = open_numbers_with_label("express") or set()      # #6440: an express PR's first review starts when it opens (once per PR: not in `seen` yet)
-    early = {p["number"] for p in prs if str(p["number"]) not in seen and _gap_issue(p) not in parked and ("express" in _labels(p) or _gap_issue(p) in express)}
-    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS), early=early) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
+    early = {p["number"] for p in prs if mark(p["number"]) not in seen and _gap_issue(p) not in parked and ("express" in _labels(p) or _gap_issue(p) in express)}
+    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS), early=early) if seen.get(mark(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
     mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
+    cwd, no_checkout = R.pr_checkout()      # #6801: the checkout of this repo
+    name = str if home else (lambda pr: f"{rp.split('/')[-1]}-{pr}")
     for pr, n, sha in todo:
-        seen[str(pr)] = mine[str(pr)] = sha
+        if no_checkout:      # one line, nothing marked or claimed: asked again when the checkout is there
+            alarm("REVIEW-GAP", f"checkout-{rp.split('/')[-1]}", f"WATCHDOG (#6801): no review start for PRs of {rp}: {no_checkout}")
+            break
+        seen[mark(pr)] = mine[mark(pr)] = sha
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
@@ -3141,7 +3170,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
         tk = R.review_start(n, pr, sha, "gap")      # #3494/#5578: one claim per PR and diff, before the start
         if tk[0] == "held":                         # another start's review of this diff runs: asked again next pass (its PASS is then carried to this head)
-            seen.pop(str(pr), None); mine.pop(str(pr), None)
+            seen.pop(mark(pr), None); mine.pop(mark(pr), None)
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this diff is already claimed: no second review"); continue
         if tk[0] == "pass":
             log(f"#5578 review gap: PR #{pr} head {sha[:7]}: PASS for the same diff: no review"); continue
@@ -3149,8 +3178,8 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
             try:
-                with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
-                    s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+                with R.starts.for_pr(pr, rp):                    # #5885: counted on the head of the PR under review
+                    s = launch(n, R.remote_review_prompt(n, pr, "", plan), cwd, name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             except BaseException:
                 free(); raise      # #6546: a cancelled start leaves no claim
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
@@ -3162,11 +3191,12 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         if pr in early:
-            if n and not s.get("ok"): seen.pop(str(pr), None); mine.pop(str(pr), None)      # a failed early start is tried again
+            if n and not s.get("ok"): seen.pop(mark(pr), None); mine.pop(mark(pr), None)      # a failed early start is tried again
             log(f"#6440 express PR #{pr}: first review with its checks: {res}"); continue
-        alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
-    open_nums = {str(p["number"]) for p in prs}
-    seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
+        alarm("REVIEW-GAP", f"pr-{name(pr)}", f"WATCHDOG (#1093): green PR #{pr}{'' if home else ' of ' + rp} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
+    open_marks = {mark(p["number"]) for p in prs}
+    ours = (lambda k: "#" not in k) if home else (lambda k: k.startswith(rp + "#"))
+    seen = {k: v for k, v in {**read_state(path), **mine}.items() if not ours(k) or k in open_marks}      # closed PRs of this repo drop out; the other repo's marks stay
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
     except OSError: pass
 

@@ -84,7 +84,7 @@ real.R.gh = keep_gh; lookup.gh_api = keep_api
 keep_run = real.R.run; reply = [0, "log\nPR #7: merged\n"]; real.R.run = lambda cmd, **k: seen.append(cmd[1:]) or tuple(reply)
 assert real.merge(7) == (True, "PR #7: merged"); reply[:] = [1, "REFUSED: PR #7: PR is a draft\n"]; assert real.merge(7) == (False, "REFUSED: PR #7: PR is a draft")
 own = {"headRefName": "lane/50", "body": "", "headRefOid": "", "labels": []}
-job = lambda kind, ok, **k: real.R.cloud_job(50, kind, "1. a real point: fix the lock", pr=7, pr_view=lambda n: own, start=lambda *a, **q: {"ok": ok, "url": "u", "error": "limit"}, **k)
+job = lambda kind, ok, **k: real.R.cloud_job(50, kind, "1. a real point: fix the lock", pr=7, pr_view=lambda n: own if real.R.cur_repo() == real.R.REPO else None,start=lambda *a, **q: {"ok": ok, "url": "u", "error": "limit"}, **k)
 for kind, call in (("review", real.review), ("fix", real.fix)):
     reply[:] = [0, job(kind, True)]; assert call(50, 7)[0] is True, reply
     reply[:] = [0, job(kind, False)]; assert call(50, 7)[0] is False, reply
