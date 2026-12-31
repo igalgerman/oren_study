@@ -37,8 +37,14 @@ try:
         assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=t / "hand") == "lane/8"            # not detached, not deleted
         git("worktree", "remove", "--force", str(t / "hand"), cwd=root)
     print("ok #974 lane.sh branch checked out elsewhere")
+    # The base has moved on since the old lane head was made.
+    old_base = git("rev-parse", "origin/main", cwd=root)
+    (root / "base.txt").write_text("new main")
+    git("add", "base.txt", cwd=root); git("commit", "-qm", "advance main", cwd=root); git("push", "-q", "origin", "main", cwd=root)
+    base_sha = git("rev-parse", "origin/main", cwd=root)
     # #6434: the leftover head is on no remote branch, but it is exactly the head of a merged PR of that branch (squash merge, branch deleted)
     # the fake answers like the real `gh api repos/{owner}/{repo}/commits/<sha>/pulls --jq <filter>`: an unknown commit is HTTP 422, exit 1
+    assert shutil.which("jq"), "jq is required to emulate gh api --jq"
     fake = t / "fake"; (fake / "data").mkdir(parents=True)
     (fake / "gh").write_text(f'''#!/usr/bin/env bash
 [ "$1" = api ] && [ "$3" = --jq ] || exit 2
@@ -53,7 +59,7 @@ exec jq -r "$4" "$f"
              ("merged but dirty", 24, "lane/24", "2026-01-01T00:00:00Z", True))
     for why, n, ref, merged, dirty in cases:
         hand = t / f"hand{n}"
-        git("worktree", "add", "-q", "-b", f"lane/{n}", str(hand), "origin/main", cwd=root)
+        git("worktree", "add", "-q", "-b", f"lane/{n}", str(hand), old_base, cwd=root)
         (hand / f"{n}.txt").write_text("y"); git("add", f"{n}.txt", cwd=hand); git("commit", "-qm", why, cwd=hand)
         sha = git("rev-parse", "HEAD", cwd=hand)
         if ref: (fake / "data" / sha).write_text(json.dumps([{"merged_at": merged, "head": {"ref": ref, "sha": sha}}]))
@@ -61,6 +67,7 @@ exec jq -r "$4" "$f"
         p = lane(n, root, env)
         if why == "merged":
             assert p.returncode == 0 and git("rev-parse", "--abbrev-ref", "HEAD", cwd=t / f"wt-{n}") == f"lane/{n}", p.stderr
+            assert git("rev-parse", "HEAD", cwd=t / f"wt-{n}") == base_sha
             assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=hand) == "HEAD" and git("rev-parse", "HEAD", cwd=hand) == sha
         else:
             assert p.returncode != 0 and not (t / f"wt-{n}").exists(), why
