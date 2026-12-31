@@ -1168,7 +1168,7 @@ MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
-# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production, except from the GAME repo (file cf/game-only, #6803).
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
 if (CON/'console_part.js').is_file():
   js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
