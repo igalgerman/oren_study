@@ -4001,7 +4001,8 @@ def diag_close_tick():
 _bwatch = {"last": 0.0}
 def budget_watch_tick():
     """#1105: every 5 min the GitHub budget level -> owner push once per event (level entered, stall over 10 min), a P1 issue for the next
-    unbuilt fix when a stall repeats after fixes 1-6, and the weekly health line (silent push, once per 7 days)."""
+    unbuilt fix when a stall repeats after fixes 1-6, and the weekly health line (silent push, once per 7 days).
+    #6817: the owner login past half its hour -> one message an hour to the orchestrator."""
     if time.time() - _bwatch["last"] < 300: return
     _bwatch["last"] = time.time()
     import ghcache, budget_watch as BW, owner_push; importlib.reload(BW)
@@ -4012,6 +4013,7 @@ def budget_watch_tick():
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
     BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
+    BW.login_tick(now, lambda t: _send_to("orchestrator", t), log, R.RUNS)      # #6817: the owner login past half its hour
     st = BW._load(R.RUNS)
     if now - st.get("week_at", 0) >= 7 * 86400:
         if st.get("week_at"): owner_push.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)

@@ -262,10 +262,17 @@ assert line == ("GitHub: 3 calls/min · app graphql 4000/5000 (80%) · app core 
 owner_seen = []
 def owner_gh(cmd):
     owner_seen.append(cmd)
-    return 0, json.dumps({"resources": {"core": {"limit": 5000, "remaining": 4000}, "graphql": {"limit": 5000, "remaining": 3000}}})
-c = G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
+    return 0, json.dumps({"resources": {"core": {"limit": 5000, "used": 1000, "remaining": 4000, "reset": NOW + 1800}, "graphql": {"limit": 5000, "used": 2000, "remaining": 3000, "reset": NOW + 1900}}})     # the real answer's fields
+c =G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
 assert owner_seen == [["gh", "api", "rate_limit"]] and c["rate_owner"] == {"graphql": [3000, 5000], "core": [4000, 5000]}, c.get("rate_owner")
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]}, "the bots' own budget"
+# #6817: that same reading of the login (no new call) is logged on its own line, with the running local and cloud sessions
+_line = [l for l in (G.RUNS / "gh_rate.log").read_text(encoding="utf-8").splitlines() if " login " in l][-1]
+assert _line.startswith(f"{NOW + 61} login core used=1000 limit=5000 ") and _line.endswith("running local=1 cloud=0"), _line   # #9 is in-progress, no `where` file = local
+(G.RUNS / "9").mkdir(exist_ok=True); (G.RUNS / "9" / "where").write_text("remote")
+G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
+assert (G.RUNS / "gh_rate.log").read_text(encoding="utf-8").splitlines()[-1].endswith("running local=0 cloud=1")
+(G.RUNS / "9" / "where").unlink()
 assert "rate_owner" not in G.refresh(fake_gh, now=NOW + 62), "no App: one identity, no owner line"
 import budget; real_level = budget.level; budget.level = lambda who=None, now=None, path=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
 print("ok #363 budget per identity (app / owner)")
