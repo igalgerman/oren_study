@@ -29,7 +29,7 @@ The budget capacity is independent of the ready queue size. The queue controls h
 
 A timed `cap` or `boost` specifies the owner's count for its duration. A `pause` specifies zero. A cap or boost that is not the owner's is refused with the reason, since it is never read. CI backlog and the gap check report why work waits. The governor agent calibrates budget parameters.
 
-**Why ready work waits (#6592).** When ready work has had no free lane for 30 minutes, the lane line and the console card start with one sentence: how many wait, points and hours left in the week, one worker's cost, everything else's use per hour, and what must change for one more worker. Burn by cause adds up to what the meter moved: use this PC does not record is `unknown`, and rates that were not measured now show `unknown` instead of an old split.
+**Why ready work waits (#6592).** When ready work has had no free lane for 30 minutes, the lane line and the console card start with one sentence: how many wait, points and hours left in the week, one worker's cost, everything else's use per hour, and what must change for one more worker. When the week budget is gone, that change is the weekly reset (never the end of the 1 h brake or the 30-minute hold). Burn by cause adds up to what the meter moved: use this PC does not record is `unknown`, and rates that were not measured now show `unknown` instead of an old split.
 
 ```
 python3 tools/runner/governor.py rule cap 1 --for 6 --reason "..." --quote "<owner words>"
