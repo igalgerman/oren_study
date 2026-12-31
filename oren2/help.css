@@ -13,6 +13,7 @@
 .hlp-v{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer}
 .hlp-svg{display:block;width:100%;max-width:460px;height:auto;max-height:34vh}
 .hlp-clock{max-width:240px}
+:is(#bText,.frb) .hlp-bt{max-height:min(150px,28vh)}/* #6791 the narrower block picture does not grow tall in a bubble and push the keys away */
 .hlp-frac{max-width:200px}
 .hlp-svg [data-t]{transition:transform .6s cubic-bezier(.3,1.3,.5,1),opacity .45s,stroke-dashoffset .55s ease-out}
 .hlp-svg .hlp-rot{transition-property:transform;transition-timing-function:ease-in-out}

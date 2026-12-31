@@ -20,6 +20,24 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   }
   ok(await page.evaluate(() => !!(window.HELP && HELP.register && HELP.start && HELP.stuckList)), 'HELP API present');
 
+  /* ---------- #6791 the tens-and-ones clue picture in the friend's bubble on a phone: every rod is wide enough to tell apart.
+     Its own 390x844 page, in every run (the phone run of this suite is nightly only). The widest numbers of each type. ---------- */
+  const rods6791 = (async () => { const c3 = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), g = await c3.newPage(); g.on('pageerror', e => errs.push(e.message));
+    await g.addInitScript(() => { window.__noFamily = true; }); await g.goto(L.URL); await L.noCoach(g);
+    /* two bubbles: the maths pet's (#bText, the keypad level add-9-0) and the friend's (.frb, the game level) */
+    for (const [id, l, r] of [['add-9-0', 71, 19], ['add-9-0', 62, 17], ['add-8-1', 71, 19], ['add-8-1', 62, 17]]) {
+      await g.evaluate(([id, l, r]) => { const O = window.__oren4, lv = O.ALLLV.find(x => x.id === id), res = l + r;
+        document.getElementById('ov').hidden = true; O.playLevel(lv, [{ k: 'bin', l, op: '+', r, res, miss: 'res', ans: res }]); }, [id, l, r]);
+      await L.sleep(900);
+      await g.evaluate(() => { for (let k = 0; k < 2; k++) document.querySelector('#sPlay .helpbtn').click(); });
+      await L.sleep(1200);   /* the friend's bubble grows in: measured after its opening animation */
+      const m = await g.evaluate(() => { const s = [...document.querySelectorAll('#bText .hlp-svg, .frb .hlp-svg')].find(x => x.getBoundingClientRect().width); if (!s) return null;
+        const rods = [...s.querySelectorAll('rect[width="9"][height="90"]')].filter(x => x.getAttribute('fill') !== 'none').map(x => x.getBoundingClientRect());
+        return { in: s.closest('#bText') ? 'pet' : 'friend', n: rods.length, rod: Math.round(Math.min(...rods.map(x => x.width)) * 10) / 10, width: Math.round(s.getBoundingClientRect().width) }; });
+      ok(!!m && m.n >= 7 && m.rod >= 8, `#6791 ${id} ${l}+${r} at 390x844: the clue rods are at least 8 px wide, so the bundles can be told apart (${JSON.stringify(m)})`);
+    }
+    await c3.close(); })();
+
   /* ---------- 6. #6208 help tap 3 on a keypad question: the solved example is seen whole, then the keypad comes back ----------
      Both sizes in every run (the phone run of this suite is nightly only), side by side,
      and beside the sections below (mostly waits). Per question type: the longest example out of 150 draws. */
@@ -308,6 +326,7 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   }
 
   await sizes6208;
+  await rods6791;
   // phone/desktop: no horizontal scroll anywhere we drew
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal page scroll');
   ok(errs.length === 0, 'no JS errors ' + errs.slice(0, 3).join(' | '));
