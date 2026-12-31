@@ -9,7 +9,9 @@ SUITES=(math-logic rewardbuild edge-cases regressions activities reading "parent
 # #2455: new suites go one per line into tests/suites-extra.txt (merge=union in .gitattributes), not into the SUITES line above: two lane PRs that each add a suite no longer conflict.
 [ -f tests/suites-extra.txt ] && while IFS= read -r x; do case "$x" in ''|'#'*) ;; *) SUITES+=("$x");; esac; done < tests/suites-extra.txt
 # #2453: the phone twins of these suites run in the nightly run (tests-nightly.yml, NIGHTLY=1 = the full list); a PR runs their desktop run + every other phone suite.
-NIGHTLY_ONLY=("help phone" "explore2 phone" "gaps phone" "english2 phone" "health phone" "music2 phone" "chess phone")
+# #6841: ten more phone runs that measure nothing phone-specific (layout, size or position suites stay in every PR).
+NIGHTLY_ONLY=("help phone" "explore2 phone" "gaps phone" "english2 phone" "health phone" "music2 phone" "chess phone"
+  "sandbox-voice phone" "runner phone" "jump phone" "batchc phone" "know phone" "flow phone" "listen phone" "typelog phone" "chess9 phone" "topics phone")
 if [ "${NIGHTLY:-}" != 1 ]; then
   KEEP=(); for s in "${SUITES[@]}"; do n=0; for x in "${NIGHTLY_ONLY[@]}"; do [ "$s" = "$x" ] && n=1; done; [ $n = 0 ] && KEEP+=("$s"); done
   SUITES=("${KEEP[@]}")
