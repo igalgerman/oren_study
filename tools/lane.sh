@@ -16,17 +16,23 @@ merged_head() {
   out="$(cd "$root" && gh api "repos/{owner}/{repo}/commits/$sha/pulls" --jq '.[] | select(.merged_at != null) | .head.ref + " " + .head.sha' 2>/dev/null || true)"
   grep -qxF "lane/$name $sha" <<<"$out"
 }
-other=""; cur=""
+other=""; cur=""; restart_from_base=false
 while IFS= read -r line; do
   case "$line" in "worktree "*) cur="${line#worktree }";; "branch refs/heads/lane/$name") other="$cur";; esac
 done < <(git -C "$root" worktree list --porcelain)
 if [ -n "$other" ] && [ "$other" != "$wt" ]; then
-  if [ -n "$(git -C "$other" status --porcelain)" ] || { [ -z "$(git -C "$other" branch -r --contains HEAD 2>/dev/null)" ] && ! merged_head; }; then
+  if [ -n "$(git -C "$other" status --porcelain)" ] || {
+    [ -z "$(git -C "$other" branch -r --contains HEAD 2>/dev/null)" ] && ! {
+      merged_head && restart_from_base=true
+    }
+  }; then
     echo "lane.sh: lane/$name is checked out in $other with uncommitted or unpushed work. Commit and push it (or remove that worktree), then retry." >&2; exit 1
   fi
   git -C "$other" checkout -q --detach
 fi
-if git -C "$root" rev-parse -q --verify "refs/remotes/$remote/lane/$name" >/dev/null; then
+if $restart_from_base; then
+  git -C "$root" worktree add -B "lane/$name" "$wt" "$remote/$base"
+elif git -C "$root" rev-parse -q --verify "refs/remotes/$remote/lane/$name" >/dev/null; then
   git -C "$root" worktree add -B "lane/$name" "$wt" "$remote/lane/$name"
 elif git -C "$root" rev-parse -q --verify "refs/heads/lane/$name" >/dev/null; then
   git -C "$root" worktree add "$wt" "lane/$name"   # #302: a local lane/<n> left from an earlier try: continue it (never lose work)
