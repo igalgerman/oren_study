@@ -48,6 +48,14 @@ st = S.stuck(issues, prs, qs, now)                       # > 6 h without a live 
 assert [(n, m) for n, _, m in st] == [(15, "ready-for-agent"), (16, "owner question"), (18, "ready-for-agent")], st
 assert st[0][1] == 8
 
+# A hold written in the body is a live state even without ready-for-agent.
+held = [I(40, ["blocked"], body="Hold: until the guard fix is live"),
+        I(41, ["blocked"], body="Blocked by: #42"),
+        I(42, ["ready-for-agent"]),
+        I(43, ["blocked"], body="Blocked by: #44"),
+        I(44, [], st="CLOSED")]
+assert [(n, m) for n, _, m in S.stuck(held, [], set(), now)] == [(43, "ready-for-agent")]
+
 # --- one alarm per issue, not every cycle; again only after it was live in between ---
 mem = {}
 a1 = S.new_alarms(st, mem)

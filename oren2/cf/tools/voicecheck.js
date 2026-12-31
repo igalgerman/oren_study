@@ -219,10 +219,14 @@ function voteScope(k, vo, queue, risky, votes) {
    צריך להיות, לכתוב or תכתוב. Every other word of the note is explanation. */
 function offered(note) {
   const Q = `["'“”‘’״׳]`, W = `[\\u0591-\\u05C7א-ת'\\-]+`;
+  const wholeWord = new RegExp(`^${Q}*(${W})${Q}*$`);
+  const quotedWord = new RegExp(`(?:["“”״]|(?<![א-ת])['‘’׳])(${W}?)(?:["“”״]|['‘’׳](?![א-ת]))`, 'g');
+  const afterCue = new RegExp(`(?<![א-ת])(?=(?:צריך להיות|צריך|לכתוב|תכתוב)[\\s:\\-–]+${Q}*(${W}))`, 'g');
+  const single = note.trim().replace(/[,.!?]+$/, '').replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2').trim();
   const found = [
-    note.trim().match(new RegExp(`^${Q}*(${W}?)${Q}*[.!?]*$`))?.[1],
-    ...[...note.matchAll(new RegExp(`(?:["“”״]|(?<![א-ת])['‘’׳])(${W}?)(?:["“”״]|['‘’׳](?![א-ת]))`, 'g'))].map(m => m[1]),
-    ...[...note.matchAll(new RegExp(`(?<![א-ת])(?=(?:צריך להיות|צריך|לכתוב|תכתוב)[\\s:\\-–]+${Q}*(${W}))`, 'g'))].map(m => m[1]),
+    single.match(wholeWord)?.[1],
+    ...Array.from(note.matchAll(quotedWord), m => m[1]),
+    ...Array.from(note.matchAll(afterCue), m => m[1]),
   ];
   return found.filter(Boolean).flatMap(tokens).map(plain);
 }
@@ -235,8 +239,12 @@ const { text: speakNumbers } = require('../../numbers.js');
 const speechWords = text => new Set(tokens(speakNumbers(text)).map(plain));
 let choicePlan = new Map(), chosenWords = [], clipsMadeAgain = 0;
 const failedClips = new Set();   // #6715 their recording failed in this run: the next run tries again
-// An lv- ID without a repair prefix is the same clip, only levelled.
-const samePlainClip = (live, known) => live === (known ?? null) || !!live?.startsWith('lv-');
+// Levelling preserves the source after ~. Old levelled IDs without a source are opaque.
+function plainClipSource(clip) {
+  const source = clip?.startsWith('lv-') ? clip.split('~')[1] : undefined;
+  return source === '' ? null : source ?? clip ?? null;
+}
+const samePlainClip = (live, known) => plainClipSource(live) === plainClipSource(known);
 // Return the live clip ID (null for the original) when a plain choice needs no recording.
 async function plainRecording(key, plan) {
   const spellings = Object.entries({ ...plan.words, ...plan.only });
