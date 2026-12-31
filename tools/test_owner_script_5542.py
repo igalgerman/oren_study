@@ -89,4 +89,18 @@ r = repo(old); rc, out = run(root=r, tmp=tmpdir(), open_pr=lambda *a: 1); assert
 rc, out = run(root=Path(tempfile.mkdtemp(prefix="e5542-"))); assert rc == 1, out
 # j. unknown flag: exit 2 before any change
 p = subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True, text=True); assert p.returncode == 2, p.returncode
+# k. together with script 4119 (it rewrites the same line), in both orders: CLAUDE.md ends up with the new name
+spec = importlib.util.spec_from_file_location("owner4119", HERE / "owner_scripts" / "4119_pc_setting_rule.py")
+o = importlib.util.module_from_spec(spec); spec.loader.exec_module(o)
+if o.MARK not in real:
+    # 5542 first, then 4119
+    first, err = o.apply(new); assert not err and first.count(m.NEW) == 1 and m.OLD not in first and len(first) <= o.CAP, err
+    # 4119 first, then 5542: already done, not "Not as expected"
+    first, err = o.apply(old); assert not err and first.count(m.NEW) == 1 and m.OLD not in first, err
+    assert m.plan(first) == ("done", None), m.plan(first)
+    r = repo(first); before = heads(r)
+    rc, out = run(root=r, open_pr=open_pr); assert rc == 0 and "Already done" in out and heads(r) == before, out
+# the line as the earlier 4119 wrote it: 5542 still puts the new name in
+status, text = m.plan(f"x, {m.SHORT} in the same PR.\n")
+assert status == "change" and text == f"x, register it in `{m.NEW}` in the same PR.\n", (status, text)
 print("ok #5542 owner script")

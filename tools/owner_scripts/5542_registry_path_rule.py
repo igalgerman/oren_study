@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: 
 
 FILE = "CLAUDE.md"
 OLD, NEW = "tools/owner_scripts/registry.json", "tools/owner_scripts/registry/<id>.json"
+SHORT = "register it in its `registry.json`"   # the line as an earlier 4119 script left it, if that PR was merged first
 BRANCH = "owner/5542-registry-path"
 TITLE = "Instructions: the owner script registry is one file per script (#5542)"
 BODY = (f"Opened by the owner's run of `tools/owner_scripts/5542_registry_path_rule.py`: CLAUDE.md now names `{NEW}` instead of `{OLD}` (#5281).\n\n"
@@ -25,7 +26,8 @@ def plan(text, undo=False):
     """-> ('done', None), ('change', new text) or (why it is not as expected, None)."""
     old, new = (NEW, OLD) if undo else (OLD, NEW)
     if text is None: return f"{FILE} is not on main", None
-    if text.count(old) == 0 and text.count(new) == 1: return "done", None
+    if text.count(old) == 0 and text.count(new) == 1: return "done", None   # also when 4119 (which writes the new name) was merged first
+    if not undo and text.count(SHORT) == 1 and OLD not in text and NEW not in text: return "change", text.replace(SHORT, f"register it in `{NEW}`")
     if text.count(old) != 1 or text.count(new) != 0: return f"expected the text '{old}' exactly once and '{new}' not at all (found {text.count(old)} and {text.count(new)})", None
     return "change", text.replace(old, new)
 

@@ -15,10 +15,11 @@ from pathlib import Path
 
 BASE = "owner/4119-claude-md"
 CAP = 10500
+NAMES = ("tools/owner_scripts/registry.json", "tools/owner_scripts/registry/<id>.json")   # #5542: old, new registry name
 REPO = (   # (old, new), each exactly once on main
     ("not steps (#1486): the script backs up first,", "not steps (#1486): it backs up first,"),
     ("copy `tools/owner_scripts/TEMPLATE.py` (#1673) and register it in `tools/owner_scripts/registry.json` in the same PR (Acceptance line; CI checks, #2547).",
-     "copy `tools/owner_scripts/TEMPLATE.py` (#1673), register it in its `registry.json` in the same PR (Acceptance line; CI #2547)."),
+     "copy `tools/owner_scripts/TEMPLATE.py` (#1673), register it in `tools/owner_scripts/registry/<id>.json` (Acceptance line; CI #2547)."),
     ("Agents run it only via `tools/runner/script_gate.py` after an independent Opus approver approves (#2422); else it stays an owner to-do card.",
      "Agents run it only via `script_gate.py` after an independent Opus approver (#2422); else an owner to-do card."),
     ("Scripts that show a secret, change settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run; wording-only instruction edits run via `wording_gate.py` (reviewer approves the diff + owner's chat yes, #4112).",
@@ -32,10 +33,14 @@ BODY = ("Owner script `tools/owner_scripts/4119_pc_setting_rule.py`: the 'Owner 
 
 def apply(text):
     """-> (new text, error). Error = '' when every old sentence is there exactly once and the result fits the cap."""
-    for old, _ in REPO:
-        if text.count(old) != 1: return text, f"a sentence expected in CLAUDE.md is there {text.count(old)} times (need exactly 1): '{old[:60]}...'"
+    pairs = []
+    for old, repl in REPO:
+        forms = dict.fromkeys((old, old.replace(*NAMES)))   # #5542: the registry sentence may hold the old or the new registry name
+        n = sum(text.count(f) for f in forms)
+        if n != 1: return text, f"a sentence expected in CLAUDE.md is there {n} times (need exactly 1): '{old[:60]}...'"
+        pairs.append((next(f for f in forms if f in text), repl))
     new = text
-    for old, repl in REPO: new = new.replace(old, repl)
+    for old, repl in pairs: new = new.replace(old, repl)
     return (new, "") if len(new) <= CAP else (text, f"CLAUDE.md would be {len(new)} characters (cap {CAP})")
 
 def unified(old, new): return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "a/CLAUDE.md", "b/CLAUDE.md", n=0))
