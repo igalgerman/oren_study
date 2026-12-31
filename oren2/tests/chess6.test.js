@@ -27,6 +27,17 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   const pf = { tl: {} }; E.tryNote(pf, 'chess-rmate', 1, '2026-12-05'); E.tryNote(pf, 'chess-rmate', 0, '2026-12-05');
   ok('#3128 two real weak runs recorded by tryNote lead to the step; a 2-star run clears it', E.leadsTo(pf) === 'chess-rstep' && (E.tryNote(pf, 'chess-rmate', 2, '2026-12-05'), !E.leadsTo(pf))); }
 
+// ---- A4. #6724 once earned, the small step stays offered: past FAIL_MAX and on later days (synthetic profile, fake dates) ----
+{ const pf = { tl: {} }, R = 'chess-rmate', to = () => E.leadsTo(pf) === 'chess-rstep';
+  E.tryNote(pf, R, 1, '2026-12-05'); E.tryNote(pf, R, 1, '2026-12-05'); E.tryNote(pf, R, 1, '2026-12-05');
+  ok('#6724 the weak finish that reaches FAIL_MAX keeps the small step offered', to(), JSON.stringify(pf));
+  E.tryNote(pf, R, 1, '2026-12-06');
+  ok('#6724 a weak finish on a later day keeps it offered', to(), JSON.stringify(pf));
+  const old = { tl: {}, fl: { [R]: 0 }, sk: { [R]: '2026-12-01' } };
+  ok('#6724 a saved profile that was already put aside (count back at zero) also gets the small step', E.leadsTo(old) === 'chess-rstep');
+  E.tryNote(old, R, 1, '2026-12-06');
+  ok('#6724 and keeps it after the next weak finish', E.leadsTo(old) === 'chess-rstep', JSON.stringify(old)); }
+
 // ---- A2. #2463 the map moves on after a few honest tries ----
 { const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
   ok('#2463 the rule is one plain constant: 3 tries', E.FAIL_MAX === 3);
@@ -136,6 +147,29 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
       for (let i = 0; i < 3; i++) C.tryNote(T.S().cz, a, 1, day);
       const b = C.dayStep(), pr = C.progress().done; C.runMap(() => {}); const stick = !!document.querySelector('#sTal .czstone[data-id="' + a + '"] .czsk'); day = '2026-12-06'; const c = C.dayStep(); O.today = real; return { a, b, c, pr, stick }; });
     ok('#2463 the day path: after three weak tries the next lesson is offered, the next day the hard one is back, no sticker and no progress for it', r.a === 'chess-board' && r.b !== r.a && r.b && r.c === r.a && r.pr === 0 && !r.stick, JSON.stringify(r)); }
+  // ---- #6724 a left run, every offer of the game (day path, next button, marked stone), a kid's own pick ----
+  { await p.evaluate(() => { const T = window.TAL, s = T.S(), O = window.OREN; window.__day = '2026-12-05'; window.__today = O.today; O.today = () => window.__day;
+      s.tl = {}; s.cz = { mv: 6, mate: 2 }; const C = window.CHESS; const before = C.ISL[2].ids.slice(); C.unlockAll(); delete s.tl['chess-rmate']; delete s.tl['chess-pawn']; delete s.tl['chess-stale']; delete s.tl['chess-rstep']; });
+    const start = async () => { await open('chess-rmate'); await L.sleep(300); await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300); };
+    const leave = () => p.evaluate(() => { window.OREN.showMap(); });
+    await start(); await leave(); const l0 = await p.evaluate(() => window.CHESS.dayStep());
+    ok('#6724 a run left with no help and no wrong move counts as nothing', l0 === 'chess-rmate' && await p.evaluate(() => !(window.CHESS.ST().fl || {})['chess-rmate']), l0);
+    const left = async () => { await start(); await p.evaluate(() => { const c = window.CHESS.cur; c.hb.tap(); c.hb.tap(); c.hb.tap(); }); await leave(); return p.evaluate(() => window.CHESS.dayStep()); };
+    const l1 = await left(), n1 = await p.evaluate(() => (window.CHESS.ST().fl || {})['chess-rmate'] | 0);
+    ok('#6724 a run left after the third help step counts as one weak try', l1 === 'chess-rmate' && n1 === 1, JSON.stringify({ l1, n1 }));
+    const l2 = await left(), l3 = await left();
+    ok('#6724 left runs earn the small step, and it stays offered past FAIL_MAX', l2 === 'chess-rstep' && l3 === 'chess-rstep', JSON.stringify({ l2, l3 }));
+    const map = await p.evaluate(() => { window.__day = '2026-12-07'; window.CHESS.runMap(() => {}); const n = document.querySelector('#sTal .czstone.next'); return n && n.dataset.id; });
+    ok('#6724 on a later day the marked stone on the map is the small step', map === 'chess-rstep', map);
+    const path = () => p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['chess-rmate']; d.done = [0]; d.ch = 'math'; window.OREN.persist(); T.S().set.noDaily = false; });
+    await path(); const run = await p.evaluate(async () => { window.OREN.showMap(); window.TAL_step(0); await new Promise(r => setTimeout(r, 400)); return { t: window.TAL.dailyEnsure().t.join(), ls: document.querySelector('#sTal .czmsg, #sTal .tq') ? 1 : 0 }; });
+    ok('#6724 the day path step runs the small step instead of the rook mate', run.t === 'chess-rstep', JSON.stringify(run));
+    await path(); const nx = await p.evaluate(async () => { window.OREN.showMap(); window.TAL.nextStep(true); await new Promise(r => setTimeout(r, 1500)); return window.TAL.dailyEnsure().t.join(); });
+    ok('#6724 the "next" button uses the same rule', nx === 'chess-rstep', nx);
+    await path(); const own = await p.evaluate(async () => { window.OREN.showMap(); window.TAL_step(0, 1); await new Promise(r => setTimeout(r, 400)); const t = window.TAL.dailyEnsure().t.join(); window.CHESS.runMap(() => {}); document.querySelector('#sTal .czstone[data-id="chess-rmate"]').click(); await new Promise(r => setTimeout(r, 400)); return { t, title: document.querySelector('#hud') ? document.querySelector('#hud').textContent : document.body.textContent }; });
+    ok('#6724 a stone or step the kid picks himself still opens what he picked', own.t === 'chess-rmate' && own.title.includes(await p.evaluate(() => window.TAL.ACT['chess-rmate'].name)), JSON.stringify({ t: own.t }));
+    const done = await p.evaluate(() => { window.TAL.record('chess-rstep', 3); window.OREN.showMap(); const r = window.CHESS.dayStep(); window.OREN.today = window.__today; return r; });
+    ok('#6724 once the small step is finished the rook mate is offered again', done === 'chess-rmate', done); }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
