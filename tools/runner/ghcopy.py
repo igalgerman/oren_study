@@ -19,6 +19,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 PREFIX = "gh-copy/"
 BEAT_S = 600                 # nothing changed: still a new read time this often, so a reader can tell quiet from broken
 EVERY_S, WINDOW_DAYS, MAX_CALLS, MAX_S = 300, 8, 60, 60
+GIT_CMDS = ("init", "remote", "config", "rev-parse", "ls-remote", "fetch", "reset", "add", "status", "commit", "push")
 _last = {"at": 0.0}
 
 class Stop(Exception):
@@ -31,7 +32,10 @@ def _clean(t):
 def _who(x): return (x.get("user") or {}).get("login")
 
 def issue_of(i):
-    return {"title": _clean(i["title"]), "body": _clean(i.get("body")), "state": i["state"], "state_reason": i.get("state_reason"), "labels": sorted(l["name"] for l in i["labels"]),
+    """Title and body only of trusted authors (trust.py, as view.py #800); an untrusted author's text never enters the copy."""
+    import trust
+    ok = trust.ok(i)
+    return {"title": _clean(i["title"]) if ok else "[title hidden]", "body": _clean(i.get("body")) if ok else "[body hidden: written by an untrusted author]", "state": i["state"], "state_reason": i.get("state_reason"), "labels": sorted(l["name"] for l in i["labels"]),
             "author": _who(i), "created_at": i["created_at"], "updated_at": i["updated_at"], "closed_at": i.get("closed_at"), "is_pr": "pull_request" in i}
 
 def pr_of(p):
@@ -48,14 +52,21 @@ def app_read(path):
     if not isinstance(rows, list): raise Stop("read failed: not a list")
     return rows
 
+def _rm(d):
+    """Remove a day folder; git's object files are read-only on Windows."""
+    def again(fn, p, _):
+        try: os.chmod(p, 0o700); fn(p)
+        except OSError: pass
+    shutil.rmtree(d, onerror=again)
+
 class Copy:
     """One day's copy: files in root/<day>/, reading position in root/<day>.json."""
     def __init__(s, root, day, now):
         s.day, s.dir, s.pos = day, Path(root) / day, Path(root) / f"{day}.json"
         try: s.st = json.loads(s.pos.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            shutil.rmtree(s.dir, ignore_errors=True)      # no position = unknown content: start over
-            s.st = {"since": _iso(now - WINDOW_DAYS * 86400), "cur": {}, "complete": False}
+            _rm(s.dir)      # no position = unknown content: start over
+            s.st = {"since": _iso(now - WINDOW_DAYS * 86400), "cur": {}}
         s.dir.mkdir(parents=True, exist_ok=True)
 
     def save(s): AW.write_text(s.pos, json.dumps(s.st))
@@ -99,22 +110,32 @@ class Copy:
         if top: cur[f"{repo} pulls"] = max(top)
         s.walk(get, f"{repo} issues", f"{p}/issues?state=all", issue)
 
-def git(*a, cwd):
+def _git(*a, cwd):
     p = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=90,
                        creationflags=0x08000000 if os.name == "nt" else 0)
-    if p.returncode: raise Stop(f"git {a[0]} failed: {(p.stderr or p.stdout).strip()[-160:]}")
+    if p.returncode: raise Stop(f"git {next((x for x in a if x in GIT_CMDS), a[0])} failed: {(p.stderr or p.stdout).strip()[-160:]}")
     return p.stdout.strip()
 
 def publish(c, url, email, repos_, now):
-    if not (c.dir / ".git").exists():
+    own = ("--git-dir", str(c.dir / ".git"), "--work-tree", str(c.dir))      # named outright: git never looks for a repo above, so a damaged .git can not put the checkout's own files here
+    def git(*a, cwd): return _git(*own, *a, cwd=cwd)
+    try: git("rev-parse", "--git-dir", cwd=c.dir); fresh = False
+    except Stop: fresh = True
+    if fresh:
+        _rm(c.dir / ".git")
         git("init", "-q", cwd=c.dir); git("remote", "add", "origin", url, cwd=c.dir)
         git("config", "user.name", "gh-copy", cwd=c.dir); git("config", "user.email", email, cwd=c.dir)
+        ref = f"refs/heads/{PREFIX}{c.day}"
+        if git("ls-remote", "origin", ref, cwd=c.dir):      # today's branch is up already (position file or .git lost): build on it, so the plain push fits
+            git("fetch", "-q", "--depth", "1", "origin", ref, cwd=c.dir); git("reset", "-q", "--soft", "FETCH_HEAD", cwd=c.dir)
     git("add", "-A", cwd=c.dir)
     if not git("status", "--porcelain", cwd=c.dir) and now - c.st.get("pushed", 0) < BEAT_S: return
     AW.write_text(c.dir / "meta.json", json.dumps({"read_at": _iso(now), "since": c.st["since"], "repos": repos_}) + "\n")
     git("add", "-A", cwd=c.dir); git("commit", "-q", "-m", f"GitHub copy {_iso(now)}", cwd=c.dir)
     git("push", "-q", "origin", f"HEAD:refs/heads/{PREFIX}{c.day}", cwd=c.dir)
     c.st["pushed"] = now; c.save()
+
+git = _git
 
 def drop_old(root, keep, url, cwd):
     """Delete our own day branches and folders older than `keep`: only names of the form gh-copy/YYYY-MM-DD."""
@@ -123,7 +144,7 @@ def drop_old(root, keep, url, cwd):
         if m and m[2] < keep: git("push", "-q", url, "--delete", m[1], cwd=cwd)
     for f in Path(root).iterdir():
         if re.fullmatch(r"\d{4}-\d\d-\d\d(\.json)?", f.name) and f.name[:10] < keep:
-            shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink()
+            _rm(f) if f.is_dir() else f.unlink()
 
 def run(now, repos_, url, email, read=app_read, root=None, log=print, clock=time.time, max_calls=MAX_CALLS):
     """One pass. The day being filled and the last complete day are both kept current. -> calls made."""
@@ -137,7 +158,6 @@ def run(now, repos_, url, email, read=app_read, root=None, log=print, clock=time
         c = Copy(root, day, now)
         try:
             for r in repos_: c.sync(r, get)
-            c.st["complete"] = True
         except Stop as e:
             if str(e): log(f"ghcopy: {e}")
             c.save()

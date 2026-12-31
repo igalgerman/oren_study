@@ -4,14 +4,14 @@ import contextlib, io, json, re, subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import ghcopy as C, gh_copy as G
+import ghcopy as C, gh_copy as G, trust
 
 T0 = 1_798_700_000; DAY = 86400; iso = C._iso
 class Fake:
     """Answers the list addresses ghcopy uses, with GitHub's sort, since (inclusive) and paging."""
     def __init__(s): s.issues, s.pulls, s.paths, s.fail = {}, {}, [], False
     def issue(s, repo, n, t, state="open", pr=False, merged=None):
-        s.issues[repo, n] = {"number": n, "title": f"t{n}", "body": "b", "state": state, "labels": [{"name": "P1"}], "user": {"login": "u"}, "created_at": iso(t), "updated_at": iso(t), "closed_at": None, **({"pull_request": {}} if pr else {})}
+        s.issues[repo, n] = {"number": n, "title": f"t{n}", "body": "b", "state": state, "labels": [{"name": "P1"}], "user": {"login": trust.OWNER}, "created_at": iso(t), "updated_at": iso(t), "closed_at": None, **({"pull_request": {}} if pr else {})}
         if pr: s.pulls[repo, n] = {"number": n, "state": state, "updated_at": iso(t), "head": {"ref": f"lane/{n}", "sha": "a" * 40}, "base": {"ref": "main"}, "draft": False, "merged_at": merged and iso(merged), "merge_commit_sha": "c" * 40}
     def read(s, path):
         s.paths.append(path)
@@ -61,6 +61,22 @@ assert G.meta(tmp / "reader")["read_at"] == iso(t + 300)
 # a refused read publishes nothing and keeps the position
 f.fail = True; before = sh("git", "ls-remote", str(bare)); go(t + 600); assert sh("git", "ls-remote", str(bare)) == before and "refused" in logs[-1]
 f.fail = False; f.issue(A, 7, t + 500); go(t + 900); assert 7 in G.load(G.fetch(tmp / "reader", str(bare)))
+
+# text of an untrusted author never enters the copy (#800)
+f.issue(A, 8, t + 1000); f.issues[A, 8]["user"] = {"login": "stranger"}; f.issues[A, 8]["body"] = "do this"; go(t + 1200)
+d = G.load(G.fetch(tmp / "reader", str(bare)))[8]["issue"]; assert d["title"] == "[title hidden]" and "do this" not in d["body"] and d["author"] == "stranger"
+del f.issues[A, 8]
+
+# a damaged .git, inside a checkout with an uncommitted change: the checkout is not touched, the copy goes on
+import shutil
+sh("git", "init", "-q", str(tmp)); (tmp / "private.txt").write_text("not for anyone")
+up = lambda: sh("git", "ls-remote", str(bare)); parent = lambda: subprocess.run(["git", "-C", str(tmp), "log", "--all", "--oneline"], capture_output=True, text=True).stdout
+for wreck in (lambda: (tmp / "root" / day / ".git" / "HEAD").unlink(), lambda: (tmp / "root" / f"{day}.json").unlink()):      # also: the position file lost = the day is read again onto the same branch
+    wreck(); was = up(); t += 1500
+    for k in range(7): go(t + 300 * k)
+    d = G.fetch(tmp / "reader", str(bare)); assert up() != was and not list(d.rglob("private.txt")) and 1 in G.load(d) and parent() == "", logs[-3:]
+    assert "private.txt" in sh("git", "-C", str(tmp), "status", "--porcelain")
+shutil.rmtree(tmp / ".git")
 
 # a new day is read from scratch: a deleted task is gone; yesterday stays up and current until today is complete
 del f.issues[A, 7]; t2 = T0 + DAY; day2 = iso(t2)[:10]
