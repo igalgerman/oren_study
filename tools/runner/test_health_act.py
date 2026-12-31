@@ -406,10 +406,14 @@ pr_ = lambda n, issue, days, **k: {"number": n, "state": "OPEN", "isDraft": Fals
 issue_ = lambda n, title, *labels: {"number": n, "title": title, "labels": list(labels)}
 def runs6750():
     d = Path(tempfile.mkdtemp(prefix="h6750-")); (d / "health").mkdir(); return d
-def pass6750(d, now, cache, **reds):
+def pass6750(d, now, cache, *, alarm_result="told", **reds):
     (d / "health" / "state.json").write_text(json.dumps({"last": now, "metrics": ms_(**reds)}), encoding="utf-8")
     told, filed = [], []
-    out = A.run(now, runs=d, gh=lambda *a, **k: {}, alarm=lambda rule, subject, text, **k: told.append((rule, subject, text)), http=lambda *a, **k: (200, {}), conf={}, cache=cache,
+    def alarm(rule, subject, text, **kw):
+        told.append((rule, subject, text))
+        return alarm_result
+
+    out = A.run(now, runs=d, gh=lambda *a, **k: {}, alarm=alarm, http=lambda *a, **k: (200, {}), conf={}, cache=cache,
                 start_pass=lambda: "", filer=lambda *a: (filed.append(a), ("created", 1))[1], daily=lambda t: None)
     assert not str(out.get("handlers", "")).startswith("error"), out
     card = json.loads((d / "health" / "card.json").read_text(encoding="utf-8"))
@@ -440,6 +444,35 @@ for c in ({}, {**nobody, "ts": T0 - 3600}, {**nobody, "ts": T0, "open_complete":
     reds, nt, _, _ = pass6750(runs6750(), T0, c, C5=("r", 2)); assert nt == [] and "task" not in reds["C5"], (c, nt, reds)
 # a check that files its own issue gets no `task` field
 reds, nt, _, _ = pass6750(runs6750(), T0, nobody, F2=("r", 120)); assert "task" not in reds["F2"] and nt == [], reds
+# #6784: a named S2 task can handle the oldest PR even without a linked issue.
+named_s2 = {**nobody, "open": [issue_(905, "Investigate the PR queue (S2)")]}
+reds, nt, _, _ = pass6750(runs6750(), T0, named_s2, S2="r")
+assert reds["S2"]["task"] == 905 and nt == [], (reds, nt)
+
+# A current PR list can already reflect the merge while the health reading is still red.
+merged_s2 = {**nobody, "prs": [pr_(22, 800, 5, state="MERGED")]}
+reds, nt, _, _ = pass6750(runs6750(), T0, merged_s2, S2="r")
+assert nt == [] and "task" not in reds["S2"], (reds, nt)
+
+# A parked issue linked to the oldest PR leaves the check unhandled.
+parked_s2 = {**nobody, "open": [issue_(800, "Investigate the PR queue (S2)", "later")]}
+reds, nt, _, _ = pass6750(runs6750(), T0, parked_s2, S2="r")
+assert reds["S2"]["task"] is None and [entry[1] for entry in nt] == ["S2"], (reds, nt)
+
+# A second red episode can hit the alerts hold. Retry until delivered or queued in the digest.
+for unsent in ("suppressed", "deferred", "dropped", "board", None):
+    for delivered in ("told", "digested"):
+        d = runs6750()
+        _, nt, _, _ = pass6750(d, T0, nobody, C5="r")
+        assert [entry[1] for entry in nt] == ["C5"], nt
+        pass6750(d, T0 + M, nobody, C5="g")
+        _, nt, _, _ = pass6750(d, T0 + 2 * M, nobody, C5="r", alarm_result=unsent)
+        assert [entry[1] for entry in nt] == ["C5"], nt
+        _, nt, _, _ = pass6750(d, T0 + 3 * M, nobody, C5="r", alarm_result=delivered)
+        assert [entry[1] for entry in nt] == ["C5"], (unsent, delivered, nt)
+        _, nt, _, _ = pass6750(d, T0 + 4 * M, nobody, C5="r")
+        assert nt == [], (delivered, nt)
+
 # the limits are what they were
 assert [H.SPECS[k].get("th") for k in ("S2", "S1", "S3")] == [(240, 720), H.SPECS["S1"].get("th"), (0.001, 30)]
 al_src = Path(__file__).with_name("alerts.py").read_text(encoding="utf-8")
