@@ -118,15 +118,18 @@ async function run({ site = process.env.SITE || 'https://oren-game.pages.dev', k
   }
   const download = async it => { const r = await call(it.url, { headers: { 'x-cache-only': '1' } });
     return { status: r.status, bin: r.status === 200 ? Buffer.from(await r.arrayBuffer()) : null }; };
-  // the guard of the target: the loudness of the first clips that pass the checks (#6715 the failing ones stay to do on every run)
+  // A large sample triggers the guard. Use only passing clips to calculate its median.
   const first = new Map(), levels = [];
+  let sampled = 0;
   for (const it of todo) {
     if (levels.length >= MEDIAN_OF) break;
     const d = await download(it); first.set(it, d);
-    if (!d.bin || !(d.made = processClip(d.bin)).out) continue;
+    if (!d.bin) continue;
+    sampled++;
+    if (!(d.made = processClip(d.bin)).out) continue;
     levels.push(speechDb(decode(d.bin)));
   }
-  if (levels.length >= MEDIAN_MIN) {
+  if (sampled >= MEDIAN_MIN && levels.length) {
     const median = levels.sort((a, b) => a - b)[levels.length >> 1];
     log(`voice level: the median of the first ${levels.length} clips is ${median.toFixed(1)} dB (target ${TARGET})`);
     if (Math.abs(median - TARGET) > MEDIAN_OFF) return end(1, `nothing published, the median of the clips is ${median.toFixed(1)} dB: set TARGET near it`);

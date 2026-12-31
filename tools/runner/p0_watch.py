@@ -47,6 +47,10 @@ def tick(cache=None, alarm=None, now=None, st=None):
     p0 = [i for i in open_ if "P0" in _labels(i)]
     seen, sent = set(), []
     for i in p0:
+        if "verifying" in _labels(i):
+            from due import due_of
+            dated = due_of(i.get("body"))
+            if dated and now < dated[1]: continue
         n = str(i["number"]); why = reason(i, open_, prs)
         if why is None: continue
         seen.add(n)
@@ -55,6 +59,6 @@ def tick(cache=None, alarm=None, now=None, st=None):
         if now - row["since"] >= WAIT_S and row["alerted"] != why:
             alarm("P0-NO-WORKER", f"#{n}", f"P0 #{n} has had no running worker for over 2 h: {why}. Fix it or start it.")
             row["alerted"] = why; sent.append(int(n))
-    for n in [k for k in st if k not in seen]: del st[n]      # got a worker or closed: forgotten
+    for n in [k for k in st if k not in seen]: del st[n]      # working, closed or waiting for a dated reading
     if disk: _save(st)
     return sent
