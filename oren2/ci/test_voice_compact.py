@@ -51,7 +51,8 @@ try:
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site); threading.Thread(target=srv.serve_forever, daemon=True).start()
     pre = tmp / ".cache" / "oren-pregen"; pre.mkdir(parents=True); vcd = tmp / ".cache" / "oren-voicecheck"; vcd.mkdir()
     (pre / "said.json").write_text(json.dumps(L, ensure_ascii=False), encoding="utf-8"); (pre / "said.kind").write_text("real")
-    (vcd / "state.json").write_text("{}")                                   # not the first run: the full sweep runs
+    old = {"t": S[1], "v": "he-IL-Chirp3-HD-Kore", "r": 0.9, "st": "ok", "n": S[1], "note": "", "at": 1}   # checked before the pause (#6806: nothing is heard now)
+    (vcd / "state.json").write_text(json.dumps({"items": {"he-IL-Chirp3-HD-Kore|0.90|" + S[1]: old}}))       # not the first run
     summary, output = tmp / "summary.md", tmp / "output.txt"
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "USERPROFILE": str(tmp), "SITE": "http://127.0.0.1:%d" % srv.server_address[1],
            "NO_PROXY": "127.0.0.1,localhost", "PER_MIN": "100000", "DAILY": "1000", "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)}
@@ -78,7 +79,7 @@ try:
     out = run("voicecheck --report", vc, "--report")
     assert "6 sentences" in out and sid(S[2]) in out, out
     out = run("voicecheck", vc)
-    assert "done: " in out and sid(S[4]) in out and "heard wrong" in out, out
+    assert "Gemini check is paused" in out and sid(S[4]) in out and "heard wrong" in out, out   # #6806 no sweep
     text = json.dumps(posted, ensure_ascii=False)
     assert S[1] in text and "שוה → שווה" in text, ("the full findings are on the parent review page", text[:600])
     check("voicecheck log file", (vcd / "log.txt").read_text(encoding="utf-8"))
