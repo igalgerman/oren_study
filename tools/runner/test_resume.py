@@ -201,6 +201,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
     def _gh(*a, **k):
         if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])
+        if a[0] == "api" and ".head.sha" in a: return (0, "h" * 40) if rest else (1, "")      # #6748: the live head read (--jq): the rest PR's head, else no read knows one
         if rest and (a[0] == "api" or a[:2] == ("issue", "view")): return __import__("prfake").gh(rest)(*a, **k)      # #6217: the PR as it is NOW, for the real pre-check
         if a[:2] == ("pr", "view") and "state,isDraft,headRefOid,commits,comments" in a[-1]:
             return 0, json.dumps({"number": 99, "state": "OPEN", "headRefOid": "sha1", "comments": [], **(prview or {})})
