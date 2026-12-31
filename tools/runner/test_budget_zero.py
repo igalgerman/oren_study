@@ -360,5 +360,14 @@ assert "the owner's order of 2" in r.wait_text({**hold, "owner_lanes": 2, "formu
 zero = lambda since, until: r.wait_text({**base, "lanes": 0, "budget_zero": {"since": since, "until": until}}, 3, T0)
 assert f"(expected {r._clock(T0 - 600 + B.BRAKE_S)}, by itself)" in zero(T0 - 600, T0 + 40 * H)
 assert f"(expected {r._clock(T0 + 900)}, by itself)" in zero(T0 - 600, T0 + 900)
+# the week budget is gone: the hold ends at the weekly reset, as the same decision's `why` says, never at the brake's or the 30-minute hold's end
+gone = B.apply({**base, "lanes": 3, "week_pct": 99.5, "rates": {**base["rates"], "source": "measured"}}, T0, 99.0, mem={"since": T0 - B.BRAKE_S + 60})
+z = gone["budget_zero"]
+assert not z["enough"] and z["until"] == base["week_reset"] and z["since"] + B.BRAKE_S == T0 + 60, gone
+at_reset = israel_time.fmt(base["week_reset"])[5:]
+assert f"wait until the weekly reset {at_reset}" in gone["why"], gone["why"]
+for held_too in ({}, {"lane_hold_until": T0 + 600, "owner_lanes": 24, "formula_lanes": 4}):
+    said = r.wait_text({**gone, **held_too}, 3, T0)
+    assert said.endswith(f"for one more: the weekly reset must come ({at_reset}, by itself)"), said
 print("ok #6592 why ready work waits")
 r.DRY = True

@@ -479,7 +479,7 @@ function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
   return a==null?null:r.children[a];}catch(e){return null;}}
 document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('.chs .chb');if(!b)return;const r=b.closest('.chs');
   lastRow=r;if(r._q)r._q.lt=Date.now();if(O.save)O.save.frt=Date.now();if(lsOff())return;const s=gate(r);
-  if(r.classList.contains('lsn')){e.stopImmediatePropagation();e.preventDefault();return;}
+  if(r.classList.contains('lsn')&&!b.classList.contains('show')){e.stopImmediatePropagation();e.preventDefault();return;}/* #6692 an answer already shown (help) is no guess: its tap passes */
   if(s.w&&Date.now()-s.w<LS.FAST&&!b.disabled&&!done(r)&&!speedy(r)&&right(r)!==b){e.stopImmediatePropagation();e.preventDefault();
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);
