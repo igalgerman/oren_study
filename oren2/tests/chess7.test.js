@@ -132,8 +132,8 @@ async function checkRevealedAnswers(p, ids, open) {
 
 // #6740 help on a chess board question: after every help step the whole board and the help text are on screen, below the top bar, and
 // the shown green square takes a tap. The whole board is checked, so no random position is needed to put the answer in the upper rows.
-async function boardInView(p, auto) {
-  return p.evaluate(async auto => {
+async function boardInView(p, auto, id) {
+  return p.evaluate(async ({ auto, id }) => {
     const { OREN: O, TAL: T, CHESS: C, __quiz: q } = window;
     const out = { checked: 0, broken: [] };
     if (!q?.wrap.isConnected || !q.wrap.matches('#sTal .cz')) return out;
@@ -151,7 +151,19 @@ async function boardInView(p, auto) {
       if (rs.some(r => r.width < 180)) bad('board too small');
       const box = wrap.querySelector('.helpbox'), bub = document.querySelector('.frb');
       [box, bub].forEach(e => e?.getAnimations().forEach(a => a.finish()));   // measure where they land, not mid-appearance
-      if (box && !box.hidden) { if (!inside(box.getBoundingClientRect())) bad('help text off screen'); }
+      if (box && !box.hidden) {
+        if (!inside(box.getBoundingClientRect())) bad('help text off screen');
+        if (id === 'chess-moves' && innerWidth <= 520 && bub && !bub.hidden) {
+          const f = bub.getBoundingClientRect();
+          for (const [el, name] of [[box, 'help text'], [wrap.querySelector('.skipbtn'), 'Skip']]) {
+            if (!el?.getClientRects().length) continue;
+            const r = el.getBoundingClientRect();
+            if (f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top) {
+              bad('previous hint covers ' + name);
+            }
+          }
+        }
+      }
       else if (!bub || bub.hidden || !bub.textContent.trim()) bad('no help text');
       else { const f = bub.getBoundingClientRect();
         if (f.top < -1 || f.bottom > innerHeight + 1) bad('help bubble off screen');
@@ -180,15 +192,15 @@ async function boardInView(p, auto) {
       }
       return out;
     } finally { T.stay = stay; }
-  }, auto);
+  }, { auto, id });
 }
 
 async function checkBoardInView(p, ids, open, mode) {
   await p.evaluate(() => window.CHESS.unlockAll());
   for (const auto of [false, true]) {
     let checked = 0;
-    const walk = await W.walkScreens(ids, open, async () => {
-      const r = await boardInView(p, auto);
+    const walk = await W.walkScreens(ids, open, async id => {
+      const r = await boardInView(p, auto, id);
       checked += r.checked;
       return r.broken.slice(0, 3).join(', ') || true;
     });
