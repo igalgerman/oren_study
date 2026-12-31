@@ -226,6 +226,10 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('#6726 at the limit with even pieces it is a draw, and the card says the moves are over and it is even', le.res === 'draw' && le.dr === 'ml' && le.title.includes('תֵּיקוּ') && le.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && le.sub.includes('שָׁוִים') && le.spoken && le.listed, JSON.stringify(le));
   const lm = await atLimit('6k1/5ppp/8/8/8/8/8/R5K1 w - -', 10, 'a1', 'a8');
   ok('#6726 a mate before the limit stays a mate: no limit line, no dr', lm.res === 'w' && lm.dr === undefined && lm.title.includes('מָט') && !lm.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(lm));
+  const stale = await atLimit('7k/5K2/8/6Q1/8/8/8/8 w - -', 59, 'g5', 'g6');
+  ok('two players: stalemate on ply 60 takes precedence over a win on points', stale.res === 'draw' && stale.dr === 'st' && stale.title.includes('תֵּיקוּ') && !stale.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(stale));
+  const kings = await atLimit('4k3/8/8/8/8/8/8/Kr6 w - -', 59, 'a1', 'b1');
+  ok('two players: capturing the last piece on ply 60 draws because only kings remain', kings.res === 'draw' && kings.dr === 'fp' && kings.title.includes('תֵּיקוּ') && !kings.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(kings));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const O = window.OREN; O.say = O.__say0; delete O.__say0; });
 
   // ---- B4. the game vs the friend: level up after 2 wins, down after 2 losses, the review after the game ----
