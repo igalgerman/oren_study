@@ -176,8 +176,8 @@ const FAIL_MAX=3;
 const easedOn=(pf,id,day)=>!!(pf.sk&&pf.sk[id]===day);
 function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={}),R=id==='chess-rmate';if(R&&leadsTo(pf))pf.rms=1;/* #6724 earned is kept before the counts reset */
   if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
-  if(st>=2){fl[id]=0;if(R){delete pf.rms;delete sk[id];}return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(R&&leadsTo(pf))pf.rms=1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
-/* #3128 two weak finishes of the rook mate lead to the small step before it; #6724 once earned it stays (pf.rms, not pf.rs: that is the saved friend game; pf.sk = a profile already put aside) */
+  if(st>=2){fl[id]=0;return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(R&&leadsTo(pf))pf.rms=1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
+/* #3128 two weak finishes of the rook mate lead to the small step before it; #6724 once earned it stays, also when the rook mate itself is passed, until the small step is finished (pf.rms, not pf.rs: that is the saved friend game; pf.sk = a profile already put aside) */
 const leadsTo=pf=>pf.rms||((pf.fl||{})['chess-rmate']|0)>=2||(pf.sk||{})['chess-rmate']?'chess-rstep':null;
 const ENG={FAIL_MAX,easedOn,tryNote,leadsTo,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,RESCUE,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,duoLead,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
@@ -955,12 +955,15 @@ function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin0
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
 function dayStep(){flushLeft();const a=ACTS.find(x=>!x.long&&(!fin(x.id)||lead(x.id)!==x.id)&&(!x.avail||x.avail()));return a?lead(a.id):null;}/* #6724 the earned small step holds its place also on the day the rook mate is put aside */
 /* #3128 the rook mate step is offered first after two weak runs of the rook mate */
-function lead(id){if(id!=='chess-rmate')return id;flushLeft();const l=leadsTo(ST());return l&&!fin0(id)&&!fin0(l)&&isOpen(l)?l:id;}
+const stepWaits=()=>{const l=leadsTo(ST());return l&&!fin0(l)&&isOpen(l)?l:null;};
+function lead(id){if(id!=='chess-rmate')return id;flushLeft();return stepWaits()||id;}
+/* #6724 is this path slot the waiting small step (or the rook mate it stands before)? Only reads: the family merge asks it (core dailyApply) */
+const holds=id=>{const l=stepWaits();return !!l&&(id===l||id==='chess-rmate');};
 /* #1750 the day's chess steps: the next course lesson (while the course is not finished) and the daily puzzle (once a chapter with puzzles is done, until solved today) */
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList,speakList:()=>[START_TXT,...Object.values(DUO_END)],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,lead,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList,speakList:()=>[START_TXT,...Object.values(DUO_END)],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,lead,holds,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});

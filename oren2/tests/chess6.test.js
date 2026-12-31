@@ -25,7 +25,9 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
 // ---- A3. #3128 the rook mate gets a small step before it, led to after two low-star runs ----
 { ok('#3128 the pure rule: two weak finishes of chess-rmate lead to chess-rstep; fewer or a good finish do not', E.leadsTo({ fl: { 'chess-rmate': 2 } }) === 'chess-rstep' && !E.leadsTo({ fl: { 'chess-rmate': 1 } }) && !E.leadsTo({}), JSON.stringify([E.leadsTo({ fl: { 'chess-rmate': 2 } }), E.leadsTo({})]));
   const pf = { tl: {} }; E.tryNote(pf, 'chess-rmate', 1, '2026-12-05'); E.tryNote(pf, 'chess-rmate', 0, '2026-12-05');
-  ok('#3128 two real weak runs recorded by tryNote lead to the step; a 2-star run clears it', E.leadsTo(pf) === 'chess-rstep' && (E.tryNote(pf, 'chess-rmate', 2, '2026-12-05'), !E.leadsTo(pf))); }
+  ok('#3128 two real weak runs recorded by tryNote lead to the step', E.leadsTo(pf) === 'chess-rstep', JSON.stringify(pf));
+  const q = { tl: {} }; E.tryNote(q, 'chess-rmate', 1, '2026-12-05'); E.tryNote(q, 'chess-rmate', 2, '2026-12-05'); E.tryNote(q, 'chess-rmate', 1, '2026-12-05');
+  ok('#3128 a 2-star run before the step is earned starts the count again', !E.leadsTo(q), JSON.stringify(q)); }
 
 // ---- A4. #6724 once earned, the small step stays offered: past FAIL_MAX and on later days (synthetic profile, fake dates) ----
 { const pf = { tl: {} }, R = 'chess-rmate', to = () => E.leadsTo(pf) === 'chess-rstep';
@@ -42,7 +44,7 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   E.tryNote(g, R, 1, '2026-12-05'); E.tryNote(g, R, 1, '2026-12-05'); E.tryNote(g, R, 1, '2026-12-05');
   ok('#6724 weak finishes never touch the saved friend game', JSON.stringify(g.rs) === keep, JSON.stringify(g));
   E.tryNote(g, R, 3, '2026-12-06');
-  ok('#6724 nor does a good finish', JSON.stringify(g.rs) === keep && !E.leadsTo(g), JSON.stringify(g)); }
+  ok('#6724 nor does a good finish, and passing the rook mate itself keeps the earned small step', JSON.stringify(g.rs) === keep && E.leadsTo(g) === 'chess-rstep', JSON.stringify(g)); }
 
 // ---- A2. #2463 the map moves on after a few honest tries ----
 { const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
@@ -190,6 +192,18 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
       O.persist(); O.mergeIn(JSON.parse(JSON.stringify(O.save))); out.sync = at(); window.CHESS.runMap(() => {}); out.map = document.querySelector('#sTal .czstone.next').dataset.id; if (prof) S.prof = prof; else delete S.prof; return out; });
     ok('#6724 small step then rook mate on the path: both wait in order, also when the path had them the other way round', three.first === 'chess-rstep:0 chess-rmate:0 story:0' && three.swap === three.first, JSON.stringify(three));
     ok('#6724 after a weak small step "next" opens the small step again in the rook-mate slot, like the marked stone, and a family sync keeps it', three.weak === 'chess-rstep:1 chess-rstep:0 story:0' && three.hud && three.sync === three.weak && three.map === 'chess-rstep', JSON.stringify(three));
+    // the small step opened and finished weakly from the map (so it is on today's not-again list), then a path with the rook mate first: a family sync never swaps the slot, on this device
+    // (home already shows the small step) nor on the parent's (its copy still says rook mate), and the big Play opens what the map marks. Another mission he left is still swapped (#2708)
+    const syn = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, S = T.S(), prof = S.prof, copy = () => JSON.parse(JSON.stringify(O.save)), at = () => T.dailyEnsure().t.join(' '), out = {};
+      const [st, st2] = Object.keys(T.ACT).filter(x => /^story-/.test(x)); S.prof = { an: 'owl', col: '#4fae4f', love: 'music' };
+      let d = T.dailyEnsure(); d.t = [st]; d.done = [0]; d.q = []; window.CHESS.runMap(() => {}); await window.__moved(() => document.querySelector('#sTal .czstone[data-id="chess-rstep"]').click()); T.record('chess-rstep', 1); O.persist(); O.mergeIn(copy());
+      d = T.dailyEnsure(); out.q = d.q.includes('chess-rstep'); const seed = () => { const x = T.dailyEnsure(); x.t = ['chess-rmate', st]; x.done = [0, 0]; x.q = ['chess-rmate', 'chess-rstep']; O.persist(); };
+      seed(); O.mergeIn(copy()); out.parent = at(); O.showMap(); out.home = at(); O.mergeIn(copy()); out.sync = at(); O.mergeIn(Object.assign(copy(), { t: 1 })); out.again = at();
+      O.showMap(); await window.__moved(() => document.querySelector('#sHome [data-act="go"]').click()); out.play = document.querySelector('#hud').textContent.includes(T.ACT['chess-rstep'].name);
+      window.CHESS.runMap(() => {}); out.map = document.querySelector('#sTal .czstone.next').dataset.id;
+      const x = T.dailyEnsure(); x.t = [st2, st]; x.done = [0, 0]; x.q = [st2]; O.mergeIn(copy()); out.other = !T.dailyEnsure().t.includes(st2); out.st = st; if (prof) S.prof = prof; else delete S.prof; return out; });
+    ok('#6724 a family sync keeps the small step on the path after a weak finish from the map: the path, the big Play and the marked stone agree', syn.q && syn.parent === 'chess-rmate ' + syn.st && syn.home === 'chess-rstep ' + syn.st && syn.sync === syn.home && syn.again === syn.home && syn.play && syn.map === 'chess-rstep', JSON.stringify(syn));
+    ok('#6724 and the sync still swaps another mission he left (#2708)', syn.other, JSON.stringify(syn));
     const altRun = () => p.evaluate(async () => { const T = window.TAL, d = T.dailyEnsure(), pool = T.pathPool; window.OREN.showMap(); const a = Object.keys(T.ACT).find(x => /^story-/.test(x));
       d.t = [a]; d.done = [0]; d.q = []; window.OREN.persist();/* d.q: left quickly earlier in this test */ T.pathPool = () => ['chess-rmate']; await window.__moved(() => T.nextStep(true)); T.pathPool = pool;
       return [...document.querySelectorAll('#sTal .dcard')].map(b => b.dataset.act); });
@@ -198,7 +212,15 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
     const done = await p.evaluate(() => { window.TAL.record('chess-rstep', 3); window.OREN.showMap(); const r = window.CHESS.dayStep(); window.OREN.today = window.__today; return r; });
     ok('#6724 once the small step is finished the rook mate is offered again', done === 'chess-rmate', done);
     const free = await altRun();
-    ok('#6724 and the other card of "next" may offer it then (the setup above is a real offer)', free.includes('nx:chess-rmate'), JSON.stringify(free)); }
+    ok('#6724 and the other card of "next" may offer it then (the setup above is a real offer)', free.includes('nx:chess-rmate'), JSON.stringify(free));
+    // earned, then the kid picks the rook mate on the map himself and passes it (a real run): the small step stays marked until it is finished, only then the pawn lesson
+    await p.evaluate(() => { const T = window.TAL, tl = T.S().tl, C = window.CHESS, day = window.OREN.today(); delete tl['chess-rstep']; delete tl['chess-rmate']; C.ST().fl = {}; C.ST().sk = {}; delete C.ST().rms; C.tryNote(C.ST(), 'chess-rmate', 1, day); C.tryNote(C.ST(), 'chess-rmate', 1, day);
+      C.runMap(() => {}); document.querySelector('#sTal .czstone[data-id="chess-rmate"]').click(); });
+    await p.waitForSelector('#sTal .bigbtn'); await p.evaluate(() => { document.querySelector('#ov').hidden = true; document.querySelector('#sTal .bigbtn').click(); });
+    for (let k = 0; k < 200 && await p.evaluate(() => document.querySelector('#ov').hidden); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(60); }
+    const pass = await p.evaluate(() => { const T = window.TAL, C = window.CHESS, mark = () => { C.runMap(() => {}); return document.querySelector('#sTal .czstone.next').dataset.id; }; document.querySelector('#ov').hidden = true;
+      const r = { s: (T.S().tl['chess-rmate'] || {}).s | 0, map: mark(), day: C.dayStep() }; T.record('chess-rstep', 3); r.after = mark(); return r; });
+    ok('#6724 the rook mate picked and passed by himself: the earned small step stays the marked stone until it is finished, then comes the pawn lesson', pass.s >= 2 && pass.map === 'chess-rstep' && pass.day === 'chess-rstep' && pass.after === 'chess-pawn', JSON.stringify(pass)); }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
