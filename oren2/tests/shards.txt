@@ -3,7 +3,6 @@ activities 1 208
 feel-desktop 1 131
 voice-stats 1 94
 learn-phone 1 88
-sfx 1 77
 cue 1 63
 backgammon-desktop 1 58
 qa-fix-desktop 1 53
@@ -142,6 +141,7 @@ voice-audit-1 5 137
 eventlog 5 116
 walk 5 90
 levelup-desktop 5 81
+sfx 5 77
 help-phone 5 67
 routes-desktop 5 67
 arcwalk-phone 5 61
