@@ -65,7 +65,7 @@ This replaces any older rule that says otherwise, in any file.
 - Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9. After adding/changing missions or kid text, run `node oren2/cf/tools/pregen.js` after deploy so all audio exists in advance.
 
 ## Parallel work
-Sessions run in parallel: `FLOW.md` (rules), `HOWTO.md` (owner's guide).
+Parallel sessions: read `FLOW.md` (rules). `HOWTO.md`: owner's guide.
 
 ## Agent skills
 
