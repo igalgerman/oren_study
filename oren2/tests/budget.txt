@@ -140,4 +140,10 @@ math6129 60                 # #6129 generators + the review list played on one p
 rqsync6161 90               # #6161 the review list over two copies: real misses and right answers, merges in a fixed order, a fake family save: ~25 s alone
 touch6130 60                 # #6130 real two-finger touches (CDP) + every letter's triple tap on done: ~6 s
 calm6132 60                 # #6132 one page: the calm minute on a test clock, silent / mute / lock / pause, the maze line: ~25 s alone
+bubblewalk-1 220            # #6754 a sixth of the ~300 help screens at 21 window sizes, every help step, 3 windows side by side: ~55 s alone, ~110 s with three on one box; +chess light/dark and the self-checks in part 1
+bubblewalk-2 220            # #6754 same, second sixth
+bubblewalk-3 220            # #6754 same, third sixth
+bubblewalk-4 220            # #6754 same, fourth sixth
+bubblewalk-5 220            # #6754 same, fifth sixth
+bubblewalk-6 220            # #6754 same, last sixth
 setsync 120                 # #6565 one page per control of every parent tab (~35 pages), a synced change before each tap
