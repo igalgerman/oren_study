@@ -3,14 +3,14 @@
   python3 tools/gh_copy.py show <n> [--repo NAME]                  one task or PR (JSON)
   python3 tools/gh_copy.py list [--state open|closed|merged] [--since ISO] [--repo NAME]    one JSON line each, without the body
   python3 tools/gh_copy.py path                                    fetch, print the folder: <repo name>/<n>.json and meta.json, for a script
-Default repo: the task repo. The copy's age goes to stderr. Exit 3 = older than 20 minutes or no copy (the data, if any, is still printed); it never asks GitHub instead.
+Default repo: the task repo. The copy's age goes to stderr. Exit 3 = older than 15 minutes or no copy (the data, if any, is still printed); it never asks GitHub instead.
 Not for merge gates or for who wrote something: read those live. Changed lines of a merged PR: `git show --numstat <merge_sha>`."""
 import argparse, json, os, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-OLD_S = 1200
+OLD_S = 900
 
 def git(*a, cwd=None):
     p = subprocess.run(["git", *(["-C", str(cwd)] if cwd else []), *a], capture_output=True, text=True, encoding="utf-8", timeout=300,

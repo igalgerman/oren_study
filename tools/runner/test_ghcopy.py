@@ -77,7 +77,9 @@ rc, out, _ = cli("list", "--state", "open"); assert [json.loads(l)["number"] for
 assert json.loads(cli("show", "1")[1])["issue"]["title"] == "edited the kid" and cli("show", "2")[0] == 1
 now = C.datetime.fromtimestamp(T0 + 2 * DAY, C.timezone.utc); assert G.age_s(tmp / "reader", now) == 0
 assert not [l for l in logs if "refused" not in l], logs
-real = G.age_s; G.age_s = lambda d, now=None: 60; assert cli("list")[0] == 0; G.age_s = lambda d, now=None: 1300; assert cli("list")[0] == 3 and "OLD" in cli("list")[2]; G.age_s = real
+real = G.age_s; G.age_s = lambda d, now=None: 60; assert cli("list")[0] == 0; G.age_s = lambda d, now=None: 1300; assert cli("list")[0] == 3 and "OLD" in cli("list")[2]
+G.age_s = lambda d, now=None: 900; assert cli("list")[0] == 0 and "OLD" not in cli("list")[2]      # 15 minutes is the edge
+G.age_s = lambda d, now=None: 901; assert cli("list")[0] == 3 and "OLD" in cli("list")[2]; G.age_s = real
 
 # identity and budget: the App only, and nothing at all while the App is low
 import remote, budget, localcfg
