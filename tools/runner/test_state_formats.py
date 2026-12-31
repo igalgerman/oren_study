@@ -318,7 +318,7 @@ STATE_FILES = {
     "nightly.state.json": call("nightly", "load_state"),
     "observer.state.json": call("observer", "load_state"),
     "orch_notes.json": lambda: m("notes")._load(RUNS / "orch_notes.json"),
-    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #2885
+    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #6694: {PR: [head, phase, recheck epoch or null]}
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "orphans_seen.json": _wd("orphans_seen.json"),
     "override.json": _override,
