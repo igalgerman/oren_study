@@ -14,7 +14,8 @@ AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer co
 SEEN_TTL_S = 60      # a merge can happen at any moment
 CANARY_RUN = "Canary run "      # canary.py starts its comment of a new run with this
 DUE = "waits for the after-merge step: its PR #%s is merged (#5562)"
-FIX_ROUND_RE = re.compile(r"(?im)^[\s*_>#-]*Fix round\b[^\n\d]{0,10}(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
+READING = "waits for its live reading: PR #%s is merged, its live point is open and no live check failed (#6780)"
+FIX_ROUND_RE =re.compile(r"(?im)^[\s*_>#-]*Fix round\b[^\n\d]{0,10}(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
 
@@ -131,18 +132,46 @@ def reopened_at(n, min_closed=3600, strict=False):
         if strict: raise      # #5562: 'unknown' is not 'never reopened'
         return ""
 
+FAILED_CHECK_RE = re.compile(r"(?m)^LIVE(?:-CHECK| check) (?:failed|FAILED)\b")      # live_cmd.run_check, runner.live_proof
+
+def _reading_pr(n):
+    """#6780: -> (number, mergedAt) of issue n's own merged PR when only a live reading is left: an open live point and no failed live
+    check after that merge; else None. An owner-reported bug with no `CAUSES:` line and a red main still want their worker.
+    Raises when GitHub cannot be read."""
+    R = _R()
+    import review_log, runner_live
+    if R.remote.pr_for(n, run=R.run)[0]: return None
+    since = R.reopened_at(n, 1, strict=True)      # a person's reopen = new work
+    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt,headRefName,body", merged_since=since or None)[0]
+    if not p: return None
+    if not _own_branch(n, p.get("headRefName")):
+        last = [r for r in review_log.rows(R.RUNS) if r.get("pr") == int(p["number"]) and r.get("kind") in ("review", "rereview")]
+        if not (n in _passed() and last and last[-1].get("verdict") in review_log.COVERED): return None
+    rc, out = R.gh("issue", "view", str(n), "--json", "body,comments,labels")
+    if rc: raise R.remote.ReadRefused("issue unavailable")
+    d = json.loads(out)
+    labels = {l["name"] for l in d["labels"]}
+    said = R.trust.only(d["comments"])
+    if "main-red" in labels or (R.OWNER_REPORTED in labels and not R.has_causes_line([c.get("body", "") for c in said])): return None
+    if not runner_live._open_point_why(p.get("body") or "", d["body"] or "", runner_live.NAMED_LIVE): return None
+    merged_at = p.get("mergedAt") or ""
+    failed = any((c.get("createdAt") or "") >= merged_at and FAILED_CHECK_RE.search(c.get("body") or "") for c in said)
+    return None if failed else (p["number"], merged_at)
+
 def after_hold(n, now=None, body=None):
-    """-> '' or why issue n gets no worker: its after-merge step is due, or GitHub cannot say (nothing is started, asked again next pass).
-    #6583: a fix round named in `body` after the merge lifts the hold."""
+    """-> '' or why issue n gets no worker: its after-merge step is due, only a live reading is left (#6780), or GitHub cannot say (nothing
+    is started, asked again next pass). #6583: a fix round named in `body` after the merge lifts the hold."""
     now = _clock() if now is None else now
     hit = AFTER_SEEN.get(n)
-    if hit and 0 <= now - hit[0] < SEEN_TTL_S: pr = hit[1]
+    if hit and 0 <= now - hit[0] < SEEN_TTL_S: why, pr = hit[1]
     else:
         if not _may_have_merged(n): return ""
-        try: pr = _merged_pr(n)
+        try:
+            why, pr = DUE, _merged_pr(n)
+            if not pr: why, pr = READING, _reading_pr(n)
         except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"
-        AFTER_SEEN[n] = (now, pr)
-    return DUE % pr[0] if pr and not _fix_round_after(body, pr[1]) else ""
+        AFTER_SEEN[n] = (now, (why, pr))
+    return why % pr[0] if pr and not _fix_round_after(body, pr[1]) else ""
 
 CLOSED_WINDOW_S = 24 * 3600      # #6659: an older close is history
 AT_MERGE_S = 120                 # GitHub closes a `Fixes` task within seconds of the merge
