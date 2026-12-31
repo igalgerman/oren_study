@@ -76,17 +76,17 @@ def alarm_reds(st, ms, now, alarm):
 # ---------- #6750: the open task that handles a red check which never files its own ----------
 NEVER_FILED = LADDER_SKIP | set(OBSERVERS)
 
-def handling_task(id, ca, now):
-    """-> the open task that handles the red check `id`. S2: the task of the oldest PR it counts. Any other: an open task whose title names the check
+def handling_task(id, ca, now, *, s2_ages=None):
+    """-> the open task that handles the red check `id`. S2 prefers the task of the oldest PR it counts. Otherwise, use an open task whose title names the check
     ('(C5)' or 'Health: C5 '), never a `later` one or a rolling list. None = no open task."""
-    opened = {i.get("number"): i for i in ca.get("open") or []}
+    opened = {i.get("number"): i for i in ca.get("open") or [] if not H.labels(i) & {"later", NL.LIST}}
     if id == "S2":
         import conflicts
-        ages = H.s2_ages(ca, now)
+        ages = H.s2_ages(ca, now) if s2_ages is None else s2_ages
         n = conflicts.issue_of(max(ages, key=lambda a: a[0])[1]) if ages else None
-        return n if n in opened else None
+        if n in opened: return n
     named = re.compile(rf"\({id}\)|^Health( regression)?: {id} ")
-    return min((n for n, i in opened.items() if named.search(str(i.get("title") or "")) and not H.labels(i) & {"later", NL.LIST}), default=None)
+    return min((n for n, i in opened.items() if named.search(str(i.get("title") or ""))), default=None)
 
 def name_handlers(st, ms, ca, now, alarm):
     """st['handlers'] = {id: task | None} for the red never-filed checks (the card shows it). No open task = ONE alarm per red episode, to the orchestrator.
@@ -96,13 +96,20 @@ def name_handlers(st, ms, ca, now, alarm):
         if id not in NEVER_FILED: continue
         if m.get("c") in ("g", "y"): tasks.pop(id, None); told.pop(id, None)
         if m.get("c") != "r" or not ca.get("open") or H.cache_stale(ca, now): continue
-        n = handling_task(id, ca, now)
+        s2_ages = H.s2_ages(ca, now) if id == "S2" else None
+        n = handling_task(id, ca, now, s2_ages=s2_ages)
+        if n is None and s2_ages == []:
+            # The current PR list can reflect a merge before the health reading does.
+            tasks.pop(id, None)
+            told.pop(id, None)
+            continue
         if n is None and not ca.get("open_complete", True): continue
         tasks[id] = n
         if n is not None: told.pop(id, None)
         elif id not in told:
-            alarm("HEALTH-NO-TASK", id, f"HEALTH-NO-TASK {id} {_label(id)}: red and no open task handles it. Who must act: the orchestrator: open one (title with '({id})') or fix the cause.")
-            told[id] = now
+            from alerts import ACTED
+            outcome = alarm("HEALTH-NO-TASK", id, f"HEALTH-NO-TASK {id} {_label(id)}: red and no open task handles it. Who must act: the orchestrator: open one (title with '({id})') or fix the cause.")
+            if outcome in (*ACTED, "digested"): told[id] = now
 
 # ---------- H6: the healing ladder ----------
 def window_s(id):
