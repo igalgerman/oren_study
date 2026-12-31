@@ -380,7 +380,7 @@ def world(cmd, path, repo):
     if "/workflows/tests.yml/runs" in path:
         t = W["tests"].get(repo); return 0, json.dumps({"workflow_runs": [{"status": t[0], "conclusion": t[1], "head_sha": t[2]}] if t else []})
     m = _re.search(r"/commits/(\w+)/status$", path)
-    if m: st, sha = W["preview"]; return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": st}] if sha == m.group(1) and st else []})
+    if m: st, sha = W["preview"]; return 0, json.dumps({"statuses": [{"context": "deploy-path", "state": "success"}] + ([{"context": "preview-compare", "state": st}] if sha == m.group(1) and st else [])})
     m = _re.search(r"/workflows/deploy.yml/runs\?status=(\w+)", path)
     if m: return 0, json.dumps({"total_count": 1 if m.group(1) in W["running"].get(repo, ()) else 0})
     if "/workflows/deploy.yml/runs?event=workflow_dispatch" in path:

@@ -28,7 +28,8 @@ GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the gam
 GAME_CLAUDE_DST = "CLAUDE.md"
 # INFRA path -> GAME path for files that are written for GAME (#1371: the stub config of the issue reader holds ONLY the repo name and who is trusted;
 # the real tools/runner/config.toml never leaves INFRA; test_export.py fails when the stub drifts from it)
-RENAMED = {GAME_CLAUDE_SRC: GAME_CLAUDE_DST, "tools/split/game_runner_config.toml": "tools/runner/config.toml"}
+RENAMED = {GAME_CLAUDE_SRC: GAME_CLAUDE_DST, "tools/split/game_runner_config.toml": "tools/runner/config.toml",
+           "tools/split/game_only_marker": "oren2/cf/game-only"}   # #6803: says "no owner console here", so deploy.sh deploys without tools/console
 # GAME-only paths: after the flip a NEW INFRA PR may not change them (they belong in GAME) (#814, runner.merge_block)
 GAME_ONLY_DIRS, GAME_ONLY_FILES = GAME_DIRS, ("GLOSSARY.md",)
 GAME_ONLY_EXCLUDE = EXCLUDE

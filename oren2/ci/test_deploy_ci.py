@@ -499,6 +499,9 @@ assert "vars.PREVIEW_PROJECT != ''" in pm and "DEPLOY_ENABLED" not in pm and "ne
 assert "PREVIEW: '1'" in pm and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in pm and "deploy_ci.py compare" in pm and "oren-game\n" not in pm
 assert "statuses: write" in pm and "context=preview-compare" in pm and "steps.cmp.outcome" in pm and "always() && steps.pv.outputs.ran == 'true'" in pm   # #1372: the switch reads this status
 assert "state=success" in pm and "state=failure" in pm and "$OUTCOME\" = success" in pm                                    # only a green compare is success
+# #6803: the preview skips the production-only steps of deploy.sh, so the same job walks the whole production path (fake network) and posts it
+assert "python3 oren2/ci/deploy_path.py" in pm and "context=deploy-path" in pm and "steps.path.outcome" in pm, "the switch reads the status deploy-path"
+assert pm.index("deploy_path.py") < pm.index("Deploy the preview of main"), "the walk runs first: a red preview never hides it"
 # #2069: a preview has no voice key (/api/tts/status answers 503): compare must not need it (D1 bound included), yet a real save failure still fails
 def _fake(save_ok):
     store = {}

@@ -12,10 +12,13 @@ _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs prove
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
 
-def review_start(n, pr, sha, who, local=False):
+def review_start(n, pr, sha, who, local=False, by_head=False):
     """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
     the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
     R = _R()
+    if by_head:
+        # Scoped reviews have their own tree proof. The claim only deduplicates starts of that exact head.
+        return __import__("review_claim").take(R.RUNS, pr, sha, "", who, local=local)
     try:
         diff = R.pr_diff(pr)
         if diff and R.head_oid_live(pr) != sha: diff = ""
@@ -154,9 +157,16 @@ def carried_verdict(pj):
     """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
     scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
     completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    import small_review
     R = _R(); SH = __import__("script_heads")
-    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
-    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
+    pr = pj.get("number") or 0
+    def policy(git, old, new, main):
+        return small_review.carry_policy(pr, old, new, R.RUNS, R.CFG, git, main)
+    def keeps(git, old, new, main):
+        scoped = policy(git, old, new, main)
+        return SH.keeps(git, pr, old, new, main, R.RUNS) if scoped is None else scoped
+    def fixed(git, old, new, main):
+        return policy(git, old, new, main) is None and SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue
@@ -385,6 +395,8 @@ def tester_claim(pr, expected="", ttl=5400, clock=None):
 def start_cloud_tester(n, pr, level, expected="", start=None):
     """Start an asynchronous tester for the hand command or Codex pass."""
     R = _R()
+    cwd, err = R.pr_checkout()                       # #6801: the checkout of the PR's own repo
+    if err: return False, f"tester start failed: {err}"
     state, pj, result, token = R.tester_claim(pr, expected)
     if state == "answered": return False, f"already answered ({result['line']})"
     if state == "running": return False, "a tester is already running"
@@ -395,8 +407,8 @@ def start_cloud_tester(n, pr, level, expected="", start=None):
         T = R.tester_check(pr, R.time.time())
         start = start or R.with_effort(R.remote.start, R.floors("tester", "sonnet")[1], R.floors("tester", "sonnet")[0])
         with R.starts.for_pr(pr):
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
-                      R.CFG.get("main_checkout", "."), name=T.session_name(n), model=R.tester_model(level))
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
+                      cwd, name=T.session_name(n), model=R.tester_model(level))
         if not s.get("ok"): return False, f"tester start failed: {s.get('error', '?')}"
         started = True
         message = f"tester started ({level}, PR #{pr}): {s.get('url', '?')}"
@@ -481,8 +493,10 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 if st["line"]: R.no_call(n, "tester")
                 return st.get("body") or st["line"], st["line"]
         T = R.tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
+        cwd, err = R.pr_checkout()                   # #6801: the checkout of the PR's own repo
+        if err: return f"tester start failed: {err}", ""
         with R.starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."),
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, cwd,
                   name=R.tester.session_name(n), model=__import__("provider_run").tester(R, n, R.tester_model(level)))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")

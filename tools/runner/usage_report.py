@@ -1,6 +1,6 @@
 """#1333 (step 1 of #1332): ONE daily usage line, report only (no lane, freeze or model decision reads it). Runs from the watchdog's
 usage_tick, so it also runs while the runner is frozen. The five measures (a missing source = 'unknown', never 0):
-  1. week points used since the pace day began (pace.day_bounds, #1387; 'last 24 h' when no weekly reset is known) against DAILY_BUDGET (14)   (usage_hist `week`)
+  1. week points used in the last 24 h (#6818) against DAILY_BUDGET (14); unknown when the samples cover less than pace.SLOPE_MIN_H (22 h)   (usage_hist `week`)
   2. points per busy agent-hour                                    (usage_hist `busy` x time between samples)
   3. share of the control sessions in the recorded tokens          (usage_sessions.jsonl hook records + cloud proxy estimate from stats.jsonl, #1285)
   4. size of the start-up prompt (#3331): the mean of the FIRST assistant turn of each session in the window (input + cache read + cache creation
@@ -30,20 +30,19 @@ def burn_per_agent_h(hist, now, span):
     0.31-0.62; both now count the same samples (no gap over 1 h, the control use taken out, stage runs as agents)."""
     return lane_cost.burn_per_agent_h(hist, now, span)
 
-def window(week_reset, now):
-    """pure (#1387): -> (start, label) of the window the week points are counted in: the pace day containing `now` (the SAME day boundary as the
-    pace target of #1337, pace.day_bounds: it starts at the weekly reset's time of day), labelled 'since MM-DD HH:MM'; no week reset known (or already past):
-    the last 24 h, labelled 'last 24 h'."""
-    if not isinstance(week_reset, (int, float)) or week_reset <= now: return now - DAY, "last 24 h"
-    start = pace.day_bounds(week_reset, now)[0]
-    return start, "since " + time.strftime("%m-%d %H:%M", time.localtime(start))
+def week_points(hist, now):
+    """pure (#6818): points the week meter rose over the last 24 h; None (unknown, never 0) when the samples cover less than about a day
+    (pace.SLOPE_MIN_H, the same "counts as 24 h" rule as the pace slope)."""
+    at = [h.get("at", 0) for h in hist if isinstance(h.get("week"), (int, float)) and now - DAY <= h.get("at", 0) <= now]
+    if not at or max(at) - min(at) < pace.SLOPE_MIN_H * 3600: return None
+    return M.week_burn(hist, now)
 
-def measures(hist, sess, now, week_reset=None, roles=None):
-    """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown) + `window` (the label of the week-points window)."""
-    start, label = window(week_reset, now)
-    pts = M.week_burn(hist, now, now - start)
-    rows = sorted((h for h in hist if start <= h.get("at", 0) <= now), key=lambda h: h["at"])
-    day = [r for r in sess if r.get("ts", 0) >= start]       # every measure of the line uses the same window
+def measures(hist, sess, now, roles=None):
+    """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown) + `window` (the label of their window)."""
+    # #6818: always the last 24 h. The line is written once a day at any time of day, so "since the pace day began" counted only its first minutes.
+    start, label = now - DAY, "last 24 h"
+    pts = week_points(hist, now)
+    day =[r for r in sess if r.get("ts", 0) >= start]       # every measure of the line uses the same window
     by = M.session_tokens(day)
     total = sum(t for _, t in by.values())
     first = {}      # #3331: one reading per session: its first assistant turn (the largest first_ctx a line of it carries)
@@ -106,9 +105,7 @@ def tick(tell=print, now=None, enabled=True):
     except (OSError, ValueError): st = {}
     try:
         if now - st.get("at", 0) < DAY: return None
-        try: wr = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("week_reset")
-        except (OSError, ValueError, AttributeError): wr = None
-        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr, __import__("usage_roles").load(RUNS))
+        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, __import__("usage_roles").load(RUNS))
         try:        # #3331: the last known reading lives in its own file (the daily state file has only the time of the last report)
             lp = RUNS / "usage_prompt_last.json"
             if m.get("prompt_size") is not None: lp.write_text(json.dumps({"value": m["prompt_size"], "at": now}), encoding="utf-8")

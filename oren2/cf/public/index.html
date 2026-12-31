@@ -632,7 +632,10 @@ function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(
 const END='\uE7FF';/* after a number that no noun belongs to (the hour, a decimal), removed at the end */
 const OPS={'+':'וְעוֹד','−':'פָּחוֹת','-':'פָּחוֹת','×':'כָּפוּל','x':'כָּפוּל','*':'כָּפוּל',':':'חֶלְקֵי','÷':'חֶלְקֵי','=':'שָׁוֶה'};for(const k in OPS)OPS[k]=OPS[k].normalize('NFC');
 /* every number of a text in words. nk = with nikud; spell = the full spelling of a noun with nikud (the page's fullSpell), to find it in ng */
-function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
+function text(t,nk,spell){t=String(t);
+ /* #6791 an arrow is a screen sign: the voice pauses there (a comma, or nothing after another mark or at an end) */
+ if(/[←→]/.test(t))t=t.replace(/\s*[←→]\s*/g,'\uE7FE').replace(/^\uE7FE|\uE7FE$/g,'').replace(/([.,:;!?])\uE7FE/g,'$1 ').replace(/\uE7FE/g,', ');
+ if(!/[\d=]/.test(t))return t;
  const out=s=>nk?s:plain(s),and=s=>nk?pre('ו',s):'ו'+plain(s);
  /* #6564 "=" between two Hebrew words is a definition: זֶה. A missing divisor: 36 : ? = 4 → חֶלְקֵי כַּמָּה שָׁוֶה */
  t=t.replace(/([א-ת][֑-ׇ\x22\x27׳״]*)\s*=\s*(?=[א-ת])/g,(x,w)=>w+' '+out('זֶה')+' ');
@@ -1229,7 +1232,7 @@ const WORLDS=[
   {id:'num-pv2',lbl:'47',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'כָּל מִסְפָּר דּוּ-סִפְרָתִי בָּנוּי מֵעֲשָׂרוֹת וַאֲחָדוֹת: 47 הוּא 4 עֲשָׂרוֹת וְ-7 אֲחָדוֹת.',gen:GN.pv2},
   {id:'num-pv3',lbl:'538',name:'מֵאוֹת, עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'בַּמִּסְפָּר ‎538 יֵשׁ 5 מֵאוֹת, 3 עֲשָׂרוֹת וּ-8 אֲחָדוֹת.',gen:GN.pv3},
   {id:'num-exp',lbl:'500+30+8',name:'פֵּרוּק מִסְפָּרִים',lesson:'מְפָרְקִים מִסְפָּר לְפִי הַסְּפָרוֹת: ‎538 = 500 + 30 + 8.',gen:GN.exp},
-  {id:'num-eo',lbl:'2 4 6',name:'זוּגִי וְאִי-זוּגִי',lesson:'זוּגִי = אֶפְשָׁר לְסַדֵּר בְּזוּגוֹת בְּלִי שְׁאֵרִית. מִסְפָּר שֶׁנִּגְמָר בְּ-0, 2, 4, 6, 8 הוּא זוּגִי.',gen:GN.eo},
+  {id:'num-eo',lbl:'2 4 6',name:'זוּגִי וְאִי-זוּגִי',lesson:'מִסְפָּר זוּגִי אֶפְשָׁר לְסַדֵּר בְּזוּגוֹת בְּלִי שְׁאֵרִית. מִסְפָּר שֶׁנִּגְמָר בְּ-0, 2, 4, 6, 8 הוּא זוּגִי.',gen:GN.eo},
   {id:'num-cmp1',lbl:'47 > 38',name:'מַשְׁוִים עַד 100',lesson:'מַשְׁוִים קֹדֶם אֶת הָעֲשָׂרוֹת. אִם הֵן שָׁווֹת, מַשְׁוִים אֶת הָאֲחָדוֹת. הַפֶּה שֶׁל הַסִּימָן פָּתוּחַ לַגָּדוֹל.',gen:GN.cmp(100),first:GN.cmpFirst,firstAll:GN.cmpFirstAll},
   {id:'num-cmp2',lbl:'347 < 374',name:'מַשְׁוִים עַד 1000',lesson:'קֹדֶם מֵאוֹת, אַחַר כָּךְ עֲשָׂרוֹת, וּבַסּוֹף אֲחָדוֹת.',gen:GN.cmp(1000)},
   {id:'num-seq1',lbl:'5,10,?',name:'סְדָרוֹת',lesson:'בְּסִדְרָה כָּל פַּעַם מוֹסִיפִים אוֹתוֹ מִסְפָּר. מוֹצְאִים אֶת הַקְּפִיצָה!',gen:GN.seq(false)},
@@ -5575,6 +5578,7 @@ svg.tl{width:60px;height:60px;display:block}
 .hlp-v{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer}
 .hlp-svg{display:block;width:100%;max-width:460px;height:auto;max-height:34vh}
 .hlp-clock{max-width:240px}
+@media (max-width:440px){:is(#bText,.frb) .hlp-bt{max-height:min(150px,28vh)}}/* #6791 the narrower phone picture does not grow tall and push the keys away */
 .hlp-frac{max-width:200px}
 .hlp-svg [data-t]{transition:transform .6s cubic-bezier(.3,1.3,.5,1),opacity .45s,stroke-dashoffset .55s ease-out}
 .hlp-svg .hlp-rot{transition-property:transform;transition-timing-function:ease-in-out}
@@ -9620,17 +9624,23 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
        The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes.
-       #6716 'again' / 'something else' whose middle was in view keep it in view the same way */
-    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
-      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
-      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+       #6716 'again' / 'something else' whose middle was in view keep it in view the same way
+       #6794 the greeting is never cut: home moves up only by the room above it, the rest comes from the picture row, which gets smaller */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),row=hm.querySelector('.hstage .hrow');let up=0;
+      /* where a point of the page is when home is scrolled to the top, measured from the top of the scrolling part */
+      const atTop=y=>(y-sc.getBoundingClientRect().top)/__uz+sc.scrollTop;
+      /* how far the middle of a button is below the scrolling part */
+      const low=x=>{const r=x.getBoundingClientRect();return atTop((r.top+r.bottom)/2)-sc.clientHeight;};
+      /* the same for the end of the big button (at its biggest: it breathes, +5%) */
+      const under=()=>go?low(go)+go.offsetHeight*.53:0;
       const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
-      /* how far the middle of a small button (+2px, so a tap lands on it) is below the scrolling part when home is scrolled to the top */
-      const low=x=>{const r=x.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+2+sc.scrollTop-sc.clientHeight;};
-      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)<=0);$('#app').insertBefore(el,$('.ground'));
-      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(low)));if(d>0)move(d);};
+      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)+2<=0);/* +2px, so a tap lands on it */
+      const high=row?row.getBoundingClientRect().height/__uz:0;$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;const g=hm.querySelector('.hbub2'),room=g?Math.max(0,Math.floor(atTop(g.getBoundingClientRect().top)+(parseFloat(hm.style.marginTop)?-parseFloat(hm.style.marginTop):0))-4):up,lift=Math.min(up,room);/* 4px: the greeting's frame */
+        hm.style.marginTop=lift?-lift+'px':'';if(row)row.style.zoom=up>lift&&high?Math.max(.35,1-(up-lift)/high):'';};
+      const keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(x=>low(x)+2)));if(d>0)move(d);};
       if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
-        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+        el._undo=left=>{ro.disconnect();if(up){const a=go||small[0],y=a.getBoundingClientRect().top;up=0;hm.style.marginTop='';if(row)row.style.zoom='';if(!left)sc.scrollTop+=(a.getBoundingClientRect().top-y)/__uz;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
@@ -12951,7 +12961,7 @@ function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶא
 
 /* ---------- move input shared by check / mate / game: tap a piece, then a square ---------- */
 /* #2268 play events (ids and numbers only, never kid text): cshow = a position shown (po), cmove = a tap that makes (or tries) a move: ok legal or not, by k kid / a adult / f friend, pc piece, fr/to squares, po position;
-   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = draw reason st|fp|ml, mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
+   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = end reason st|fp|ml (a draw, or a win on points at the move limit), mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
 const EVM={md:'lesson',ls:'',po:'',t0:0};
 const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d));}catch(e){}};
 const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
@@ -13339,15 +13349,15 @@ function runDaily(back){const it=dailyPick();if(!it){back();return;}EVM.md='less
 const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַלְּבָנִים, וְאַבָּא אוֹ אִמָּא הַשְּׁחֹרִים. רוֹצֶה רֶמֶז? לְחַץ עַל ״רֶמֶז״.';
 /* a shorter game: after 30 moves each it ends (children gave up on long games); #6726 then a clear lead wins on points (duoLead), and the card says why, aloud */
 const DUO_MAX_PLY=60;
-const DUO_END={w:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְךָ יֵשׁ יוֹתֵר כֵּלִים.',b:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְאַבָּא אוֹ אִמָּא יֵשׁ יוֹתֵר כֵּלִים.','':'הַמַּהֲלָכִים נִגְמְרוּ, וְהַכֵּלִים שָׁוִים בְּעֵרֶךְ.'};
+const DUO_END={w:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְךָ יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.',b:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְאַבָּא אוֹ אִמָּא יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.','':'הַמַּהֲלָכִים נִגְמְרוּ, וְהַכֵּלִים שָׁוִים בְּעֵרֶךְ.'};
 function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
   coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',of:'w',ch:'w'});
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
   const end=(res,why)=>{if(over)return;over=true;const lim=why==='ml';ev('cgame',Object.assign({a:'end',res},gd(),why?{dr:why}:{}));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
-    const mate=lim?'':'מָט! ';
-    T.stay(wrap,()=>{CUR=null;T.result({title:res==='w'?mate+'נִצַּחְתָּ!':res==='b'?mate+'הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:lim?DUO_END[res==='draw'?'':res]:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});
-      if(lim){const t=DUO_END[res==='draw'?'':res];O.sayNow=T.spk(t);O.say(T.spk(t));}},D(900));};
+    const mate=lim?'':'מָט! ',line=lim?DUO_END[res==='draw'?'':res]:'';   /* the move-limit line, '' for any other end */
+    T.stay(wrap,()=>{CUR=null;T.result({title:res==='w'?mate+'נִצַּחְתָּ!':res==='b'?mate+'הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:line||'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});
+      if(line){O.sayNow=T.spk(line);O.say(T.spk(line));}},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
     if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
     if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||onlyKings(p.b))return end('draw',st==='stale'?'st':'fp');if((p.ply|0)>=DUO_MAX_PLY)return end(duoLead(p.b)||'draw','ml');turn();}});
@@ -17382,22 +17392,25 @@ function btGroup(n,x0,y0,col,o={}){let s='',x=x0;const rods=[],ones=[];
   const w=Math.max(S9,(ones.length?ox+2*S9+2:x-4)-x0);return {s,w,rods,ones,ox};}
 function btWidth(n){return btGroup(n,0,0,'#000').w;}
 /* tens with tens, ones with ones (glow in two steps) */
-function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(300,wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
+/* #6791 on a phone the block pictures drop their empty sides (min width 200): those made the rods too thin in a bubble. Wider windows keep
+   the old shape, a taller picture there made the bubble cover the answers */
+const btMin=wide=>innerWidth<=440?200:wide;
+function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(btMin(300),wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
   const hl=(x,y,w,h,t,c)=>`<rect x="${x-3}" y="${y-3}" width="${w+6}" height="${h+6}" rx="4" fill="none" stroke="${c}" stroke-width="3" style="opacity:0"${A(t,{op:1})}/>`;
   const a=btGroup(l,x0,y0,OR),b=btGroup(r,x0+wl+g,y0,BL);let s=a.s+b.s;
   const box=(G,t,c,which)=>{const pts=which==='r'?G.rods:G.ones;if(!pts.length)return '';const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const h=which==='r'?10*S9:Math.max(...ys)+S9-Math.min(...ys);return hl(Math.min(...xs),Math.min(...ys),Math.max(...xs)+S9-Math.min(...xs),h,t,c);};
   s+=box(a,500,'#8e6fd1','r')+box(b,500,'#8e6fd1','r')+box(a,1500,GR,'o')+box(b,1500,GR,'o');
   s+=txt(x0+wl+g/2,y0+52,op,{fs:26})+txt(x0+wl/2,y0+10*S9+22,l)+txt(x0+wl+g+wr/2,y0+10*S9+22,r);
-  return svg(W,y0+10*S9+30,s);}
+  return svg(W,y0+10*S9+30,s,'hlp-bt');}
 /* ones of both numbers gather; ten of them make a new rod */
-function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(320,wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
+function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(btMin(320),wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
   const nA=l%10,tot=l%10+r%10;const tgt=i=>[mx+(i/10|0)*(S9+6),y0+10*S9-(i%10+1)*S9];
   const mk=(off,col)=>(i,cx,cy)=>{const [tx,ty]=tgt(off+i);return A(500+(off+i)*160,{to:`translate(${tx-cx}px,${ty-cy}px)`});};
   const a=btGroup(l,x0,y0,OR,{oneA:mk(0,OR)}),b=btGroup(r,x0+wl+g,y0,BL,{oneA:mk(nA,BL)});
   const tEnd=500+tot*160+400;let s=a.s+b.s;
   s+=`<rect x="${mx-3}" y="${y0-3}" width="${S9+6}" height="${10*S9+6}" rx="3" fill="none" stroke="#8e6fd1" stroke-width="3" style="opacity:0"${A(tEnd,{op:1})}/>`+txt(mx+S9/2,y0+10*S9+22,'10',{fs:18,c:'#8e6fd1',t:tEnd});
   s+=txt(x0+wl+g/2,y0+52,'+',{fs:26})+txt(x0+wl/2,y0+10*S9+22,l)+txt(x0+wl+g+wr/2,y0+10*S9+22,r);
-  return svg(W,y0+10*S9+30,s);}
+  return svg(W,y0+10*S9+30,s,'hlp-bt');}
 /* take away: the last blocks fade and get a cross */
 function vTake(l,r){const c=Math.min(32,340/l),W=Math.max(200,l*c+20),x0=(W-l*c)/2;let s='';
   for(let i=0;i<l;i++){const x=x0+i*c+2,gone=i>=l-r,t=600+(l-1-i)*380;

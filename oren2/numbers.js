@@ -38,7 +38,10 @@ function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(
 const END='\uE7FF';/* after a number that no noun belongs to (the hour, a decimal), removed at the end */
 const OPS={'+':'וְעוֹד','−':'פָּחוֹת','-':'פָּחוֹת','×':'כָּפוּל','x':'כָּפוּל','*':'כָּפוּל',':':'חֶלְקֵי','÷':'חֶלְקֵי','=':'שָׁוֶה'};for(const k in OPS)OPS[k]=OPS[k].normalize('NFC');
 /* every number of a text in words. nk = with nikud; spell = the full spelling of a noun with nikud (the page's fullSpell), to find it in ng */
-function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
+function text(t,nk,spell){t=String(t);
+ /* #6791 an arrow is a screen sign: the voice pauses there (a comma, or nothing after another mark or at an end) */
+ if(/[←→]/.test(t))t=t.replace(/\s*[←→]\s*/g,'\uE7FE').replace(/^\uE7FE|\uE7FE$/g,'').replace(/([.,:;!?])\uE7FE/g,'$1 ').replace(/\uE7FE/g,', ');
+ if(!/[\d=]/.test(t))return t;
  const out=s=>nk?s:plain(s),and=s=>nk?pre('ו',s):'ו'+plain(s);
  /* #6564 "=" between two Hebrew words is a definition: זֶה. A missing divisor: 36 : ? = 4 → חֶלְקֵי כַּמָּה שָׁוֶה */
  t=t.replace(/([א-ת][֑-ׇ\x22\x27׳״]*)\s*=\s*(?=[א-ת])/g,(x,w)=>w+' '+out('זֶה')+' ');
