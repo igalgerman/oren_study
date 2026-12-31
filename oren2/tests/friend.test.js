@@ -1158,6 +1158,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
         const good = r.strip && r.places.every(x => x.seen && x.tap && !x.under.length);
         ok('#6571 the like strip is seen, tappable and covers no button at ' + width + '×' + height + ' (' + st + '), scrolled up, down and between', good, JSON.stringify(r));
         ok('#6571 a tap on the strip closes it and home does not jump at ' + width + '×' + height + ' (' + st + ')', r.strip && r.gone && r.moved <= 1, JSON.stringify(r.moved)); } }
+    // #6716 usual home at the very top: 'again' / 'something else' that take a tap with no strip still take it with the strip up
+    for (const [width, height] of [[360, 640], [899, 700]]) { await p6.setViewportSize({ width, height });
+      const r = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        const home = async strip => { const x = document.querySelector('.lkq button'); if (x) x.click(); T.S().set.noDaily = 0; O.save.lk = strip ? null : { d: O.today(), n: 9, ids: [] };
+          if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap(); await w(300); document.querySelector('#screens').scrollTop = 0; await w(60);
+          return { strip: !!document.querySelector('.lkq'), taps: ['.againbtn', '.dmore'].map(s => { const el = document.querySelector('#sHome ' + s), q = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); }) }; };
+        const bare = await home(false), up = await home(true); return { bare, up }; });
+      ok('#6716 the strip takes no tap away from \'again\' or \'something else\' at ' + width + '×' + height + ', scrolled to the top',
+        !r.bare.strip && r.up.strip && r.bare.taps.some(Boolean) && r.bare.taps.every((t, i) => !t || r.up.taps[i]), JSON.stringify(r)); }
     await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
