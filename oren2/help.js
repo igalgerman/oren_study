@@ -87,8 +87,10 @@ function btGroup(n,x0,y0,col,o={}){let s='',x=x0;const rods=[],ones=[];
   const w=Math.max(S9,(ones.length?ox+2*S9+2:x-4)-x0);return {s,w,rods,ones,ox};}
 function btWidth(n){return btGroup(n,0,0,'#000').w;}
 /* tens with tens, ones with ones (glow in two steps) */
-/* #6791 the block pictures are no wider than their blocks (min 200): empty sides made the rods too thin in a phone bubble */
-function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(200,wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
+/* #6791 on a phone the block pictures drop their empty sides (min width 200): those made the rods too thin in a bubble. Wider windows keep
+   the old shape, a taller picture there made the bubble cover the answers */
+const btMin=wide=>innerWidth<=440?200:wide;
+function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(btMin(300),wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
   const hl=(x,y,w,h,t,c)=>`<rect x="${x-3}" y="${y-3}" width="${w+6}" height="${h+6}" rx="4" fill="none" stroke="${c}" stroke-width="3" style="opacity:0"${A(t,{op:1})}/>`;
   const a=btGroup(l,x0,y0,OR),b=btGroup(r,x0+wl+g,y0,BL);let s=a.s+b.s;
   const box=(G,t,c,which)=>{const pts=which==='r'?G.rods:G.ones;if(!pts.length)return '';const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const h=which==='r'?10*S9:Math.max(...ys)+S9-Math.min(...ys);return hl(Math.min(...xs),Math.min(...ys),Math.max(...xs)+S9-Math.min(...xs),h,t,c);};
@@ -96,7 +98,7 @@ function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(200
   s+=txt(x0+wl+g/2,y0+52,op,{fs:26})+txt(x0+wl/2,y0+10*S9+22,l)+txt(x0+wl+g+wr/2,y0+10*S9+22,r);
   return svg(W,y0+10*S9+30,s,'hlp-bt');}
 /* ones of both numbers gather; ten of them make a new rod */
-function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(200,wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
+function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(btMin(320),wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
   const nA=l%10,tot=l%10+r%10;const tgt=i=>[mx+(i/10|0)*(S9+6),y0+10*S9-(i%10+1)*S9];
   const mk=(off,col)=>(i,cx,cy)=>{const [tx,ty]=tgt(off+i);return A(500+(off+i)*160,{to:`translate(${tx-cx}px,${ty-cy}px)`});};
   const a=btGroup(l,x0,y0,OR,{oneA:mk(0,OR)}),b=btGroup(r,x0+wl+g,y0,BL,{oneA:mk(nA,BL)});
