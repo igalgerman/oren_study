@@ -84,9 +84,10 @@ for kind in ("issue", "question"):
 assert "labels[]=question" in run_all("question")[-1]
 calls = run_all("pr", ["--head", "lane/9"])
 assert not any("state=all" in " ".join(c) for c in calls), calls                                # a PR has no duplicate check (as before)
-pr = calls[0]
+assert calls[0][1].endswith("/pulls?state=open&head=igalgerman:lane/9"), calls                  # #6743: first, is there an open PR of this branch?
+pr = calls[1]
 assert pr[:3] == ["api", "-X", "POST"] and pr[3].endswith("/pulls") and "head=lane/9" in pr and "base=main" in pr, pr
-lab = calls[1]                                                                                  # PRs take labels through the issues API
+lab = calls[2]                                                                                  # PRs take labels through the issues API
 assert lab[:3] == ["api", "-X", "POST"] and lab[3].endswith("/issues/55/labels") and "labels[]=P2" in lab, lab
 # a duplicate title is refused, nothing created
 F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 0, json.dumps([{"number": 3, "title": "dup", "state": "open"}]), "")
@@ -378,3 +379,67 @@ with contextlib.redirect_stdout(io.StringIO()):
     except SystemExit as exc:
         assert exc.code == 0
 assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "help"
+
+# ---------- #6743: one fixed command opens a PR from a text file ----------
+import importlib.util
+folder = Path(tempfile.mkdtemp())
+TEXT = "## Summary\nSee `.claude/settings.json`: `git push origin main` and `gh pr merge 5` are refused.\n" + HEB
+body_file = folder / "pr.md"; body_file.write_text(TEXT, encoding="utf-8-sig")        # a BOM (PowerShell) never reaches the PR
+empty = folder / "empty.md"; empty.write_text(" \n", encoding="utf-8")
+binary = folder / "binary.md"; binary.write_bytes(b"\xff\xfe\x00")
+OPEN = []
+def pr_gh(args, **kw):
+    calls.append(list(args))
+    if "POST" in args: return subprocess.CompletedProcess(args, 0, json.dumps({"number": 55, "html_url": "https://x/pull/55"}), "")
+    return subprocess.CompletedProcess(args, 0, json.dumps(OPEN), "")
+def open_pr(*extra):
+    calls.clear(); out, err = io.StringIO(), io.StringIO()
+    with patch.object(F, "gh", pr_gh), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = F.main(["pr", "--wait", "--head", "lane/9", "--title", "T-6743", *extra])
+    return rc, out.getvalue(), err.getvalue()
+def posts(): return [c for c in calls if "POST" in c]
+
+# the text comes from the file, and --draft is a real boolean (-F), not the string "true"
+rc, out, err = open_pr("--draft", "--body-file", str(body_file))
+assert rc == 0 and out.strip() == "https://x/pull/55", (rc, out, err)
+assert f"body={TEXT}" in posts()[0] and posts()[0][posts()[0].index("draft=true") - 1] == "-F", posts()
+rc, out, err = open_pr("--body", "short")
+assert rc == 0 and "draft=true" not in posts()[0] and "body=short" in posts()[0], posts()
+# refused with a clear message, nothing filed
+for extra, word in ((["--body-file", str(folder / "none.md")], "not found"), (["--body-file", str(empty)], "empty"),
+                    (["--body-file", str(binary)], "UTF-8"), (["--body-file", str(body_file), "--body", "b"], "not both"),
+                    (["--body-file", str(body_file), "--body", ""], "not both"), (["--body-file", ""], "not found")):
+    rc, out, err = open_pr(*extra)
+    assert rc == 2 and word in err and not calls, (extra, rc, err, calls)
+with patch.object(F, "gh", pr_gh), contextlib.redirect_stderr(io.StringIO()):
+    calls.clear()
+    for flags in (["--draft"], ["--body-file", str(body_file)], ["--repo", "other/app"]):
+        assert F.main(["comment", "--issue", "1", "--body", "b", "--wait", *flags]) == 2 and not calls, (flags, calls)
+# an open PR of the branch is not opened twice: its address is printed
+OPEN = [{"number": 40, "html_url": "https://x/pull/40"}]
+rc, out, err = open_pr("--body-file", str(body_file))
+assert rc == 0 and out.strip() == "https://x/pull/40" and not posts() and "already open" in err, (rc, out, err, calls)
+assert calls[0][1].endswith("/pulls?state=open&head=igalgerman:lane/9"), calls
+OPEN = []
+# an unreadable list of open PRs files nothing
+calls.clear()
+with patch.object(F, "gh", lambda args, **kw: (calls.append(list(args)), subprocess.CompletedProcess(args, 1, "", "boom"))[1]), contextlib.redirect_stderr(io.StringIO()):
+    assert F.main(["pr", "--wait", "--head", "lane/9", "--title", "T", "--body", "b"]) == 3
+assert not posts(), calls
+# --repo: the PR of an added project (a cloud session may not have its registry entry); no factory labels there
+rc, out, err = open_pr("--repo", "other/app", "--body", "b")
+assert rc == 0 and posts()[0][3] == "repos/other/app/pulls" and len(posts()) == 1 and calls[0][1].endswith("head=other:lane/9"), calls
+print("ok: #6743 PR from a text file")
+
+# the guard's own check passes the command, whatever protected steps the file names as text (no change under .claude/)
+GUARD = Path(__file__).resolve().parents[1] / ".claude" / "hooks" / "guard.py"
+spec = importlib.util.spec_from_file_location("guard", GUARD); G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
+assert G.check("git push origin main") and G.check("gh pr merge 5")                        # the steps the text names are refused as commands
+command = f'python3 tools/file.py pr --wait --draft --head lane/9 --title "T-6743" --body-file {body_file.as_posix()}'
+for cmd in (command, "git push -u origin lane/9 && " + command):
+    for branch in ("main", "lane/9"):
+        assert not G.check(cmd, branch=lambda: branch), (cmd, G.check(cmd, branch=lambda: branch))
+    hook = subprocess.run([sys.executable, str(GUARD)], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}),
+                          capture_output=True, text=True, encoding="utf-8")
+    assert hook.returncode == 0, (cmd, hook.stderr)
+print("ok: #6743 the guard lets the command through")

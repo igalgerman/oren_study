@@ -136,12 +136,17 @@ def wait(runs=None, timeout_s=WAIT_S, sleep=time.sleep, clock=time.time):
     orphaned = _ancestors()      # first: a session that ends while we start must be noticed
     me = f"{os.getpid()} {time.time_ns()}"; AW.write_text(r / READER, me)      # the newest waiter is the reader
     end = clock() + timeout_s
-    while True:
-        if orphaned(): return Batch(stopped="the session that started this wait is gone")
+    def gave_up():
+        if orphaned(): return "the session that started this wait is gone"
         try: owner = (r / READER).read_text(encoding="utf-8")
         except OSError: owner = me      # unreadable for a moment (Windows lock): go on
-        if owner != me: return Batch(stopped="another reader took over")
+        return "" if owner == me else "another reader took over"
+    while True:
+        why = gave_up()
+        if why: return Batch(stopped=why)
         got = read(r)
+        why = gave_up()      # #6721: asked again after the read: a line that arrived after the session ended must not go to this dead waiter
+        if why: return Batch(stopped=why)
         if got or clock() >= end: return got
         sleep(POLL_S)
 

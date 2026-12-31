@@ -202,29 +202,43 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  // #6647 an answered message / reminder never returns after a grant from a device that had not seen the answer (set.rem is joined, not replaced with the newer set)
  {for(const c of b.contexts())await c.close();KV.delete(fid);const kv=()=>JSON.parse(KV.get(fid)||'{}'),kvRem=()=>((kv().set||{}).rem)||{};
   const till=async(f,n=80)=>{for(let i=0;i<n;i++){if(await f())return true;await sleep(100);}return false;};
-  const open=async vp=>{const pg=await (await b.newContext({viewport:vp})).newPage();await pg.addInitScript(init);await pg.addInitScript(()=>{window.__health=true;});/* reminders are off in an automated browser without it */pg.on('pageerror',e=>errs.push('R '+e.message));await pg.goto(BASE()+'/');await pg.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await L.noCoach(pg);return pg;};
+  const open=async vp=>{const pg=await (await b.newContext({viewport:vp})).newPage();await pg.addInitScript(init);await pg.addInitScript(()=>{
+    window.__health=true; // Enable reminders in an automated browser.
+    // This scenario controls pull order. A timer must not give either device the other device's change early.
+    window.__pullGap=1e9;
+    window.__famTick=1e9;
+  });pg.on('pageerror',e=>errs.push('R '+e.message));await pg.goto(BASE()+'/');await pg.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await L.noCoach(pg);return pg;};
   const K=await open({width:1366,height:768});await K.evaluate(()=>{const O=window.OREN;localStorage.setItem('oren4-played',O.today());O.save.story.intro=1;O.save.mixIntro=1;window.TAL.S().set.lim={daily:30,bed:0,today:null};O.persist();O.showMap();});await quiet();
   const P=await open({width:390,height:844});
-  // every page's test clock starts at 10:00 when it loads, so the kid's (opened first) runs ahead: move the parent's on to it, as on real devices. A wait instead would give the parent's page time to pull the answer
-  await P.evaluate(g=>{const D=Date,F=function(...a){return a.length?new D(...a):new D(D.now()+g);};F.prototype=D.prototype;F.UTC=D.UTC;F.parse=D.parse;F.now=()=>D.now()+g;window.Date=F;},await K.evaluate(()=>Date.now())-await P.evaluate(()=>Date.now())+500);
+  // The fake clocks start separately. Advance the parent clock from within its page so
+  // a delay between browser commands cannot make the next settings change older than the kid's.
+  const advanceParentClock=async()=>P.evaluate(min=>{
+    const D=Date,g=Math.max(0,min-D.now());
+    if(!g)return;
+    const F=function(...a){return a.length?new D(...a):new D(D.now()+g);};
+    F.prototype=D.prototype;F.UTC=D.UTC;F.parse=D.parse;F.now=()=>D.now()+g;window.Date=F;
+  },Math.max(kv().setT||0,await K.evaluate(()=>Date.now()))+1);
   await P.evaluate(()=>window.OREN.famPull());await quiet();
   const panel=(tab,sel,re)=>P.evaluate(([t,s,r])=>{window.TAL.parentPanel(t);document.querySelectorAll('#sPar details').forEach(d=>d.open=true);const x=[...document.querySelectorAll('#sPar '+s)].find(e=>new RegExp(r).test(e.textContent));x.click();return x.textContent;},[tab,sel,re]);
-  const send=async(sel,re)=>{const was=kvRem().t;await panel('rem',sel,re);await till(()=>!!kvRem().t&&kvRem().t!==was);await quiet();await K.evaluate(()=>window.OREN.famPull());};
+  const send=async(sel,re)=>{const was=kvRem().t;await advanceParentClock();await panel('rem',sel,re);await till(()=>!!kvRem().t&&kvRem().t!==was);await quiet();await K.evaluate(()=>window.OREN.famPull());};
   const shown=()=>K.evaluate(()=>{window.HEALTH.idle();window.HEALTH.check();return !!document.querySelector('.hrem');});
   const answer=async sel=>{const up=await till(shown);if(up)await K.click(sel);return up;};
   const back=async()=>{await sleep(2500);return shown();};
   // time runs out on the kid's device, the parent gives 5 more minutes from a panel that has not pulled since before the answer
-  const timeUp=async()=>{await K.evaluate(()=>{const O=window.OREN,s=window.TAL.S();document.querySelector('#hud').hidden=false;s.time=s.time||{};s.time[O.today()]=(s.time[O.today()]|0)+(window.TAL.limLeft().min+10)*60;O.persist();});return till(()=>K.evaluate(()=>!!document.querySelector('.tlock')));};
-  const grant=async()=>{const at=await P.evaluate(()=>(window.TAL.S().set.lim.today||{}).at||0);await panel('time','.bigbtn','יש לו עוד');const g=await P.evaluate(()=>window.TAL.S().set.lim.today.at);return g!==at&&await till(()=>((kv().set.lim.today)||{}).at===g)&&g;};
-  const unlocked=()=>till(()=>K.evaluate(()=>!document.querySelector('.tlock')));
-  const limAt=()=>K.evaluate(()=>(window.TAL.S().set.lim.today||{}).at);
+  const timeUp=async()=>{await K.evaluate(()=>{const O=window.OREN,s=window.TAL.S();document.querySelector('#hud').hidden=false;s.time=s.time||{};s.time[O.today()]=(s.time[O.today()]|0)+(window.TAL.limLeft().min+10)*60;O.persist();window.TAL.limCheck();});return till(()=>K.evaluate(()=>!!document.querySelector('.tlock')));};
+  // The parent's page can learn the answer only by reading the family copy, and several of its timers read it. So its reads are
+  // cut from before the kid answers until the parent presses the grant: then no pause, however long, lets it see the answer early.
+  const noRead=r=>r.request().method()==='GET'?r.abort():r.continue();
+  const grant=async()=>{const at=await P.evaluate(()=>(window.TAL.S().set.lim.today||{}).at||0);await advanceParentClock();await P.unroute('**/api/save/*',noRead);await panel('time','.bigbtn','יש לו עוד');const g=await P.evaluate(()=>window.TAL.S().set.lim.today.at);return g!==at&&await till(()=>((kv().set.lim.today)||{}).at===g)&&g;};
+  const unlocked=g=>till(()=>K.evaluate(at=>
+    (window.TAL.S().set.lim.today||{}).at===at&&!document.querySelector('.tlock'),g));
   const remOf=pg=>pg.evaluate(()=>window.TAL.S().set.rem||{});
   // order 1: the answer is in the family copy, then the parent's device (no pull) uploads the grant over it
   for(const [name,sel,re,btn,face] of [['ready message','.hready','.','.hmsg .hface >> nth=1','😊'],['water reminder','.bigbtn','לשתות מים','.hrem .hback',undefined]]){
-   await send(sel,re);const up=await answer(btn);await till(()=>!!kvRem().ok);await quiet();const locked=await timeUp();await quiet();
+   await send(sel,re);await P.route('**/api/save/*',noRead);const up=await answer(btn);await till(()=>!!kvRem().ok);await quiet();const locked=await timeUp();await quiet();
    const had=!!kvRem().ok,pOk=!!(await remOf(P)).ok;const g=await grant();await quiet();await K.evaluate(()=>window.OREN.famPull());
-   const free=await unlocked(),ret=await back(),r=[kvRem(),await remOf(P),await remOf(K)];
-   ok('#6647 '+name+': parent uploads a grant over a family copy that has the answer: it arrives, unlocks, and the answer does not come back',up&&locked&&had&&!pOk&&!!g&&free&&await limAt()===g&&!ret,JSON.stringify({up,locked,had,pOk,g,free,ret}));
+   const free=await unlocked(g),ret=await back(),r=[kvRem(),await remOf(P),await remOf(K)];
+   ok('#6647 '+name+': parent uploads a grant over a family copy that has the answer: it arrives, unlocks, and the answer does not come back',up&&locked&&had&&!pOk&&!!g&&free&&!ret,JSON.stringify({up,locked,had,pOk,g,free,ret}));
    ok('#6647 '+name+': family copy, parent and kid keep ok and the face (order 1)',r.every(m=>m.ok===1&&m.f===face),JSON.stringify(r));
    await K.evaluate(()=>{const el=document.querySelector('.hrem');if(el)el.querySelector('.hface,.hback').click();});await quiet();await P.evaluate(()=>window.OREN.famPull());}
   // order 2: the kid's upload of the answer fails, the kid's device pulls the grant first
@@ -232,10 +246,10 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    const cut=r=>r.request().method()==='PUT'?r.abort():r.continue();await K.route('**/api/save/*',cut);
    const up=await answer('.hmsg .hface >> nth=2');const locked=await timeUp();
    const had=!!kvRem().ok;const g=await grant();await quiet();await K.evaluate(()=>window.OREN.famPull());
-   const free=await unlocked(),ret=await back();const got=await limAt()===g;
+   const free=await unlocked(g),ret=await back();
    await K.unroute('**/api/save/*',cut);await K.evaluate(()=>{const O=window.OREN;O.save.gems=(O.save.gems|0)+1;O.persist();O.famNow();});await till(()=>!!kvRem().ok);await quiet();await P.evaluate(()=>window.OREN.famPull());await sleep(500);
    const r=[kvRem(),await remOf(P),await remOf(K)];
-   ok('#6647 the kid pulls a grant before the answer was uploaded: it arrives, unlocks, and the message does not come back',locked0&&up&&locked&&!had&&!!g&&free&&got&&!ret,JSON.stringify({locked0,up,locked,had,g,free,got,ret}));
+   ok('#6647 the kid pulls a grant before the answer was uploaded: it arrives, unlocks, and the message does not come back',locked0&&up&&locked&&!had&&!!g&&free&&!ret,JSON.stringify({locked0,up,locked,had,g,free,ret}));
    ok('#6647 family copy, parent and kid keep ok and the face (order 2)',r.every(m=>m.ok===1&&m.f==='👍'),JSON.stringify(r));}
   // a newer message is never lost or marked by an older copy, and shows once
   {await send('.hready','אִמָּא');const up=await answer('.hmsg .hface >> nth=0');await quiet();const ret=await back();

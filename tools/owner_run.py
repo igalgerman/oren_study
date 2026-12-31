@@ -327,8 +327,10 @@ def close_todos(passed, reg, conf=None, owner_todo=None):
         items = OT.fetch(c, "open") if c else None
         names = {n for e in reg if e["id"] in passed for n in (e["id"], e.get("file"))}
         out = []
+        import owner_todo as H      # pure helpers
+        named = lambda it: OT.script_of(it.get("check")) in names or (H.no_check(it.get("check")) and any(g in names for m in H.SCRIPT_REF.finditer(" ".join(it.get("steps_he") or [])) for g in m.groups() if g))   # #6733: a card with no check that names the script
         for it in items or []:
-            if OT.script_of(it.get("check")) in names and OT.close(c, it, "agent", "done"):
+            if named(it) and OT.close(c, it, "agent", "done"):
                 OT.log(f"closed {it['key']} as done by owner_run: its script reported ALL PASSED"); OT.drop_open(it["key"]); out.append(it["key"])
         return out
     except Exception: return []

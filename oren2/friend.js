@@ -95,6 +95,8 @@ function placeChessBubble(){
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
 }
+/* #6676 the window changes size (the screen is turned): an open bubble moves to its place for the new size. It is not said again. */
+addEventListener('resize',()=>{if(bub&&!bub.hidden)placeChessBubble();});
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
@@ -260,13 +262,17 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
-       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes.
+       #6716 'again' / 'something else' whose middle was in view keep it in view the same way */
     if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
       /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
       const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
-      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */$('#app').insertBefore(el,$('.ground'));
-      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
-      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
+      /* how far the middle of a small button (+2px, so a tap lands on it) is below the scrolling part when home is scrolled to the top */
+      const low=x=>{const r=x.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+2+sc.scrollTop-sc.clientHeight;};
+      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)<=0);$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(low)));if(d>0)move(d);};
+      if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
         el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
@@ -473,7 +479,7 @@ function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
   return a==null?null:r.children[a];}catch(e){return null;}}
 document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('.chs .chb');if(!b)return;const r=b.closest('.chs');
   lastRow=r;if(r._q)r._q.lt=Date.now();if(O.save)O.save.frt=Date.now();if(lsOff())return;const s=gate(r);
-  if(r.classList.contains('lsn')){e.stopImmediatePropagation();e.preventDefault();return;}
+  if(r.classList.contains('lsn')&&!b.classList.contains('show')){e.stopImmediatePropagation();e.preventDefault();return;}/* #6692 an answer already shown (help) is no guess: its tap passes */
   if(s.w&&Date.now()-s.w<LS.FAST&&!b.disabled&&!done(r)&&!speedy(r)&&right(r)!==b){e.stopImmediatePropagation();e.preventDefault();
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);

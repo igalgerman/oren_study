@@ -418,7 +418,8 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate.", "nightly_dated.json": "New in #6465, with no older format to migrate; a missing or bad file is read as nothing done.",
-         "owner_merge_audit.json": "New in #6493, with no older format to migrate; a missing or bad file is read as nothing checked yet (the last day is read)."}
+         "owner_merge_audit.json": "New in #6493, with no older format to migrate; a missing or bad file is read as nothing checked yet (the last day is read).",
+         "owner_todo_waits.json": "#6733: not runner state: a tracked repo file (what waits for each seed card)."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -623,6 +624,7 @@ OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing,
 OTHER["stats.jsonl"] = APPEND_LOG
 OTHER["status_comment_log.jsonl"] = "#4486 rule 35: append-only history of status comments (status_comment.py), never read by code"
 OTHER["step_budget.json"] = STEP_BUDGET
+OTHER["stuck_decide.json"] = "New in #6722, with no older format; {orch, tasks, sent_at} read with .get, a missing or bad file takes a standing decision once more and starts the stuck clocks again"
 OTHER["stuck_ladder.json"] = "#5068: {at (the last pass), items: {key: {first, tries, last, alarmed, told, dry, log, issues, cut}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
 OTHER["stuck_lanes.json"] = DISPLAY_ONLY
 OTHER["task_requests.jsonl"] = APPEND_LOG

@@ -26,7 +26,8 @@ def stopped_file(env, n): return Path(env.runs) / f"fixstop-{n}.json"
 
 def waitfile(env, n): return Path(env.runs) / f"fixwait-{n}.json"
 
-REFUSE_WAIT_S = 60 * 60      # #4183: a fix refused before it starts (plan at 80%, failed user check, no points) counts no round; the next try waits this long
+REFUSE_WAIT_S = 5 * 60      # #4183: a fix refused before it starts (plan at 80%, another run going, failed user check, no points) counts no round; the next try waits this long
+HAND_AFTER_S = 30 * 60      # #6372: still refused after this long = the red PR goes to a Claude lane (waiting an hour per try left such PRs for hours)
 
 def refuse_wait(rec, sha, now, wait):
     """pure (#4183): True while a refused fix of this same head waits; a new head or the end of the wait tries again."""
@@ -44,13 +45,14 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
     #4181: run_test(n, pr, level, head) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
     #6272: handoff(n) -> True once the PR is Claude's; alive(pid) says whether a marked fix run still lives; ci_going(n, pr) holds a fix from a failed check.
     #4183: park(n) labels the issue blocked + needs-orchestrator at the stop (as Claude's flow); now() is the clock of the refused-fix wait.
+    #6372: a fix refused for HAND_AFTER_S is handed to Claude (handoff). The clock runs while the PR stays red, also over new heads.
     ci_waits(n, info, reason) defers model work while shared CI failures are held or being refreshed.
     -> [(n, what)] of what happened, for the log."""
     import codex_task as T
     out = []
     if alive is None: from runner import pid_alive as alive
-    def give(n):
-        if handoff and handoff(n): T.note_handed(env, n); out.append((n, "the fix run pushed nothing: Claude takes over the PR"))
+    def give(n, why="the fix run pushed nothing"):
+        if handoff and handoff(n): T.note_handed(env, n); waitfile(env, n).unlink(missing_ok=True); out.append((n, f"{why}: Claude takes over the PR"))
         else: T.end_fix_mark(env, n)      # not handed yet: the run is over, the next pass tries again
     for f in sorted(Path(env.runs).glob("approved-*.json")):
         try: n = int(f.stem.split("-", 1)[1])
@@ -79,13 +81,17 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
             if refuse_wait(rec, info.get("sha"), now(), REFUSE_WAIT_S): continue
             before = T.rounds(env, n)
             rc = run_fix(n, a['model'], a['effort'])
+            if T.parked_nothing(env, n): out.append((n, "nothing left to change: waits for a decision")); continue      # #6755
             if (mark := T.fix_mark(env, n)) and mark.get("pid") == os.getpid(): give(n)      # #6272: it started and pushed nothing
             elif rc != 0 and T.rounds(env, n) == before:      # refused before it started: no round, so wait instead of retrying every pass
-                waitfile(env, n).write_text(json.dumps({"issue": n, "sha": info.get("sha"), "at": now()}), encoding="utf-8")
-                out.append((n, f"fix refused before it started ({rc}); waits {REFUSE_WAIT_S // 60} min or a new head"))
+                since = float((rec or {}).get("since") or now())
+                waitfile(env, n).write_text(json.dumps({"issue": n, "sha": info.get("sha"), "at": now(), "since": since}), encoding="utf-8")
+                if handoff and now() - since >= HAND_AFTER_S: give(n, f"no fix could start for {HAND_AFTER_S // 60} min")      # #6372
+                else: out.append((n, f"fix refused before it started ({rc}); waits {REFUSE_WAIT_S // 60} min or a new head"))
             else:
                 waitfile(env, n).unlink(missing_ok=True)
                 out.append((n, f"fix round {before + 1}/{limit}: {rc}"))
+        elif act == "none": waitfile(env, n).unlink(missing_ok=True)      # #6372: not red: the next refusal starts a new clock
         elif act == "stop" and not stopped_file(env, n).exists():
             stopped_file(env, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8")
             comment(n, f"Runner: the Codex PR is still red after {limit} fix rounds; the orchestrator takes it from here.")
@@ -108,6 +114,16 @@ def run_tick():
     subprocess.Popen([sys.executable, str(HERE / "codex_auto.py"), "pass"], cwd=str(HERE.parent.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=__import__("runner").no_window())
     return ["started"]
 
+def hand_over(env, n, R):
+    """-> True once the PR of n is Claude's (provider_run.to_claude). Under Codex's one-run lock; while another run holds it (#6372: often why no fix
+    could start) only a task that no live run claims."""
+    import codex_task as T, provider_run
+    def go(): return T.handoff_failed_fix(env, n, lambda n, **kw: provider_run.to_claude(R, n, **kw))
+    try:
+        with T.L.one_at_a_time(env.system): return go()
+    except T.B.Busy:
+        return n not in T.active_hands(env.runs, R.pid_alive) and go()
+
 def one_pass():
     import codex_task as T, provider_run, runner as R
     env = T.Env()
@@ -125,12 +141,7 @@ def one_pass():
                 return True
             return held  # recovery may change the head or CI; decide from fresh info next pass
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
-        def handoff(n):
-            try:
-                with T.L.one_at_a_time(env.system):
-                    return T.handoff_failed_fix(env, n, lambda n, **kw: provider_run.to_claude(R, n, **kw))
-            except T.B.Busy:
-                return False
+        def handoff(n): return hand_over(env, n, R)
         def park(n): R.gh("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")      # #4183: as conflicts.py parks a Claude issue
         import tester
         def level_of(info):      # #4181: the one level rule (reviewer's TEST line, sync/speech code, no game file = T0), from the PR's changed files

@@ -58,10 +58,11 @@ def open_pr(cache, n):
     """(#5060) the open PR n of the GitHub cache, or None (a merged or closed one is not waited for)."""
     return next((p for p in (cache or {}).get("prs") or [] if isinstance(p, dict) and p.get("number") == n and str(p.get("state", "")).upper() == "OPEN"), None)
 
-def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", lookup=None, now=None):
+def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", lookup=None, now=None, check="", on_day=False):
     """Store an explicit wait. Exactly one "when": an open issue (estimated), a date from today on, or why no date is known; the last two need `on`.
+    A date is waited for through that whole day; `on_day` (#6733, a card for a named date) ends the wait when that day starts.
     `issue` is a number of the main repo unless `issue_repo` names another. A number that is not an open issue is refused: it would hide the item."""
-    if sum(bool(x) for x in (issue, until, unknown.strip())) != 1: raise ValueError("give exactly one of: an issue, a date, or why no date is known")
+    if sum(bool(x) for x in (issue, until, unknown.strip(), check)) != 1: raise ValueError("give exactly one of: an issue, a date, a check, or why no date is known")
     if until:
         until = time.strftime("%Y-%m-%d", time.strptime(until, "%Y-%m-%d"))      # one shape: 2027-1-5 is compared as 2027-01-05
         if until < IL.now_il().strftime("%Y-%m-%d"): raise ValueError("that date has passed")
@@ -73,7 +74,8 @@ def set_wait(runs, key, on="", issue=None, until="", unknown="", issue_repo="", 
         if not i and not issue_repo and open_pr(cache, issue): pr, issue = issue, None      # (#5060) a PR number: the wait is on that PR
         elif not i or str(i.get("state", "")).lower() != "open": raise ValueError(f"#{issue} was not found as an open issue or PR")
     d = _read(Path(runs) / FILE)
-    d[key] = {k: v for k, v in (("on", on.strip()), ("issue", issue), ("pr", pr), ("repo", issue_repo), ("until", until), ("unknown", unknown.strip())) if v}
+    d[key] = {k: v for k, v in (("on", on.strip()), ("issue", issue), ("pr", pr), ("repo", issue_repo), ("until", until), ("unknown", unknown.strip()), ("check", check)) if v}
+    if until and on_day: d[key]["on_day"] = True
     d[key]["at"] = int(time.time() if now is None else now)      # when it was saved: an unchecked wait lives MAX_LIFE from here
     _write(Path(runs) / FILE, d)
 
@@ -115,14 +117,16 @@ def when_issue(n, issues, events, now, pre, log=None):
     owner = ", ועוד אישור שלך" if "owner OK (merge)" in r["waits"] else ""
     return f"בערך {_day(t, now)} {IL.now_il(t).strftime('%H:%M')} ({basis}{owner})"
 
-def ended(w, issues, complete, today, lookup=None, now=None, cache=None):
+def ended(w, issues, complete, today, lookup=None, now=None, cache=None, check=None):
     """True when an explicit wait is over: its date passed, or its issue is closed (or is not among the open ones of a complete list).
     (#3954) A wait that cannot be checked ends after MAX_LIFE: one with no date and no issue (--unknown) from when it was saved, one on an issue of another repo from
     when that issue first could not be read ("failed"). `now` None = no age rule."""
     old = lambda t: now is not None and isinstance(t, (int, float)) and now - t > MAX_LIFE
+    if w.get("check"): return bool(check and check(w["check"], w.get("repo")))      # (#6733) no age rule: the moment is the check
     if w.get("until"):
-        try: return time.strftime("%Y-%m-%d", time.strptime(w["until"], "%Y-%m-%d")) < today
+        try: d = time.strftime("%Y-%m-%d", time.strptime(w["until"], "%Y-%m-%d"))
         except ValueError: return True
+        return d <= today if w.get("on_day") else d < today
     if w.get("pr"): return not open_pr(cache, w["pr"]) if cache and cache.get("prs") is not None else old(w.get("at"))      # (#5060) merged or closed = over
     n = w.get("issue")
     if not n: return old(w.get("at"))
@@ -132,7 +136,7 @@ def ended(w, issues, complete, today, lookup=None, now=None, cache=None):
     i = issues.get(n)
     return i["state"] == "closed" if i else complete
 
-def compute(todos, cards, cache, events, explicit, now, repo, lookup=None, prev=None, log=None):
+def compute(todos, cards, cache, events, explicit, now, repo, lookup=None, prev=None, log=None, check=None):
     """todos = open to-do rows {key, repo, issue}; cards = the open cards (a key of `repo`, or {key, repo}); explicit = the stored waits.
     -> {key: {repo, on, when}} for every item the owner cannot act on now. An explicit wait that is over (or whose issue is unknown) falls back to the rules.
     lookup(repo, n) -> an issue of another repo or None; prev = the last list (kept for an item that cannot be read now); log(key, estimate) per estimate shown."""
@@ -143,7 +147,8 @@ def compute(todos, cards, cache, events, explicit, now, repo, lookup=None, prev=
     row = lambda rp, on, when: {"repo": rp, "on": " ".join(on.split())[:CUT], "when": when[:CUT]}
     def stated(k, rp):
         w = explicit.get(k)
-        if not w or ended(w, issues, complete, today, lookup, now, cache): return None
+        if not w or ended(w, issues, complete, today, lookup, now, cache, check): return None
+        if w.get("check"): return row(rp, w["on"], "כשזה יקרה: נבדק אוטומטית")
         n = w.get("issue")
         if w.get("pr"): return row(rp, w.get("on") or f"PR {w['pr']}" + CI_RED_HE.get(str(((open_pr(cache, w["pr"]) or {}).get("statusCheckRollup") or [{}])[0].get("state")), ""), "כשה-PR ימוזג")
         if n and w.get("repo"):
@@ -167,10 +172,16 @@ def compute(todos, cards, cache, events, explicit, now, repo, lookup=None, prev=
         if any(x is None for _, x in found): return prev.get(k)
         held = [(b, x) for b, x in found if str(x.get("state", "")).lower() == "open"]
         return row(rp, title(held[0][1], held[0][0]) + (f", ועוד {len(held) - 1}" if len(held) > 1 else ""), OTHER_HE) if held else None
+    def unwanted(t, rp):
+        """#6733: a step counts only when something waits for it: its card says what, or an open issue is 'Blocked by:' its issue."""
+        n = t.get("issue")
+        if t.get("kind") != "step" or ((t.get("why") or {}).get("blocks") or {}).get("n"): return None
+        if n and rp == repo and any(i["state"] == "open" and n in E.blockers(i) for i in issues.values()): return None
+        return row(rp, "לא רשום מה מחכה לצעד הזה", "לא ידוע: ייספר כשיירשם מה מחכה לו")
     out = {}
     for t in todos:
         k, rp = t["key"], t.get("repo") or repo
-        r = stated(k, rp) or blocked(k, rp, t.get("issue"))
+        r = stated(k, rp) or blocked(k, rp, t.get("issue")) or unwanted(t, rp)
         if r: out[k] = r
     marks, later = later_heads(cache)
     for card in cards:
@@ -181,7 +192,7 @@ def compute(todos, cards, cache, events, explicit, now, repo, lookup=None, prev=
         if r: out[k] = r
     return out
 
-def update(todos, cards, repo, runs, now, lookup=None):
+def update(todos, cards, repo, runs, now, lookup=None, check=None):
     """Compute from the runner's files, delete the explicit waits that are over, save the list for the panel -> {key: {repo, on, when}}.
     cards None = the card list is not known now: their last rows are kept. No readable GitHub cache: the last list is returned (nothing appears actionable by mistake)."""
     runs = Path(runs)
@@ -200,9 +211,9 @@ def update(todos, cards, repo, runs, now, lookup=None):
         k = f"{rp}#{n}"; want[k] = (rp, n)
         return (store.get(k) or {}).get("issue")
     def over_now():
-        return {k for k, w in explicit.items() if ended(w, issues, bool(cache.get("open_complete")), today, look, now, cache)}
+        return {k for k, w in explicit.items() if ended(w, issues, bool(cache.get("open_complete")), today, look, now, cache, check)}
     while lookup and len(done) < LOOKUPS:           # a second round reads the blockers the first one revealed
-        compute(todos, cards or [], cache, events, explicit, now, repo, look, prev); over_now()
+        compute(todos, cards or [], cache, events, explicit, now, repo, look, prev, check=check); over_now()
         pick = sorted((k for k in want if k not in done), key=lambda k: (store.get(k) or {}).get("at", 0))[:LOOKUPS - len(done)]
         if not pick: break
         for k in pick:
@@ -227,7 +238,7 @@ def update(todos, cards, repo, runs, now, lookup=None):
             except OSError: pass
     def log(k, r):      # the estimate is logged once, when the item first shows it (the nightly retro reports hit / miss)
         if k not in prev: E.log_eta(r, now, runs / E.LOG.name)
-    rows = compute(todos, cards or [], cache, events, explicit, now, repo, look, prev, log)
+    rows = compute(todos, cards or [], cache, events, explicit, now, repo, look, prev, log, check)
     if cards is None: rows.update({k: v for k, v in prev.items() if CARD_KEY.fullmatch(k)})
     over = over_now()
     try:

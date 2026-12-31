@@ -613,7 +613,7 @@ assert "#7" in p and "lane/7" in p and "FLOW.md" in p and "Fixes #7" in p and "g
 assert "RESULT: DONE" in p and "QUESTION:" in p and "diagnosing-bugs" in p
 assert "diagnosing-bugs" not in r.remote_worker_prompt(7, "core")
 # #297: the cloud prompt ENDS with the mandatory RESULT comment step
-assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("gh pr create"), p
+assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("tools/file.py pr "), p
 assert p.index(r.TOKEN_NOTE) < p.index("LAST STEP (mandatory)")
 # #219: Batch:/spec issues follow implement-spec (local and cloud prompts)
 assert "implement-spec.md" in r.remote_worker_prompt(7, "core") and "Batch:" in r.remote_worker_prompt(7, "core") and "spec" in r.worker_prompt(7, "core")
@@ -1858,8 +1858,8 @@ assert W.reap_runs(_rt, {1: 1000.0}, 1000.0 + 599, None) == []                  
 assert W.lock_holder_issue((7, "#3 CI merge", 0)) == 3 and W.lock_holder_issue(None) is None
 _calls, _said = [], []
 _hc = lambda *a, **k: _calls.append(("hc",) + a) or (0, "")
-_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps([{"number": 1, "state": "CLOSED"}, {"number": 4, "state": "OPEN"}]))
-W.closed_seen.clear()
+_gh = lambda *a, **k: _calls.append(("gh",) + a) or (0, json.dumps({"state": "CLOSED" if a[2] == "1" else "OPEN"} if a[:2] == ("issue", "view") else [{"number": 4}]))
+W.closed_seen.clear(); W._reuse.clear()
 assert W.reap_tick(_rt, now=5000.0, gh=_gh, hc=_hc, say=_said.append, holder=None) == []          # first sight: grace starts
 assert W.reap_tick(_rt, now=5000.0 + 601, gh=_gh, hc=_hc, say=_said.append, holder=None) == [("a1", 1)]
 assert ("hc", "kill", "a1") in [c[:3] for c in _calls] and ("gh", "issue", "edit", "1", "--remove-label", "in-progress") in _calls and len(_said) == 1

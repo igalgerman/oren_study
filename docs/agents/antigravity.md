@@ -38,6 +38,10 @@ As root on the server: `python3 -B <checkout>/tools/owner_scripts/6183_agy_serve
 - **The run log** gets model, effort and tokens (thinking counts as output). agy's raw events stay in `.runs/agy/<issue>-<time>/`.
 - **Not for private data**: `private_ok` is False in the adapter.
 
+## The purchase (#6733)
+
+The owner cards for agy's sign-in and switch-on do not count in "דורש אותך" until the plan is bought. When the owner says they bought it, add a line to this file, merged to main: `PLAN-BOUGHT: ` followed by `yes`. The cards then enter the count by themselves.
+
 ## The plan's terms (Google, read 29 Dec 2026)
 
 - Google permits the unmodified official CLI in headless mode, including when another harness calls it. Hooks, skills and MCP are supported extension points. [Google terms](https://antigravity.google/terms/) · [Google FAQ](https://antigravity.google/docs/faq.md)

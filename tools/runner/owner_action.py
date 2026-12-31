@@ -19,6 +19,7 @@ KEEP_SEEN = 500
 MARK = re.compile(r"^\s*OWNER-ACTION:\s*(.+?)\s*$", re.M)
 SCRIPT = re.compile(r"^\s*OWNER-SCRIPT:\s*(\S+)\s*$", re.M)
 KEEP = re.compile(r"^\s*OWNER-KEEP:\s*([\w-]+)\s*$", re.M)
+WAITS = re.compile(r"^\s*OWNER-WAITS:\s*(.+?)\s*$", re.M)      # #6733: what waits for the step (default: the issue)
 LABEL = "owner-action"
 REF = re.compile(r"(?:fixes|closes|resolves)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", re.I)
 
@@ -55,17 +56,31 @@ def seeded(script):
     keys = [m[1]] + ([f"--only {e['id']}", f"ONE_COMMAND:{e['id']}"] if e else [])
     return any(re.search(re.escape(k) + r"(?![\w-])", " ".join(it.get("steps_he") or [])) for it in seed for k in keys)
 
-def card(project, repo, issue, words, script=None, keep=""):
+def script_in(words):
+    """#6733: the owner script a step's own words run (`owner_run.py --only <id>`, `owner_scripts/x.py`) -> its registry entry or None."""
+    return OT.script_entry({"steps_he": [words]})
+
+def ran_after(entry, merged_at):
+    """#6733: True when the run of the script is recorded and is newer than the merge."""
+    if not entry or not merged_at: return False
+    try:
+        import owner_run as OR
+        done = OR.read_state(OR.home_dir()).get(entry["id"])
+        return bool(done) and time.mktime(time.strptime(done, "%Y-%m-%dT%H:%M:%S")) > OT._iso(merged_at)
+    except ValueError: return False
+
+def card(project, repo, issue, words, script=None, keep="", waits=""):
     """The card of one merged owner step. #4083: with an owner script the key and the done check belong to the SCRIPT (two issues for one script = one card, closed by the script's own record);
-    without one the check is `none:` with the reason (the owner's tap closes it)."""
+    without one the check is `none:` with the reason (the owner's tap closes it). #6733: a command in the words counts as its script; what waits = `waits`, else the issue."""
     steps, slug, check, no = [words], f"oa-{issue}", "", NO_CHECK_WHY
+    if not script: script = (script_in(words) or {}).get("file")
     if script:      # #3972: an owner script = ONE ready command; a command is built only from a plain script file name, never from free text
         m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script)
         if m:
             import owner_run as OR; steps.append(OR.paste_step(m[1]))
             slug, check = "oa-script-" + m[1][:-3].replace("_", "-"), script_check(m[1])
         else: steps.append(f"להריץ את הסקריפט: {script}")
-    return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no, keep=keep)
+    return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no, keep=keep, waits_for=waits or f"משימה #{issue} מחכה לצעד הזה")
 
 LIST_PAGES = 3   # #4724: pages of 100 of the one issue-list read per scan (a busy day updates ~100-200 issues and PRs)
 
@@ -135,7 +150,13 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None,
             n["exists"] += 1
             if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
             continue
-        try: it = card(project, repo, issue or pr.get("number"), *mk)
+        entry = script_in(mk[0]) if not mk[1] else script_in(f"owner_scripts/{Path(mk[1]).name}")
+        if ran_after(entry, (pr.get("pull_request") or {}).get("merged_at") or pr.get("closed_at")):      # #6733: he already ran it: no card
+            n["done"] = n.get("done", 0) + 1
+            if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
+            continue
+        waits = next((m[1] for m in (WAITS.search(t or "") for t in texts) if m), "")
+        try: it = card(project, repo, issue or pr.get("number"), *mk, waits=waits)
         except OT.NotOwners as e:      # #5668: remembered like a card; an edited issue or PR (a kind was added) is read again
             n["refused"] = n.get("refused", 0) + 1
             if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp

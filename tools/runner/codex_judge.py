@@ -117,6 +117,7 @@ def run(env, cfg, role, pr, n, sha, model, effort, ask, minutes=60):
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     env.stat(n, f"codex_{role}", harness="codex", model=model, effort=effort, pr=pr, plan_week_before=before, plan_week_after=use["week_pct"], **tokens)      # its own event: the runner writes the review / test line
     if stopped: res = {**res, "status": stopped[0], "why": stopped[1]}
+    T.note_limit(env, res)      # #6755
     if res["status"] != "ok":
         env.say(("RESULT: LIMIT" if res["status"] == "limit" else "RESULT: FAILED") + f" {res['why']}"); return 1
     text = res["final"].strip()

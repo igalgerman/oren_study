@@ -73,6 +73,15 @@ assert len(json.dumps(bigp["state"], ensure_ascii=False).encode("utf-8")) <= CN.
 assert bigp["state"]["frozen"] is True and len(bigp["state"]["governor"]) <= 300 and len(bigp["state"]["mode"]) <= 60
 assert [x["key"] for x in bigp["state"]["tiles"]] == list(BD.TILE_KEYS), "the six tiles are never cut away"
 assert len(bigp["state"]["health"]) == 5, "the health rows are never cut away"
+# #6749 every red metric the health number counts is a row of the console's health list
+_reds = lambda n: {"health": [{"key": "main_tests", "label": "בדיקות", "state": "ok", "text": "עברו", "since_local": "13:00"}],
+                   "health_check": {"reds": [{"id": f"F{i}", "name": f"בדיקה {i}", "state": st} for i, st in zip(range(n), ["מתקן", "נפתחה משימה", ""] * n)]}}
+_hl = CN.payload("o/x", _reds(3), "", False, "")["state"]["health"]
+assert [(x["key"], x["label"], x["state"], x["text"]) for x in _hl[1:]] == [("red_a", "בדיקה 0", "failing", "הסוכנים מתקנים"),
+    ("red_b", "בדיקה 1", "failing", "נפתחה משימה לתיקון"), ("red_c", "בדיקה 2", "failing", "אין מטפל רשום")], _hl
+_many = CN.payload("o/x", _reds(30), "", False, "")["state"]["health"]
+assert len(_many) == 1 + CN.MAX_RED_ROWS and _many[-1]["label"] == "ועוד %d בדיקות אדומות" % (30 - CN.MAX_RED_ROWS + 1), _many[-1]      # over the cap: the last row says how many it covers
+assert CN.payload("o/x", _reds(0), "", False, "")["state"]["health"] == _hl[:1]
 # #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
 assert "dot_sync" not in CN.payload("o/x", m, "g", False, "")["state"], "#3370 the Dot sync line is gone from the console state"
 empty = CN.payload("o/x", BD.build(Path(_tf.mkdtemp()), NOW), "", False, "")

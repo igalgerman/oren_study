@@ -650,8 +650,8 @@ def check_lanes(ts):
     labels = {i["number"]: i["labels"] for i in issues}      # #6427: no live label read for a listed issue
     import startup
     by, prs = {i["number"]: i for i in issues}, {p["number"]: p for p in (startup._cache() or {}).get("prs") or [] if p.get("state", "OPEN") == "OPEN"}      # the shared cache: no gh call of its own
-    def pr_waits(n):      # #6591: only a "waits" is kept (the pass checks its picks live, and a start never comes from a kept answer)
-        return bool(reused(("waits", n), wait_stamp(n, by.get(n, {}), prs), lambda: R.pr_waits(n) or None, PR_WAIT_REUSE_S)[0])
+    def pr_waits(n):      # #6591, #6691: both answers are kept, "no wait" too (the common task has no PR); only a hint: the pass it starts checks its picks live
+        return reused(("waits", n), wait_stamp(n, by.get(n, {}), prs), lambda: bool(R.pr_waits(n)), PR_WAIT_REUSE_S)[0]
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
         pr = guard or pr_waits(n); w = pr or R.queue_holds(n, labels.get(n)); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
@@ -2545,17 +2545,28 @@ def reap_runs(ts, closed_since, now, lock_holder, grace_min=REAP_GRACE_MIN):
     return out
 
 def reap_tick(ts, now=None, gh=None, hc=None, say=None, holder=None):
-    """Kill (by ADDRESS) run windows of issues closed for the grace time; drop in-progress. A gh error reaps nothing."""
-    now, gh, hc, say = now or time.time(), gh or R.gh, hc or R.hc, say or tell
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "300", "--json", "number,state")
-    if rc: return []
-    try: closed = {i["number"] for i in json.loads(out) if i["state"] == "CLOSED"}
-    except (ValueError, KeyError, TypeError): return []
+    """Kill (by ADDRESS) run windows of issues closed for the grace time; drop in-progress. A gh error reaps nothing.
+    #6691: only the issues of live run windows are asked: the shared open list, then one read per number missing from it (a CLOSED answer is kept), and a live one before the kill."""
+    now, listing, gh, hc, say = now or time.time(), gh or _gh_read, gh or R.gh, hc or R.hc, say or tell
+    nums = {int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^run-(\d+)$", t.get("name") or "")] if m}
+    open_ = set()
+    if nums:
+        rc, out = listing("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
+        if rc: return []
+        try: open_ = {i["number"] for i in json.loads(out)}
+        except (ValueError, KeyError, TypeError): return []
+    def is_closed(n):
+        rc, out = gh("issue", "view", str(n), "--json", "state")
+        try: return True if not rc and json.loads(out)["state"] == "CLOSED" else None      # None is not kept
+        except (ValueError, KeyError, TypeError): return None
+    closed = {n for n in nums - open_ if reused(("closed", n), "not open", lambda: is_closed(n))[0]}
     for n in closed: closed_seen.setdefault(n, now)
     for n in [n for n in closed_seen if n not in closed]: closed_seen.pop(n)
     if holder is None: holder = lock_holder_issue(lock_state()[1])
     done = []
     for addr, n in reap_runs(ts, closed_seen, now, holder):
+        if not is_closed(n):      # reopened, or unreadable: keep the window
+            _reuse.pop(("closed", n), None); closed_seen.pop(n, None); continue
         hc("kill", addr, timeout=30)
         gh("issue", "edit", str(n), "--remove-label", "in-progress")
         log(f"#248 reaped run-{n} ({addr}): issue #{n} closed for {int((now - closed_seen[n]) / 60)}+ min, lane freed")
@@ -3083,6 +3094,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         def _stamp(kind, n):
             if kind not in stamps: stamps[kind] = open_rows(kind, "number,updatedAt,headRefOid" if kind == "pr" else "number,labels,updatedAt")
             r = stamps[kind].get(n)
+            if r is None and stamps[kind]: return "not open"      # #6691: a merged / closed one with a start still pending was read again every pass
             return (r.get("updatedAt"), r.get("headRefOid")) if r and r.get("updatedAt") else None
         def _one(n):
             def read():
@@ -3439,10 +3451,20 @@ def _hand_sweep(lane_count, now=None, comments_of=None):
         def cm(n):
             rc, out = remote.rest1(remote.sh, "issue", "view", n, "--repo", remote.REPO, "--json", "comments")
             return json.loads(out).get("comments", []) if rc == 0 else None
-        gone = lane_count.sweep_hand_sends(R.RUNS, now, comments_of or cm)
+        gone = lane_count.sweep_hand_sends(R.RUNS, now, _kept_notes(comments_of or cm))
         if gone: log("#4124 hand-sent cloud sessions ended (RESULT out): " + ", ".join(f"#{n}" for n in gone))
         return gone
     except Exception as e: log(f"#4124 hand-send sweep failed: {e!r}"); return []
+
+def _kept_notes(read):
+    """#6691: the comments reader of the two sweeps: a task whose updatedAt did not move is not read again (a new RESULT comment moves it)."""
+    box = {}
+    def f(n):
+        if not box:
+            try: box["rows"] = open_rows("issue", "number,labels,updatedAt")
+            except RuntimeError: box["rows"] = {}      # a test with no fake gh: read
+        return reused(("notes", n), box["rows"].get(n, {}).get("updatedAt"), lambda: read(n))[0]
+    return f
 
 _fs = globals().get("_fs") or {"at": 0.0}
 def _fix_lock_sweep(lane_count, now=None, comments_of=None):
@@ -3455,7 +3477,7 @@ def _fix_lock_sweep(lane_count, now=None, comments_of=None):
         def cm(n):
             rc, out = remote.rest1(remote.sh, "issue", "view", n, "--repo", remote.REPO, "--json", "comments")
             return json.loads(out).get("comments", []) if rc == 0 else None
-        gone = lane_count.sweep_fix_locks(R.RUNS, now, comments_of or cm)
+        gone = lane_count.sweep_fix_locks(R.RUNS, now, _kept_notes(comments_of or cm))
         if gone: log("#4704 fix rounds ended (RESULT out): " + ", ".join(f"#{n}" for n in gone))
         return gone
     except Exception as e: log(f"#4704 fix-lock sweep failed: {e!r}"); return []
@@ -3468,9 +3490,16 @@ def lane_count_tick():
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
     _hand_sweep(lane_count); _fix_lock_sweep(lane_count)
-    heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
+    def ready_split(iss):      # #6691: the split asks GitHub per ready task: computed again when a task, a PR or a core slot changes, at latest after 5 min
+        cache = {'open': iss, 'prs': (c or {}).get('prs'), 'game': (c or {}).get('game')}
+        prs = (cache['prs'] or []) + ((cache['game'] or {}).get('prs') or [])
+        stamp = None if any(not i.get("updatedAt") for i in iss) else (
+            tuple((i["number"], i["updatedAt"], tuple(i["labels"])) for i in iss),
+            tuple((p.get("number"), p.get("headRefOid"), p.get("updatedAt"), p.get("isDraft"), p.get("state")) for p in prs), R.core_held())
+        return reused(("ready split",), stamp, lambda: __import__('health').ready_split(cache, R), PR_WAIT_REUSE_S)[0]
+    heads =lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
-                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), fast_limit=int(R.FAST_LANES), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs'), 'game': (c or {}).get('game')}, R),
+                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), fast_limit=int(R.FAST_LANES), heads=heads, ready_split=ready_split,
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
@@ -3855,6 +3884,14 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=la
             ))
     if prs is not None and c.get("open_complete"):      # #6594: a held task that names no open task gets its own label
         WL.tick(issues, read, edit, active_prs, skip=released | set(marked), log=log)
+        import due      # #6722: after the labels; a fresh list view is the next pass's (each edit is decided on a live read)
+        def card(n, title):
+            if cards is None: raise OSError("the open cards are not known")
+            if n in cards: return      # he already has one
+            due._ask(f"#{n}", f"QUESTION: משימה #{n} עצורה כי חסרה הרשאה ({title[:60]}). לשנות את ההרשאה, או לא?")
+        try: WL.stuck_pass(issues, read, edit, lambda t: _send_to("orchestrator", t), card, R.RUNS,
+                           prs=list(prs) + list(game or []), log=log, skip=released | set(marked))
+        except Exception as e: log(f"stuck pass failed: {type(e).__name__}: {e}")
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
@@ -4047,7 +4084,7 @@ def mission_tick():
     c = ghcache.view()
     if not c: return
     now = time.time()
-    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
+    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep --waits), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
         issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})
@@ -4085,7 +4122,13 @@ def owner_order_tick():
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
     import merge_ok
-    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
+    def asked(pr, head):      # #6691: a card on record reads the question comments (and archives): once per 5 min per head
+        card = (OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}")
+        return reused(("asked", pr, head), "card" if card else None, lambda: merge_ok.recorded(pr, head), PR_WAIT_REUSE_S)[0]
+    stamps = {i.get("number"): i.get("updatedAt") for i in c.get("open") or []}
+    def merged(n):      # #6691: the live merged-PR search of a task that waits for its live check: again when the task changes, at latest after 5 min
+        return reused(("merged", n), stamps.get(n), lambda: OO.merged_live(n), PR_WAIT_REUSE_S)[0]
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=asked, merged=merged))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
     import eta, owner_push
     def note(text):
