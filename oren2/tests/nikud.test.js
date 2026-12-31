@@ -219,10 +219,20 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
     window.__nikLog(q + '. ספרים אדומים', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs()[0]; });
   ok('a caller that stripped the nikud early still gives a pair with it', /[\u05B0-\u05BC]/.test(NK.unmark(kept.n).split('.')[1] || ''), NK.unmark(kept.n));
   /* #6700 one bare form from two nikud texts (a homograph): neither is put into a pair, also after the first one comes back; one text noted twice still is */
-  const homo = await p.evaluate(() => { const n = src => { window.__nikRaw.length = 0; window.__nikKeep(src.replace(/[\u0591-\u05C7]/g, ''), src, '\u2062');
-      window.__nikLog(src.replace(/[\u0591-\u05C7]/g, ''), false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs()[0].n; };
-    n('צוּף'); n('צוֹף'); const two = n('צוּף'); n('<b>גַּן</b>'); return { two, one: n('גַּן') }; });
-  ok('#6700 a homograph gets no nikud in a pair, one text noted twice does', NK.unmark(homo.two) === 'צוף' && NK.unmark(homo.one) === 'גַּן', JSON.stringify(homo));
+  const homo = await p.evaluate(() => {
+    const n = src => {
+      window.__nikRaw.length = 0;
+      const key = src.replace(/<[^>]+>/g, ' ').replace(/[\u0591-\u05C7]/g, '').trim();
+      window.__nikKeep(key, src, '\u2062');
+      window.__nikLog(key, false, 'he-IL-Chirp3-HD-Kore', 0.9);
+      return { key, pair: window.__nikPairs()[0].n };
+    };
+    n('צוּף'); n('צוֹף'); const two = n('צוּף');
+    return { two, tagged: n('<b>גַּן</b>'), plain: n('גַּן') };
+  });
+  ok('#6700 a homograph gets no nikud in a pair', NK.unmark(homo.two.pair) === 'צוף', JSON.stringify(homo.two));
+  ok('#6700 tagged and plain versions of one source share a key and keep their nikud',
+    [homo.tagged, homo.plain].every(x => x.key === 'גן' && NK.unmark(x.pair) === 'גַּן'), JSON.stringify([homo.tagged, homo.plain]));
 
   // the parent's saved word: said, never paired
   const own = await p.evaluate(async word => { const O = window.OREN; window.__nikRaw.length = 0; window.__clips.length = 0;
