@@ -37,6 +37,7 @@ def tour_fail_actions(repro, sha, merge_title, prev, game=True):
 
 LEVELS = ("T0", "T1", "T2", "T3")
 DEFAULT = "T2"
+HEAD_MOVED = ("tester refused: head moved", "PR head moved while waiting for the tester")      # #6748: the runner reviews the new head; no blocked task
 LEVEL = re.compile(r"^\s*TEST:\s*(T\d)\s*$", re.M | re.I)
 RESULT = re.compile(r"^\s*TEST:\s*(PASS|FAIL)\b.*", re.M)
 

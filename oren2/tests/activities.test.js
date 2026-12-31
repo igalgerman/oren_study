@@ -105,7 +105,35 @@ const S={
   'think-maze':async()=>{const m=await p.evaluate(()=>({say:window.OREN.sayNow.split('\u2063').pop().trim()/* a first-time lesson sentence is spoken before it */,line:[...document.querySelector('#sTal .lsent').childNodes].filter(n=>!(n.classList&&n.classList.contains('rdb'))).map(n=>n.textContent).join('').replace(' (אֶפְשָׁר גַּם עִם הַחִצִּים)','')}));
     res.push((m.line&&m.say===m.line?'PASS':'FAIL')+' #6214 maze: the spoken line is the sentence on screen: '+JSON.stringify(m));
     await p.evaluate(()=>window.__maze.solve());await sleep(400);},
-  'think-mem':async()=>{await p.evaluate(()=>window.__mem.solve());await sleep(3000);},
+  'think-mem':async()=>{
+    const size=()=>p.locator('#sTal .memg .mc').count();
+    res.push((await size()===8?'PASS':'FAIL')+' memory: a fresh save starts with four pairs');
+    await p.evaluate(()=>{const T=window.TAL;T.S().tl['think-mem']={n:12,s:3};T.ACT['think-mem'].run(()=>{});});
+    res.push((await size()===12?'PASS':'FAIL')+' memory: an old save starts with six pairs');
+    for(const [result,next] of [['two stars',16],['perfect',16],['weak',16],['perfect',16],['weak',16],['weak',12],['weak',12],['weak',8],['weak',8],['weak',8]]){
+      await p.evaluate(async result=>{
+        const cards=[...document.querySelectorAll('#sTal .memg .mc')];
+        const by=new Map();
+        for(const c of cards){if(!by.has(c.dataset.k))by.set(c.dataset.k,[]);by.get(c.dataset.k).push(c);}
+        const pairs=[...by.values()];
+        const misses=result==='weak'?pairs.length+1:result==='two stars'?Math.floor(pairs.length/2)+1:0;
+        const wait=async ready=>{
+          const until=performance.now()+2000;
+          while(!ready()&&performance.now()<until)await new Promise(r=>setTimeout(r,10));
+          if(!ready())throw new Error('Memory cards did not settle');
+        };
+        for(let i=0;i<misses;i++){
+          const [a]=pairs[0],[b]=pairs[1];a.click();b.click();
+          await wait(()=>!a.classList.contains('flip')&&!b.classList.contains('flip'));
+        }
+        for(const [a,b] of pairs){a.click();b.click();await wait(()=>b.classList.contains('got'));}
+      },result);
+      await p.locator('#ov [data-act="again"]').waitFor();
+      await click('#ov [data-act="again"]');
+      const actual=await size();
+      res.push((actual===next?'PASS':'FAIL')+` memory: ${result} gives ${actual} cards next, expected ${next}`);
+    }
+  },
   'write-trace':async()=>{await p.evaluate(()=>window.__wr.scribble());await p.evaluate(()=>window.__wr.ok());const f=await p.evaluate(()=>document.querySelector('#sTal .lcap').textContent);
     let r='scribble-> '+f;await click('#sTal .bigbtn.plain');
     for(let k=0;k<4;k++){const sc=await p.evaluate(()=>{window.__wr.fill();return window.__wr.score();});r+=` | cov ${sc.cov.toFixed(2)} out ${sc.out.toFixed(2)}`;await p.evaluate(()=>window.__wr.ok());await sleep(300);}return r;},

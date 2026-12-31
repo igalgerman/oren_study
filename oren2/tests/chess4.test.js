@@ -26,6 +26,11 @@ ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 1 }, 'draw')
   ok('the level stays between 1 and 6', z.gl === 6 && y.gl === 1, JSON.stringify([z, y])); }
 ok('an old save (level 0 or missing) starts at level 1', LA({}, 'draw').gl === 1 && LA(undefined, 'win').gl === 1);
 
+// ---- A1b. #6726 two players at the move limit: ahead by a rook's worth (5) wins on points, else even ----
+{ const w = f => E.duoLead(E.fromFEN(f).b);
+  ok('two players at the limit: a rook ahead wins for either side', w('4k3/8/8/8/8/8/8/K6R w - -') === 'w' && w('4k2r/8/8/8/8/8/8/K7 w - -') === 'b');
+  ok('two players at the limit: even, or less than a rook ahead (4), is a draw', w('4k2r/8/8/8/8/8/8/K6R w - -') === '' && w('4k3/8/8/8/8/8/PPPP4/K7 w - -') === '' && w('4k3/pppp4/8/8/8/8/8/K7 w - -') === ''); }
+
 // ---- A2. the bot at every level: legal moves only; the stronger levels mate in one, take a free queen, never hang the queen ----
 { let bad = 0, n = 0; const t0 = Date.now();
   for (let lvl = 1; lvl <= 6; lvl++) for (let g = 0; g < (lvl >= 5 ? 1 : 3); g++) { let p = E.fromFEN(E.START);
@@ -200,6 +205,28 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('two players: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+
+  // #6726 the last move before the limit (ply 59), from a set position: the card says who won on points and why, aloud; a mate stays a mate
+  const atLimit = async (fen, ply, from, to) => {
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-duo'].run(() => {}); }); await L.sleep(150);
+    const n = await p.evaluate(() => window.__EV.buf.length);
+    await p.evaluate(([f, ply, a, z]) => { const C = window.CHESS, E = C.ENG, c = C.cur, O = window.OREN; window.__said = []; if (!O.__say0) { O.__say0 = O.say; O.say = (t, ...r) => { window.__said.push(String(t)); return O.__say0(t, ...r); }; }
+      Object.assign(c.pos, E.fromFEN(f), { ply }); c.tap(E.sqOf(a)); c.tap(E.sqOf(z)); }, [fen, ply, from, to]);
+    for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
+    await L.sleep(100);
+    return p.evaluate(n => { const q = s => (document.querySelector('#ov ' + s) || {}).textContent || ''; const bare = s => String(s).replace(/[\u0591-\u05C7]/g, '');
+      const e = window.__EV.buf.slice(n).find(x => x.k === 'cgame' && x.a === 'end') || {};
+      return { title: q('h2'), sub: q('.sub'), res: e.res, dr: e.dr, spoken: window.__said.some(s => bare(s) === bare(window.OREN.spk ? window.OREN.spk(q('.sub')) : window.TAL.spk(q('.sub')))), listed: window.CHESS.speakList().includes(q('.sub')) }; }, n);
+  };
+  const lw = await atLimit('4k3/8/8/8/8/8/8/K6R w - -', 59, 'a1', 'b1');
+  ok('#6726 at the limit with white ahead the kid wins, the card says the moves are over and he has more pieces', lw.res === 'w' && lw.dr === 'ml' && lw.title.includes('נִצַּחְתָּ') && !lw.title.includes('מָט') && lw.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && lw.sub.includes('לְךָ') && lw.spoken && lw.listed, JSON.stringify(lw));
+  const lb = await atLimit('4k2r/8/8/8/8/8/8/K7 w - -', 59, 'a1', 'b1');
+  ok('#6726 at the limit with black ahead Dad or Mom wins, and the card says they have more pieces', lb.res === 'b' && lb.dr === 'ml' && lb.title.includes('נִצְּחוּ') && !lb.title.includes('מָט') && lb.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && lb.sub.includes('אַבָּא אוֹ אִמָּא') && lb.spoken && lb.listed, JSON.stringify(lb));
+  const le = await atLimit('4k2r/8/8/8/8/8/8/K6R w - -', 59, 'a1', 'b1');
+  ok('#6726 at the limit with even pieces it is a draw, and the card says the moves are over and it is even', le.res === 'draw' && le.dr === 'ml' && le.title.includes('תֵּיקוּ') && le.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && le.sub.includes('שָׁוִים') && le.spoken && le.listed, JSON.stringify(le));
+  const lm = await atLimit('6k1/5ppp/8/8/8/8/8/R5K1 w - -', 10, 'a1', 'a8');
+  ok('#6726 a mate before the limit stays a mate: no limit line, no dr', lm.res === 'w' && lm.dr === undefined && lm.title.includes('מָט') && !lm.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(lm));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const O = window.OREN; O.say = O.__say0; delete O.__say0; });
 
   // ---- B4. the game vs the friend: level up after 2 wins, down after 2 losses, the review after the game ----
   const game = async res => { await open('chess-play'); await L.sleep(100);
