@@ -151,7 +151,7 @@ def preview_green(game, run):
     return ""
 
 def path_green(game, run):
-    """#6803: GAME's current main walked the whole production path of deploy.sh (oren2/ci/deploy_path.py, fake network) = commit status
+    """#6803: GAME's current main walked the whole production path of deploy.sh (its ci/deploy_path.py, fake network) = commit status
     `deploy-path` (deploy.yml, job preview-main; the preview deploy itself skips the production-only steps). -> '' or why not."""
     st, read = _status_of(game, "deploy-path", run)
     if not read: return "the production deploy path result could not be read"
