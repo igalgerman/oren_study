@@ -3,7 +3,8 @@
 Steps: build the console worker (make_console_worker.py) -> apply the console migrations to ITS database (CREATE ... IF NOT EXISTS, safe each time)
 -> upload the worker as a Pages deployment. The project and the database are made once by the owner script (tools/owner_scripts/3730_console_project.py);
 until then this is a green no-op ("not set up yet"). It never touches the game project or the game database: the names come from CONSOLE_PROJECT / CONSOLE_DB
-(default sw-factory) and a name that is the game's (oren-game) is refused. Env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (optional), DEPLOY_ENABLED (repo switch, must be 1).
+(default sw-factory) and a name that is the game's (oren-game) is refused. Env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (optional).
+#6803: the repo switch DEPLOY_ENABLED is the GAME's deploy switch (it is off here after the move to the game repo); the console does not read it.
 Prints one line, never a key. Exit 0 = deployed or nothing to do, 1 = failed."""
 import json, os, sys, urllib.error, urllib.request, uuid
 from pathlib import Path
@@ -43,7 +44,6 @@ def main(env=None, call=None, build=None, out=print):
     env = os.environ if env is None else env
     project, dbname = env.get("CONSOLE_PROJECT") or "sw-factory", env.get("CONSOLE_DB") or "sw-factory"
     if project in GAME or dbname in GAME: out("STOPPED: that is the game's project or database, never the console's"); return 1
-    if env.get("DEPLOY_ENABLED") != "1": out("STOPPED: deploy is off in this repo (DEPLOY_ENABLED is not 1), nothing deployed"); return 0
     tok = (env.get("CLOUDFLARE_API_TOKEN") or "").strip()
     if not tok and call is None: out("no CLOUDFLARE_API_TOKEN: nothing deployed"); return 0
     cf = call or api(tok, env.get("CLOUDFLARE_ACCOUNT_ID") or ACC_DEFAULT)
