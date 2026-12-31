@@ -146,8 +146,8 @@ help-phone 5 67
 routes-desktop 5 67
 arcwalk-phone 5 61
 kidcmd 5 53
-timelimit-desktop 5 52
-pday 5 40
+timelimit-desktop 1 52
+pday 4 40
 chess7-desktop 5 36
 runner-desktop 5 35
 network 5 34
