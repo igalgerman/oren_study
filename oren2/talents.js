@@ -1986,8 +1986,9 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
 /* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
 let pathGo=null;function pathLeft(){const g=pathGo;pathGo=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
-/* #6724 an open chess step on today's path is an offer of the game too: it follows the chess rule (CHESS.lead: the small step before a hard lesson) */
-function chessLead(d){const C=window.CHESS;if(!d||!C||!C.lead)return;let ch=false;for(let i=0;i<d.t.length;i++){const l=d.done[i]?d.t[i]:C.lead(d.t[i]);if(l===d.t[i])continue;if(d.t.includes(l))d.done[i]=2;else d.t[i]=l;ch=true;}if(ch)O.persist();}
+/* #6724 an open chess step on today's path is an offer of the game too: it follows the chess rule (CHESS.lead: the small step before a hard lesson).
+   The small step open earlier in the path: the lesson waits in its slot; open later: the two swap; not open (also finished weakly today): it takes the slot. A slot is never skipped */
+function chessLead(d){const C=window.CHESS;if(!d||!C||!C.lead)return;let ch=false;for(let i=0;i<d.t.length;i++){if(d.done[i])continue;const x=d.t[i],l=C.lead(x);if(l===x)continue;const j=d.t.findIndex((y,n)=>y===l&&!d.done[n]);if(j>=0&&j<i)continue;if(j>i)d.t[j]=x;d.t[i]=l;ch=true;}if(ch)O.persist();}
 function runStep(i,chosen){const d=T.dailyEnsure();if(!chosen)chessLead(d);const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id,chosen)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id,chosen);}
 function runBody(i,id,chosen){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);

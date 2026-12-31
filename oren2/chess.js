@@ -256,15 +256,15 @@ function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
 let CUR=null,LIVE=null;
-/* #6724 a rook-mate run left after the third help step is one weak try: the step is noted in the save (cz.lr = the day), and counted once that run is gone (another screen, another run, a reload) */
-function flushLeft(){const cz=ST(),sc=$('#sTal');if(!cz.lr||(LIVE&&LIVE.isConnected&&sc&&!sc.hidden))return;tryNote(cz,'chess-rmate',1,cz.lr);delete cz.lr;LIVE=null;O.persist();}
+/* #6724 a rook-mate run left after the third help step is one weak try: the step is noted in the save (czl = the day; a field of this device only: a family sync neither drops it nor lets another device count it), and counted once that run is gone (another screen, another run, a reload) */
+function flushLeft(){const s=T.S(),sc=$('#sTal');if(!s.czl||(LIVE&&LIVE.isConnected&&sc&&!sc.hidden))return;tryNote(ST(),'chess-rmate',1,s.czl);delete s.czl;LIVE=null;O.persist();}
 function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson';EVM.ls=id;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';flushLeft();const wrap=h('div','tq cz');s.appendChild(wrap);LIVE=id==='chess-rmate'?wrap:null;if(opts.coach)coach(opts.coach);
   const show=()=>{T.hudT(title,T.progressBar(i,tasks.length));wrap.innerHTML='';EVM.po='';EVM.t0=Date.now();CUR=tasks[i](wrap,done);};
   function done(e,el){err+=e;if(e>0)ev('cwrong',{q:i,n:e});const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     const result=i===tasks.length-1?settle():null;
     T.stay(wrap,()=>{i++;if(result){CUR=null;result();}else show();},D(e>=2?2200:1400));}
   function settle(){const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
-    const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id==='chess-rmate')delete ST().lr;if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long)){tryNote(ST(),id,st,O.today());O.persist();}
+    const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id==='chess-rmate')delete T.S().czl;if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long)){tryNote(ST(),id,st,O.today());O.persist();}
     if(!was&&STICK[id]&&fin0(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     return ()=>T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
@@ -289,7 +289,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>{if(n===3&&EVM.ls==='chess-rmate'&&LIVE&&LIVE.isConnected){ST().lr=O.today();O.persist();}ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});};
+const chessStep=(n,auto)=>{if(n===3&&EVM.ls==='chess-rmate'&&LIVE&&LIVE.isConnected){T.S().czl=O.today();O.persist();}ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});};
 const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
