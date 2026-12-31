@@ -12,10 +12,13 @@ _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs prove
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
 
-def review_start(n, pr, sha, who, local=False):
+def review_start(n, pr, sha, who, local=False, by_head=False):
     """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
     the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
     R = _R()
+    if by_head:
+        # Scoped reviews have their own tree proof. The claim only deduplicates starts of that exact head.
+        return __import__("review_claim").take(R.RUNS, pr, sha, "", who, local=local)
     try:
         diff = R.pr_diff(pr)
         if diff and R.head_oid_live(pr) != sha: diff = ""
@@ -154,9 +157,16 @@ def carried_verdict(pj):
     """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
     scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
     completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    import small_review
     R = _R(); SH = __import__("script_heads")
-    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
-    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
+    pr = pj.get("number") or 0
+    def policy(git, old, new, main):
+        return small_review.carry_policy(pr, old, new, R.RUNS, R.CFG, git, main)
+    def keeps(git, old, new, main):
+        scoped = policy(git, old, new, main)
+        return SH.keeps(git, pr, old, new, main, R.RUNS) if scoped is None else scoped
+    def fixed(git, old, new, main):
+        return policy(git, old, new, main) is None and SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue

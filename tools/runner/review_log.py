@@ -17,7 +17,7 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm="", joined=False):
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm="", joined=False, scope="", scope_reason="", repo=""):
     """Append one line. #5719: joined = this run waited for a review another start made (one review, two rows). #5615: arm = the half of the one-context trial (one | today; '' = in neither). #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
     #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
@@ -29,12 +29,16 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if why: row["why"] = str(why)[:200]
         if arm: row["arm"] = arm
         if joined: row["joined"] = True
+        if scope:
+            row.update(scope=scope, scope_reason=scope_reason)
+        if repo:
+            row.update(repo=repo, task=task)
         if isinstance(tokens, dict):
             row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
             if tokens.get("model"): row["model_id"] = str(tokens["model"])      # #5110: `model` stays the short name the merge gate reads
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         try:
-            if kind != "gate": import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises; #4324: a loop-gate row is no finished review
+            if kind not in ("gate", "review_skip"): import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises; #4324: a loop-gate row is no finished review
         except Exception: pass
         return True
     except (OSError, ValueError, TypeError): return False
@@ -121,7 +125,20 @@ def carry(pr, old, new, runs=None):
     if not old or not new or old == new or opus_pass(pr, new, runs) or not opus_pass(pr, old, runs): return False
     if any(r.get("verdict") == "fix" for r in _review_rows(pr, rows(runs), new)[-1:]): return False      # #5927: a copy never cancels the new head's own FIX
     src = [r for r in _review_rows(pr, rows(runs), old, passes=True) if qualifies(r.get("model"), r.get("effort"))][-1]
-    return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs, level=src.get("level", "")) and _mark_carried(pr, new, old, runs)
+    return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs, level=src.get("level", ""), repo=src.get("repo", ""), task=src.get("task")) and _mark_carried(pr, new, old, runs)
+
+def carry_same_diff(pr, head, source, runs=None):
+    """Copy the latest PASS without upgrading its model, effort or review scope."""
+    old = source.get("head")
+    if not old or head == old or source.get("verdict") not in PASSES:
+        return False
+    if last_on_head(pr, old, runs) != source or last_on_head(pr, head, runs):
+        return False
+    return (record(pr, head, source.get("model"), source.get("effort"), "review",
+                   source["verdict"], runs, narrow=bool(source.get("narrow")),
+                   level=source.get("level", ""), repo=source.get("repo", ""), task=source.get("task"))
+            and _mark_carried(pr, head, old, runs))
+
 
 def _mark_carried(pr, new, old, runs):
     try:

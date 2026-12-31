@@ -22,9 +22,13 @@ def skip_same_head(pr, head, runs, cfg):
 def still_covers(pr, old, new, runs, cfg, git, main_ref):
     """The one test of skip_main_merge and the loop gate's shadow, no write: `old` has an Opus medium+ PASS and `new` is only clean merges of main on it (the PR's own
     diff is unchanged), or only the runner's own scripts changed it (#5719, script_heads.keeps)."""
-    import mechsync, script_heads
-    return bool(enabled(cfg) and review_log.opus_pass(pr, old, runs)
-                and (mechsync.only_main_moved(git, old, new, main_ref) or script_heads.keeps(git, pr, old, new, main_ref, runs)))
+    import mechsync, script_heads, small_review
+    if not enabled(cfg) or not review_log.opus_pass(pr, old, runs):
+        return False
+    scoped = small_review.carry_policy(pr, old, new, runs, cfg, git, main_ref)
+    if scoped is not None:
+        return scoped
+    return bool(mechsync.only_main_moved(git, old, new, main_ref) or script_heads.keeps(git, pr, old, new, main_ref, runs))
 
 def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
     """True when the PASS of `old` still covers `new` (still_covers: clean merges of main, or changes of the runner's scripts only): the
@@ -32,7 +36,13 @@ def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
     if not old or not new or old == new: return False
     try:
         if not still_covers(pr, old, new, runs, cfg, git, main_ref): return False
-        return bool(review_log.carry(pr, old, new, runs)) or review_log.opus_pass(pr, new, runs)
+        if review_log.carry(pr, old, new, runs):
+            row = review_log.last_on_head(pr, new, runs) or {}
+            if (cfg or {}).get("small_review", True) is True and row.get("repo"):
+                import small_review
+                small_review.log_skip(pr, new, row.get("task"), {"repo": row["repo"], "scope": "skipped"}, "same-own-lines", runs)
+            return True
+        return review_log.opus_pass(pr, new, runs)
     except Exception: return False
 
 def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=True):

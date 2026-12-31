@@ -12,6 +12,7 @@ from token_settlement import NOCALL, TOKENS, VIA, WHO
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from run_exc import Blocked, Dead, Ended, EndedMerged, MainRedWaiting, Parked, Refused, TestsPending   # #6469: not defined here, so a reload keeps the classes
+import small_review
 import claude_path, no_lane as NL, auto_wait, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins, prio_ladder, limits   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
@@ -2116,12 +2117,13 @@ def strike_followups(pr, rv):
 
 def review_prompt(n, pr, round1="", plan=None):
     colours = review_colours(round1, n, pr)
+    diff = (plan or {}).get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
-            f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
+            f"(`gh issue view {n} --repo {REPO}`), {diff} and the screenshots in "
             f"{CFG['shots_dir']}/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review) (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
-            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours + (plan or {}).get("delta", ""))   # #2879
+            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours + small_review.scope_note(plan) + (plan or {}).get("delta", ""))   # #2879
 
 def remote_review_prompt(n, pr, round1="", plan=None):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478).
@@ -2129,14 +2131,18 @@ def remote_review_prompt(n, pr, round1="", plan=None):
     plan = {} if plan is None else plan
     block = one_context_block(n, pr, plan)
     plan["arm"] = review_cut.trial_arm(CFG, pr, plan, block, RUNS)
-    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
+    diff = plan.get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
+    scope_note = small_review.scope_note(plan)
+    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. "
+            + (scope_note + "\n" if scope_note else "") + "Change NO files, "
             f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
-            f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
+            f"and {diff}. Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR "
             f"({severity.post_how(severity.rest_post(cur_repo(), pr))}). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + severity.stuck_how(n, pr, REPO) + TOKEN_NOTE + block)
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + severity.stuck_how(n, pr, REPO) + TOKEN_NOTE + block
+            + small_review.cloud_delta(plan))
 
 def owner_phone_push(text):
     """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
@@ -2152,16 +2158,18 @@ def api_review_prompt(n, pr, round1="", plan=None):
     """#1460: the same reviewer task as remote_review_prompt, but the reviewer only PRINTS its comment: the runner posts it after a complete verdict
     (a review cut off by an empty credit leaves nothing on the PR)."""
     py = credit_review.helper_py()     # #1766: once, used by every helper command below
+    diff = (plan or {}).get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
+    read_scope = "the supplied delta" if (plan or {}).get("scope") == "delta" else "the full diff"
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended. Change NO files, make no commits, push nothing, "
             f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, py, CFG)} "
-            f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
+            f"and {diff}. Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
+            f"#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read {read_scope}, the issue with its comments and the owner gate; "
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
             + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
-            + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + (plan or {}).get("delta", ""))   # #2879
+            + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + small_review.scope_note(plan) + (plan or {}).get("delta", ""))   # #2879
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
@@ -2202,6 +2210,8 @@ def rereview_base(n, pr, old):
 
 def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
+    if (plan or {}).get("scope"):
+        return remote_review_prompt(n, pr, "", plan)
     if not old:                                                  # #2142: no recorded sha: one review of the current head, not a diff against nothing
         return remote_review_prompt(n, pr, "", plan) + f"\nThis is a review of the current head {new} (no earlier reviewed head was recorded)."
     import rereview                                              # #2879: a delta re-review: a new point blocks only if it is a show stopper
@@ -2301,7 +2311,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
         if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
     pl = {}      # #5615: gets the trial half of the prompt
-    task = remote_review_prompt(n, pr, "", pl) if kind == "review" else remote_fix_prompt(n, text, br, pr)
+    task = "" if kind == "review" else remote_fix_prompt(n, text, br, pr)
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
@@ -2311,9 +2321,17 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
     rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else read_rung(n) or label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
-    tk = review_start(n, pr, rv_.get("head", ""), "hand") if kind == "review" else ("", "")      # #5578: a hand start takes the same claim as the runner and the watchdog
+    small, source = small_review.prepare(sys.modules[__name__], n, pr, rv_.get("head")) if kind == "review" else ({}, None)
+    if why := small_review.carry(sys.modules[__name__], pr, rv_.get("head"), source):
+        small_review.log_skip(pr, rv_["head"], n, small, why, RUNS)
+        return f"PR #{pr} already has a review PASS ({why}, #6793)"
+    tk = review_start(n, pr, rv_.get("head", ""), "hand", **small_review.claim_options(small)) if kind == "review" else ("", "")      # #5578: a hand start takes the same claim as the runner and the watchdog
+    if tk[0] == "pass": small_review.log_skip(pr, rv_["head"], n, small, "same-diff", RUNS)
     if tk[0] in ("held", "pass"): return f"refused: {'a review of this diff is already running' if tk[0] == 'held' else 'this diff already has a review PASS'} on PR #{pr} (#5578)"
     drop = lambda: tk[0] == "go" and __import__("review_claim").release(RUNS, pr, tk[1], "hand")
+    if kind == "review":
+        pl.update(small)
+        task = remote_review_prompt(n, pr, "", pl)
     try: s = (start or remote.start)(n, task, cwd, model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}-pr{pr}"} if kind == "review" else {}))
     except BaseException:
         drop()
@@ -2324,7 +2342,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         if lk: lk[1]()                                # #3137: a refused / failed start leaves no phantom lock
         return f"cloud start failed: {s.get('error', '?')}"
     if lk: lk[2]()
-    if rv_.get("head"): hand_review_note(pr, rv_["head"], n, {**rv_, "arm": pl.get("arm", "")}, "hand")
+    if rv_.get("head"): hand_review_note(pr, rv_["head"], n, {**rv_, **pl}, "hand")
     return f"started {s.get('url') or '(no url)'}"
 
 def hand_review_plan(pr, view=None, pr_view=None):
@@ -2342,7 +2360,8 @@ def hand_review_plan(pr, view=None, pr_view=None):
 
 def hand_review_note(pr, head, n, plan, how, since=None):
     """#3647: remember a cloud review start (hand | lane) so its verdict comment, whenever it comes, is written to review_log (hand_review.py). Never raises."""
-    try: import hand_review; return hand_review.note(pr, head, n, (plan or {}).get("model"), (plan or {}).get("effort"), how, since=since, runs=RUNS, arm=(plan or {}).get("arm", ""))
+    try: import hand_review; return hand_review.note(pr, head, n, (plan or {}).get("model"), (plan or {}).get("effort"), how, since=since, runs=RUNS, arm=(plan or {}).get("arm", ""),
+                                      scope=(plan or {}).get("scope", ""), scope_reason=(plan or {}).get("scope_reason", ""), repo=(plan or {}).get("repo", ""))
     except Exception: return False
 
 @staged("review")
@@ -3769,10 +3788,13 @@ def process_locked(issue, where="local"):
             if not (rnd == 1 and step == "fix"): log_to(log, f"[runner] #4339 #{pr}: review effort {plan['effort']} ({plan.get('why') or '?'})"); __import__("review_effort").mark_since(RUNS)      # #4339: the log names the effort and why
             if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
             if not (rnd == 1 and step == "fix"): plan = {**plan, "effort": __import__("rereview").cap_effort(pr, plan["effort"], RUNS, sev_stronger[0])}      # #4848: the 3rd+ model review of a PR runs at medium (the #3675 escalation keeps its rung)
+            small, source = ({}, None) if rnd == 1 and step == "fix" else small_review.prepare(
+                sys.modules[__name__], n, pr, reviewed["sha"], log, points=model_red, points_head=model_sha)
+            if small: plan = {**plan, **small}
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
-            if not model_sha and not (rnd == 1 and step == "fix") and (_sh := __import__("rereview").seed_head(pr, reviewed["sha"], RUNS)):      # #4848: a NEW run narrows a later review too (delta since the newest Opus-reviewed head of this PR)
+            if not small and not model_sha and not (rnd == 1 and step == "fix") and (_sh := __import__("rereview").seed_head(pr, reviewed["sha"], RUNS)):      # #4848: a NEW run narrows a later review too (delta since the newest Opus-reviewed head of this PR)
                 model_sha, model_red = _sh, (red0 if has_points(red0) else "") or __import__("rereview").SEED_POINTS
-            rred = __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
+            rred = "" if small else __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
             if rred and not (rnd == 1 and step == "fix"):
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
@@ -3792,18 +3814,29 @@ def process_locked(issue, where="local"):
             elif passed:                           # #5892
                 reviewed["sha"], rv = passed; verdict = remote.verdict_from([rv])[0]; ran = {}; passed = None
                 skip_stat(n, lane, "same-head")
-            elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
+                small_review.log_skip(pr, reviewed["sha"], n, small, "same-head", RUNS)
+            elif (same := small_review.carry(sys.modules[__name__], pr, reviewed["sha"], source)):
+                level = source.get("level")
+                verdict = f"VERDICT: PASS (#6793: {same})"
+                rv = (f"TEST: {level}\n" if level else "") + verdict
+                ran = {}
+                skip_stat(n, lane, same)
+                small_review.log_skip(pr, reviewed["sha"], n, small, same, RUNS)
+            elif step != "fix" and small.get("scope") != "delta" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
                 skip_stat(n, lane, same)      # #4444
+                small_review.log_skip(pr, reviewed["sha"], n, small, same, RUNS)
                 rv = verdict = f"VERDICT: PASS (#4356/#4611: {same}, no second review)"; ran = {}
-            elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
+            elif step != "fix" and small.get("scope") != "delta" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
                 log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
+                small_review.log_skip(pr, reviewed["sha"], n, small, lgs, RUNS)
                 rv = verdict = f"VERDICT: PASS (#4324: no second review, {lgs})"; ran = {}
             elif (pc := tests_gate(n, pr, log)) is not None:   # #2061/#3676: no reviewer starts while a test check is pending; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
-            elif (tk := review_start(n, pr, reviewed["sha"], f"run-{n}", local=where != "remote"))[0] == "pass":      # #5578: this diff already has a review PASS
+            elif (tk := review_start(n, pr, reviewed["sha"], f"run-{n}", local=where != "remote", **small_review.claim_options(small)))[0] == "pass":      # #5578: this diff already has a review PASS
                 log_to(log, f"[runner] #5578 #{pr}: head {reviewed['sha'][:7]}: this diff already has a review PASS: no new review"); skip_stat(n, lane, "same-diff")
+                small_review.log_skip(pr, reviewed["sha"], n, small, "same-diff", RUNS)
                 rv = verdict = "VERDICT: PASS (#5578: same diff, no second review)"; ran = {}
             elif tk[0] == "go" and (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None: rv, verdict = api   # #1460: the API credit lane (None = credit used up / off: the normal way below)
             elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"], rred, plan, lambda t: log_to(log, f"[runner] #{n}: {t}"))) is not None: rv, verdict, ran = cx   # #6174: Codex reviews (None = the switch is off, or Claude does this one)
@@ -3814,17 +3847,19 @@ def process_locked(issue, where="local"):
                                                      lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().remote_review_prompt(n, pr, rred, plan), join=join, ended=over)      # #3848, #6256
                 if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=since_of)      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
-                ran = {"model": rm, "effort": reff}
+                ran = {**small, "model": rm, "effort": reff}
                 with starts.for_pr(pr): rv, verdict = review_ask_again(lambda: agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), lane_cwd(n, wt, log), READ_TOOLS,
                                                              d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff))      # #3848
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
+            small = small_review.reported(small, rv)
+            if small: plan.update(small)
             if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
                 def side_review(tag, prompt):
                     if where == "remote":
                         return cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda s: fresh_remote().review_status(pr, since=s), task=prompt, ended=over)[0]
                     with starts.for_pr(pr): return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 reviewed["sha"] = named_head(pr, reviewed["sha"], rv, plan.get("delta_patch")); sv = severity_round(n, pr, rnd, rv,verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
-                                    last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
+                                    last_head=small.get("scope_base", model_sha), head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
                                     state_runs=RUNS, post=(severity.rest_post(cur_repo(), pr) if where == "remote" else ""),
                                     repro=lambda fs_: repro_results(n, pr, fs_, log))
                 rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
@@ -3842,8 +3877,13 @@ def process_locked(issue, where="local"):
                     if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict); rmodel = ran["model"] if ran.get("provider") == "codex" else plan["model"]      # #6174
             no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
-            if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
-            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], {**ran, "joined": tk[0] == "held" and since_of == join}, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
+            narrow = small.get("scope") == "delta" if small else bool(rred)
+            if ran and small: ran = {**ran, **small}
+            if lg_finish[0]:
+                loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=narrow)
+            elif ran and not (rnd == 1 and step == "fix"):
+                record_review(pr, reviewed["sha"], {**ran, "joined": tk[0] == "held" and since_of == join},
+                              "review", kind, n, narrow=narrow, review=rv or verdict)
             if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578: the verdict is logged (or none came): the claim is free
             if ran and not (rnd == 1 and step == "fix"): __import__("review_effort").check_guard(RUNS)      # #4339: the quality guard: fix verdicts down > 5 points over 50 reviews or escapes up = the previous rule returns
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
@@ -3970,21 +4010,31 @@ def process_locked(issue, where="local"):
             new = head_oid_fresh(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
             main_red_gate(n, pr, log)
-            if why := skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log)) or ("same-diff" if (tk := review_start(n, pr, new, f"run-{n}"))[0] == "pass" else ""):      # #5578: the re-review start takes the claim ('same-diff': this diff already has a PASS, carried to the new head)
+            small, source = small_review.prepare(sys.modules[__name__], n, pr, new, log)
+            why = small_review.carry(sys.modules[__name__], pr, new, source)
+            if not why and small.get("scope") != "delta":
+                why = skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log))
+            if not why:
+                tk = review_start(n, pr, new, f"run-{n}", **small_review.claim_options(small))
+                if tk[0] == "pass": why = "same-diff"
+            if why:      # #5578: the re-review start takes the claim ('same-diff': this diff already has a PASS, carried to the new head)
                 log_to(log, f"[runner] #4356 #{pr}: head {new[:7]}: {why}: no re-review, CI decides")
                 skip_stat(n, lane, why, **me, where="rereview")      # #4444: a skip is counted as a skip, not as a second PASS
+                small_review.log_skip(pr, new, n, small, why, RUNS)
                 reviewed["sha"] = new
                 outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
             else:
                 stat(n, lane, "rereview")
                 plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
+                plan.update(small)
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
                 rv, verdict, since_of = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
                                               lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().rereview_prompt(n, pr, base, new, plan),
                                               join=(join := __import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else ""), ended=over)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
-                record_review(pr, new, {**plan, "joined": since_of == join}, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
+                small = small_review.reported(small, rv)
+                record_review(pr, new, {**plan, **small, "joined": since_of == join}, "rereview", kind_, n, narrow=small.get("scope") == "delta" if small else bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
                 if tk[0] == "go": __import__("review_claim").release(RUNS, pr, tk[1], f"run-{n}")      # #5578
                 if kind_ == "notes":
                   if not plan["polish"]: post_polish(n, lane, pr, text_)

@@ -3134,20 +3134,29 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
         seen[str(pr)] = mine[str(pr)] = sha
-        if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
+        import small_review
+        small, source = small_review.prepare(R, n, pr, sha)
+        why = small_review.carry(R, pr, sha, source)
+        if not why and small.get("scope") != "delta":
+            why = R.skip_model_run(pr, sha)
+        if why:                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
+            small_review.log_skip(pr, sha, n, small, why, R.RUNS)
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
         if review_log.pass_on_head(pr, sha, R.RUNS):                          # #3902: this head's latest logged review verdict is a PASS (#3494): no second review
+            small_review.log_skip(pr, sha, n, small, "same-head", R.RUNS)
             log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
-        tk = R.review_start(n, pr, sha, "gap")      # #3494/#5578: one claim per PR and diff, before the start
+        tk = R.review_start(n, pr, sha, "gap", **small_review.claim_options(small))      # #3494/#5578: one claim per PR and diff, before the start
         if tk[0] == "held":                         # another start's review of this diff runs: asked again next pass (its PASS is then carried to this head)
             seen.pop(str(pr), None); mine.pop(str(pr), None)
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this diff is already claimed: no second review"); continue
         if tk[0] == "pass":
+            small_review.log_skip(pr, sha, n, small, "same-diff", R.RUNS)
             log(f"#5578 review gap: PR #{pr} head {sha[:7]}: PASS for the same diff: no review"); continue
         free = lambda: __import__("review_claim").release(R.RUNS, pr, tk[1], "gap")
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
+            plan.update(small)
             try:
                 with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
                     s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")

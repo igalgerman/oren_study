@@ -1055,7 +1055,8 @@ def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, revi
     #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     __import__("provider_run").note_review(_R(), n, plan)      # #5061
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")))      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")),
+            scope=(plan or {}).get("scope", ""), scope_reason=(plan or {}).get("scope_reason", ""), repo=(plan or {}).get("repo", ""))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -1253,7 +1254,16 @@ def carry_main_moves(pr, br, wt, sha, log=None):
     git = lambda a: _R().run(["git", *a], cwd=wt)
     _R().run(["git", "fetch", "-q", _R().REMOTE, _R().BRANCH, br], cwd=wt, log=log)
     if _R().head_moved(git, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}") != "main": return sha
-    try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)
+    try:
+        import small_review
+        main = f"{_R().REMOTE}/{_R().BRANCH}"
+        read = lambda a: git(a)[:2]
+        scoped = small_review.carry_policy(pr, sha, cur, _R().RUNS, _R().CFG, read, main)
+        if scoped is False:
+            return sha
+        carried = small_review.record_sync_carry(_R(), pr, sha, cur, read, proof=scoped)
+        if scoped and not carried:
+            return sha
     except Exception: return sha
     _R().log_to(log, f"[runner] #2943: head {sha[:7]} -> {cur[:7]} is only merges of main: the review carries")
     return cur
@@ -1516,7 +1526,9 @@ def mech_update(pr, br, log=None, urgent=False):
                     if merge_ok.carry(pr, old_head, new): _R().log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: _R().log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
         if new and not rc and old_head:
-            try: import review_log; review_log.carry(pr, old_head, new, _R().RUNS)      # #2644: a main-only merge keeps the Opus review of the old head
+            try:
+                import small_review
+                small_review.record_sync_carry(_R(), pr, old_head, new, lambda a: _R().run(["git", *a], cwd=wt)[:2])
             except Exception: pass
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         _R().log_to(log, "[runner] #840 " + line)
@@ -1652,12 +1664,22 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         cur = pr_field(_R().gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
         if re.fullmatch(r"[0-9a-f]{40}", cur) and cur != sha:       # a gh error text is not a moved head
             _R().run(["git", "fetch", "-q", _R().REMOTE, _R().BRANCH, br], cwd=wt, log=log)
-            if _R().head_moved(git, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}") != "main" and not __import__("rereview").carry_if_same(git, pr, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}", _R().RUNS):   # #2879: the PR's own lines identical (resolve, rebuild, pre-check fix): the review carries, no model run
+            import small_review
+            main = f"{_R().REMOTE}/{_R().BRANCH}"
+            read = lambda a: git(a)[:2]
+            scoped = small_review.carry_policy(pr, sha, cur, _R().RUNS, _R().CFG, read, main)
+            if scoped is None:
+                unchanged = (_R().head_moved(git, sha, cur, main) == "main"
+                             or __import__("rereview").carry_if_same(git, pr, sha, cur, main, _R().RUNS))
+            else:
+                unchanged = scoped and small_review.record_sync_carry(_R(), pr, sha, cur, read, proof=scoped)
+            if not unchanged:
                 _R().disable_auto(pr, log)
-                return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
-            _R().log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
-            try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)      # #2644
-            except Exception: pass
+                return 8, f"HEAD MOVED after the review: {cur[:7]} has no transferable review from {sha[:7]}; re-review"
+            _R().log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} keeps the review, waiting for CI on it")
+            if scoped is None:
+                try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)
+                except Exception: pass
             sha = cur
         timeout_s = int(_R().CFG.get("ci_timeout_minutes", 60)) * 60
         try:

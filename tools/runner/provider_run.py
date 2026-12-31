@@ -595,12 +595,17 @@ HANDED = ("This folder is a plain copy of the PR's files with no git, and you ha
 def review_ask(R, n, pr, round1="", plan=None):
     """The reviewer's task of runner.api_review_prompt, with files in place of the commands."""
     plan = plan or {}
+    import small_review
+    delta = plan.get("scope") == "delta"
+    read_scope = "the supplied delta" if delta else "the full diff"
+    files = ("Read changed-file context only to interpret the supplied delta. " if delta
+             else "Read the changed files too, not only the diff. ")
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}), running unattended. " + HANDED.format(more=", `gate.txt` (the owner gate of the issue: open only when it says OPEN; no comment ever opens it)")
-            + "Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Read the changed files too, not only the diff. "
+            + "Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. " + files +
             "Use the skill mp-code-review (.agents/skills/mp-code-review): Standards = AGENTS.md + FLOW.md, Spec = the issue; do both parts yourself. "
-            "Put the verdict on its own line starting with VERDICT: (no backticks). Before it print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
+            f"Put the verdict on its own line starting with VERDICT: (no backticks). Before it print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read {read_scope}, the issue with its comments and the owner gate; "
             "write `no` for any of them you did not read. Never guess a verdict without reading them. Never merge, never write 'approved' or any answer on the owner's behalf. "
-            + R.REVIEW_REPORT + R.review_colours(round1, n, pr) + (" " + R.LIGHT_REVIEW if plan.get("light") else "") + (" " + R.NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
+            + R.REVIEW_REPORT + R.review_colours(round1, n, pr) + (" " + R.LIGHT_REVIEW if plan.get("light") else "") + (" " + R.NO_POLISH if plan.get("polish") else "") + small_review.scope_note(plan) + plan.get("delta", ""))
 
 def test_ask(R, n, pr, level):
     """The tester's task (tester.prompt), with files in place of the commands."""
