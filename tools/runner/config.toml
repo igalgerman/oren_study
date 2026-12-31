@@ -285,8 +285,8 @@ timeout_s = 3600
 key_expires = ""                   # #3968 recorded 17 Dec: no expiry date is known for this API key (the console shows none); if one appears, set it here as YYYY-MM-DD (the lane stops using the key the day after)
 # #1868 credit pace (credit_pace.py): the governor raises parallel credit reviews while spend is behind what is needed to use the credit before it is replaced.
 # The credit renews every month: it ends on credit_day, the next cycle starts the day after with credit_monthly_usd. No date or amount to edit each month.
-credit_day = 29
-credit_monthly_usd = 200           # the full monthly credit (the owner, 3 Dec)
+credit_day = 28                    # read from the console 31 Dec: this month's credit ends 28 Jan 2027 (was 29)
+credit_monthly_usd = 99            # the monthly credit is 100 since the plan change (console, 31 Dec; was 200), less 1 as margin: December's last runs went slightly over the credit (#5699)
 credit_grant_usd = 129.22          # FIRST cycle only (owner's console, 3 Dec): the real grant, counted from credit_grant_date; ignored once that cycle is over
 credit_grant_date = "2026-12-03"
 credit_lanes_max = 3               # cap of parallel credit reviews
