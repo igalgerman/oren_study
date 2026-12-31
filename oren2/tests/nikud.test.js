@@ -222,8 +222,7 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   const homo = await p.evaluate(() => {
     const n = src => {
       window.__nikRaw.length = 0;
-      const key = src.replace(/<[^>]+>/g, ' ').replace(/[\u0591-\u05C7]/g, '').trim();
-      window.__nikKeep(key, src, '\u2062');
+      const key = window.OREN.plain(src);   // the game's own strip rules; it notes the source too
       window.__nikLog(key, false, 'he-IL-Chirp3-HD-Kore', 0.9);
       return { key, pair: window.__nikPairs()[0].n };
     };
