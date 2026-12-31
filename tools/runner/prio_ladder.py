@@ -45,7 +45,7 @@ def rung_of(labels, raised=None, marks=None):
 def rung_name(labels, rung, *, hebrew=False):
     """Describe the task for display, independently of its scheduling rung."""
     names = RUNGS_HE if hebrew else RUNGS
-    if "express" in labels:
+    if rung == 2 and "express" in labels:
         if ORDERS.intersection(labels):
             return names[2]
         return FAST_LANE_HE if hebrew else FAST_LANE

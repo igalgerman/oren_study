@@ -104,5 +104,11 @@ r.write_queue(express)
 queue = B._queue(Path(TMP), gh, json.loads((Path(TMP) / "queue.json").read_text())["at"])
 check("board queue express labels", {x["n"]: x["rung"] for x in queue["next"]}, expected)
 
+stopper_express = I(4, "express", "P0")
+check("stopper express status count", D.model([stopper_express], [], [], 1_800_000_000)["by_rung"]["show stopper"], 1)
+r.write_queue([*express, stopper_express])
+check("express queue file ladder", json.loads((Path(TMP) / "queue.json").read_text())["ladder"],
+      [[4, "show stopper"], [3, "owner order"], [2, "owner order"], [1, "fast lane"]])
+
 if bad: sys.exit("FAIL #5720:\n  " + "\n  ".join(bad))
 print("OK test_5720_ladder")
