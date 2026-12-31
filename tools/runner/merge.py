@@ -957,14 +957,18 @@ def _approver_ask_locked(pr, sha, issues, d, log=None):
         live = _R().head_oid_live(pr)      # #6547: read fresh right before the start: no run for a head that moved; no marker is written. An unreadable head (not a sha) starts as before
         if re.fullmatch(r"[0-9a-f]{40}", live) and live != sha:
             _approver_note(pr, sha, issues, log, f"the PR head moved to {live[:7]}"); return False
+        cwd, err = _R().pr_checkout()      # #6801: the approver starts in the PR's own repo; no checkout = no run, nothing reserved
+        if err:
+            _R().log_to(log, f"[runner] #6801: approver for PR #{pr} not started: {err}")
+            _approver_note(pr, sha, issues, log, err); return False
         code = approver.new_code(kinds := approver.approver_kinds(files, d.get("labels"), pt))
-        prompt = approver.prompt(n, pr, sha, _R().REPO, code, _R().remote.NO_MERGE, kinds, pr_repo=_R().cur_repo())
+        prompt = _R().pr_prefix(n) + approver.prompt(n, pr, sha, _R().REPO, code, _R().remote.NO_MERGE, kinds, pr_repo=_R().cur_repo())
         mark.write_text(code, encoding="utf-8")
         # Reserve before launching so a runner restart cannot lose an in-flight start.
         run = {"head": sha, "code": code, "started": True}
         runs.append(run)
         _R().starts.save_approver_budget(n, pr, _R().cur_repo(), budget, _R().RUNS)
-        res = _R().remote.start(n, prompt, str(_R().MAIN_CHECKOUT),     # #3049: the kind's own rule
+        res = _R().remote.start(n, prompt, str(cwd),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
         if not (started := approver.note_start(_R(), res, pr, sha, log)):      # #5114
             if res.get("limit"): runs.pop()

@@ -9,7 +9,7 @@ started = []
 st = lambda n, t, c, **k: started.append(t) or {"ok": True, "url": "u"}
 r.head_oid = lambda pr: "abc1234"
 r.has_points = lambda t: True
-pv = lambda pr: next((p for p in PRS if p["number"] == pr), None)
+pv = lambda pr: next((p for p in PRS if p["number"] == pr), None) if r.cur_repo() == r.REPO else None      # #6801: asked in every repo; these PRs are the factory's
 call = lambda **k: r.cloud_job(7, "fix", "FIX x", start=st, prs_of=lambda n: PRS, pr_view=pv, **k)
 
 # belongs: head lane/<n> or lane/<n>-<x>, or the body closes / refs the issue; nothing else
