@@ -5,7 +5,7 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   pr_wait - an open PR with no resume step (the pass's pr_waits rule, #4707, or its recent refusal when cached comments are cut, #6271),
   same_file - the file-overlap rule or a recent same-file refusal from the pass (#6271),
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
-  due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
+  due     - its PR is merged and it waits: its `Due:` time is ahead (#5455), its after-merge step is due (#5562) or only a live reading is left (#6780) (runner.due_hold),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
   stopped - rule 11 stopped it after 3 failed worker attempts (loops.retry_stopped, as the pass, #1832): it waits for the groomer's decision,
   locked  - a live run holds its lock, or it is held for 1 h after its own refused cloud start (the pass's `locked` check, #3574),

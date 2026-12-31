@@ -18,7 +18,7 @@ concurrency:
 jobs:
   shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 21      # #6780: install + HARD_BUDGET + RERUN_BUDGET + setup, as tests.yml
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +48,7 @@ jobs:
           JOBS: '3'
           RUN_BUDGET: '480'
           HARD_BUDGET: '540'
+          RERUN_BUDGET: '180'   # #6780
         run: bash tests/run.sh
   tools:
     runs-on: ubuntu-latest
