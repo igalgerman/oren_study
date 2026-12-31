@@ -574,7 +574,8 @@ def retire_pass(c, items, st, now, ctx):
         it["status"] = "dropped"; log(f"retired {it['key']}: {why}")
         untold[it["key"]] = f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again)."
         st["retired_untold"] = untold
-        _save(st)
+        # A concurrent close may have updated the state during the console call or alarm send.
+        _save({**_st(), "retired_untold": untold})
         if not it.get("tap_at") and not why.startswith("done:"):
             try:
                 import owner_count
@@ -584,7 +585,7 @@ def retire_pass(c, items, st, now, ctx):
     for key, message in list(untold.items()):
         if tell_orchestrator(key, message):
             del untold[key]
-            _save(st)
+            _save({**_st(), "retired_untold": untold})
     return failed
 
 # ---------- add / seed ----------

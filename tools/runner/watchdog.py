@@ -1300,9 +1300,9 @@ def run_cap_tick():
     import run_cap
     if time.time() - _rcwatch["last"] < 300: return
     _rcwatch["last"] = time.time()
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")   # #4692: shared REST list
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt,body")   # #4692: shared REST list
     if rc != 0: return
-    try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
+    try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt"), "body": i.get("body")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
     done = run_cap.watchdog_tick(issues, time.time(), **R.cap_adapters())
     if done: log(f"#3674 run cap: parked {', '.join('#%d' % n for n in done)} (blocked + diagnosis + planner; no alarm)")

@@ -1,9 +1,10 @@
 """#5280: a task is held for no progress, not only for many runs; an automatic second chance; three steps of escalation; one board line per held task.
 Run: python3 tools/runner/test_hold_rules.py"""
-import os, sys, json, tempfile
+import os, sys, json, tempfile, time
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-hold-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import due  # load runner before installing the test hooks below
 import starts, run_cap, hold_rules as H
 starts.day_limit = lambda: 0
 
@@ -97,8 +98,18 @@ check(len(told) == 1 and "60 minutes" in told[0] and "owner" not in told[0].lowe
 labels = [{"number": 20, "labels": ["blocked", "parked-final"]}]
 run_cap.watchdog_tick(labels, NOW + 1800, **ad)
 check(len(told) == 1, "nothing more before 60 minutes")
-run_cap.watchdog_tick(labels, NOW + 3700, **ad)
+automatic_due = "Due: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW + 24 * 3600))
+run_cap.watchdog_tick([dict(labels[0], body=automatic_due + f" ({due.SET_BY})")], NOW + 3700, **ad)
 check(len(told) == 2 and "OVERDUE" in told[1], f"after 60 minutes it is asked again: {told}")
+
+# A new, deliberately scheduled Due holds the reminder until that date.
+reading_at = NOW + 24 * 3600
+dated_hold = dict(labels[0], body=automatic_due)
+run_cap.watchdog_tick([dated_hold], NOW + 7400, **ad)
+run_cap.watchdog_tick([dated_hold], NOW + 11000, **ad)
+check(len(told) == 2, f"a dated hold decision stops repeated overdue lines: {told}")
+run_cap.watchdog_tick([dated_hold], reading_at + 1, **ad)
+check(len(told) == 3 and "OVERDUE" in told[-1], f"the reminder resumes after the date: {told}")
 
 # ---------- 5. one line per held task: which limit, since when, what happens next
 starts._write(30, {"stage": "replanned", "stage_at": NOW, "why": "no progress: two runs"})

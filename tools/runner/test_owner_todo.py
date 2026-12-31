@@ -964,6 +964,33 @@ class OwnerTodoRegressions(unittest.TestCase):
         self.assertIn("Optional key", tell.call_args.args[2])
         self.assertEqual(sum("/todo-done" in call for call in self.console.log), 1)
 
+    def test_retirement_alarm_preserves_a_card_closed_during_send(self):
+        retiring = self.card(title_he="Optional key")
+        merging = self.card(key="p:o.a:confirm-update", title_he="Confirm the update", check="main-has:marker.txt=done")
+        self.assertTrue(T.push(C, retiring))
+        self.assertTrue(T.push(C, merging))
+        T._save({"merge_steps": [merging]})
+        merge_ctx = ctx({"repos/o/a/contents/marker.txt?ref=main": (0, {"content": "ZG9uZQ=="})})
+        closed = []
+
+        def send_alarm(key, text):
+            closed.append(T.merge_pass(now=NOW, c=C, ctx=merge_ctx))
+
+        # The console returns a snapshot, independent of subsequent closes.
+        def http(*args):
+            code, data = self.console.http(*args)
+            return code, json.loads(json.dumps(data))
+
+        with patch.object(CM, "http", http), patch.object(T, "TELL", send_alarm), patch.object(T, "_round_hour_managed", return_value=24):
+            self.tick()
+
+        self.assertEqual(closed, [1])
+        self.assertEqual(self.console.rows[merging["key"]]["status"], "done")
+        self.assertEqual(T.open_snapshot(NOW), [])
+        self.assertIn(merging["key"], T._st()["dropped"])
+        self.assertEqual(T._st()["done_lines"], [merging["title_he"]])
+        self.assertEqual(T._st()["retired_untold"], {})
+
     def test_optional_field_in_a_required_step_is_allowed(self):
         card = T.build("p", "o/a", None, "Install the key", ["Name (optional): leave empty"], "secret:EXAMPLE", keep="secret")
         self.assertEqual(T.add(C, card, ctx()), "added")
