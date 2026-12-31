@@ -33,3 +33,4 @@ docs/*
 !oren2/cf/public/icon-512.png
 !oren2/docs/story-mixer.md
 !oren2/docs/voice-map.md
+!oren2/docs/gemini-terms.md
