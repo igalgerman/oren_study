@@ -545,6 +545,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
  }
  if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);if(env.DB){await releaseInit(env);const row=await env.DB.prepare(VOICE_BUMP+' RETURNING v').first();return J({ok:true,ver:+row.v});}
   const v=(await ttsVer(env))+1;await kvPut(env,'ttsver',String(v));return J({ok:true,ver:v});}
+ if(['/api/tts/gm','/api/tts/verify','/api/tts/nikud','/api/tts/respell'].includes(u.pathname))return new Response('{"ok":false,"why":"gemini paused"}',{status:503,headers:JH});/* #6806 no request to the Gemini API, also with GEMINI_KEY set (oren2/docs/gemini-terms.md); the routes below stay for a later decision */
  if(u.pathname==='/api/tts/verify'&&req.method==='POST'){/* Gemini listens to the stored audio and reports pronunciation */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const t=String(b.t||'').slice(0,400),v=b.v||'he-IL-Chirp3-HD-Kore',rt=+b.r||0.9,want=String(b.n||t);

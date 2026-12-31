@@ -62,6 +62,15 @@ const path = require('path');
     await f('/api/diag', { method: 'POST', body: JSON.stringify(D) });
     ok('diag KV fallback keeps only the newest 200', [...kv.keys()].filter(k => k.startsWith('diag:')).length === 200);
     [...kv.keys()].filter(k => k.startsWith('diag:')).forEach(k => kv.delete(k)); }
+  // #6806 Gemini is paused: the four Gemini routes refuse and nothing is sent to Google, also with GEMINI_KEY set and the parent key
+  { const real = globalThis.fetch, sent = [], genv = { ...env, GOOGLE_TTS_KEY: 'k', GEMINI_KEY: 'm' };
+    globalThis.fetch = async u => { sent.push(String(u)); return new Response('{}'); };
+    for (const [method, route, body] of [['POST', 'verify', { t: 'שלום' }], ['POST', 'verify', { blindClip: { k: 'x', n: 0 } }],
+      ['POST', 'nikud', { texts: ['שלום'] }], ['POST', 'respell', { w: 'שלום' }], ['GET', 'gm']]) {
+      const r = await m.default.fetch(new Request('https://oren.test/api/tts/' + route, { method, headers: { 'x-admin-key': 'sekret' }, ...(body ? { body: JSON.stringify(body) } : {}) }), genv), j = await r.json();
+      ok('#6806 gemini paused: ' + method + ' ' + route + (body && body.blindClip ? ' blindClip' : ''), r.status === 503 && j.why === 'gemini paused', r.status + ' ' + JSON.stringify(j)); }
+    ok('#6806 gemini paused: no request left the worker', sent.length === 0, sent.join());
+    globalThis.fetch = real; }
   // Google voice: cache, game voice default, pregen (fake Google)
   env.GOOGLE_TTS_KEY = 'k'; env.TTS_COUNTER = 'kv'; /* #3870: this suite has no D1; the hard block (tts-cap suite) refuses without an atomic counter unless a test opts in */ const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };

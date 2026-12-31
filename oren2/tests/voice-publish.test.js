@@ -233,8 +233,7 @@ test('a typed message the game asked for reaches no Gemini route in the check', 
     q.on('data', d => chunks.push(d)).on('end', async () => {
       const u = new URL(q.url, 'http://x'), body = Buffer.concat(chunks).toString();
       const send = async r => { a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); };
-      if (u.pathname === '/api/tts/nikud') { gemini.push(body); return send(Response.json({ res: JSON.parse(body).texts })); }
-      if (u.pathname === '/api/tts/verify') { gemini.push(body); return send(Response.json({ res: { heard: JSON.parse(body).t } })); }
+      if (['/api/tts/nikud', '/api/tts/verify', '/api/tts/respell'].includes(u.pathname)) gemini.push(body);
       const app = await worker;
       send(await app.fetch(new Request('https://voice.test' + q.url, { method: q.method,
         headers: { ...q.headers, 'x-admin-key': 'parent' }, body: body || undefined }), f.env));
@@ -250,7 +249,6 @@ test('a typed message the game asked for reaches no Gemini route in the check', 
   const code = await new Promise(r => { child.stdout.resume(); child.stderr.resume(); child.on('close', r); });
   srv.close();
   assert.equal(code, 0);
-  assert.ok(gemini.some(b => b.includes(listed)), 'the check did run: the listed sentence was sent');
-  assert.equal(gemini.filter(b => b.includes('צפורה')).length, 0);
+  assert.deepEqual(gemini, [], '#6806 paused: nothing is sent, neither the listed sentence nor the typed one');
   passed++;
 });

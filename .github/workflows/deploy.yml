@@ -443,9 +443,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node oren2/cf/tools/voicekey.js
       - name: Voice check (#405)
-        # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
-        # (Gemini via the site, no Gemini key here); job summary = counts + short ids (#5770), full findings on the review page; never fails the job
-        # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
+        # #6806 Gemini is paused: no sentence is listened to (the summary says so); the parent's choices and the listening and review
+        # pages are still handled. Job summary = counts + short ids (#5770), full findings on the review page; never fails the job
         if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 50

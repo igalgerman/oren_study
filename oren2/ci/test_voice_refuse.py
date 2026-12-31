@@ -60,7 +60,7 @@ try:
     pre = home / ".cache" / "oren-pregen"; (pre / "said.json").write_text(json.dumps(L, ensure_ascii=False), encoding="utf-8"); (pre / "said.kind").write_text("real")
     calls.clear(); vrun = lambda: subprocess.run(["node", str(G / "cf" / "tools" / "voicecheck.js")], capture_output=True, text=True, encoding="utf-8", timeout=60, env=fenv)
     r = vrun(); out = r.stdout + r.stderr
-    assert r.returncode == 0 and "sweep skipped: first run with an empty cache (starts from the site's marks)" in out, out
+    assert r.returncode == 0 and "Gemini check is paused" in out, out   # #6806 no sweep at all
     gem = [p for p, _ in calls if p in ("/api/tts/verify", "/api/tts/nikud", "/api/tts/respell")]
     assert not gem, ("first run: no Gemini call", gem)
     fixes = [b for p, b in calls if p == "/api/tts/fix"]                             # #5763 the review proves no recording: the choice is recorded, with a repair id
@@ -70,7 +70,7 @@ try:
     posted = [[x for x in b if "voiceHealth" not in x] for p, b in calls if p == "/api/tts/review"]
     assert posted and [x["t"] for x in posted[-1]] == ["משפט 1"], posted             # the review page is not wiped; the remade clip waits for a new check
     calls.clear(); r = vrun(); out = r.stdout + r.stderr                             # a second run that day: the state is there now
-    assert r.returncode == 0 and "sweep skipped: ran today" in out and "first run" not in out, out
+    assert r.returncode == 0 and "Gemini check is paused" in out, out
     assert not any(p == "/api/tts/fix" for p, _ in calls), calls                     # the choice is not recorded twice
     # #5772 the tools send VOICE_KEY with every call to the site; a site that refuses them (401) stops them at once with an error, never the wait-a-minute loop
     fenv["VOICE_KEY"] = "k" * 64; seen = []; deny = [False]; _get, _post = Site.do_GET, Site.do_POST
