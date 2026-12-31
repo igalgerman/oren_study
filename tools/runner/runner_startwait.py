@@ -68,8 +68,8 @@ def raise_closed_gate(k, pr=None, head=""):
     if mark.exists(): return False
     got = _gate_read(k, pr)
     if got is None or got[0] != "closed" or got[1]: return False
-    OQ.post(f"#{k}", f"QUESTION: the work of #{k} waits: its owner gate is closed. May it go on? Options: 1) yes (recommended) 2) not now", gates=(k,),
-            keep="judgment", why=f"משימה #{k} מחכה לתשובה שלך ולא יכולה להתקדם בלעדיה", card=OQ.worker_card(f"#{k}"))
+    OQ.post(f"#{k}", f"QUESTION: the work of #{k} waits: its owner gate is closed. May it go on? Options: 1) yes (recommended) 2) not now", gates=(k,), keep="judgment",
+            why=f"משימה #{k} מחכה לתשובה שלך ולא יכולה להתקדם בלעדיה", card=OQ.worker_card(f"#{k}"))
     mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(int(R.time.time())), encoding="utf-8")
     return True
 
@@ -107,7 +107,13 @@ def _gate_why(k, pr, sha): return f"the owner gate of #{k} is CLOSED (PR #{pr} h
 
 def start_blocked(n, lookup=None, now=None, derive=True):
     """Asked before a lane is taken: '' = start; else why this start would be refused (and the wait is written). derive=False: read the PR only when the
-    day limit, a kept wait or a stored merge step needs it."""
+    day limit, a kept wait or a stored merge step needs it. A read that fails = start as before (the merge step and starts.take still decide)."""
+    try: return _blocked(n, lookup, now, derive)
+    except Exception as e:
+        _R().log_line(f"{_R().now()} #{n}: the start wait was not read ({type(e).__name__}: {e}); started as before (#6849)")
+        return ""
+
+def _blocked(n, lookup, now, derive):
     R = _R()
     now = R.time.time() if now is None else now
     rec, stored, limited = _record(n), _stored_step(n), _limited(n)
