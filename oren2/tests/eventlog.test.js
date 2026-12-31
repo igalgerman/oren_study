@@ -17,7 +17,96 @@ function fakeD1() {
     async first() { log.push(sql); return db.prepare(sql).get(...a) || null; } }; };
   return { db, log, prepare: st, exec: async sql => { db.exec(sql); } };
 }
+// #6723 Exercise the client sender with synthetic play, a local storage stub, and HTTP responses.
+async function outageRegression(ok) {
+  const { readFileSync } = require('node:fs');
+  const vm = require('node:vm');
+  const core = readFileSync(path.join(__dirname, '../core.html'), 'utf8');
+  const source = core.slice(core.indexOf('const adultOn='), core.indexOf('const COACH_DONE='));
+  const storage = new Map(), landed = [];
+  let status = 200, tracked = 0, rejectPoison = false;
+  async function load() {
+    const listeners = {};
+    const page = {
+      BUILD: 'test', FAM: { on: true, id: 'family' }, kidSave: null,
+      navigator: { sendBeacon: () => false }, location: { protocol: 'https:', hostname: 'localhost', host: 'localhost', search: '' },
+      screen: {}, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
+      document: { addEventListener() {} }, console: {},
+      addEventListener: (kind, fn) => { listeners[kind] = fn; },
+      setTimeout() {}, clearTimeout() {}, setInterval() {},
+      localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
+      fetch: async (url, { body }) => {
+        const { ev } = JSON.parse(body);
+        const code = rejectPoison && ev.some(e => e.k === 'pzn') ? 400 : status;
+        if (code === 200) landed.push(...ev);
+        return { status: code, ok: code === 200 };
+      }
+    };
+    page.window = page;
+    const run = script => vm.runInContext(script, context);
+    const context = vm.createContext(page);
+    run(source);
+    tracked++; // ss
+    run('evStart()');
+    await new Promise(setImmediate);
+    return {
+      track(kind, data) { tracked++; run('track(' + JSON.stringify(kind) + ',' + JSON.stringify(data) + ')'); },
+      end() { tracked++; listeners.pagehide({}); },
+      async send() { run("evFlush('sync')"); await new Promise(setImmediate); },
+      buffer: () => run('EV.buf.slice()')
+    };
+  }
+  const first = await load();
+  first.track('mis', { m: 'synthetic' });
+  first.track('ans', { q: 'synthetic', ok: 1 });
+  first.track('mdone', { m: 'synthetic' });
+  for (let i = 0; i < 600; i++) first.track('tap', { tg: '#synthetic' });
+  let oneWaiting = true;
+  for (let i = 0; i < 160; i++) {
+    status = i % 2 ? 404 : 405;
+    first.track('fs', { r: 'fail' });
+    first.track('sync', {});
+    first.track('sout', { out: 'fail' });
+    first.track('retry', { what: 'save' });
+    await first.send();
+    oneWaiting &&= first.buffer().filter(e => e.k === 'drp').length === 1;
+  }
+  first.end();
+  const saved = JSON.parse(storage.get('oren4-ev'));
+  ok('#2774 the refused marker and pending drops survive in local storage',
+    saved.ev.filter(e => e.k === 'drp').length === 1 && saved.drop > 0 && saved.dm === saved.drop);
+  status = 200;
+  const next = await load(); // reload with the previous page's backlog still stored
+  next.end();
+  for (let i = 0; i < 8; i++) await next.send();
+  const count = kind => landed.filter(e => e.k === kind).length;
+  const markers = landed.filter(e => e.k === 'drp');
+  const cuts = tracked - landed.filter(e => !['drp', 'snd', 'prv'].includes(e.k)).length;
+  ok('#6723 at most one waiting drop marker through 404/405 refusals', oneWaiting);
+  ok('#6723 the retained answers, missions, sessions and taps reach the server', count('ans') === 1 &&
+    count('mis') === 1 && count('mdone') === 1 && count('ss') === 2 && count('se') === 2 && count('tap') >= 590);
+  ok('#6723 one recovered marker accounts for every cut', markers.length === 1 && markers[0].n === cuts,
+    JSON.stringify({ markers: markers.length, cuts, marked: markers.reduce((n, e) => n + e.n, 0) }));
+  const reported = landed.filter(e => e.k === 'se').reduce((n, e) => n + e.drop, 0);
+  ok('#6723 session ends together report each cut once across reload', reported === cuts, reported + ' vs ' + cuts);
+
+  // The permanent-refusal path still splits a batch and reissues the marker
+  // with the additional cut when the singleton poison event is rejected.
+  const before = landed.length;
+  rejectPoison = true;
+  next.track('pzn', {});
+  next.track('ans', { q: 'after-poison', ok: 1 });
+  for (let i = 0; i < 601; i++) next.track('tap', { tg: '#poison-test' });
+  for (let i = 0; i < 30 && next.buffer().length; i++) await next.send();
+  const recovered = landed.slice(before);
+  const poisonCuts = 603 - recovered.filter(e => ['ans', 'tap'].includes(e.k)).length;
+  ok('#1728 / #3946 the permanent refusal cuts the poison event and preserves the marker',
+    recovered.some(e => e.k === 'ans' && e.q === 'after-poison') &&
+    recovered.filter(e => e.k === 'drp').reduce((n, e) => n + e.n, 0) === poisonCuts &&
+    recovered.every(e => e.k !== 'pzn'));
+}
 (async () => {
+  await outageRegression(ok);
   const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const KV = { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', LOG_READ_KEY: 'rd-key-675', SAVES: KV, DB: D1 };
