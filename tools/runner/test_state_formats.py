@@ -554,6 +554,7 @@ OTHER["loops_state.json"] = "#4347: {requests, repaired, days, split_start, groo
 OTHER["manifest.json"] = STATIC_DATA
 OTHER["merge-ok-post.lock"] = LOCK_BEAT
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
+OTHER["meta.json"] = "#6833: not runner state: the read time inside the published GitHub copy; written anew at each push, read by tools/gh_copy.py after a fetch"
 OTHER["metrics.jsonl"] = APPEND_LOG
 OTHER["models_seen.json"] = MODELS_SEEN
 OTHER["move_check.json"] = "#5111: {sent: [who got the 48 h message]}, read with an empty list default; a missing or bad file means the message is sent once more"

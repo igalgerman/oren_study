@@ -182,6 +182,7 @@ fix_narrow = true                # #4338: true = a fix round gets ONLY the revie
 github_app_id = 5939551
 github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
+gh_copy = true                  # #6833: every 5 min tasks and PRs go to the branch gh-copy/<day>, read with tools/gh_copy.py; false = off
 
 disk_warn_gb = 10               # #1863: free disk below this: one warning line in watchdog.log
 disk_alarm_gb = 5               # #1863: below this: ONE owner alarm (top consumers + cleanup command), again only after recovery

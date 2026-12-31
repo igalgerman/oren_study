@@ -15,6 +15,7 @@
   "ask_ledger_tick": 0,
   "board_tick": 0,
   "budget_watch_tick": 0,
+  "gh_copy_tick": 0,
   "canary_tick": 0,
   "check_control": 0,
   "check_intake": 0,
