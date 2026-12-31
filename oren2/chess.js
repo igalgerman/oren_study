@@ -310,7 +310,7 @@ function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help|
   if(to!==sc.scrollTop){sc.scrollTop=to;wrap.dataset.fit=1;}}
 /* the next question starts from the top again, with its own room */
 function unfit(wrap){if(!wrap.dataset.fit)return;delete wrap.dataset.fit;wrap.style.minHeight='';$('#screens').scrollTop=0;}
-const boardHelp=(wrap,o)=>{unfit(wrap);const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
+const boardHelp=(wrap,o)=>{unfit(wrap);const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,replaceClue:o.sim,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
   const el=boardEl(null);el.classList.add('mini');paint(el,b,{sel:s2,dots:reach(b,s2)});return el.outerHTML;}
