@@ -453,8 +453,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     const reopenedDisabled = await btn.isDisabled();
     await p.evaluate(() => { window.__pp = 'refused'; window.__ppRelease(); });
     await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
-    ok('#6788 a refusal from the previous opening leaves the reopened panel usable and clear',
-      reopenedDisabled && await p.locator('#sPar .hpperr').count() === 0);
+    ok('#6101 a refusal that arrives after reopening shows the failure',
+      reopenedDisabled && await p.locator('#sPar .hpperr').isVisible() && await p.locator('#sPar .hpperr').textContent() === FAIL);
     await p.evaluate(() => { window.Notification.permission = 'denied'; });
     await btn.click();
     await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
