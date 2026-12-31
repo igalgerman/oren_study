@@ -37,13 +37,13 @@ let staged = false;
 global.fetch = async (url, opts) => {
   const route = new URL(url).pathname;
   const body = opts.body && JSON.parse(opts.body);
-  appendFileSync(process.env.FIXTURE_REQUESTS, JSON.stringify({ route, body }) + '\\n');
+  appendFileSync(process.env.FIXTURE_REQUESTS, JSON.stringify({ route, method: opts.method, body }) + '\\n');
   const json = (obj, status = 200) => Response.json(obj, { status });
   if (route === '/api/tts/fix') {
     if (body && body.t === process.env.FIXTURE_STOP_TEXT) return json({ why: process.env.FIXTURE_LIMIT }, 429);
     if (body && body.t === process.env.FIXTURE_BROKEN_TEXT) return json({ ok: false, why: 'google 400' }, 502);
     const file = process.env.HOME + '/dictionary.json';
-    let dict = {};
+    let dict = JSON.parse(process.env.FIXTURE_DICT || '{}');
     try { dict = JSON.parse(readFileSync(file, 'utf8')); } catch {}
     if (!body) return json(dict);
     const changed = Object.keys(body.words).length > 0;
@@ -219,6 +219,52 @@ const cases = {
       const result = run(day, { choices, args: ['--pages'] });
       assert.deepEqual(fixes(result), []);
       assert.match(result.output, /2 words applied.*0 clips made again.*0 choices still to record.*0 clips without/);
+    }
+  },
+
+  plainWithIdentityDictionary() {
+    const run = fixture(['שלום אחד', 'שלום שני']);
+    const first = { votes: { שלום: 'שלום' } };
+    // Seed an existing dictionary entry without staging a clip.
+    const result = run('2026-12-01', {
+      choices: first, args: ['--pages'], env: { FIXTURE_DICT: JSON.stringify(first.votes) },
+    });
+    assert.deepEqual(fixes(result), []);
+    assert.match(result.output, /1 words applied/);
+  },
+
+  plainAfterDifferentWordChanged() {
+    const run = fixture(['שלום על חתול']);
+    run('2026-12-01', { choices: { votes: { חתול: 'חאתול' } }, args: ['--pages'] });
+    const result = run('2026-12-02', {
+      choices: { votes: { חתול: 'חאתול', שלום: 'שלום' } },
+      args: ['--pages'], env: { FIXTURE_APPROVED: '1' },
+    });
+    assert.deepEqual(fixes(result), []);
+    assert.match(result.output, /2 words applied/);
+  },
+
+  cachedPlainChanged() {
+    const run = fixture(['שלום אחד']);
+    const choices = { votes: { שלום: 'שלום' } };
+    const initial = run('2026-12-01', { choices, args: ['--pages'] });
+    assert.match(initial.output, /1 words applied/);
+    const changed = run('2026-12-02', {
+      choices, args: ['--pages'], env: { FIXTURE_LIVE: '11111111-2222-4333-8444-555555555555' },
+    });
+    assert.ok(changed.calls.some(x => x.route === '/api/tts/candidate' && x.method === 'HEAD'));
+    assert.match(changed.output, /0 words applied/);
+  },
+
+  plainAfterLevelling() {
+    const run = fixture(['שלום על חתול']);
+    run('2026-12-01', { choices: { votes: { שלום: 'שלום' } }, args: ['--pages'] });
+    const choices = { votes: { שלום: 'שלום', חתול: 'חתול' } };
+    // Levelling renames the live clip, and may do so again after the choice is cached.
+    for (const [day, clip] of [['2026-12-02', 'lv-1'], ['2026-12-03', 'lv-2']]) {
+      const result = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
+      assert.deepEqual(fixes(result), []);
+      assert.match(result.output, /2 words applied/);
     }
   },
 
