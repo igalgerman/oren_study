@@ -1727,7 +1727,7 @@ function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: s
   evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);if(o.rej){EV.ssOk=1;evFlush('sync');return;}/* #1728 refused for good: the start no longer holds the other batches back (it goes in a normal batch, where a bad event is cut) */later();}});}catch(x){EV.ssB=0;}}
 function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!window.SHOTS)return;const s=SHOTS.take(6e5,1,EV.landed)[0];if(!s)return;
   EV.shBusy=1;evPost({fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
-function evFlush(why,end){try{const fam=evFam();if(kidSave||FAM.need||!fam){if(end){evEnd(end);evKeep();}if(kidSave||FAM.need)return;if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
+function evFlush(why,end){try{const fam=evFam();if(kidSave||FAM.need||!fam){/* nothing can be sent: nothing is saved and the drop checkpoint stays, so a later session end still reports these drops */if(kidSave||FAM.need)return;if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
   if(!hide&&(EV.busy||(why!=='sync'&&why!=='pmark'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
