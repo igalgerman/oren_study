@@ -3711,14 +3711,14 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = step == "fix" and red0.startswith("VERDICT: FIX tester"); sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
+        moves = [0]; verdict = ""; red = ""; reviewed = {"sha": ""};model_sha = ""; model_red = ""; tfail0 = step == "fix" and red0.startswith("VERDICT: FIX tester"); sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
             if not pr:
                 if why := merged_elsewhere(n, res, since=started): raise EndedMerged(why)            # #1841: merged or closed: done, not blocked
                 raise Blocked(f"auto-resume: no open PR for #{n}")
-            reviewed["sha"] = head_oid(pr)
+            reviewed["sha"] = head_oid_fresh(pr)
             if not resume_sha_ok(sha0, reviewed["sha"]) and (step != "merge" or not tester_head_unchanged(sha0, reviewed["sha"])):
                 step = "review"; gh("issue", "comment", str(n), "--body", "Runner: the PR head moved since the PASS; resuming at review instead of merge.")
         if step == "merge":
@@ -3727,9 +3727,11 @@ def process_locked(issue, where="local"):
             go, level, ttext = tester_gate(n, hi.get("review") or red0 or "", lambda lv: claimed_tester(
                 n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
                 diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}), pr=pr, tell=tell_orchestrator)
-            if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-            stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
-            if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
+            if go == "blocked" and head_moved_again(n, ttext, moves): step = "review"      # #6748: the loop below reviews the new head
+            elif go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
+            else:
+                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
+                if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
@@ -3764,7 +3766,7 @@ def process_locked(issue, where="local"):
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     with in_repo(_repo): mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log, **urgent_kw(n))
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
-            reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
+            reviewed["sha"] = head_oid_fresh(pr)   # #185: the head the reviewer sees; the merge must match it; #6748: read live
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if not (rnd == 1 and step == "fix"): log_to(log, f"[runner] #4339 #{pr}: review effort {plan['effort']} ({plan.get('why') or '?'})"); __import__("review_effort").mark_since(RUNS)      # #4339: the log names the effort and why
             if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
@@ -3819,6 +3821,7 @@ def process_locked(issue, where="local"):
                                                              d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff))      # #3848
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
+                reviewed["sha"] = named_head(pr, reviewed["sha"], rv)      # #6748: before the review log row and the tester
                 def side_review(tag, prompt):
                     if where == "remote":
                         return cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda s: fresh_remote().review_status(pr, since=s), task=prompt, ended=over)[0]
@@ -3864,6 +3867,7 @@ def process_locked(issue, where="local"):
                     diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}), pr=pr, tell=tell_orchestrator)
                 if go == "merge":
                     stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); break
+                if go == "blocked" and head_moved_again(n, ttext, moves): rnd -= 1; step = "review"; tfail0 = False; continue      # #6748: review the new head, no fix round
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
                 stat(n, lane, "test_fail", cause="test", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
@@ -3967,7 +3971,7 @@ def process_locked(issue, where="local"):
         outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
             pr = find_pr(n)
-            new = head_oid(pr) if pr else ""
+            new = head_oid_fresh(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
             main_red_gate(n, pr, log)
             if why := skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log)) or ("same-diff" if (tk := review_start(n, pr, new, f"run-{n}"))[0] == "pass" else ""):      # #5578: the re-review start takes the claim ('same-diff': this diff already has a PASS, carried to the new head)
