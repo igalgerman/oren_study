@@ -101,6 +101,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
                                 f"Cause: {_idle_cause(gv, live)}. {_owner_line()} Fix: remove that holder (the cause above).", False))
     else: st.pop("idle_since", None)
     held = dict(live[3]) if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    held.pop("owner_prs", None)      # #6839: open PRs that wait for the owner's card are not ready issues
     fac = held.pop("factory", 0)      # #4260: the factory cap has its own alarm below (30 min), not IDLE-HELD
     if live and live[0] == 0 and fac > 0 and live[1] < live[2]:
         st.setdefault("factory_since", now)
