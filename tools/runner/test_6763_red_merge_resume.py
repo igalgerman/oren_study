@@ -24,6 +24,8 @@ class RedMergeResume(unittest.TestCase):
         def gh(*args, **kwargs):
             if args[:2] == ("issue", "comment"):
                 comments.append(args[-1])
+            if args[0] == "api" and ".head.sha" in args:      # #6748: the live head read (--jq)
+                return 0, snapshot["headRefOid"]
             return 0, json.dumps(snapshot)
 
         def start():
