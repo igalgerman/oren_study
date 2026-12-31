@@ -156,7 +156,10 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   // ---- #6724 a left run, every offer of the game (day path, next button, marked stone), a kid's own pick ----
   { await p.evaluate(() => { const T = window.TAL, s = T.S(), O = window.OREN; window.__day = '2026-12-05'; window.__today = O.today; O.today = () => window.__day;
       s.tl = {}; s.cz = { mv: 6, mate: 2 }; const C = window.CHESS; const before = C.ISL[2].ids.slice(); C.unlockAll(); delete s.tl['chess-rmate']; delete s.tl['chess-pawn']; delete s.tl['chess-stale']; delete s.tl['chess-rstep']; });
-    const start = async () => { await open('chess-rmate'); await L.sleep(300); await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300); };
+    // wait for the event, not for a fixed time (shard time budget): __moved(fn) runs fn and resolves once a new screen is up
+    await p.evaluate(() => { let n = 0; window.OREN.on('screen', () => { n++; }); window.__moved = async fn => { const n0 = n, end = Date.now() + 5000; fn(); while (n === n0 && Date.now() < end) await new Promise(r => setTimeout(r, 20)); if (n === n0) throw new Error('no new screen within 5 s'); await new Promise(r => setTimeout(r, 60)); }; });
+    const start = async () => { await open('chess-rmate'); await p.waitForSelector('#sTal .bigbtn'); await p.evaluate(() => document.querySelector('#sTal .bigbtn').click());
+      await p.waitForFunction(() => { const c = window.CHESS.cur; return c && c.hb && document.querySelector('#sTal .czb'); }, null, { timeout: 5000 }); };
     const leave = () => p.evaluate(() => { window.OREN.showMap(); });
     await start(); await leave(); const l0 = await p.evaluate(() => window.CHESS.dayStep());
     ok('#6724 a run left with no help and no wrong move counts as nothing', l0 === 'chess-rmate' && await p.evaluate(() => !(window.CHESS.ST().fl || {})['chess-rmate']), l0);
@@ -173,22 +176,22 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
     const map = await p.evaluate(() => { window.__day = '2026-12-07'; window.CHESS.runMap(() => {}); const n = document.querySelector('#sTal .czstone.next'); return n && n.dataset.id; });
     ok('#6724 on a later day the marked stone on the map is the small step', map === 'chess-rstep', map);
     const path = () => p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['chess-rmate']; d.done = [0]; d.ch = 'math'; window.OREN.persist(); T.S().set.noDaily = false; });
-    await path(); const run = await p.evaluate(async () => { window.OREN.showMap(); window.TAL_step(0); await new Promise(r => setTimeout(r, 400)); return { t: window.TAL.dailyEnsure().t.join(), ls: document.querySelector('#sTal .czmsg, #sTal .tq') ? 1 : 0 }; });
+    await path(); const run = await p.evaluate(async () => { window.OREN.showMap(); await window.__moved(() => window.TAL_step(0)); return { t: window.TAL.dailyEnsure().t.join(), ls: document.querySelector('#sTal .czmsg, #sTal .tq') ? 1 : 0 }; });
     ok('#6724 the day path step runs the small step instead of the rook mate', run.t === 'chess-rstep', JSON.stringify(run));
-    await path(); const nx = await p.evaluate(async () => { window.OREN.showMap(); window.TAL.nextStep(true); await new Promise(r => setTimeout(r, 1500)); return window.TAL.dailyEnsure().t.join(); });
+    await path(); const nx = await p.evaluate(async () => { window.OREN.showMap(); await window.__moved(() => window.TAL.nextStep(true)); return window.TAL.dailyEnsure().t.join(); });
     ok('#6724 the "next" button uses the same rule', nx === 'chess-rstep', nx);
-    await path(); const own = await p.evaluate(async () => { window.OREN.showMap(); window.TAL_step(0, 1); await new Promise(r => setTimeout(r, 400)); const t = window.TAL.dailyEnsure().t.join(); window.CHESS.runMap(() => {}); document.querySelector('#sTal .czstone[data-id="chess-rmate"]').click(); await new Promise(r => setTimeout(r, 400)); return { t, title: document.querySelector('#hud') ? document.querySelector('#hud').textContent : document.body.textContent }; });
+    await path(); const own = await p.evaluate(async () => { window.OREN.showMap(); await window.__moved(() => window.TAL_step(0, 1)); const t = window.TAL.dailyEnsure().t.join(); window.CHESS.runMap(() => {}); await window.__moved(() => document.querySelector('#sTal .czstone[data-id="chess-rmate"]').click()); return { t, title: document.querySelector('#hud') ? document.querySelector('#hud').textContent : document.body.textContent }; });
     ok('#6724 a stone or step the kid picks himself still opens what he picked', own.t === 'chess-rmate' && own.title.includes(await p.evaluate(() => window.TAL.ACT['chess-rmate'].name)), JSON.stringify({ t: own.t }));
     // small step, rook mate, story on the path: the rook-mate slot is never skipped (before, after a weak finish, after a family sync)
     const three = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(), st = Object.keys(T.ACT).find(x => /^story-/.test(x)), at = () => { const x = T.dailyEnsure(); return x.t.map((y, i) => (y === st ? 'story' : y) + ':' + x.done[i]).join(' '); };
       const out = {}, S = T.S(), prof = S.prof; S.prof = { an: 'owl', col: '#4fae4f', love: 'music' };/* with a profile showMap draws home */ d.t = ['chess-rmate', 'chess-rstep', st]; d.done = [0, 0, 0]; d.q = []; O.showMap(); out.swap = at();
       d.t = ['chess-rstep', 'chess-rmate', st]; d.done = [0, 0, 0]; O.showMap(); out.first = at();
-      T.record('chess-rstep', 1); T.nextStep(); await new Promise(r => setTimeout(r, 1500)); out.weak = at(); out.hud = document.querySelector('#hud').textContent.includes(T.ACT['chess-rstep'].name);
+      T.record('chess-rstep', 1); await window.__moved(() => T.nextStep()); out.weak = at(); out.hud = document.querySelector('#hud').textContent.includes(T.ACT['chess-rstep'].name);
       O.persist(); O.mergeIn(JSON.parse(JSON.stringify(O.save))); out.sync = at(); window.CHESS.runMap(() => {}); out.map = document.querySelector('#sTal .czstone.next').dataset.id; if (prof) S.prof = prof; else delete S.prof; return out; });
     ok('#6724 small step then rook mate on the path: both wait in order, also when the path had them the other way round', three.first === 'chess-rstep:0 chess-rmate:0 story:0' && three.swap === three.first, JSON.stringify(three));
     ok('#6724 after a weak small step "next" opens the small step again in the rook-mate slot, like the marked stone, and a family sync keeps it', three.weak === 'chess-rstep:1 chess-rstep:0 story:0' && three.hud && three.sync === three.weak && three.map === 'chess-rstep', JSON.stringify(three));
     const altRun = () => p.evaluate(async () => { const T = window.TAL, d = T.dailyEnsure(), pool = T.pathPool; window.OREN.showMap(); const a = Object.keys(T.ACT).find(x => /^story-/.test(x));
-      d.t = [a]; d.done = [0]; d.q = []; window.OREN.persist();/* d.q: left quickly earlier in this test */ T.pathPool = () => ['chess-rmate']; T.nextStep(true); await new Promise(r => setTimeout(r, 1500)); T.pathPool = pool;
+      d.t = [a]; d.done = [0]; d.q = []; window.OREN.persist();/* d.q: left quickly earlier in this test */ T.pathPool = () => ['chess-rmate']; await window.__moved(() => T.nextStep(true)); T.pathPool = pool;
       return [...document.querySelectorAll('#sTal .dcard')].map(b => b.dataset.act); });
     const alt = await altRun();
     ok('#6724 the other card of "next" never offers the rook mate while the small step waits', !alt.includes('nx:chess-rmate'), JSON.stringify(alt));

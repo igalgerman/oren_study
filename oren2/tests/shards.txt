@@ -148,6 +148,7 @@ arcwalk-phone 5 61
 kidcmd 5 53
 timelimit-desktop 5 52
 pday 5 40
+chess7-desktop 5 36
 runner-desktop 5 35
 network 5 34
 read-bank2 5 32
@@ -189,7 +190,6 @@ four-phone 6 32
 voice-stop 6 31
 trio-phone 6 27
 sudokuunique-desktop 6 23
-chess7-desktop 6 21
 kidtext 6 20
 sandbox-voice-desktop 6 18
 chess5-desktop 6 16
