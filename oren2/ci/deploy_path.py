@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 TOKEN = "walk-token"
-UPLOADED = "https://walk.oren-game.pages.dev"
+UPLOADED = "https://walk.example.pages.dev"
 NAME = {"he": "בדיקה", "he_nikud": "בְּדִיקָה", "en": "Walk"}      # never a real name; a real-name build takes the same path
 
 FAKE_CURL = f"""#!/usr/bin/env python3
@@ -37,7 +37,7 @@ const want = { '/console': 302, '/console/': 302, '/console.webmanifest': 302, '
   '/.well-known/oauth-authorization-server': 410, '/api/gh-webhook': 410, '/api/gh-events': 410, '/api/console/x': 410 };
 const bad = [];
 for (const [p, s] of Object.entries(want)) {
-  const r = await w.fetch(new Request('https://oren-game.pages.dev' + p), {}, { waitUntil() {} });
+  const r = await w.fetch(new Request('https://walk.example.pages.dev' + p), {}, { waitUntil() {} });
   if (r.status !== s) bad.push(p + ' ' + r.status + ' not ' + s);
 }
 if (bad.length) { console.log(bad.join(', ')); process.exit(1); }
