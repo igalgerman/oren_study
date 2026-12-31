@@ -629,7 +629,8 @@ def fix_first(picks, waiters, free, waited=None, fast=()):
             keep.append(c); left -= 1
             lines.append(f"start #{c['number']} ({first[0]}) before the waiting fix round(s) {name(wp)}: {first[0]} goes first (#4694)")
             continue
-        ahead = [(q, n) for q, n in wp if q <= p or (q, n) in long]
+        old_first = c["number"] in fast or any(x in FIRST_LABELS for x in lab)      # #4694: these go before a short waiter
+        ahead = [(q, n) for q, n in wp if (q, n) in long or (q <= p and not old_first)]
         if left - len(ahead) > 0: keep.append(c); left -= 1; continue
         why = f"a round that waited {LONG_WAIT_S // 60} min goes before all but a show stopper, #6823" if long else "same or lower priority, #4694"
         lines.append(f"fix first: the lane goes to the waiting fix round of {name(ahead)}; new #{c['number']} (P{p}) waits ({why})")

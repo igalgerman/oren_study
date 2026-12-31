@@ -43,6 +43,10 @@ fast = new(14, "fast-path")
 assert L.fix_first([fast], {5: []}, 1, long, fast={14})[0] == []
 assert nums(L.fix_first([fast], {5: []}, 1, short, fast={14})[0]) == [14]
 assert nums(L.fix_first([fast, new(15)], {5: []}, 2, long, fast={14})[0]) == [14]           # it took one of the two: the other stays for the fix
+# mixed waits: the round under 20 min does not hold what the #4694 rule lets go first; the long one keeps its one lane
+for label in ("owner-order", "owner-now", "express", "fast-path"):
+    quick = {16} if label == "fast-path" else set()
+    assert nums(L.fix_first([new(16, label)], {5: ["P2"], 6: ["P2"]}, 2, {5: 1300, 6: 60}, fast=quick)[0]) == [16], label
 print("ok #6823 fix_first rule")
 
 # ---- 3. pass_choice (the runner's own path) ----
