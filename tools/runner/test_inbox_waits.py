@@ -582,6 +582,14 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
         self.assertNotIn("so the value gate applies", msg)      # #6534: no longer sends the inbox into the cap
         self.assertIn("daily cap does not park", msg)
         self.assertIn("Check date", msg)
+        # #6534 reopened: batches written `Repeated: 4 findings ...` were parked by the value gate, so the message gives the form it reads
+        import re
+        import value_gate as VG
+        form = re.search(r"`(Repeated: <[^>`]+> times)`", msg)
+        self.assertIsNotNone(form, msg)
+        body = f"Problem: x\nGain: speed\nMeasured: 4 runs\n{form[1].replace('<how often it happened, 3 or more>', '4')}\nTarget: 0\nCheck date: 2027-02-01"
+        self.assertEqual(VG.judge("Batch: x", body, ["creator:agent"], "agent", now=now)["verdict"], "accepted")
+        self.assertIn("findings that did not happen again stay on their list", msg)      # and the check itself is not talked round
         self.assertIn("ready-for-agent", msg)
         self.assertIn("floor 5", msg)
         self.assertIn("10+ minutes", msg)

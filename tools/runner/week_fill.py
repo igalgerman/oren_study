@@ -179,6 +179,8 @@ def stock_tick(now, startable, allowed, state, send, *, held=False, log=print):
             "Keep each member's Acceptance, check duplicates, and file via tools/file.py as agent-created work with "
             "--label ready-for-agent: while the count is under the floor the daily cap does not park a proven gain "
             "(the Problem, Gain, Measured, Repeated, Target and Check date lines are still needed). "
+            "The gate reads only `Repeated: <how often it happened, 3 or more> times`; "
+            "findings that did not happen again stay on their list. "
             "Keep all independent holds and the normal review gates. "
             "Recount startable work after each source and report the issue numbers made ready."
         )
