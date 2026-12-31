@@ -387,7 +387,9 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
             continue
         if stage == "parked-final":
-            if NL.held(labels) and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d.get("why", ""), now, runs, late=True)
+            if (NL.held(labels) and d.get("decide_by") and now >= d["decide_by"]
+                    and not hold_rules.decision_due(i.get("body"), now)):
+                hold_rules.third_hit(n, d.get("why", ""), now, runs, late=True)
             if not NL.held(labels) and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
         if (NL.held(labels) and "auto-wait" not in labels) or labels & SKIP: continue      # #5830: a wait mark is no hold: a task at the cap is still parked
