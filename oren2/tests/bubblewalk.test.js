@@ -106,7 +106,7 @@ function tapAndMeasure() {
   const targets = () => {
     const out = [], add = (what, el, r) => { const c = clip(r, el); if (c) out.push([what, c]); };
     const all = (what, sel) => screens.querySelectorAll(sel).forEach(e => { if (shown(e) && !inBubble(e)) add(what, e.parentElement, e.getBoundingClientRect()); });
-    all('help', '.helpbtn'); all('skip', '.skipbtn'); all('answer box', '.helpbox,.ans');
+    all('help', '.helpbtn'); all('skip', '.skipbtn'); all('answer box', '.helpbox,.ans,.cb');
     all('answer', 'button:not(.helpbtn):not(.skipbtn):not(.rdb),[data-s],.key'); all('answer', BOARD);
     const range = document.createRange();
     screens.querySelectorAll(QUESTION).forEach(q => {
@@ -189,6 +189,11 @@ function writeKnown(faults) {
   });
   fs.writeFileSync(KNOWN, '{\n' + lines.join(',\n') + '\n}\n');
 }
+// the known faults of the screens this part walks, and the listed screens among them with no help button: their faults stay, and they fail the suite
+function knownOf(list, walked, have) {
+  const known = list.filter(f => walked.includes(f.split('|')[0]));
+  return { known, noHelp: [...new Set(known.map(f => f.split('|')[0]))].filter(id => !have.includes(id)) };
+}
 const sayFault = f => { const [id, step, size, what] = f.split('|'); return id + ', help step ' + step + ', ' + size + ': covers ' + what; };
 
 (async () => {
@@ -220,6 +225,8 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
     const all = ids.concat(CHESS), sizes = SIZES.map(sizeName);
     const stale = readKnown().filter(f => !all.includes(f.split('|')[0]) || !sizes.includes(f.split('|')[2]));
     ok('every known fault names a real screen and a size of the table', !stale.length, stale.join(', '));
+    const made = ['with|1|390x844|answer', 'without|1|390x844|help', 'other-part|1|390x844|skip'], lost = knownOf(made, ['with', 'without'], ['with']);
+    ok('a listed screen with no help button is named and keeps its known faults', lost.noHelp.join() === 'without' && lost.known.join() === made.slice(0, 2).join(), JSON.stringify(lost));
   }
   await base.ctx.close();
 
@@ -233,7 +240,8 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
       await ctx.close();
     }
   }));
-  const known = new Set(readKnown().filter(f => have.includes(f.split('|')[0])));
+  const listed = knownOf(readKnown(), part === 1 ? mine.concat(CHESS) : mine, have), known = new Set(listed.known);
+  ok('every screen on the known list still has a help button', !listed.noHelp.length, listed.noHelp.join(', '));
   const got = new Set(faults);
   const fresh = [...got].filter(f => !known.has(f)).sort(), gone = [...known].filter(f => !got.has(f)).sort();
   ok('bubbles were measured', bubbles > have.length, bubbles + ' measurements over ' + have.length + ' screens');
