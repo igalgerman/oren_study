@@ -235,6 +235,8 @@ const { text: speakNumbers } = require('../../numbers.js');
 const speechWords = text => new Set(tokens(speakNumbers(text)).map(plain));
 let choicePlan = new Map(), chosenWords = [], clipsMadeAgain = 0;
 const failedClips = new Set();   // #6715 their recording failed in this run: the next run tries again
+// An lv- ID without a repair prefix is the same clip, only levelled.
+const samePlainClip = (live, known) => live === (known ?? null) || !!live?.startsWith('lv-');
 // Return the live clip ID (null for the original) when a plain choice needs no recording.
 async function plainRecording(key, plan) {
   const spellings = Object.entries({ ...plan.words, ...plan.only });
@@ -245,7 +247,7 @@ async function plainRecording(key, plan) {
   const r = await choiceHead(plan.x);
   if (!r) return undefined;
   const live = r.headers.get('x-voice-live');
-  if (made && live !== (made.live ?? null)) return undefined;
+  if (made && !samePlainClip(live, made.live)) return undefined;
   if ([live, r.headers.get('x-voice-candidate')].some(id => /^[a-f0-9]{64}\./.test(id || ''))) return undefined;
   return live;
 }
@@ -460,7 +462,7 @@ async function choiceStatus() {
     const made = S.choiceClips[healthKey(key)];
     const r = await choiceHead(plan.x);
     if (made.plain) {
-      plan.live = !!r && r.headers.get('x-voice-live') === (made.live ?? null);
+      plan.live = !!r && samePlainClip(r.headers.get('x-voice-live'), made.live);
       continue;
     }
     const matches = id => !!id && (id === made.candidate || id.startsWith(made.repair + '.'));

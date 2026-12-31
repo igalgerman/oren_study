@@ -256,6 +256,18 @@ const cases = {
     assert.match(changed.output, /0 words applied/);
   },
 
+  plainAfterLevelling() {
+    const run = fixture(['שלום על חתול']);
+    run('2026-12-01', { choices: { votes: { שלום: 'שלום' } }, args: ['--pages'] });
+    const choices = { votes: { שלום: 'שלום', חתול: 'חתול' } };
+    // Levelling renames the live clip, and may do so again after the choice is cached.
+    for (const [day, clip] of [['2026-12-02', 'lv-1'], ['2026-12-03', 'lv-2']]) {
+      const result = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
+      assert.deepEqual(fixes(result), []);
+      assert.match(result.output, /2 words applied/);
+    }
+  },
+
   // #6715 the plain spelling after another one (a guard: passes without the fix too)
   plainAfterOther() {
     const said = ['שלום אחד', 'ספר על חתול'];
