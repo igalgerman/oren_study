@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run all test suites in parallel.  Usage: tests/run.sh   (FULL=1 adds the slow play-through, SHOTS=1 saves screenshots, JOBS=n sets parallelism)
 # #187 time budget: every suite is timed (tests/.tmp/times.tsv); a suite slower than its tests/budget.txt line (default 60 s) FAILS;
-# RUN_BUDGET=s fails the whole run when it takes longer, rerun-alone time not counted (CI: 480 per shard). SUITES_LIST (one per line) / BUDGET_FILE: for tests/budget.test.sh.
+# RUN_BUDGET=s fails the whole run when it takes longer, rerun-alone time not counted (CI: 480 per shard); RERUN_BUDGET=s caps the reruns (#6780). SUITES_LIST (one per line) / BUDGET_FILE: for tests/budget.test.sh.
 set -uo pipefail
 cd "$(dirname "$0")/.."                       # oren2/
 T0=$(date +%s)
@@ -43,9 +43,10 @@ budget_of(){ awk -v s="$1" '/^[[:space:]]*#/{next} $1=="default"{d=$2} $1==s{b=$
 progress(){ echo "$1" >>tests/.tmp/progress.log; [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "- $1" >>"$GITHUB_STEP_SUMMARY"; return 0; }   # #1914
 run_one(){ local s="$1"; local file="${s%% *}"; local arg=""; [ "$s" != "$file" ] && arg="${s#* }"
   local to=120 b; b=$(budget_of "$(key "$s")"); [ "$b" -ge 120 ] && to=$(( b + 30 ))
+  [ -n "${CAP:-}" ] && [ "$CAP" -lt "$to" ] && to=$CAP   # #6780: a rerun alone ends inside RERUN_BUDGET
   local k; k=$(key "$s"); local log="tests/.tmp/logs/$k.log" t0=$(date +%s)
   progress "start $k"; touch "$log.running"   # #1914: which suite is running now (the watchdog and the step summary read this)
-  timeout "$to" node "tests/$file.test.js" $arg >"$log" 2>&1; echo $? >"$log.code"
+  timeout -k 10 "$to" node "tests/$file.test.js" $arg >"$log" 2>&1; echo $? >"$log.code"
   echo $(( $(date +%s) - t0 )) >"$log.secs"; rm -f "$log.running"; progress "end $k $(cat "$log.secs")s code $(cat "$log.code")"; }
 export -f key budget_of; export BUDGET
 export -f run_one progress
@@ -85,7 +86,12 @@ done
 if [ "$FAILED" = 1 ] && [ "${RETRY_ALONE:-}" = 1 ]; then
   FAILED=0; FLAKY=""; QUAR=""; R0=$(date +%s)
   for s in "${SUITES[@]}"; do check "$s"; [ "$st" = ok ] && continue
-    run_one "$s"; check "$s"
+    # #6780: RERUN_BUDGET=s caps all the reruns together (CI), so the job ends with a result, never with its time limit's cancel
+    CAP=""; [ -n "${RERUN_BUDGET:-}" ] && CAP=$(( RERUN_BUDGET - ($(date +%s) - R0) ))
+    if [ -n "$CAP" ] && [ "$CAP" -le 0 ]; then echo "not rerun (RERUN_BUDGET spent): $(key "$s")"
+    else run_one "$s"; check "$s"
+      [ -n "$CAP" ] && [ "$(cat "tests/.tmp/logs/$(key "$s").log.code")" = 124 ] && sumline "timed out: shard ${SUITES_SHARD:-all}, test $(key "$s") (rerun alone, stopped after ${secs}s, RERUN_BUDGET)"
+    fi
     if [ "$st" != ok ]; then
       if grep -qxF "$(key "$s")" tests/quarantine.txt 2>/dev/null; then QUAR="$QUAR $(key "$s")"; else FAILED=1; fi
       echo "FAILED again alone: $(key "$s")"; why "$s"
