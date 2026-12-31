@@ -68,7 +68,7 @@ def order_key(issues):
 def ladder_rows(issues):
     """#5720: queue.json `ladder`: [[number, rung words]] of every open task in start order, rung 5 left out."""
     eff, marks = raised_of(issues), prio_ladder.project_marks(); rungs = ladder(issues, eff, marks)
-    return [[i["number"], prio_ladder.RUNGS[rungs[i["number"]]]] for i in sorted(issues, key=lambda i: queue_key(i, eff, marks, rungs)) if rungs[i["number"]] < 5]
+    return [[i["number"], prio_ladder.rung_name(i["labels"], rungs[i["number"]])] for i in sorted(issues, key=lambda i: queue_key(i, eff, marks, rungs)) if rungs[i["number"]] < 5]
 
 def started(n):
     """True when a run of issue n saved its model rung on this machine (write_rung at the start)."""

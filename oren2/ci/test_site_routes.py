@@ -115,6 +115,24 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
   ok('only the hash is stored; keys that ran out are removed', db.prepare("SELECT count(*) n FROM meta WHERE k GLOB 'ttskey:*'").get().n === 1 && !JSON.stringify(db.prepare('SELECT k,v FROM meta').all()).includes(key));
   ok('the key itself is never sent out', !cfl.some(x => JSON.stringify(x).includes(key))); }
 
+// A levelled replacement keeps the exact source clip ID, including across another levelling.
+{
+  const t = 'Voice levelling fixture', query = '?t=' + T(t);
+  const key = await makeKey('cf-token'), h = { 'x-voice-key': key };
+  const fixed = await (await post('/api/tts/fix', { t, words: {} }, K)).json();
+  ok('publish a plain replacement', (await post('/api/tts/publish', { t, candidate: fixed.candidate, verdict: 'parent' }, K)).status === 200);
+  let live;
+  for (const body of ['levelled once', 'levelled twice']) {
+    const audio = await (await f('/api/tts' + query)).arrayBuffer();
+    const src = Buffer.from(await crypto.subtle.digest('SHA-256', audio)).toString('hex');
+    const r = await f('/api/tts/level' + query + '&src=' + src, { method: 'POST', headers: h, body });
+    ok('level the active replacement', r.status === 200, r.status);
+    const next = (await f('/api/tts/candidate' + query, { method: 'HEAD', headers: h })).headers.get('x-voice-live');
+    ok('levelled clip identifies its source', next?.startsWith('lv-') && next.endsWith('~' + fixed.candidate) && next !== live, next);
+    live = next;
+  }
+}
+
 // 5. new clips with no key: a daily allowance for all callers together; then 429 for a new one, stored ones go on, the key is not limited
 { const src = fs.readFileSync(WORKER, 'utf8'), num = k => +new RegExp(k + '=(\\d+)').exec(src)[1], per = num('TTS_OPEN_MIN'), row = () => +db.prepare('SELECT v FROM meta WHERE k=?').get('ttsopen:' + today).v;
   ok('the clips of the allowance stay well below the clips of a day', num('TTS_OPEN_DAY') / per <= 5000 / 4, per); const a = row(); await f('/api/tts?t=' + T('דג')); ok('a very short clip counts as the minimum', row() === a + per, row() - a); }

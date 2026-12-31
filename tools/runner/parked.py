@@ -9,6 +9,7 @@ import calendar, json, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blocker_hygiene as BH
 import no_lane as NL
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
@@ -231,6 +232,7 @@ def reason(i, issues, prs, qs, bm, now):
     if d and d >= time.strftime("%Y-%m-%d", time.gmtime(now)): return ("later until " if "later" in L else "due ") + d
     bl = [b for b in R.blockers(i.get("body")) if b in open_nums and b != n]
     if bl: return "waits for " + ", ".join(f"#{b}" for b in bl)
+    if BH.BODY_HOLD.search(i.get("body") or ""): return "hold in issue body"
     if NL.held(L) and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
