@@ -130,6 +130,92 @@ async function checkRevealedAnswers(p, ids, open) {
   }
 }
 
+// #6740 help on a chess board question: after every help step the whole board and the help text are on screen, below the top bar, and
+// the shown green square takes a tap. The whole board is checked, so no random position is needed to put the answer in the upper rows.
+async function boardInView(p, auto) {
+  return p.evaluate(async auto => {
+    const { OREN: O, TAL: T, CHESS: C, __quiz: q } = window;
+    const out = { checked: 0, broken: [] };
+    if (!q?.wrap.isConnected || !q.wrap.matches('#sTal .cz')) return out;
+    const wrap = q.wrap, jobs = [], { stay } = T, sc = document.getElementById('screens');
+    T.stay = (el, fn, ms) => (el === wrap && (ms === O.D(2200) || ms === O.D(1400)) ? jobs.push(fn) : stay(el, fn, ms));
+    const frame = () => new Promise(r => requestAnimationFrame(r));
+    const boards = () => [...wrap.querySelectorAll('.czb:not(.mini)')];
+    const look = label => {
+      out.checked++;
+      const s = sc.getBoundingClientRect(), low = Math.min(s.bottom, innerHeight);
+      const inside = r => r.top >= s.top - 1 && r.bottom <= low + 1 && r.left >= -1 && r.right <= innerWidth + 1;
+      const bad = why => out.broken.push(label + ' ' + why);
+      const rs = boards().map(b => b.getBoundingClientRect());
+      if (!rs.every(inside)) bad('board off screen (' + rs.map(r => Math.round(r.top) + '..' + Math.round(r.bottom)).join() + ' of ' + Math.round(s.top) + '..' + Math.round(low) + ')');
+      if (rs.some(r => r.width < 180)) bad('board too small');
+      const box = wrap.querySelector('.helpbox'), bub = document.querySelector('.frb');
+      [box, bub].forEach(e => e?.getAnimations().forEach(a => a.finish()));   // measure where they land, not mid-appearance
+      if (box && !box.hidden) { if (!inside(box.getBoundingClientRect())) bad('help text off screen'); }
+      else if (!bub || bub.hidden || !bub.textContent.trim()) bad('no help text');
+      else { const f = bub.getBoundingClientRect();
+        if (f.top < -1 || f.bottom > innerHeight + 1) bad('help bubble off screen');
+        if (rs.some(r => f.left < r.right - 2 && f.right > r.left + 2 && f.top < r.bottom - 4 && f.bottom > r.top + 4)) bad('help bubble over the board'); }
+      wrap.querySelectorAll('.czb:not(.mini) .cq.good').forEach(sq => { const r = sq.getBoundingClientRect();
+        if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.cq') !== sq) bad('a tap on the green square misses it'); });
+    };
+    try {
+      while (wrap.isConnected && C.cur) {
+        const i = q.i, hb = wrap.querySelector('.helpq')?._help;
+        if (hb && boards().length) {
+          sc.scrollTop = sc.scrollHeight;   // the kid scrolled down to what is under the board
+          for (let k = 0; k < 8 && hb.step < 3 && !jobs.length; k++) {
+            const before = hb.step;
+            if (!auto) { hb.btn.scrollIntoView({ block: 'nearest' }); hb.btn.click(); }
+            else if (hb.wrong) hb.wrong();
+            else wrap.querySelectorAll('.chs .chb')[[...wrap.querySelectorAll('.chs .chb')].findIndex((b, n) => n !== q.ans && !b.disabled)]?.click();
+            await frame();
+            if (hb.step > before) look('q' + (i + 1) + ' step ' + hb.step);
+          }
+        }
+        if (!jobs.length) C.solve();
+        if (!jobs.length) break;
+        jobs.shift()();
+        if (q.i !== i + 1) break;
+      }
+      return out;
+    } finally { T.stay = stay; }
+  }, auto);
+}
+
+async function checkBoardInView(p, ids, open, mode) {
+  await p.evaluate(() => window.CHESS.unlockAll());
+  for (const auto of [false, true]) {
+    let checked = 0;
+    const walk = await W.walkScreens(ids, open, async () => {
+      const r = await boardInView(p, auto);
+      checked += r.checked;
+      return r.broken.slice(0, 3).join(', ') || true;
+    });
+    const via = auto ? 'help opening by itself' : 'after each help tap';
+    res.push(W.walkLine('#6740 ' + mode + ', ' + via + ': the whole board, the help text and the green square are on screen', walk));
+    ok(mode + ' ' + via + ' reached board questions', checked >= 30, 'steps checked ' + checked);
+  }
+}
+
+// the reported steps, with real clicks: save the king, three help taps, tap the green square
+async function reportedRepro(p, open) {
+  await open('chess-check');
+  for (let k = 0; k < 2; k++) { await p.evaluate(() => window.CHESS.cur.solve()); await p.waitForFunction(k => window.__quiz.i === k + 1, k); }
+  await p.evaluate(() => { const { TAL: T, OREN: O } = window, s = T.stay, w = window.__quiz.wrap; window.__stay = s;
+    T.stay = (el, fn, ms) => (el === w && ms === O.D(2200) ? 0 : s(el, fn, ms)); });
+  for (let k = 0; k < 3; k++) { await p.click('#sTal .helpbtn'); await L.sleep(60); }
+  const at = await p.evaluate(() => { const sq = document.querySelector('#sTal .cq.good'), r = sq.getBoundingClientRect();
+    window.__hit = null; document.addEventListener('click', e => { window.__hit = e.target.closest('.cq') === sq; }, { capture: true, once: true });
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, board: sq.closest('.czb').getBoundingClientRect().top, bar: document.getElementById('screens').getBoundingClientRect().top }; });
+  if (at.y > 0) await p.mouse.click(at.x, at.y);
+  // the board's top too: the answer square is random, and it may be in any row
+  ok('#6740 repro: after the third help tap the green square (and every row above it) is below the top bar and a tap reaches it',
+    at.top >= at.bar && at.board >= at.bar && await p.evaluate(() => window.__hit) === true,
+    'square top ' + Math.round(at.top) + ', board top ' + Math.round(at.board) + ', bar ends ' + Math.round(at.bar));
+  await p.evaluate(() => { window.TAL.stay = window.__stay; });
+}
+
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
@@ -180,7 +266,12 @@ async function checkRevealedAnswers(p, ids, open) {
     for (let i = 0; i < steps.length; i++) if (steps[i] - (i ? steps[i - 1] : 0) > 1) return 'misses show steps ' + steps.join('/') + ' (a step is skipped)';
     return true; });
   res.push(W.walkLine('#2464 every chess lesson: wrong tries climb the help one step at a time', w2));
-  await checkRevealedAnswers(p, ids, open);
+  await p.evaluate(() => window.CHESS.unlockAll());
+  await reportedRepro(p, open);
+  await checkBoardInView(p, ids, open, 'kid lesson');
+  await checkRevealedAnswers(p, ids, open);   // ends in the parent's try-out
+  ok('the board walk runs next in the parent try-out', await p.evaluate(() => window.OREN.isParentPlay) === true);
+  await checkBoardInView(p, ids, open, 'parent try-out');
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess7', res);
 })();

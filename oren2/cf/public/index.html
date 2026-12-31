@@ -12757,7 +12757,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
     if(k===ans){lock=true;b.classList.add('ok');sfx.ok(tries);if(after)after(card);done(Math.max(tries,HB&&HB.step?1:0),b);return;}
     tries++;b.disabled=true;b.classList.add('bad');sfx.no();if(tries>=2||opts.length<=2){if(tries>=2&&HB&&HB.el.isConnected)return HB.step>=2?HB.answer():HB.tap();/* #1734, #2464 one rung per miss */reveal();}};row.appendChild(b);});
   wrap.appendChild(row);
-  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{steps:3,onStep:chessStep,row,ans,clue:hp.clue||(()=>LOOK_Q),explain:hp.explain,reveal:()=>reveal(true)}):null;
+  unfit(wrap);const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{steps:3,onStep:chessStep,row,ans,clue:hp.clue||(()=>LOOK_Q),explain:hp.explain,reveal:()=>reveal(true)}):null;
   return {ans:()=>ans,solve:()=>row.children[ans].click()};};}
 
 /* #1561 the help ladder on a board: 1-2 the generic hints, 3 o.clue() marks the moving piece (never a target square) and returns the text
@@ -12765,8 +12765,31 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
-const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
+const chessStep=(n,auto)=>{ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});queueMicrotask(fitBoard);/* the step's text is on the page by then */};
+/* #6740 after a help step the whole board and the help text are on screen below the top bar: the board gets smaller when they do not fit, then the screen
+   scrolls just enough. The text is the box under the board, or the friend's bubble (fixed: where it lies over the board's columns, the room ends at its top).
+   A short window is scaled as a whole (fitshort), so nothing is done there. Sizes are layout sizes (offsetTop): a running animation does not count. */
+const FIT_GAP=6,FIT_MIN=180;
+function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help||document.documentElement.classList.contains('fitshort'))return;
+  const boards=[...help.closest('.cz').querySelectorAll('.czb:not(.mini)')];if(!boards.length)return;
+  const y=e=>{let t=0;for(;e&&e!==sc;e=e.offsetParent)t+=e.offsetTop;return t;};
+  const measure=()=>{const box=help.querySelector('.helpbox'),bub=$('.frb');
+    const top=Math.min(...boards.map(y)),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
+    const bottom=box&&!box.hidden?Math.max(board,y(box)+box.offsetHeight):board;
+    let room=sc.clientHeight;
+    if(bub&&!bub.hidden){const f=bub.getBoundingClientRect(),under=f.bottom-bub.offsetHeight-sc.getBoundingClientRect().top;
+      if(under>=FIT_MIN+2*FIT_GAP&&/* a bubble above the board is not a floor */boards.some(b=>{const r=b.getBoundingClientRect();return f.left<r.right&&f.right>r.left;}))room=Math.min(room,under);}
+    return {top,bottom,room};};
+  let m=measure();
+  for(let k=0;k<4;k++){const over=m.bottom-m.top+2*FIT_GAP-m.room;if(over<=0)break;
+    const stacked=new Set(boards.map(y)).size;/* two boards one above the other share the cut */
+    boards.forEach(b=>{b.style.minWidth='0';b.style.maxWidth=Math.max(FIT_MIN,Math.floor(b.clientWidth-over/stacked))+'px';/* max-width is the width inside the frame */});m=measure();}
+  const to=Math.min(Math.max(sc.scrollTop,m.bottom+FIT_GAP-m.room),m.top-FIT_GAP),wrap=help.closest('.cz');
+  if(to>sc.scrollHeight-sc.clientHeight){wrap.style.minHeight=Math.ceil(to+sc.clientHeight-y(wrap))+'px';wrap.dataset.fit=1;}/* a screen too short to scroll that far: make the room */
+  if(to!==sc.scrollTop){sc.scrollTop=to;wrap.dataset.fit=1;}}
+/* the next question starts from the top again, with its own room */
+function unfit(wrap){if(!wrap.dataset.fit)return;delete wrap.dataset.fit;wrap.style.minHeight='';$('#screens').scrollTop=0;}
+const boardHelp=(wrap,o)=>{unfit(wrap);const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
   const el=boardEl(null);el.classList.add('mini');paint(el,b,{sel:s2,dots:reach(b,s2)});return el.outerHTML;}
