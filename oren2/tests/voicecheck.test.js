@@ -192,7 +192,7 @@ const cases = {
     // 'שלם' differs from 'שלום' only in a vowel letter, but here it is just a word of the explanation.
     for (const note of ['זה לא נשמע שלם, צריך לבדוק', 'לא צריך, שלם']) assert.ok(!followUp(note).includes('שלם'), note);
     for (const note of ['צריך שלוום', 'צריך להיות שלוום', 'לכתוב שלוום', 'תכתוב: שלוום', 'צריך לכתוב שלוום',
-      'שלוום', ' שלוום. ', 'אולי "שלוום" יותר טוב', 'כמו ״שלוום״', "כמו 'שלוום'"]) assert.equal(followUp(note)[0], 'שלוום', note);
+      'שלוום', ' שלוום. ', 'שלוום,', '(שלוום)', '[שלוום]', 'אולי "שלוום" יותר טוב', 'כמו ״שלוום״', "כמו 'שלוום'"]) assert.equal(followUp(note)[0], 'שלוום', note);
   },
 
   // #6715 a clip that fails for its own reason is tried once a run, also when the sweep applies the choices again
@@ -256,12 +256,25 @@ const cases = {
     assert.match(changed.output, /0 words applied/);
   },
 
+  cachedPlainReplacedThenLevelled() {
+    const run = fixture(['שלום אחד']);
+    const choices = { votes: { שלום: 'שלום' } };
+    const initial = run('2026-12-01', { choices, args: ['--pages'] });
+    assert.match(initial.output, /1 words applied/);
+    const levelled = 'lv-22222222-3333-4444-8555-666666666666';
+    const replacement = '11111111-2222-4333-8444-555555555555';
+    for (const [day, clip] of [['2026-12-02', levelled + '~' + replacement], ['2026-12-03', levelled]]) {
+      const changed = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
+      assert.match(changed.output, /0 words applied/);
+    }
+  },
+
   plainAfterLevelling() {
     const run = fixture(['שלום על חתול']);
     run('2026-12-01', { choices: { votes: { שלום: 'שלום' } }, args: ['--pages'] });
     const choices = { votes: { שלום: 'שלום', חתול: 'חתול' } };
     // Levelling renames the live clip, and may do so again after the choice is cached.
-    for (const [day, clip] of [['2026-12-02', 'lv-1'], ['2026-12-03', 'lv-2']]) {
+    for (const [day, clip] of [['2026-12-02', 'lv-1~'], ['2026-12-03', 'lv-2~']]) {
       const result = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
       assert.deepEqual(fixes(result), []);
       assert.match(result.output, /2 words applied/);
