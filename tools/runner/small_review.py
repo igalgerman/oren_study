@@ -23,8 +23,8 @@ SENSITIVE = re.compile(
 BUILT_PATHS = [":(exclude,literal)" + path for path in rereview.BUILT]
 CAP = 60000
 CORE_PATHS = {
-    "oren2/core.html", "oren2/talents.js", "oren2/reading.js",
-    "oren2/wire.js", "oren2/build_talents.py",
+    "oren2/core.html", "oren2/talents.js", "oren2/reading.js",  # game-tree-ok: names matched against a PR's file list, never read
+    "oren2/wire.js", "oren2/build_talents.py",  # game-tree-ok: names matched against a PR's file list, never read
 }
 REVIEW_PATHS = {
     "tools/runner/small_review.py", "tools/runner/review_claim.py", "tools/runner/review_cut.py",
@@ -172,6 +172,7 @@ def prepare(runner, n, pr, head, log=None, points="", points_head=""):
                 delta = (rereview.delta_text(old, head, patch, prior) if patch else
                          "\nThis is a DELTA re-review. The reviewed source lines are unchanged. "
                          f"Check only whether these earlier findings are fixed:\n{prior}")
+                _acted(pr, head, runner.RUNS)
                 plan.update(scope="delta", delta_patch=patch or "", delta=delta,
                             review_context="the supplied delta and the earlier review findings")
                 return plan, None
@@ -259,8 +260,14 @@ def carry(runner, pr, head, source):
     return ""
 
 
+def _acted(pr, head, runs):
+    """#5907: the rule changed a review (skipped or narrowed it): one trace per PR head for rule_trial.py."""
+    __import__("hygiene_flags").acted("small_review", runs=runs, key=f"{pr}:{head}")
+
+
 def log_skip(pr, head, n, plan, reason, runs):
     if plan.get("scope"):
+        _acted(pr, head, runs)
         review_log.record(pr, head, "", "", "review_skip", runs=runs, task=n,
                           scope="skipped", scope_reason=reason, repo=plan["repo"])
 

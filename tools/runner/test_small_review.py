@@ -1,10 +1,14 @@
 """The small-review decision at the runner's review boundary."""
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
+
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="small-review-runs-")
+os.environ["OREN_TEST"] = "1"
 
 import review_log
 import small_review

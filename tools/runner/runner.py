@@ -46,6 +46,7 @@ from runner_gov import *   # #5738 (split, plan move 6): gov_is_stop .. governor
 from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
 from runner_review import *   # #6256: the wait for a cloud verdict
+from runner_handreview import *   # #6793: cloud_job, hand_review_plan, hand_review_note
 from runner_after import *   # #5562: the after-merge step of a PR merged outside a run
 from runner_pause import *   # #5596: the cloud start pause (refused: 1 h; a network error: minutes)
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
@@ -2133,9 +2134,8 @@ def remote_review_prompt(n, pr, round1="", plan=None):
     plan["arm"] = review_cut.trial_arm(CFG, pr, plan, block, RUNS)
     diff = plan.get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
     scope_note = small_review.scope_note(plan)
-    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. "
-            + (scope_note + "\n" if scope_note else "") + "Change NO files, "
-            f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
+    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
+            f"make no commits, push nothing, open nothing. " + (scope_note + "\n" if scope_note else "") + f"Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
             f"and {diff}. Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR "
@@ -2289,80 +2289,6 @@ def cloud_fix_cap(n):
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         return lane_count.fix_room(RUNS, n, time.time(), labels, gv)
     except Exception: return True, ""
-
-def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, prs_of=None, pr_view=None):
-    """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
-    kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
-    try:
-        if pr is not None:                            # #4033: the PR is named: branch, lock and review points come from it; one that is not this issue's is refused
-            v = (pr_view or remote.pr_view)(pr)
-            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} could not be read from GitHub now; try again" if v is None else f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"      # #5857: a refused read is not 'not yours'
-            pr, br = int(pr), v["headRefName"]
-            hv = v
-        else:
-            if pr_for is None:                        # #4033: more than one open PR and none named: nothing starts
-                prs = (prs_of or remote.open_prs)(n)
-                if len(prs) > 1: return f"refused: #{n} has {len(prs)} open PRs, name one with --pr=<number>: " + "; ".join(f"#{p['number']} ({p['headRefName']})" for p in prs)
-            pr, br = (pr_for or project_pr_for)(n)
-            hv = None
-    except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
-    if not pr: return f"no open PR for #{n}"
-    if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
-        if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
-    pl = {}      # #5615: gets the trial half of the prompt
-    task = "" if kind == "review" else remote_fix_prompt(n, text, br, pr)
-    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
-        ok, why = fix_cap(n)
-        if not ok: return f"refused: {why}"
-    lk, (start, cwd) = None, (start, CFG.get("main_checkout", ".")) if kind == "review" else fix_start(start)      # #5832
-    if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
-        lk = fix_lock(n, pr, "cloud-fix by hand")
-        ok, why = lk[0]()
-        if not ok: return f"refused: {why}"
-    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else read_rung(n) or label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
-    small, source = small_review.prepare(sys.modules[__name__], n, pr, rv_.get("head")) if kind == "review" else ({}, None)
-    if why := small_review.carry(sys.modules[__name__], pr, rv_.get("head"), source):
-        small_review.log_skip(pr, rv_["head"], n, small, why, RUNS)
-        return f"PR #{pr} already has a review PASS ({why}, #6793)"
-    tk = review_start(n, pr, rv_.get("head", ""), "hand", **small_review.claim_options(small)) if kind == "review" else ("", "")      # #5578: a hand start takes the same claim as the runner and the watchdog
-    if tk[0] == "pass": small_review.log_skip(pr, rv_["head"], n, small, "same-diff", RUNS)
-    if tk[0] in ("held", "pass"): return f"refused: {'a review of this diff is already running' if tk[0] == 'held' else 'this diff already has a review PASS'} on PR #{pr} (#5578)"
-    drop = lambda: tk[0] == "go" and __import__("review_claim").release(RUNS, pr, tk[1], "hand")
-    if kind == "review":
-        pl.update(small)
-        task = remote_review_prompt(n, pr, "", pl)
-    try: s = (start or remote.start)(n, task, cwd, model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}-pr{pr}"} if kind == "review" else {}))
-    except BaseException:
-        drop()
-        if lk: lk[1]()                                # #3137: a start that raised leaves no lock
-        raise
-    if not s.get("ok"):
-        drop()
-        if lk: lk[1]()                                # #3137: a refused / failed start leaves no phantom lock
-        return f"cloud start failed: {s.get('error', '?')}"
-    if lk: lk[2]()
-    if rv_.get("head"): hand_review_note(pr, rv_["head"], n, {**rv_, **pl}, "hand")
-    return f"started {s.get('url') or '(no url)'}"
-
-def hand_review_plan(pr, view=None, pr_view=None):
-    """#3647: {model, effort, head} of a review started by hand for PR `pr`: the reviewer floors (floors) for the PR's labels, and its current head. {} when the head cannot be read (the start then runs as before, nothing is logged). Never raises."""
-    try:
-        v = view if view and view.get("headRefOid") else (pr_view or remote.pr_view)(pr)
-        head = (v or {}).get("headRefOid") or ""
-        if not head: return {}
-        labels = [l.get("name") if isinstance(l, dict) else l for l in (v.get("labels") or [])]
-        try: diff = pr_diff(pr)
-        except Exception: diff = ""                                  # no diff: labels alone decide
-        pl = review_plan(labels, "", diff)                            # #4339: the same effort rule as the lane review (Tier R file, core, money, security -> high)
-        return {"model": pl["model"], "effort": pl["effort"], "why": pl["why"], "head": head}
-    except Exception: return {}
-
-def hand_review_note(pr, head, n, plan, how, since=None):
-    """#3647: remember a cloud review start (hand | lane) so its verdict comment, whenever it comes, is written to review_log (hand_review.py). Never raises."""
-    try: import hand_review; return hand_review.note(pr, head, n, (plan or {}).get("model"), (plan or {}).get("effort"), how, since=since, runs=RUNS, arm=(plan or {}).get("arm", ""),
-                                      scope=(plan or {}).get("scope", ""), scope_reason=(plan or {}).get("scope_reason", ""), repo=(plan or {}).get("repo", ""))
-    except Exception: return False
 
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REVIEW_WAIT_S, poll_s=60, ended=None, task=None, backoff=None, silent_s=None):
