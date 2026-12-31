@@ -172,11 +172,11 @@ function safeHint(p,rung,mode='bot'){if(rung===1)return {rung,sqs:threatened(p,p
 /* #2463 the map moves on after a few honest tries: FAIL_MAX weak finishes (under 2 stars) of one lesson put it aside for that day (profile pf.fl = tries, pf.sk = the day), the map offers the next lesson, and on a later day the lesson is back with fresh tries */
 const FAIL_MAX=3;
 const easedOn=(pf,id,day)=>!!(pf.sk&&pf.sk[id]===day);
-function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={}),R=id==='chess-rmate';if(R&&leadsTo(pf))pf.rs=1;/* #6724 earned is kept before the counts reset */
+function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={}),R=id==='chess-rmate';if(R&&leadsTo(pf))pf.rms=1;/* #6724 earned is kept before the counts reset */
   if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
-  if(st>=2){fl[id]=0;if(R){delete pf.rs;delete sk[id];}return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(R&&leadsTo(pf))pf.rs=1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
-/* #3128 two weak finishes of the rook mate lead to the small step before it; #6724 once earned it stays (pf.rs; pf.sk = a profile already put aside) */
-const leadsTo=pf=>pf.rs||((pf.fl||{})['chess-rmate']|0)>=2||(pf.sk||{})['chess-rmate']?'chess-rstep':null;
+  if(st>=2){fl[id]=0;if(R){delete pf.rms;delete sk[id];}return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(R&&leadsTo(pf))pf.rms=1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
+/* #3128 two weak finishes of the rook mate lead to the small step before it; #6724 once earned it stays (pf.rms, not pf.rs: that is the saved friend game; pf.sk = a profile already put aside) */
+const leadsTo=pf=>pf.rms||((pf.fl||{})['chess-rmate']|0)>=2||(pf.sk||{})['chess-rmate']?'chess-rstep':null;
 const ENG={FAIL_MAX,easedOn,tryNote,leadsTo,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,RESCUE,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;

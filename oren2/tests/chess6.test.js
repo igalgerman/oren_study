@@ -36,7 +36,13 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   const old = { tl: {}, fl: { [R]: 0 }, sk: { [R]: '2026-12-01' } };
   ok('#6724 a saved profile that was already put aside (count back at zero) also gets the small step', E.leadsTo(old) === 'chess-rstep');
   E.tryNote(old, R, 1, '2026-12-06');
-  ok('#6724 and keeps it after the next weak finish', E.leadsTo(old) === 'chess-rstep', JSON.stringify(old)); }
+  ok('#6724 and keeps it after the next weak finish', E.leadsTo(old) === 'chess-rstep', JSON.stringify(old));
+  const g = { tl: {}, rs: { fen: '4k3/8/8/8/8/8/8/4K3 w - -', n: 4 } }, keep = JSON.stringify(g.rs);
+  ok('#6724 a saved friend game alone earns nothing', !E.leadsTo(g));
+  E.tryNote(g, R, 1, '2026-12-05'); E.tryNote(g, R, 1, '2026-12-05'); E.tryNote(g, R, 1, '2026-12-05');
+  ok('#6724 weak finishes never touch the saved friend game', JSON.stringify(g.rs) === keep, JSON.stringify(g));
+  E.tryNote(g, R, 3, '2026-12-06');
+  ok('#6724 nor does a good finish', JSON.stringify(g.rs) === keep && !E.leadsTo(g), JSON.stringify(g)); }
 
 // ---- A2. #2463 the map moves on after a few honest tries ----
 { const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
@@ -168,8 +174,15 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
     ok('#6724 the "next" button uses the same rule', nx === 'chess-rstep', nx);
     await path(); const own = await p.evaluate(async () => { window.OREN.showMap(); window.TAL_step(0, 1); await new Promise(r => setTimeout(r, 400)); const t = window.TAL.dailyEnsure().t.join(); window.CHESS.runMap(() => {}); document.querySelector('#sTal .czstone[data-id="chess-rmate"]').click(); await new Promise(r => setTimeout(r, 400)); return { t, title: document.querySelector('#hud') ? document.querySelector('#hud').textContent : document.body.textContent }; });
     ok('#6724 a stone or step the kid picks himself still opens what he picked', own.t === 'chess-rmate' && own.title.includes(await p.evaluate(() => window.TAL.ACT['chess-rmate'].name)), JSON.stringify({ t: own.t }));
+    const altRun = () => p.evaluate(async () => { const T = window.TAL, d = T.dailyEnsure(), pool = T.pathPool; window.OREN.showMap(); const a = Object.keys(T.ACT).find(x => /^story-/.test(x));
+      d.t = [a]; d.done = [0]; d.q = []; window.OREN.persist();/* d.q: left quickly earlier in this test */ T.pathPool = () => ['chess-rmate']; T.nextStep(true); await new Promise(r => setTimeout(r, 1500)); T.pathPool = pool;
+      return [...document.querySelectorAll('#sTal .dcard')].map(b => b.dataset.act); });
+    const alt = await altRun();
+    ok('#6724 the other card of "next" never offers the rook mate while the small step waits', !alt.includes('nx:chess-rmate'), JSON.stringify(alt));
     const done = await p.evaluate(() => { window.TAL.record('chess-rstep', 3); window.OREN.showMap(); const r = window.CHESS.dayStep(); window.OREN.today = window.__today; return r; });
-    ok('#6724 once the small step is finished the rook mate is offered again', done === 'chess-rmate', done); }
+    ok('#6724 once the small step is finished the rook mate is offered again', done === 'chess-rmate', done);
+    const free = await altRun();
+    ok('#6724 and the other card of "next" may offer it then (the setup above is a real offer)', free.includes('nx:chess-rmate'), JSON.stringify(free)); }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
