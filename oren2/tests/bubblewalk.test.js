@@ -11,7 +11,9 @@ const SIZES = [
   [360, 640], [375, 667], [390, 667], [390, 720], [390, 844], [844, 390], [521, 700], [640, 700], [760, 700], [761, 700], [800, 620],
   [899, 700], [900, 700], [901, 700], [1024, 768], [1280, 720], [1366, 625], [1366, 641], [1366, 681], [1366, 768], [1920, 1080],
 ];
-const PARTS = 4, JOBS = 3;            // PARTS = the lines "bubblewalk n" in suites-extra.txt; JOBS = windows measured side by side
+const PARTS = 6, JOBS = 3;            // PARTS = the lines "bubblewalk n" in suites-extra.txt; JOBS = windows measured side by side
+// One font for every text: which fonts the game's own list finds differs between machines, and a few pixels move an overlap in or out of the list.
+const FONT = "*{font-family:'Liberation Sans','Noto Color Emoji'!important}";
 const CHESS = 'chess-light-dark';     // the second question of chess-board: a plain walk does not reach it
 const MIN_HELP = 250;                 // screens with a help button in the whole game (~300): a walk that finds far fewer is broken
 const KNOWN = path.join(__dirname, 'bubblewalk-known.json');
@@ -42,6 +44,7 @@ async function newPage(b, [width, height], errs) {
   await ctx.addInitScript(init);
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
   await p.goto(L.URL); await L.noCoach(p);
+  await p.addStyleTag({ content: FONT });
   await p.evaluate(() => {
     window.OREN.save.set.skip = 'all'; window.TAL.S().set.thTest = 1;
     window.__snap = JSON.stringify(window.OREN.save);

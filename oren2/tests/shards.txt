@@ -207,7 +207,9 @@ sudokutap-desktop 6 2
 famdev 6 1
 mcp 6 1
 voice-move 6 1
-bubblewalk-1 5 150
-bubblewalk-2 6 150
-bubblewalk-3 4 150
-bubblewalk-4 1 150
+bubblewalk-1 5 100
+bubblewalk-2 6 100
+bubblewalk-3 4 100
+bubblewalk-4 1 100
+bubblewalk-5 2 100
+bubblewalk-6 3 100
