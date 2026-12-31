@@ -112,7 +112,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
 
   // #6049 Reopening a mixed nikud quiz must leave enough bank items for later rounds.
   if (L.variant === 'desktop') {
-    for (let run = 0; run < 3; run++) {
+    await Promise.all([0, 1, 2].map(async run => {   // #6841: the three runs side by side, each in its own context
       const fresh = await b.newContext(L.VIEWPORT);
       try {
         await fresh.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
@@ -144,12 +144,12 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
         }
         ok('#6049 nik-mix: all rounds have five questions after reload (run ' + (run + 1) + ')', sizes.every(n => n === 5), JSON.stringify(sizes));
       } finally { await fresh.close(); }
-    }
+    }));
   }
 
   // #6049 A shuffled, position-based quiz must still have its last three questions after a reload.
   if (L.variant === 'desktop') {
-    for (let run = 0; run < 3; run++) {
+    await Promise.all([0, 1, 2].map(async run => {
       const fresh = await b.newContext(L.VIEWPORT);
       try {
         await fresh.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
@@ -175,7 +175,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
         ok('#6049 yr-gk: reload keeps the last three questions (run ' + (run + 1) + ')',
           state.i === 3 && state.count === 6 && state.distinct === 6 && state.question && !state.result, JSON.stringify(state));
       } finally { await fresh.close(); }
-    }
+    }));
   }
 
   // --- timed rounds stand still while paused (review of #532): the clock, the falling letters, no result behind the card ---
