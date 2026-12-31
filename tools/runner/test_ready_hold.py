@@ -81,6 +81,14 @@ U.RUNS = _runs
 try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
 finally: U.RUNS = _ur
 assert ("USAGE-IDLE-HELD", True) in _got, _got
+# #6839: open PRs that wait on the owner's merge card are not ready issues: no IDLE-HELD ('main holder: none'), no clock
+_prs = (0, 1, 4, {"owner": 0, "core": 0, "owner_prs": 2})
+_, s = U.evaluate({}, 0, [], now, {}, live=_prs); f, s = U.evaluate({}, 0, [], now + 3600, s, live=_prs)
+assert "IDLE-HELD" not in [r for r, _, _ in f] and "held_since" not in s, (f, s)
+# ... and they are not added to the count of issues that really are held
+_mix = (0, 1, 4, {"owner": 1, "core": 0, "owner_prs": 2})
+_, s = U.evaluate({}, 0, [], now, {}, live=_mix); f, s = U.evaluate({}, 0, [], now + 3600, s, live=_mix)
+assert "1 ready issue(s) cannot start" in dict((r, t) for r, t, _ in f)["IDLE-HELD"], f
 print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
@@ -93,7 +101,7 @@ ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, [])
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[4] == [7] and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
+    assert full[:3] == live and full[4] == [7] and full[3] == {"owner": 1, "core": 0, "factory": 0}, full      # #6839: no PR count among the held issue counts
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
