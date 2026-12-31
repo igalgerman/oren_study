@@ -9620,17 +9620,23 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
        The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes.
-       #6716 'again' / 'something else' whose middle was in view keep it in view the same way */
-    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
-      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
-      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+       #6716 'again' / 'something else' whose middle was in view keep it in view the same way
+       #6794 the greeting is never cut: home moves up only by the room above it, the rest comes from the picture row, which gets smaller */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),row=hm.querySelector('.hstage .hrow');let up=0;
+      /* where a point of the page is when home is scrolled to the top, measured from the top of the scrolling part */
+      const atTop=y=>(y-sc.getBoundingClientRect().top)/__uz+sc.scrollTop;
+      /* how far the middle of a button is below the scrolling part */
+      const low=x=>{const r=x.getBoundingClientRect();return atTop((r.top+r.bottom)/2)-sc.clientHeight;};
+      /* the same for the end of the big button (at its biggest: it breathes, +5%) */
+      const under=()=>go?low(go)+go.offsetHeight*.53:0;
       const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
-      /* how far the middle of a small button (+2px, so a tap lands on it) is below the scrolling part when home is scrolled to the top */
-      const low=x=>{const r=x.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+2+sc.scrollTop-sc.clientHeight;};
-      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)<=0);$('#app').insertBefore(el,$('.ground'));
-      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(low)));if(d>0)move(d);};
+      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)+2<=0);/* +2px, so a tap lands on it */
+      const high=row?row.getBoundingClientRect().height/__uz:0;$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;const g=hm.querySelector('.hbub2'),room=g?Math.max(0,Math.floor(atTop(g.getBoundingClientRect().top)+(parseFloat(hm.style.marginTop)?-parseFloat(hm.style.marginTop):0))-4):up,lift=Math.min(up,room);/* 4px: the greeting's frame */
+        hm.style.marginTop=lift?-lift+'px':'';if(row)row.style.zoom=up>lift&&high?Math.max(.35,1-(up-lift)/high):'';};
+      const keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(x=>low(x)+2)));if(d>0)move(d);};
       if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
-        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+        el._undo=left=>{ro.disconnect();if(up){const a=go||small[0],y=a.getBoundingClientRect().top;up=0;hm.style.marginTop='';if(row)row.style.zoom='';if(!left)sc.scrollTop+=(a.getBoundingClientRect().top-y)/__uz;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
