@@ -3823,7 +3823,7 @@ def process_locked(issue, where="local"):
                     if where == "remote":
                         return cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda s: fresh_remote().review_status(pr, since=s), task=prompt, ended=over)[0]
                     with starts.for_pr(pr): return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
-                reviewed["sha"] = named_head(pr, reviewed["sha"], rv); sv = severity_round(n, pr, rnd, rv,verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
+                reviewed["sha"] = named_head(pr, reviewed["sha"], rv, plan.get("delta_patch")); sv = severity_round(n, pr, rnd, rv,verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
                                     state_runs=RUNS, post=(severity.rest_post(cur_repo(), pr) if where == "remote" else ""),
                                     repro=lambda fs_: repro_results(n, pr, fs_, log))

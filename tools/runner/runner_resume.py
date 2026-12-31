@@ -325,8 +325,10 @@ def head_oid_fresh(pr):
     return R.head_oid_live(pr) or R.head_oid(pr)
 
 
-def named_head(pr, sha, comment):
-    """#6748: a commit that landed before the verdict, read by the reviewer: the head the verdict names (#5475), only when it is the live head; else `sha`."""
+def named_head(pr, sha, comment, delta_patch=None):
+    """#6748: a commit that landed before the verdict, read by the reviewer: the head the verdict names (#5475), only when it is the live head; else `sha`.
+    A delta review keeps `sha`: its delta was cut before the review, so a newer head's lines are not in it and a blocker on them would be dropped."""
+    if delta_patch is not None: return sha
     import reviewed_head
     named, live = reviewed_head.reviewed_head(comment), _R().head_oid_live(pr)
     return live if named and live.lower().startswith(named) else sha
