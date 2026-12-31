@@ -1,11 +1,11 @@
 """One public copy of the GitHub data, so cloud sessions stop reading GitHub with the owner login (one shared limit of 5,000 calls an hour).
-The watchdog calls tick() every EVERY_S. It reads the tasks and PRs (no comments yet) of INFRA and GAME with the App identity ONLY (never the owner login), by repo-wide
+The watchdog calls tick() every EVERY_S. It reads the tasks, PRs and their comments of INFRA and GAME with the App identity ONLY (never the owner login), by repo-wide
 `since=` lists of 100, writes one small JSON file per task or PR, and pushes them to the branch `gh-copy/<UTC day>` of INFRA. Readers: `tools/gh_copy.py` (git fetch, no API call).
 - Window: everything open, and what changed in the last WINDOW_DAYS. `meta.json` says when it was read and since when changes are complete.
-- A new day = a new branch, read from scratch: a text removed on GitHub is gone from the copy within about a day. The day before stays up until the new one is complete
+- A new day = a new branch, read from scratch: a text or comment removed on GitHub is gone from the copy within about a day. The day before stays up until the new one is complete
   and one day more; older branches are deleted. Plain pushes only, never forced.
 - At most MAX_CALLS reads a tick; the next tick goes on where it stopped. While the App's budget is not 'normal' it reads nothing.
-- Only what is already public on GitHub, and every title and body goes through scrub.py again. A new push only when something changed, or after BEAT_S.
+- Only what is already public on GitHub, and every title, body and comment goes through scrub.py again. A new push only when something changed, or after BEAT_S.
 - Off switch: `gh_copy = false` in config.toml. A failure is one log line; the watchdog's round goes on.
 - NOT for merge gates, approvals or who wrote something: those read GitHub live.
 Test: test_ghcopy.py (no network)."""
@@ -37,6 +37,12 @@ def issue_of(i):
     ok = trust.ok(i)
     return {"title": _clean(i["title"]) if ok else "[title hidden]", "body": _clean(i.get("body")) if ok else "[body hidden: written by an untrusted author]", "state": i["state"], "state_reason": i.get("state_reason"), "labels": sorted(l["name"] for l in i["labels"]),
             "author": _who(i), "created_at": i["created_at"], "updated_at": i["updated_at"], "closed_at": i.get("closed_at"), "is_pr": "pull_request" in i}
+
+def comment_of(c):
+    """An untrusted author's comment keeps its author and times, never its text."""
+    import trust
+    return {"id": c["id"], "author": _who(c), "created_at": c["created_at"], "updated_at": c["updated_at"],
+            "body": _clean(c.get("body")) if trust.ok(c) else "[comment hidden: written by an untrusted author]"}
 
 def pr_of(p):
     return {"head_ref": p["head"]["ref"], "head_sha": p["head"]["sha"], "base": p["base"]["ref"], "draft": bool(p.get("draft")),
@@ -75,13 +81,14 @@ class Copy:
         f = s.dir / repo.split("/")[-1] / f"{n}.json"
         try: d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError): d = {"number": n}
-        d[key] = val
+        if key == "comment": d["comments"] = sorted([c for c in d.get("comments", []) if c["id"] != val["id"]] + [val], key=lambda c: c["id"])
+        else: d[key] = val
         f.parent.mkdir(parents=True, exist_ok=True)
         AW.write_text(f, json.dumps(d, ensure_ascii=False, indent=0, sort_keys=True) + "\n")
 
-    def walk(s, get, key, path, each):
+    def walk(s, get, key, path, each, start=None):
         """Oldest change first from the kept position; the position moves with every page, so a stopped walk loses nothing."""
-        cur, page = s.st["cur"].get(key, s.st["since"]), 1
+        cur, page = s.st["cur"].get(key, start or s.st["since"]), 1
         while True:
             rows = get(f"{path}&sort=updated&direction=asc&since={cur}&per_page=100&page={page}")
             for r in rows: each(r)
@@ -103,17 +110,19 @@ class Copy:
         issue = lambda i: s.put(repo, i["number"], "issue", issue_of(i))
         pr = lambda x: s.put(repo, x["number"], "pr", pr_of(x))
         if not cur.get(f"{repo} open"):                    # once a day: open ones older than the window
-            s.pages(get, f"{p}/issues?state=open", issue); s.pages(get, f"{p}/pulls?state=open", pr)
+            # by time, not by page number: a task closing between two pages would push an older one past the reader
+            s.walk(get, f"{repo} open issues", f"{p}/issues?state=open", issue, start="2000-01-01T00:00:00Z"); s.pages(get, f"{p}/pulls?state=open&sort=created&direction=asc", pr)
             cur[f"{repo} open"] = "done"
         top = []                                           # newest first: this list has no `since`
         s.pages(get, f"{p}/pulls?state=all&sort=updated&direction=desc", lambda x: (pr(x), top.append(x["updated_at"])), until=cur.get(f"{repo} pulls", s.st["since"]))
         if top: cur[f"{repo} pulls"] = max(top)
         s.walk(get, f"{repo} issues", f"{p}/issues?state=all", issue)
+        s.walk(get, f"{repo} comments", f"{p}/issues/comments?", lambda c: s.put(repo, int(c["issue_url"].rsplit("/", 1)[1]), "comment", comment_of(c)))
 
 def _git(*a, cwd):
     p = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=90,
                        creationflags=0x08000000 if os.name == "nt" else 0)
-    if p.returncode: raise Stop(f"git {next((x for x in a if x in GIT_CMDS), a[0])} failed: {(p.stderr or p.stdout).strip()[-160:]}")
+    if p.returncode: raise Stop(f"git {next((x for x in a if x in GIT_CMDS), a[0])} failed: {' '.join((p.stderr or p.stdout).split())[:160]}")
     return p.stdout.strip()
 
 def publish(c, url, email, repos_, now):
@@ -128,10 +137,13 @@ def publish(c, url, email, repos_, now):
         ref = f"refs/heads/{PREFIX}{c.day}"
         if git("ls-remote", "origin", ref, cwd=c.dir):      # today's branch is up already (position file or .git lost): build on it, so the plain push fits
             git("fetch", "-q", "--depth", "1", "origin", ref, cwd=c.dir); git("reset", "-q", "--soft", "FETCH_HEAD", cwd=c.dir)
-    git("add", "-A", cwd=c.dir)
-    if not git("status", "--porcelain", cwd=c.dir) and now - c.st.get("pushed", 0) < BEAT_S: return
-    AW.write_text(c.dir / "meta.json", json.dumps({"read_at": _iso(now), "since": c.st["since"], "repos": repos_}) + "\n")
-    git("add", "-A", cwd=c.dir); git("commit", "-q", "-m", f"GitHub copy {_iso(now)}", cwd=c.dir)
+    try:
+        git("add", "-A", cwd=c.dir)
+        if not git("status", "--porcelain", cwd=c.dir) and now - c.st.get("pushed", 0) < BEAT_S: return
+        AW.write_text(c.dir / "meta.json", json.dumps({"read_at": _iso(now), "since": c.st["since"], "repos": repos_}) + "\n")
+        git("add", "-A", cwd=c.dir); git("commit", "-q", "-m", f"GitHub copy {_iso(now)}", cwd=c.dir)
+    except (Stop, subprocess.TimeoutExpired):      # a left-over lock or a corrupt index would fail every tick: the next one makes a new .git on today's branch
+        _rm(c.dir / ".git"); raise
     git("push", "-q", "origin", f"HEAD:refs/heads/{PREFIX}{c.day}", cwd=c.dir)
     c.st["pushed"] = now; c.save()
 

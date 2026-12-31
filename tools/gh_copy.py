@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Read tasks and PRs from the shared copy (tools/runner/ghcopy.py) with git only: no GitHub API call, nothing of the owner login's hour.
-  python3 tools/gh_copy.py show <n> [--repo NAME]                  one task or PR (JSON)
-  python3 tools/gh_copy.py list [--state open|closed|merged] [--since ISO] [--repo NAME]    one JSON line each, without the body
+"""Read tasks, PRs and comments from the shared copy (tools/runner/ghcopy.py) with git only: no GitHub API call, nothing of the owner login's hour.
+  python3 tools/gh_copy.py show <n> [--repo NAME]                  one task or PR with its comments (JSON)
+  python3 tools/gh_copy.py list [--state open|closed|merged] [--since ISO] [--repo NAME]    one JSON line each, without body and comments
   python3 tools/gh_copy.py path                                    fetch, print the folder: <repo name>/<n>.json and meta.json, for a script
 Default repo: the task repo. The copy's age goes to stderr. Exit 3 = older than 15 minutes or no copy (the data, if any, is still printed); it never asks GitHub instead.
 Not for merge gates or for who wrote something: read those live. Changed lines of a merged PR: `git show --numstat <merge_sha>`."""
@@ -35,18 +35,18 @@ def age_s(dest, now=None):
     return ((now or datetime.now(timezone.utc)) - at).total_seconds()
 
 def load(dest, repo=None):
-    """{number: {number, issue, pr}} of one repo (short name; default the task repo)."""
+    """{number: {number, issue, pr, comments}} of one repo (short name; default the task repo)."""
     d = Path(dest) / (repo or meta(dest)["repos"][0]).split("/")[-1]
     return {int(f.stem): json.loads(f.read_text(encoding="utf-8")) for f in d.glob("*.json")}
 
 def rows(items, state=None, since=None):
     for n in sorted(items):
         d = items[n]; i = d.get("issue")
-        if not i: continue
+        if not i: continue                                  # only a comment of an older closed one was read
         if state == "merged" and not (d.get("pr") or {}).get("merged_at"): continue
         if state in ("open", "closed") and i["state"] != state: continue
         if since and i["updated_at"] < since: continue
-        yield {"number": n, **{k: v for k, v in i.items() if k != "body"}, **(d.get("pr") or {})}
+        yield {"number": n, **{k: v for k, v in i.items() if k != "body"}, **(d.get("pr") or {}), "comments": len(d.get("comments", []))}
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
@@ -63,7 +63,7 @@ def main(argv=None):
         for r in rows(load(dest, a.repo), a.state, a.since): print(json.dumps(r, ensure_ascii=False))
     else:
         d = load(dest, a.repo).get(a.n)
-        if d is None: print(f"gh_copy: #{a.n} is not in the copy (closed and unchanged since {m['since']}?)", file=sys.stderr); return 1
+        if d is None or "issue" not in d: print(f"gh_copy: #{a.n} is not in the copy (closed and unchanged since {m['since']}?)", file=sys.stderr); return 1
         print(json.dumps(d, ensure_ascii=False, indent=1))
     return 3 if old > OLD_S else 0
 
