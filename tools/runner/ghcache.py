@@ -1201,7 +1201,7 @@ def _refresh(run, now=None, run_owner=None) -> GhCache:
     c["rate"] = _rate(run) or c["rate"]
     budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
     if run_owner:
-        got = []; c["rate_owner"] = _rate(run_owner, got) or dict(prev.get("rate_owner") or {})
+        got: list = []; c["rate_owner"] = _rate(run_owner, got) or dict(prev.get("rate_owner") or {})
         budget.log_login(budget.login_reading(*got), _sessions(opn), now)     # #6817: the same reading, no new call; unreadable is said, never the old numbers
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
