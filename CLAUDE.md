@@ -3,13 +3,14 @@
 ## Self-managed (owner, 23 Dec 2026)
 This replaces any older rule that says otherwise, in any file.
 - Ask the owner only about: money or paid limits; his logins, keys and secrets; the kid's privacy; deletes that cannot be undone; settings and permissions.
-- Everything else: decide by the recommended option, do it, and report it in one line. This includes reversible design choices, merges of reviewed and tested changes, and wording changes to instruction files (after an independent Opus review, with a backup).
+- Everything else: decide by the recommended option, do it, report it in one line. This includes reversible design choices, merges of reviewed and tested changes, and wording changes to instruction files (after an independent Opus review, with a backup).
 - What needs him reaches his phone at once, never held (#6312).
 - Never give him a step an agent can do. If only he can do it, give one command.
+- Manager (מנהל העל): answers to him for results, `MANAGER.md`. Its question gets cause, proof link, hour.
 
 ## Be proactive (every role; owner, 26 Nov 2026)
 - Never wait idle: while a question waits (#220), do other work.
-- Fix what you find in your own area: do it now (issue + `lane/<n>` branch + PR) or hand it to the right role with the exact fix. Never only report.
+- Fix what you find in your area: do it now (issue + `lane/<n>` branch + PR) or hand it to the right role with the exact fix. Never only report.
 - Close the loop: after an action, check the result yourself and say the outcome in one line.
 - Notice waste and act on it: idle lanes, green PRs waiting, stuck or chained issues, repeated failures.
 - No empty promises: say "I'll check later" only when an automatic check exists and you name it.
@@ -37,11 +38,10 @@ This replaces any older rule that says otherwise, in any file.
 - Owner OKs and preview days are named separately, never hidden inside a guess.
 
 ## Simplicity first
-- Keep everything simple.
-- Do not add a feature, option, button or setting unless it was asked for or is clearly needed. No features "just to add".
+- Do not add a feature, option, button or setting unless it was asked for or is clearly needed.
 - Prefer removing over adding. Fewer buttons, fewer choices, uncluttered screens.
 - One clear main action per screen for the kid (age 6-7, new to computers, very smart).
-- When unsure whether something is needed, leave it out.
+- Unsure if it is needed? Leave it out.
 
 ## Rules that hold on every screen (#745)
 - An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js`.
@@ -65,7 +65,7 @@ This replaces any older rule that says otherwise, in any file.
 - Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9. After adding/changing missions or kid text, run `node oren2/cf/tools/pregen.js` after deploy so all audio exists in advance.
 
 ## Parallel work
-Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's short guide is `HOWTO.md`.
+Several sessions work at once: `FLOW.md` (rules), `HOWTO.md` (owner's guide).
 
 ## Agent skills
 

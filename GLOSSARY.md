@@ -66,7 +66,7 @@ The label `blocked` is never a state by itself: only an open blocker is. Code ma
 - **הושלמה** (Done): seen working for real, with proof. Only this one is "done".
 
 ### Who does what
-- **מנהל העל** (Manager): follows all of the owner's requests, in all projects. Outside the factory.
+- **מנהל העל** (Manager): answers to the owner for results in all projects. Outside the factory; its rules: `MANAGER.md`.
 - **מנהל המשמרת** (Orchestrator, `orchestrator`): the agent that decides about stuck tasks and pushes work on. Not "מתזמר": it sounds like "מתזמן".
 - **מתזמן** (Scheduler): scripts, not an agent. `governor.py` sets how many workers may run; `runner.py` gives a free worker the next ready task.
 - **עובד** (Worker): builds one task. **בודק** (Reviewer): checks another agent's work.
