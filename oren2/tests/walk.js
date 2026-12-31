@@ -22,11 +22,13 @@ async function gameScreens(page) {
   return ['home', 'other-day', 'hub', ...range(4, 'group-'), ...ids.map(i => 'act:' + i), ...range(worlds, 'world-'), ...range(levels, 'level-'),
     'journey', 'kingdom', 'arcade', ...['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog'].map(g => 'arc-' + g)];
 }
-function openGameScreen(page, s) {
+// the in-page code that opens screen `s`, for a caller that runs it in one step with its own code (bubblewalk.test.js)
+function screenCode(s) {
   const i = +s.split('-')[1];
-  return page.evaluate({ home: 'window.OREN.showMap()', 'other-day': 'window.TAL.otherDay()', hub: 'window.TAL.openHub()', journey: 'window.OREN.showJourney()', kingdom: 'window.OREN.kingdom()', arcade: 'window.TAL_arcade(()=>{})' }[s]
+  return { home: 'window.OREN.showMap()', 'other-day': 'window.TAL.otherDay()', hub: 'window.TAL.openHub()', journey: 'window.OREN.showJourney()', kingdom: 'window.OREN.kingdom()', arcade: 'window.TAL_arcade(()=>{})' }[s]
     || (s.startsWith('group-') ? `window.TAL.openGroup(window.TAL.GROUPS[${i}])` : s.startsWith('world-') ? `window.OREN.showWorld(window.OREN.WORLDS[${i}])`
       : s.startsWith('level-') ? `(()=>{const O=window.OREN,l=O.ALLLV[${i}];if(l.type==='learn'){delete O.save.seen[l.u.id];O.startLevel(l);}else window.__oren4.playLevel(l);})()`
-        : s.startsWith('arc-') ? `(()=>{window.TAL_arcade(()=>{});window.__arc.start('${s.slice(4)}');})()` : `window.TAL.ACT['${s.slice(4)}'].run(()=>{})`));
+        : s.startsWith('arc-') ? `(()=>{window.TAL_arcade(()=>{});window.__arc.start('${s.slice(4)}');})()` : `window.TAL.ACT['${s.slice(4)}'].run(()=>{})`);
 }
-module.exports = { walkScreens, walkLine, gameScreens, openGameScreen };
+const openGameScreen = (page, s) => page.evaluate(screenCode(s));
+module.exports = { walkScreens, walkLine, gameScreens, screenCode, openGameScreen };
