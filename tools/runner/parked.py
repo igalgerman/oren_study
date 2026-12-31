@@ -54,9 +54,10 @@ def kind(i, bm):
     return None
 
 def orphans(issues, bm):
-    """[(member, batch)]: the batch is closed, the member is still open and has no ready-for-agent."""
+    """[(member, batch)]: open task members of closed batches that are neither ready nor running."""
     return [(i["number"], bm[i["number"]]["number"]) for i in issues
             if i["state"] == "OPEN" and i["number"] in bm and bm[i["number"]]["state"] == "CLOSED"
+            and not NL.system_item(i["labels"])
             and not {"ready-for-agent", "in-progress"} & set(i["labels"])]
 
 def batch_clean(issues):

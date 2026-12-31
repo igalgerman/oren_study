@@ -43,6 +43,12 @@ assert P.orphans(_held, P.batch_map(_held)) == [(505, 504)]
 # --- orphans: batch closed, member still open without ready-for-agent -> gets it back ---
 assert P.orphans(issues, bm) == [(50, 200)], P.orphans(issues, bm)     # #51 already has ready-for-agent
 
+# --- #6771: closing a batch releases the task and skips the system items ---
+mixed_batch = [I(520, ["P2"], st="CLOSED", title="Batch: mixed (#521, #522, #523)"),
+               I(521, ["rolling-list"]), I(522, ["standing"]), I(523, ["P2", "pack"])]
+released = P.orphans(mixed_batch, P.batch_map(mixed_batch))
+assert released == [(523, 520)], released
+
 # --- hourly alarm: later/manual 2 h+ with no owner question and no live run/PR ---
 prs = [{"number": 400, "headRefName": "lane/65", "title": "x", "body": ""}, {"number": 401, "headRefName": "claude/z", "title": "y", "body": "Fixes #64"}]
 qs = {60}

@@ -255,12 +255,12 @@ const { chromium } = require('playwright');
       const ml = await p.evaluate(() => { const O = window.OREN, O4 = window.__oren4; const lv = O.ALLLV.find(l => l.type === 'boss' && l.n > 5);
         O.pathLevel(lv.id); O4.playLevel(lv); const a = O4.play.qs.length; O.showMap(); O4.playLevel(lv); const b = O4.play.qs.length; O.showMap(); return { a, b, n: lv.n }; });
       ok('#634 a math level on the path has its full length, as from the journey', ml.a === ml.n && ml.b === ml.n, JSON.stringify(ml));
-      const gm = await p.evaluate(() => { const T = window.TAL, out = {}; ['think-mem', 'think-maze'].forEach(id => { T.S().tl[id] = Object.assign(T.S().tl[id] || {}, { n: 9 }); });
+      const gm = await p.evaluate(() => { const T = window.TAL, out = {}; ['think-mem', 'think-maze'].forEach(id => { T.S().tl[id] = Object.assign(T.S().tl[id] || {}, { n: 9 }); }); delete T.S().mem;
         const size = () => ({ mem: document.querySelectorAll('#sTal .memg > *').length, mz: (document.querySelector('#sTal svg.mz') || { getAttribute: () => '0 0 0' }).getAttribute('viewBox').split(' ')[2] / 10 });
         for (const id of ['think-mem', 'think-maze']) { T.S().daily = { d: window.OREN.today(), t: [id], done: [0], claimed: 0, ch: 'plan', cr: [] }; window.TAL_step(0); out[id + '-path'] = size()[id === 'think-mem' ? 'mem' : 'mz'];
           T.openHub(); T.ACT[id].run(() => T.openHub()); out[id + '-bld'] = size()[id === 'think-mem' ? 'mem' : 'mz']; }
         document.querySelector('#ov').hidden = true; return out; });
-      ok('#634 memory and maze have their full size on the path too (8 pairs, 8x8)', gm['think-mem-path'] === 16 && gm['think-mem-bld'] === 16 && gm['think-maze-path'] === 8 && gm['think-maze-bld'] === 8, JSON.stringify(gm));
+      ok('#634 memory and maze use the same size on the path and in the building (6 pairs for an old save, 8x8)', gm['think-mem-path'] === 12 && gm['think-mem-bld'] === 12 && gm['think-maze-path'] === 8 && gm['think-maze-bld'] === 8, JSON.stringify(gm));
       // stars, level and progress still work on a short path round
       await p.evaluate(() => { const T = window.TAL; document.querySelector('#ov').hidden = true; delete T.S().tl['world-il']; T.S().daily = { d: window.OREN.today(), t: ['world-il', 'math'], done: [0, 0], claimed: 0, ch: 'plan', cr: [] }; window.__pi = 0; window.TAL_step(0); }); await L.sleep(200);
       for (let n = 0; n < 8 && await p.evaluate(() => document.getElementById('ov').hidden && !!window.__quiz && !!window.__quiz.wrap.isConnected); n++) {

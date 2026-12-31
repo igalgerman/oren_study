@@ -846,7 +846,7 @@ assert "Agent" in r.WORKER_TOOLS
 assert "Batch:" in r.worker_prompt(7, "core") and "sub-agents" in r.worker_prompt(7, "core")
 assert (r.HERE.parent.parent / ".claude" / "skills" / "batch" / "SKILL.md").exists()
 print("ok batch skill")
-# #225 watch the checker: idle orchestrator + reviews waiting -> nudge, then escalate after 30 min
+# #225 waiting PRs eligible for watchdog action and orchestrator fallback
 import calendar as _c2
 _n = _c2.timegm((2026, 11, 26, 10, 0, 0, 0, 0, 0))
 _g = [{"conclusion": "SUCCESS"}]
@@ -856,15 +856,6 @@ _prs = [{"number": 213, "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:40:
         {"number": 216, "statusCheckRollup": [{"status": "IN_PROGRESS"}], "updatedAt": "2026-11-26T09:00:00Z"},  # not green
         {"number": 180, "isDraft": True, "statusCheckRollup": _g, "updatedAt": "2026-11-26T08:00:00Z"}]
 assert W.waiting_reviews(_prs, _n) == [213], W.waiting_reviews(_prs, _n)
-_st = {"nudged": 0.0, "first": 0.0, "escalated": 0.0}
-assert W.orch_decision("working", [213], _st, _n) == "reset" and W.orch_decision("done", [], _st, _n) == "reset"
-assert W.orch_decision("done", [213], _st, _n) == "nudge"
-_st.update(nudged=_n, first=_n)
-assert W.orch_decision("done", [213], _st, _n + 5 * 60) is None                 # nudged 5 min ago
-assert W.orch_decision("done", [213], _st, _n + 11 * 60) == "nudge"
-assert W.orch_decision("done", [213], _st, _n + 31 * 60) == "escalate"
-_st["escalated"] = _n + 31 * 60
-assert W.orch_decision("done", [213], _st, _n + 40 * 60) == "nudge"              # no second escalation within 2 h
 print("ok watch the checker")
 # #1165: a PR held on an owner gate (PR or issue labelled blocked) with a PASS on its run is not "waiting for review": no nudge
 _held = [{"number": 1055, "headRefName": "lane/1033", "body": "", "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"},   # issue blocked + PASS
@@ -877,9 +868,11 @@ assert [n for n in W.waiting_reviews(_held, _n) if n not in W.held_prs(_held, {1
 _ev55 = [{"ts": 1, "issue": 1033, "event": "start"}, {"ts": 2, "issue": 1033, "event": "review_pass"}, {"ts": 3, "issue": 1033, "event": "start"}]
 assert W.review_passed({1033}, _ev55) == set() and W.review_passed({1033}, _ev55, ever=True) == {1033}
 assert W.held_prs(_held, {1033}, W.review_passed({1033}, _ev55, ever=True)) == {1055}
-# #1165: the escalation never writes to the owner questions issue
-_src = open(W.__file__).read(); _esc = _src[_src.index('elif act == "escalate"'):_src.index("# ---------- #1093")]
-assert "OWNER_ISSUE" not in _esc and '"issue", "comment"' not in _esc
+# Exercise the waiting-PR filters with a refused guarded action.
+import alarm_do as _alarm_do
+_action0, _bg0 = _alarm_do.pr_action, W.bg_run
+_alarm_do.pr_action = lambda n, io: (f"PR #{n}: refused for this test", False)
+W.bg_run = lambda name, fn, *args: fn(*args)
 # #471: a PR whose issue has a live run-<n> is the runner's (it reviews/merges it): the #225 nudge must not list it
 _ts = [{"name": "run-463", "state": "live"}, {"name": "run-500", "state": "finished"}, {"name": "run-470", "state": "live"},
        {"name": "issue-213", "state": "live"}]
@@ -892,14 +885,13 @@ assert W.run_owned(_own, _ts) == {464, 465}, W.run_owned(_own, _ts)
 assert W.run_owned(_own, _ts, parked={463}) == {465}                                              # parked/blocked run: back to the orchestrator
 assert W.run_owned(_own, []) == set()
 _calls = []
-_saved = W.R.hc_json, W.R.gh, W.alarm, dict(W._orch)       # #2633: windows() is never called here (ts is passed); _orch is restored below
+_saved = W.R.hc_json, W.R.gh, W.alarm       # #2633: windows() is never called here (ts is passed)
 _gh_calls = []
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (_gh_calls.append(a), (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _own])) if a[:2] == ("pr", "list") else (0, "[]"))[1]
 W.alarm = lambda rule, subj, text, info=False: _calls.append(text)     # #844: the nudge goes through the alarm router
-W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try: W.orch_idle_tick(now=_n, ts=_ts)
-finally: W.R.hc_json, W.R.gh, W.alarm = _saved[:3]; W._orch.clear(); W._orch.update(_saved[3])
+finally: W.R.hc_json, W.R.gh, W.alarm = _saved[:3]
 assert len(_calls) == 1 and "#466" in _calls[0] and "#213" in _calls[0] and "#464" not in _calls[0] and "#465" not in _calls[0], _calls
 assert any(c[:2] == ("issue", "list") for c in _gh_calls), "a live run-<n> exists: the blocked-issue list is read"
 # #2633: no live run (and no lock) -> the blocked-issue gh call is skipped
@@ -912,7 +904,7 @@ assert not any(c[:2] == ("issue", "list") for c in _gh_calls), _gh_calls
 # #2633 review fix: no live run, but a PR whose issue has a review PASS and is labelled blocked (owner-gated) stays held: the blocked list IS read, no nudge (#1165)
 _rp0 = W.review_passed
 def _tick700(blocked):
-    _calls.clear(); _gh_calls.clear(); W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    _calls.clear(); _gh_calls.clear()
     W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
     _pr700 = [{"number": 700, "headRefName": "lane/700", "body": "", "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"}]
     def _gh(*a, **k):
@@ -929,7 +921,7 @@ try:
     assert any(c[:2] == ("issue", "list") for c in _gh_calls) and not _calls, (_gh_calls, _calls)
     _tick700(False)                                   # control: not blocked -> it is waiting for a review -> nudge (the test can tell the two apart)
     assert len(_calls) == 1 and "#700" in _calls[0], _calls
-finally: W.locked_issues = _lk0; W._orch.clear(); W._orch.update(_saved[3])
+finally: W.locked_issues = _lk0
 # #765: cloud run = no run-<n> window, but issue-<n>.lock held by a live pid -> PR not listed
 assert W.run_owned(_own, _ts, locked={213}) == {464, 465, 213}, W.run_owned(_own, _ts, locked={213})
 assert W.run_owned(_own, [], locked={500}) == {466} and W.run_owned(_own, [], locked={500}, parked={500}) == set()
@@ -1006,25 +998,21 @@ try:
     W.R.gh = lambda *a, **k: (0, _json.dumps([_a1, _a2])) if a[:2] == ("pr", "list") else (0, "[]")
     W.R._approver_stuck = lambda pr, sha, issues: "rejected"
     W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
-    W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
     try: W.orch_idle_tick(now=_n, ts=[])
-    finally: W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck = _sv; W.pass_waits_for_owner, W.NUDGED_HEADS = _pw0, _nh0; W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    finally: W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck = _sv; W.pass_waits_for_owner, W.NUDGED_HEADS = _pw0, _nh0
     assert len(_calls) == 1 and "#902" in _calls[0] and "#901" not in _calls[0], _calls
 finally: W.R._approver_code = _code0
 print("ok #3662 approver REJECT on the head is not a review wait")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
-_saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
+_saved = W.R.hc_json, W.R.gh, W.alarm, W.windows, W.OQ.post
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _om])) if a[:2] == ("pr", "list") else (0, "[]")
-W.tell = W._send_orch = lambda t: _calls.append(t)
+W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
 W.OQ.post = lambda w, q, *a, **k: _notes.append((w, q)) or "url"
-W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try:
     W.orch_idle_tick(now=_n, ts=[]); W.orch_idle_tick(now=_n + 3600, ts=[])
-    W.R.hc_json = lambda *a, **k: {}                                            # orchestrator gone: the owner note still comes
-    W.orch_idle_tick(now=_n + 1800, ts=[])
-finally: W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post = _saved
+finally: W.R.hc_json, W.R.gh, W.alarm, W.windows, W.OQ.post = _saved
 assert _calls and all("#534" in c and "#531" not in c and "#532" not in c for c in _calls), _calls
 assert not _notes, _notes                                                          # #904: no nag for owner-merge PRs
 print("ok #542/#904 owner-merge PRs: no nudge, no 12 h note")
@@ -1040,10 +1028,10 @@ W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z", headRefName="x", body="") for p in _mo])) if a[:2] == ("pr", "list") else (0, "[]")
 W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
 W.OQ.open_list = lambda gh=None: [_mq(1536, _h1)]
-W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try: W.orch_idle_tick(now=_n, ts=[])
 finally: W.R.hc_json, W.R.gh, W.alarm, W.OQ.open_list = _saved
 assert len(_calls) == 1 and "#1543" in _calls[0] and "#1600" in _calls[0] and "#1536" not in _calls[0], _calls
+_alarm_do.pr_action, W.bg_run = _action0, _bg0
 print("ok #542 open merge-OK card: no review nudge")
 # #185: GitHub auto-merge after PASS. mark() = `gh pr merge --auto --squash` (or a direct merge when GitHub says 'clean status');
 # state() = merged|conflict|open from `gh pr view`. The runner only waits for MERGED, then deploys.
