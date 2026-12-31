@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 let passed = 0;
-after(() => console.log(`RESULT voice-publish ${passed} ${6 - passed}`));
+after(() => console.log(`RESULT voice-publish ${passed} ${7 - passed}`));
 
 const worker = import(process.env.VOICE_TEST_WORKER || '../cf/dist/_worker.js').then(m => m.default);
 function database() {
@@ -54,7 +54,10 @@ test('a recording made ahead or again stays private until the exact one passes o
   assert.equal(live.status, 200);
   assert.equal(await live.text(), 'first recording');
   assert.deepEqual((await (await f.stage(['hello'])).json()).res, ['staged']);
-  assert.equal((await f.audio('hello')).status, 409);
+  const early = await f.audio('hello'); // #6806 no live clip: the waiting recording plays
+  assert.equal(early.status, 200);
+  assert.equal(early.headers.get('cache-control'), 'no-store');
+  assert.equal(await early.text(), 'first recording');
   assert.equal((await f.req('/candidate?t=hello', undefined, '')).status, 401);
   const first = await f.candidate('hello');
   assert.ok(first);
@@ -195,9 +198,25 @@ test('a levelled clip is a release for the voice key only, never over a waiting 
   passed++;
 });
 
-test('online speech uses the browser voice while an on-demand recording is pending', async t => {
+// #6806 nothing publishes by itself while Gemini is paused
+test('a recording made ahead plays before review, a replacement of a live clip waits for the parent', async t => {
+  const f = await fixture(t, true);
+  await f.stage(['ahead']);
+  assert.equal(await (await f.audio('ahead')).text(), 'first recording');
+  const waiting = await f.candidate('ahead');
+  assert.ok(waiting, 'still waiting for review');
+  assert.equal((await f.publish('ahead', waiting, 'parent')).status, 200);
+  assert.equal((await f.fix('ahead', 'replacement')).status, 200);
+  assert.equal(await (await f.audio('ahead')).text(), 'first recording');
+  assert.equal((await f.publish('ahead', await f.candidate('ahead'), 'parent')).status, 200);
+  assert.equal(await (await f.audio('ahead')).text(), 'replacement');
+  passed++;
+});
+
+test('online speech uses the browser voice when the waiting recording is gone', async t => {
   const f = await fixture(t);
   await f.stage(['on-demand']);
+  await f.env.DB.exec('DELETE FROM tts_audio');
   const vm = require('node:vm');
   const fs = require('node:fs');
   const core = fs.readFileSync(require('node:path').join(__dirname, '../core.html'), 'utf8');

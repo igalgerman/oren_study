@@ -42,7 +42,8 @@ All four are on the game site (`oren2/cf/tools/make_worker.py`). Since #6806 the
 **Paused (2026-12-31, #6806):** all Gemini calls from the game site are stopped now, without waiting for the local checker. The worker refuses the four routes and `voicecheck.js` asks for none of them. The route and checker code stays, so the pause can be undone.
 
 - **Accepted cost:** until the local checker passes its measurement (#6016), no automatic check listens for wrongly read Hebrew in new sentences.
-- **Still works:** the parent's listening page, a chosen reading (recorded, then approved on that page), new variants after a note (made without Gemini), and the review page. The `voicecheck` job of `deploy.yml` still runs for these, and its summary says the Gemini check is paused.
+- **New sentences recorded in advance:** nothing publishes them by itself now; they stay waiting for review. So that the game voice is not lost, a sentence with no live clip plays its waiting recording, unchecked. A replacement of a live clip still waits for the parent.
+- **Still works:** the parent's listening page, a chosen reading (recorded, then approved on that page; for a sentence with no live clip it plays at once), new variants after a note (made without Gemini), and the review page. The `voicecheck` job of `deploy.yml` still runs for these, and its summary says the Gemini check is paused.
 - **Also refused:** `blindtest.js --rate`, which listens through `/api/tts/verify`.
 - **Not covered:** `blindtest.js --go` calls Gemini text to speech directly from a machine, not through the game site (manual and paid).
 
