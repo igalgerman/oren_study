@@ -1,0 +1,238 @@
+// #6754 no help bubble covers the question, the answers, help, skip or the answer box, at any window size.
+// Walks every screen that has a help button (gameScreens + walkScreens of walk.js) and the chess light/dark question, taps help through every step
+// and measures the shown bubble (the friend's, or the math screen's own) at every size in SIZES. Run as parts: node bubblewalk.test.js 1..PARTS.
+// Faults already on main are listed in bubblewalk-known.json: a fault not in the list fails, and so does a listed one that no longer happens.
+const fs = require('fs'), path = require('path');
+const L = require('./lib.js'), W = require('./walk.js');
+const { chromium } = require('playwright');
+
+// The size table (width x height). A bubble fault at a NEW window size is added as a row here (see tests/README.md), not as a new one-size check.
+const SIZES = [
+  [360, 640], [375, 667], [390, 667], [390, 720], [390, 844], [844, 390], [521, 700], [640, 700], [760, 700], [761, 700], [800, 620],
+  [899, 700], [900, 700], [901, 700], [1024, 768], [1280, 720], [1366, 625], [1366, 641], [1366, 681], [1366, 768], [1920, 1080],
+];
+const PARTS = 4, JOBS = 3;            // PARTS = the lines "bubblewalk n" in suites-extra.txt; JOBS = windows measured side by side
+const CHESS = 'chess-light-dark';     // the second question of chess-board: a plain walk does not reach it
+const MIN_HELP = 250;                 // screens with a help button in the whole game (~300): a walk that finds far fewer is broken
+const KNOWN = path.join(__dirname, 'bubblewalk-known.json');
+const sizeName = ([w, h]) => w + 'x' + h;
+const hash = s => [...s].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7);
+
+// in the page: seeded Math.random (mulberry32), so two runs ask the same questions
+function init() {
+  window.__noFamily = true; window.__fast = true; window.__moments = false;
+  try { localStorage.clear(); } catch (e) {}
+  let a = 1;
+  Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  window.__seed = n => { a = n >>> 0; };
+  // the sky, particle and idle loops draw random numbers at their own pace: their draws are taken back, so they do not move the question's
+  const aside = f => typeof f !== 'function' ? f : function (...x) { const at = a; try { return f.apply(this, x); } finally { a = at; } };
+  const raf = window.requestAnimationFrame.bind(window), every = window.setInterval.bind(window);
+  window.requestAnimationFrame = f => raf(aside(f));
+  window.setInterval = (f, ...x) => every(aside(f), ...x);
+}
+
+async function newPage(b, [width, height], errs) {
+  const phone = width <= 520 || height <= 500;
+  const ctx = await b.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+  await L.fixedClock(ctx);
+  await ctx.addInitScript(init);
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
+  await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => {
+    window.OREN.save.set.skip = 'all'; window.TAL.S().set.thTest = 1;
+    window.__snap = JSON.stringify(window.OREN.save);
+  });
+  return { ctx, p };
+}
+
+// every screen starts from the same save and its own seed, and every run walks the same screens in the same order
+async function open(p, id) {
+  // walk.js's own opener, as code: it runs in the same step as the seed, so nothing draws a random number in between
+  const code = id === CHESS ? "window.TAL.ACT['chess-board'].run(()=>{}); window.CHESS.cur.solve()" : W.openGameScreen({ evaluate: c => c }, id);
+  await p.evaluate(([seed, code]) => {
+    const O = window.OREN;
+    document.querySelector('#ov').hidden = true; window.__fast = true; O.showMap();
+    for (const k of Object.keys(O.save)) delete O.save[k];
+    Object.assign(O.save, JSON.parse(window.__snap));
+    window.__seed(seed);
+    (0, eval)(code);
+  }, [hash(id), code]);
+  if (id === CHESS) await p.waitForFunction(() => window.__quiz.i === 1, null, { timeout: 5000 });
+  // some activities start behind one button; then 100 ms for the screen's own fit to a short window
+  return p.evaluate(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const shown = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length);
+    for (let i = 0; i < 6 && !shown('.helpq').length; i++) {
+      await sleep(25);
+      const c = shown('#sTal .bigbtn:not([disabled])');
+      if (shown('.helpq').length || c.length !== 1 || !document.querySelector('#ov').hidden) break;
+      c[0].click();
+    }
+    await sleep(100);
+    return !!shown('.helpq').length;
+  });
+}
+
+// in the page: tap help through every step; after each step, what does the shown bubble cover? Returns { faults: [[step, what]], bubbles, err }
+function tapAndMeasure() {
+  const QUESTION = '.prq,.qarea,.qq,.qside,.czq,.shop,.bridge,.pizza,.place,.arscr,.fr';
+  const BOARD = '.czb,.mkb,.arrgrid,.tank,.slots,.bubs';
+  const W = innerWidth, H = innerHeight, faults = new Map();
+  let bubbles = 0;
+  const screens = document.querySelector('#screens');
+  const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+  const inBubble = e => e.closest('.frb,.bubble');
+  // what of this rect can be seen: a part scrolled out of its box is not covered by anything
+  const clip = (rect, el) => {
+    let { left, top, right, bottom } = rect;
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const r = p.getBoundingClientRect();
+      left = Math.max(left, r.left); top = Math.max(top, r.top); right = Math.min(right, r.right); bottom = Math.min(bottom, r.bottom);
+    }
+    return right - left > 1 && bottom - top > 1 ? { left, top, right, bottom } : null;
+  };
+  const targets = () => {
+    const out = [], add = (what, el, r) => { const c = clip(r, el); if (c) out.push([what, c]); };
+    const all = (what, sel) => screens.querySelectorAll(sel).forEach(e => { if (shown(e) && !inBubble(e)) add(what, e.parentElement, e.getBoundingClientRect()); });
+    all('help', '.helpbtn'); all('skip', '.skipbtn'); all('answer box', '.helpbox,.ans');
+    all('answer', 'button:not(.helpbtn):not(.skipbtn):not(.rdb),[data-s],.key'); all('answer', BOARD);
+    const range = document.createRange();
+    screens.querySelectorAll(QUESTION).forEach(q => {
+      const walk = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        const e = t.parentElement;
+        if (!t.textContent.trim() || e.closest('button,.helpq,.frb,.bubble,#hint') || !shown(e)) continue;
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) add('question', e, r);
+      }
+      q.querySelectorAll('.pic').forEach(e => { if (shown(e) && !e.closest('button')) add('question', e.parentElement, e.getBoundingClientRect()); });
+    });
+    return out;
+  };
+  const measure = step => {
+    document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} });   // an endless one cannot finish
+    const found = [...document.querySelectorAll('.frb,#sPlay #bubble')].filter(shown);
+    if (!found.length) return;
+    bubbles++;
+    const t = targets();
+    for (const bub of found) {
+      const b = bub.getBoundingClientRect(), mark = what => faults.set(step + '|' + what, [step, what]);
+      // the friend's bubble lies over the page: it must be inside the window. The math screen's own bubble scrolls with its page: only its sides.
+      if (b.left < -1 || b.right > W + 1 || (bub.matches('.frb') && (b.top < -1 || b.bottom > H + 1))) mark('outside window');
+      const v = bub.matches('.frb') ? b : clip(b, bub.parentElement);
+      if (v) for (const [what, r] of t) if (Math.min(v.right, r.right) - Math.max(v.left, r.left) > 2 && Math.min(v.bottom, r.bottom) - Math.max(v.top, r.top) > 2) mark(what);
+    }
+  };
+  for (let step = 1; step <= 4; step++) {
+    const w = [...document.querySelectorAll('.helpq')].find(e => e.getClientRects().length);
+    if (!w) return { faults: [...faults.values()], bubbles, err: 'help is gone before step ' + step };
+    const btn = w.querySelector('.helpbtn');
+    if (btn.disabled) break;
+    const before = w._help.step;
+    window.__fast = false;            // the bubble keeps its real time, so it is still open while it is measured
+    try { btn.click(); } finally { window.__fast = true; }
+    if (w._help.step === before) return { faults: [...faults.values()], bubbles, err: 'help tap ' + step + ' did nothing' };
+    const at = screens.scrollTop;
+    measure(step);                                       // as the window opens
+    screens.scrollTop = 0; measure(step);
+    screens.scrollTop = 1e5; measure(step);
+    screens.scrollTop = at;
+  }
+  return { faults: [...faults.values()], bubbles };
+}
+
+// all the given screens at one size: fault lines "screen|step|size|what"; a screen that cannot be opened or tapped is broken
+async function walkSize(p, size, ids) {
+  const faults = [];
+  let bubbles = 0, res;
+  const w = await W.walkScreens(ids, async id => {
+    res = null;
+    if (!await open(p, id)) throw new Error('no help button');
+  }, async id => {
+    res = await p.evaluate(tapAndMeasure);
+    bubbles += res.bubbles;
+    for (const [step, what] of res.faults) faults.push([id, step, size, what].join('|'));
+    return res.err || true;
+  });
+  return { faults, bubbles, broken: w.broken.map(x => x + ' (at ' + size + ')') };
+}
+
+// bubblewalk-known.json, one line per screen: { screen: { "help-steps what-is-covered": "size size ..." } }, e.g. "3,4 answer box".
+// In memory a fault is one line "screen|step|size|what".
+const readKnown = () => !fs.existsSync(KNOWN) ? [] : Object.entries(JSON.parse(fs.readFileSync(KNOWN, 'utf8'))).flatMap(([screen, rows]) =>
+  Object.entries(rows).flatMap(([row, sizes]) => { const [steps, ...what] = row.split(' ');
+    return steps.split(',').flatMap(step => sizes.split(' ').map(size => [screen, step, size, what.join(' ')].join('|'))); }));
+function writeKnown(faults) {
+  const out = {}, order = SIZES.map(sizeName), at = f => order.indexOf(f.split('|')[2]);
+  for (const f of [...faults].sort((a, b) => at(a) - at(b))) {
+    const [screen, step, size, what] = f.split('|'), rows = out[screen] = out[screen] || {}, row = step + '|' + what;
+    (rows[row] = rows[row] || []).push(size);
+  }
+  const lines = Object.keys(out).sort().map(screen => {
+    const same = {};   // steps that cover the same thing at the same sizes share one entry
+    for (const row of Object.keys(out[screen]).sort()) { const [step, what] = row.split('|'), k = what + '|' + out[screen][row].join(' '); (same[k] = same[k] || []).push(step); }
+    return JSON.stringify(screen) + ': ' + JSON.stringify(Object.fromEntries(Object.entries(same).map(([k, steps]) => { const [what, sizes] = k.split('|'); return [steps.join(',') + ' ' + what, sizes]; })));
+  });
+  fs.writeFileSync(KNOWN, '{\n' + lines.join(',\n') + '\n}\n');
+}
+const sayFault = f => { const [id, step, size, what] = f.split('|'); return id + ', help step ' + step + ', ' + size + ': covers ' + what; };
+
+(async () => {
+  const part = +process.argv[2] || 1, res = [], errs = [];
+  const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (c || !i ? '' : ' — ' + i));
+  const b = await chromium.launch();
+  const base = await newPage(b, [1366, 768], errs);
+  const ids = await W.gameScreens(base.p);
+  const mine = ids.filter((id, i) => i % PARTS === part - 1);
+  const have = [];
+  const found = await W.walkScreens(mine, async id => { if (await open(base.p, id)) have.push(id); }, async () => true);
+  ok('every screen of this part opens', !found.broken.length, found.broken.join(', '));
+  ok('this part finds its share of the help screens', have.length >= MIN_HELP / PARTS, have.length + ' of at least ' + MIN_HELP / PARTS);
+  if (part === 1) {
+    have.push(CHESS);
+    const sample = ['act:read-first', 'act:think-pat', 'level-1', CHESS];
+    const asked = async () => { const c = await newPage(b, [1366, 768], errs), out = [];
+      for (const id of sample) { await open(c.p, id); out.push(await c.p.evaluate(() => [...document.querySelectorAll('#screens .qq,#screens .chs,#screens .qarea')].filter(e => e.getClientRects().length).map(e => e.textContent).join('/'))); }
+      await c.ctx.close(); return out; };
+    const one = await asked(), two = await asked();
+    ok('seeded: two runs ask the same questions', one.every(Boolean) && JSON.stringify(one) === JSON.stringify(two), JSON.stringify([one, two]));
+    // the test catches a fault: a bubble pushed over the whole window by CSS added here is listed with its screen and size
+    await base.p.setViewportSize({ width: 390, height: 844 });
+    await base.p.addStyleTag({ content: '.frb:not([hidden]){position:fixed!important;inset:-5px!important;max-width:none!important;width:auto!important;margin:0!important}' });
+    const bad = await walkSize(base.p, '390x844', [CHESS, 'no-such-screen']);
+    ok('a bubble pushed over an answer is listed with its screen, step and size', bad.faults.includes([CHESS, 1, '390x844', 'answer'].join('|')), bad.faults.join(' ; '));
+    ok('... and so are the question, help, skip and a bubble that leaves the window', ['question', 'help', 'skip', 'outside window'].every(what => bad.faults.includes([CHESS, 1, '390x844', what].join('|'))), bad.faults.join(' ; '));
+    ok('a screen that cannot be opened counts as broken', bad.broken.length === 1 && /^no-such-screen/.test(bad.broken[0]), bad.broken.join(', '));
+    const all = ids.concat(CHESS), sizes = SIZES.map(sizeName);
+    const stale = readKnown().filter(f => !all.includes(f.split('|')[0]) || !sizes.includes(f.split('|')[2]));
+    ok('every known fault names a real screen and a size of the table', !stale.length, stale.join(', '));
+  }
+  await base.ctx.close();
+
+  const faults = [], broken = [], queue = SIZES.slice();
+  let bubbles = 0;
+  await Promise.all(Array.from({ length: JOBS }, async () => {
+    for (let size = queue.shift(); size; size = queue.shift()) {
+      const { ctx, p } = await newPage(b, size, errs);
+      const r = await walkSize(p, sizeName(size), have);
+      faults.push(...r.faults); broken.push(...r.broken); bubbles += r.bubbles;
+      await ctx.close();
+    }
+  }));
+  const known = new Set(readKnown().filter(f => have.includes(f.split('|')[0])));
+  const got = new Set(faults);
+  const fresh = [...got].filter(f => !known.has(f)).sort(), gone = [...known].filter(f => !got.has(f)).sort();
+  ok('bubbles were measured', bubbles > have.length, bubbles + ' measurements over ' + have.length + ' screens');
+  ok('every help screen opens and takes every help tap, at every size', !broken.length, broken.length + ' broken: ' + broken.slice(0, 40).join(', '));
+  ok('no help bubble covers anything, apart from the known faults', !fresh.length, fresh.length + ' new: ' + fresh.map(sayFault).join(' ; '));
+  ok('every known fault still happens (a fixed one is taken off bubblewalk-known.json)', !gone.length, gone.length + ' gone: ' + gone.map(sayFault).join(' ; '));
+  // after layout fixes: BUBBLEWALK_UPDATE=1, one part at a time, rewrites the list's lines for the screens of that part
+  if (process.env.BUBBLEWALK_UPDATE) writeKnown(readKnown().filter(f => !have.includes(f.split('|')[0])).concat([...got]));
+  ok('no page errors', !errs.length, [...new Set(errs)].slice(0, 3).join(' | '));
+  console.log('screens with help in part ' + part + ': ' + have.length + ', sizes: ' + SIZES.length);
+  await b.close();
+  L.finish('bubblewalk ' + part, res);
+})();

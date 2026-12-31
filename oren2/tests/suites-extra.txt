@@ -59,3 +59,7 @@ calm6132
 blindrating
 setsync
 voicelevel
+bubblewalk 1
+bubblewalk 2
+bubblewalk 3
+bubblewalk 4

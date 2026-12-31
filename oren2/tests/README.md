@@ -51,7 +51,11 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | blindrating | #6447 model qualification, quota resume, decision rule, a judge that keeps failing on a clip or is gone, private results, and the re-record gate with fake listeners and storage. |
 | voice-audit (1/2) | #406 plays every screen (home, every world and level start, every activity, arcade) in a fake audio player: every clip belongs to the line being spoken, has a recording in pregen's lists (keyed `tts:sha256(voice\|rate\|text)` like the site) or is made on first use by a named rule, and the recording matches its text hash; report in the job summary. GitHub Actions / cloud only (refuses even with ALLOW_LOCAL_TESTS=1) |
 | kidtext | #422 all kid text (every Hebrew string with nikud in the sources) + every level generator (30 seeds) + every Talents City activity screen (12 runs): no bare word in kid text, no "1" + plural, no וְ before shva, no feminine verb to the kid; false positives in `ALLOW` (with reasons), real ones in `KNOWN` (fixed in the findings issue) |
+| bubblewalk (1-4) | #6754 every screen with a help button + the chess light/dark question, every help step, at every window size of the `SIZES` table: the help bubble covers no question line, answer, help, skip or answer box and stays in the window |
 | playthrough (FULL=1) | plays every world level by level on a viewport, extras, layout overflow |
+
+**A bubble fault at a new window size is added as a row** to `SIZES` in `bubblewalk.test.js`, not as a new one-size check.
+Faults already on main are listed in `bubblewalk-known.json` (screen: "help steps what is covered": sizes). A fault not in the list fails, and so does a listed one that no longer happens: after a layout fix run `BUBBLEWALK_UPDATE=1 node tests/bubblewalk.test.js <n>` for n = 1..4, one at a time (after `tests/run.sh` or a build), and commit the shorter list.
 
 ## Voice in advance
 
