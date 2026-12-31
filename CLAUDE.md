@@ -10,7 +10,7 @@ This replaces any older rule that says otherwise, in any file.
 
 ## Be proactive (every role; owner, 26 Nov 2026)
 - Never wait idle: while a question waits (#220), do other work.
-- Fix what you find in your area: do it now (issue + `lane/<n>` branch + PR) or hand it to the right role with the exact fix. Never only report.
+- Fix what you find in your area: do it now (issue + `lane/<n>` branch + PR) or give the right role the exact fix. Never only report.
 - Close the loop: after an action, check the result yourself and say the outcome in one line.
 - Notice waste and act on it: idle lanes, green PRs waiting, stuck or chained issues, repeated failures.
 - No empty promises: say "I'll check later" only when an automatic check exists and you name it.
@@ -41,7 +41,7 @@ This replaces any older rule that says otherwise, in any file.
 - Do not add a feature, option, button or setting unless it was asked for or is clearly needed.
 - Prefer removing over adding. Fewer buttons, fewer choices, uncluttered screens.
 - One clear main action per screen for the kid (age 6-7, new to computers, very smart).
-- Unsure if it is needed? Leave it out.
+- When unsure whether something is needed, leave it out.
 
 ## Rules that hold on every screen (#745)
 - An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js`.
@@ -65,7 +65,7 @@ This replaces any older rule that says otherwise, in any file.
 - Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9. After adding/changing missions or kid text, run `node oren2/cf/tools/pregen.js` after deploy so all audio exists in advance.
 
 ## Parallel work
-Several sessions work at once: `FLOW.md` (rules), `HOWTO.md` (owner's guide).
+Sessions run in parallel: `FLOW.md` (rules), `HOWTO.md` (owner's guide).
 
 ## Agent skills
 
