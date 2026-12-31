@@ -204,7 +204,13 @@ function fakeD1() {
     ok('#6257 an upload that is not stored does not make a device ready', (await put({ v: 4, gems: 1 }, Object.assign({ 'x-game-dev': 'mumphone.phone' }, K), FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e))).status === 503 && rows().mumphone === '0:phone');
     await U({ v: 4, gems: 41 }, '', { origin: SITE }); const ua = Object.keys(rows()).find(k => k.startsWith('ua:'));
     ok('#6257 a page from before this change (no device id) that uploads is noted by its browser', !!ua && rows()[ua] === '0:', JSON.stringify(rows()));
-    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K); ok('#6257 once that browser is connected the old note goes', !rows()[ua], JSON.stringify(rows()));
+    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K);
+    ok('#6788 a connected upload preserves the legacy note from an identical browser', rows()[ua] === '0:' && rows().kidtab01 === '1:tablet', JSON.stringify(rows()));
+    const K2 = { cookie: ck(await pair(CODE, '7.7.7.8', {}, e)) };
+    await U({ v: 4, gems: 43 }, '', K);
+    await U({ v: 4, gems: 44 }, '', K2);
+    ok('#6788 two connected legacy pages with the same browser each have their own note',
+      Object.keys(rows()).filter(k => k.startsWith('paired:') && rows()[k] === '1:').length === 2 && rows()[ua] === '0:', JSON.stringify(rows()));
     const bad = await f('/api/save/' + FAM, { headers: { 'x-game-dev': 'newdev01.phone' } }, broken(q => /famuse/.test(q), e));
     ok('#6257 a refused note never fails the read', bad.status === 200, bad.status);
     const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await G('mumphone.phone');

@@ -339,13 +339,13 @@ H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t)
       if(ppBusy)return;
       const wasOn=ppOn();
       ppBusy=b.disabled=true;
-      ++ppVersion;
+      const version=++ppVersion;
       ppFail='';
       error?.remove();
       b.textContent=ppLabel(wasOn);
       H.pushSub(!wasOn).catch(()=>false).then(done=>{
         ppBusy=false;
-        if(ppPanelOpen&&!done)ppFail=wasOn
+        if(ppPanelOpen&&ppVersion===version&&!done)ppFail=wasOn
           ?'ההתראות לא בוטלו. אפשר לנסות שוב.'
           :window.Notification?.permission==='denied'
             ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
