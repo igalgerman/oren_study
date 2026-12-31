@@ -35,7 +35,7 @@ W.alarm = lambda rule, subj, text, info=False: calls.append((rule, subj))
 W.NUDGED_HEADS = Path(tempfile.mkdtemp()) / "nh.json"
 actions = []
 W.bg_run = lambda name, fn, *args: fn(*args)
-D.Factory.pr = lambda self, n: {"state": "open", "draft": False, "conflict": False,
+D.Factory.pr = lambda self, n: {"state": "open", "draft": False, "conflict": n == 909,   # 909: conflicts with main, no PASS: nothing to start
                                "verdict": {907: "fix", 908: "pass"}.get(n, "none"),
                                "issue": n, "red": [], "pending": 0}
 def run(cmd, **kwargs):
@@ -44,7 +44,7 @@ def run(cmd, **kwargs):
     return (0, "started cloud job") if cmd[2] == "905" else (0, "REFUSED: test guard")
 W.R.run = run
 W.OQ.open_list = lambda: []
-prs.extend([pr(907, verdict="VERDICT: FIX"), pr(908, verdict="VERDICT: PASS")])
+prs.extend([pr(907, verdict="VERDICT: FIX"), pr(909), pr(908, verdict="VERDICT: PASS")])
 W.orch_idle_tick(now=NOW, ts=[])
 assert calls == [("WAITING-REVIEW", "prs-906"), ("WAITING-FIX", "prs-907")], calls
 assert actions == [("runner.py", "905", "--cloud-review", "--pr=905"),
@@ -55,7 +55,7 @@ W.orch_idle_tick(now=NOW + 1800, ts=[{"name": "review-905", "state": "live"}])
 W.orch_idle_tick(now=NOW + 3599, ts=[])
 assert len(calls) == 2 and len(actions) == 4, (calls, actions)
 W.orch_idle_tick(now=NOW + 3600, ts=[])
-assert calls[-1] == ("WAITING-REVIEW", "prs-905") and len(calls) == 3, calls
+assert calls[-1] == ("WAITING-REVIEW", "prs-905-909") and len(calls) == 3, calls
 W.orch_idle_tick(now=NOW + 7200, ts=[])
 assert len(calls) == 3 and len(actions) == 4, (calls, actions)
 print("ok #5216 blocked task and OWNER-ONLY REJECT are not a review wait")

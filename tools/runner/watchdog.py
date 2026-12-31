@@ -3027,13 +3027,13 @@ def waiting_pr_actions(candidates, heads, at, clock):
         if entry and entry[:2] == key:
             deadline = entry[2]
             if isinstance(deadline, (float, int)) and at >= deadline:
-                wake[rule][n] = f"PR #{n}: still waiting an hour after the watchdog action started"
+                wake[rule][n] = f"PR #{n}: still waiting an hour after the watchdog action"
                 deadline = None
         else:
             started = clock()
             line, acted = alarm_do.pr_action(int(n), io)
             log(f"{rule} watchdog action: {line}")
-            deadline = started + PR_ACTION_RECHECK_S if acted else None
+            deadline = None if acted is False else started + PR_ACTION_RECHECK_S   # nothing to start (None) is looked at again too
             if acted is False:
                 wake[rule][n] = line
         seen[n] = [*key, deadline]
