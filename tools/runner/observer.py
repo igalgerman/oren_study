@@ -269,8 +269,8 @@ def close_issue_windows(n, terms):
 def execute(a, n, why, snap):
     if a in ("make_ready", "rerun") and integrating(): return False       # lock re-read right before acting
     if a in ("make_ready", "rerun", "fix_labels"):
-        iss = next((i for i in snap["issues"] if i["number"] == n), {"labels": []})
-    if (a == "make_ready" or (a == "rerun" and "blocked" in iss["labels"])) and _body_held(iss, snap["issues"]):
+        iss = next((i for i in snap.get("issues", []) if i["number"] == n), {"labels": []})
+    if (a == "make_ready" or (a == "rerun" and "blocked" in iss["labels"])) and _body_held(iss, snap.get("issues", [])):
         return False
     if a == "make_ready":
         R.set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator", "in-progress"]); comment(n, a, why)
@@ -284,7 +284,7 @@ def execute(a, n, why, snap):
         R.gh("issue", "edit", str(n), "--body", body); comment(n, a, why)
     elif a == "fix_labels":
         add, rem, _ = label_fix(iss)
-        old = _old_label(iss, snap["issues"])
+        old = _old_label(iss, snap.get("issues", []))
         if old and old not in rem: rem = rem + [old]
         if not (add or rem): return False
         R.set_labels(n, add=add, remove=rem); comment(n, a, why)
