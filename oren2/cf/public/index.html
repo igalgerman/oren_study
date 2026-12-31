@@ -1365,7 +1365,7 @@ try{const v=JSON.parse(rawSave||'null');if(v&&typeof v==='object'&&v.v===4)save=
 /* #1613 every save field has ONE merge rule (MERGE below; tests/savesafe.test.js fails on a field without one). Fields in FT are replaced as a whole by the
    device whose OWN change is newer: save.ft[k] = when this device last changed field k (stamped in persist and at the start of every merge; 0 = this device never changed it, so it never wins over a real value).
    Only a save with no ft at all (from before #1613) counts its whole-save time t for every field: a device that never touched a field must not win it just because it saved something else (a settings change) later */
-const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','mom','frtch','carryK','last','fwk','frk','frb','ez','inv','rd'];/* #1680 the friend's week/marks/streak, the friend's easy-mode mark, the inventor and the reading level: newest own change wins *//* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
+const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','mom','frtch','carryK','last','fwk','frk','frb','ez','inv','rd','fo','mem'];/* #1680 the friend's week/marks/streak, the friend's easy-mode mark, the inventor and the reading level: newest own change wins *//* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
 const ftBase={};
 function ftStamp(){if(kidSave)return;const f=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};for(const k of FT){const j=JSON.stringify(save[k]===undefined?null:save[k]);if(j!==ftBase[k]){ftBase[k]=j;f[k]=Date.now();}}}
 const ftOf=(x,k)=>x.ft&&typeof x.ft==='object'?(+x.ft[k]||0):(+x.t||0);
@@ -1381,7 +1381,7 @@ function restoreTake(o){const keep={};for(const k in MERGE)if(MERGE[k]==='local'
    the merge both use it). partSync, before a merge: the copy with the older (or no) stamp loses its entries of that part, so the max/union rules below cannot bring them back. */
 function partClear(x,key){const id=key.slice(2),del=(m,k)=>{if(x[m]&&typeof x[m]==='object')delete x[m][k];};
   if(key[0]==='w'){const w=WORLDS.find(y=>y.id===id);if(!w)return;w.levels.forEach(l=>del('s',l.id));del('story',id+'-in');del('story',id+'-out');w.units.forEach(u=>del('st',u.id));return;}
-  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},c:{}};}
+  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='think')delete x.mem;/* #6725 the memory game's size */if(id==='type')x.typ={best:{},c:{}};}
 function partReset(key){partClear(save,key);const r=save.rsp=save.rsp||{};r[key]=Math.max(Date.now(),(+r[key]||0)+1);}
 function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?o.rsp:{};let c=null;
   for(const k of new Set([...Object.keys(mine),...Object.keys(his)])){const a=+mine[k]||0,b=+his[k]||0;
@@ -1473,7 +1473,7 @@ const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',
   s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union'/* less the removed ones (rqMerge) */,rqx:'max'/* #6161 the removal stamps of the review list, the newest 120 */,days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'max'/* #3395 four in a row: the tutorial done and the friend's strength: the larger wins */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rstBy:'newer'/* #5772 the stamp of the device whose own save it was */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'ft',mem:'ft'/* #6725 difficulty and streak move together, including decreases */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rstBy:'newer'/* #5772 the stamp of the device whose own save it was */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
@@ -1618,22 +1618,34 @@ const adultOn=()=>{try{return sessionStorage.getItem('oren4-adult')==='1';}catch
 const adultSet=v=>{try{if(v)sessionStorage.setItem('oren4-adult','1');else sessionStorage.removeItem('oren4-adult');}catch(e){}try{if(v&&EV.ssE&&EV.buf.indexOf(EV.ssE)>=0)EV.ssE.ad=1;}catch(e){}};
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0,act:Date.now(),hid:0};window.__EV=EV;
-try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length)+(o.drop|0);EV.dm+=o.dm|0;/* #2774 drops and marked drops survive a page kill or reload */}catch(e){}
-/* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
-   {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
-   A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
-/* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
-   missions and their ends, errors, session start/end, the drop marker. */
-const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','tyopen','tystart','tyfin','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
-const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
+/* EV.drop and EV.dm persist for the marker stream. EV.reported is the separate
+   checkpoint for session ends, which report only the drops since the last end. */
+EV.reported=0;
+function evRestore(){try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(!o||!Array.isArray(o.ev))return;
+  EV.drop=o.drop|0;EV.dm=o.dm|0;let marker=false,legacyReported=0;
+  for(const e of o.ev){
+    if(e.k==='se')legacyReported=Math.max(legacyReported,e.drop|0);
+    if(e.k==='drp'){
+      if(marker){evCut(e);continue;}
+      marker=true;
+      if(o.drpSent!==false)EV.bset.add(e);
+    }
+    EV.buf.push(e.osid?e:Object.assign(e,{osid:o.sid}));
+  }
+  EV.reported=Math.min(EV.drop,o.reported??legacyReported);evTrim();
+}catch(e){}}
+/* #1728 trim oldest first within each tier. Send diagnostics go before taps,
+   and answers, missions, errors and session rows are kept until the last tier. */
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','tyopen','tystart','tyfin','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
+const evTier=e=>e.k==='snd'||e.k==='sync'||e.k==='retry'||(e.k==='fs'&&e.r==='fail')||(e.k==='sout'&&e.out==='fail')?0:EV_T0.has(e.k)?1:EV_T2.has(e.k)?3:2;
 function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else if(e.k!=='snd')EV.drop++;/* #3946 a cut status marker (snd) is not an event of the kid: no drop */}
-function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
+function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<4&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
 function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v=d[k];if(typeof v==='number'&&isFinite(v))o[k]=Math.round(v*100)/100;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string'&&v)o[k]=v.slice(0,120);}return o;}
 /* #2306 attempt id: a mission start makes EV.att; the events of that attempt carry it (att), and the end of one attempt is stored once (a second mdone/mend/res of the same att with the same content is dropped).
    Every event carries the game version (gv). Facts and timestamps only, never raw answers. */
 const EV_ATT=new Set(['q','ans','fi','coach','mdone','mend','mskip','mleft','res']),EV_ONCE=new Set(['mdone','mend','res']);EV.attN=0;EV.att='';EV.attOf={};EV.claimed=new Set();EV.endSeen=new Set();EV.fiQ='';
 function track(k,d,force){try{if(kidSave)return;if(EV.att&&EV_ONCE.has(k)){const ek=k+EV.att+JSON.stringify(evSan(d));if(EV.endSeen.has(ek))return;EV.endSeen.add(ek);if(EV.endSeen.size>200)EV.endSeen=new Set([ek]);}if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
-  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;if(adultOn())e.ad=1;/* #3388 an adult is trying the game (the parent switch): every event says so, the readers leave the session out of the kid's counts */ /* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(EV.buf.length===(EV.max*2/3|0))setTimeout(()=>evFlush('sync'),0);/* #3249 a burst of more than 200 events in one gap would outrun the 200-per-send tick and be cut at EV.max: at 400 buffered it flushes at once (once per crossing: a failed send is not retried in a loop), the backlog then goes out in a row */if(window.SHOTS)SHOTS.on(e);}catch(x){}}
+  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;if(adultOn())e.ad=1;/* #3388 an adult is trying the game (the parent switch): every event says so, the readers leave the session out of the kid's counts */ /* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(EV.buf.length===(EV.max*2/3|0))setTimeout(()=>evFlush('sync'),0);/* #3249 a burst of more than 200 events in one gap would outrun the 200-per-send tick and be cut at EV.max: at 400 buffered it flushes at once (once per crossing: a failed send is not retried in a loop), the backlog then goes out in a row */if(window.SHOTS)SHOTS.on(e);return e;}catch(x){}}
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -1666,14 +1678,14 @@ function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV
 /* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
 /* #1073 review: the end flag is sticky (EV.ended): pagehide sets it, and the sends that follow (evFlush('hide') -> evKeep -> evLive) keep writing end:1 instead of a fresh heartbeat; a page restored from bfcache (pageshow persisted) lives on and clears it */
 function evLive(end){if(end)EV.ended=1;try{localStorage.setItem('oren4-evlive',JSON.stringify(EV.ended?{sid:EV.sid,end:1}:{sid:EV.sid,t:Date.now(),n:EV.n,m:EV.m}));}catch(x){}}
-function evKeep(){evLive();try{if(EV.buf.length||EV.drop>EV.dm)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf,drop:EV.drop,dm:EV.dm}));else localStorage.removeItem(EV.k);}catch(x){}}
+function evKeep(){evLive();try{if(EV.buf.length||EV.drop>EV.dm||EV.drop>EV.reported)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf,drop:EV.drop,dm:EV.dm,reported:EV.reported,drpSent:EV.buf.some(e=>e.k==='drp'&&EV.bset.has(e))}));else localStorage.removeItem(EV.k);}catch(x){}}
 /* #1602 the sender. Every send's outcome is counted (EV.st: ok, 4xx, 5xx, aborted, network error, biggest/last size, screenshots sent/dropped, beacons, no family id) and the
    totals ride as a 'snd' event at the front of the next batch and in the session-end event, so a loss shows up in the log itself. Events never carry screenshots: they go
    alone, one per request, after the events they belong to landed; one that fails twice is dropped and counted. The session start goes alone right after load, retried until it
    lands (the other batches wait for it). The page-hide batch is a beacon that fits 64 KB; its events stay on the device (and in the buffer) until a later send, flagged dup:1
    so the server skips the ones the beacon already stored. The website logs even before the family save has loaded (the family id is fixed there); with no id (the Claude artifact)
    the send is impossible and counted (nof). */
-EV.st={ok:0,cli:0,srv:0,abt:0,net:0,mxb:0,szb:0,lst:0,shs:0,shd:0,bcn:0,nof:0};EV.stV=0;EV.stS=0;EV.landed=0;EV.bset=new WeakSet();EV.ssOk=0;EV.ssB=0;EV.ssN=0;EV.ssE=null;EV.shBusy=0;
+EV.st={ok:0,cli:0,srv:0,abt:0,net:0,mxb:0,szb:0,lst:0,shs:0,shd:0,bcn:0,nof:0};EV.stV=0;EV.stS=0;EV.landed=0;EV.bset=new WeakSet();EV.ssOk=0;EV.ssB=0;EV.ssN=0;EV.ssE=null;EV.shBusy=0;evRestore();
 const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||(location.protocol==='file:'&&!isAuto())?'https://oren-game.pages.dev':'';/* #1602 a copy on another address logs to the family site (the worker allows it); an automated file:// page (tests) does not log, while the claude.ai artifact still does (#3609) */
 const evFam=()=>FAM.on?FAM.id:(window.__noFamily?null:/^https?:$/.test(location.protocol)||evBase()?FAMILY:null);
 function evPost(o){let ab=0,tm=0;const st=EV.st;try{o.sent=Date.now();/* #6235 the device's send time: the server measures this clock's offset from it */const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
@@ -1690,8 +1702,24 @@ function famActive(){const was=famQuiet();famAct=Date.now();if(was)famPull();}
 addEventListener('pointerdown',famActive,true);addEventListener('keydown',famActive,true);
 function famTick(){if(famQuiet()&&Date.now()-famLastPull<(window.__famSlow!=null?window.__famSlow:FAM_SLOW))return;famPull();}
 function fsLog(op,r,st,pre){if(op==='pull'&&r==='ok'&&famQuiet())return;track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
-function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n/* #2774 the marker takes one EV.cap slot (harmless: the cap is only a runaway guard) */,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
-  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
+function evMarks(hide){let n=0;
+  const waiting=EV.buf.findIndex(e=>e.k==='drp');
+  let mark=waiting<0?null:EV.buf.splice(waiting,1)[0];
+  /* An uncertain send may already have landed. Retry that marker unchanged
+     so server deduplication can preserve its count. */
+  let fresh=false;
+  if(EV.drop>EV.dm&&!EV.drpInFlight&&(!mark||!EV.bset.has(mark))){
+    if(mark)evCut(mark);
+    mark=Object.assign({i:++EV.n,t:Date.now(),k:'drp'},isAuto()?{bot:1}:{});
+    fresh=true;
+  }
+  if(mark){EV.buf.unshift(mark);n++;}
+  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}
+  if(hide)evTrim();
+  if(fresh&&EV.buf.includes(mark)){mark.n=EV.drop-EV.dm;mark.tot=EV.drop;EV.dm=EV.drop;}
+  return n;
+}
+function evEnd(e){if(e){e.drop=EV.drop-EV.reported;EV.reported=EV.drop;}}
 function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: started again when the page is shown again */const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}
@@ -1699,17 +1727,17 @@ function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: s
   evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);if(o.rej){EV.ssOk=1;evFlush('sync');return;}/* #1728 refused for good: the start no longer holds the other batches back (it goes in a normal batch, where a bad event is cut) */later();}});}catch(x){EV.ssB=0;}}
 function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!window.SHOTS)return;const s=SHOTS.take(6e5,1,EV.landed)[0];if(!s)return;
   EV.shBusy=1;evPost({fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
-function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
+function evFlush(why,end){try{const fam=evFam();if(kidSave||FAM.need||!fam){/* nothing can be sent: nothing is saved and the drop checkpoint stays, so a later session end still reports these drops */if(kidSave||FAM.need)return;if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
   if(!hide&&(EV.busy||(why!=='sync'&&why!=='pmark'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
-  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),sent:Date.now()/* #6235 for the beacon, which does not go through evPost */,ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
+  EV.last=Date.now();const nm=evMarks(hide);evEnd(end);const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),sent:Date.now()/* #6235 for the beacon, which does not go through evPost */,ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
-    for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else{EV.st.net++;EV.fail++;/* #3223 a refused beacon counts as a failed send, like a failed post */}EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
-  const o=mk((EV.bn||200)+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
-  evPost(o).then(ok=>{EV.busy=0;if(ok){EV.bn=EV.bn&&EV.bn<100?EV.bn*2:0;/* #1728 after a hunt for a refused event the batch size grows back (doubling) */for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();if(EV.buf.length>=200||(EV.bn&&EV.buf.length))setTimeout(()=>evFlush('sync'),0);/* #1728 a backlog goes out in a row, not one batch a minute */}
+    if(sent){for(const e of o.ev)EV.bset.add(e);EV.st.bcn++;}else{EV.st.net++;EV.fail++;/* #3223 a refused beacon counts as a failed send, like a failed post */}EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
+  const o=mk((EV.bn||200)+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;EV.drpInFlight=ev.some(e=>e.k==='drp');
+  evPost(o).then(ok=>{EV.busy=0;EV.drpInFlight=false;if(ok){EV.bn=EV.bn&&EV.bn<100?EV.bn*2:0;/* #1728 after a hunt for a refused event the batch size grows back (doubling) */for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();if(EV.buf.length>=200||(EV.bn&&EV.buf.length)||EV.drop>EV.dm)setTimeout(()=>evFlush('sync'),0);/* #1728 a backlog goes out in a row, not one batch a minute */}
     else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);
       /* #1728 a refused (4xx) batch is never put back whole: it is halved (retried at once) until the one bad event is found, that event is cut and counted; the rest goes on (a poison batch used to block the log for hours until the buffer overflowed) */
       if(o.rej){const real=ev.filter(e=>e.k!=='snd'&&e.k!=='drp');/* the markers (snd, drp) ride in front of every batch: they do not count */
@@ -1750,7 +1778,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   setInterval(()=>{evLive();evFlush('tick');},60000);
   document.addEventListener('visibilitychange',()=>{EV.hid=document.visibilityState==='visible'?0:1;EV.act=Date.now();/* #1927 a hidden tab is not quiet time */track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
   addEventListener('pageshow',e=>{if(e&&e.persisted){EV.ended=0;evLive();}});
-  addEventListener('pagehide',e=>{evLive(1);track('se',Object.assign({why:e&&e.persisted?'bfcache':'close',dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:EV.drop,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide');});})();
+  addEventListener('pagehide',e=>{evLive(1);const end=track('se',Object.assign({why:e&&e.persisted?'bfcache':'close',dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:0,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide',end);});})();
 const COACH_DONE={tour:1,home:99,hub:99,group:99,map:99,'i-city':1,'i-map':1,'i-king':1,'i-arc':1};
 function parentSandbox(){const b=blank();b.coach=Object.assign({},kidSave&&kidSave.coach,COACH_DONE);b.story={intro:1};b.gems=500;b.set={all:1,brk:0,hide:{},lim:{daily:0,bed:0}};b.prof=kidSave&&kidSave.prof;b.daily=null;return b;}
 function parentPlay(on,fresh){if(on&&!kidSave){kidSave=save;let ps=null;if(!fresh)try{ps=JSON.parse(localStorage.getItem(KEY+'-parent'));}catch(e){}save=ps&&typeof ps==='object'&&ps.v?fixSave(ps):parentSandbox();if(!save.prof&&kidSave.prof)save.prof=kidSave.prof;save.coach=Object.assign({},kidSave.coach,save.coach,COACH_DONE);window.__parentPlay=true;document.body.classList.add('pplay');}
@@ -4611,6 +4639,12 @@ button.shake{animation:holdshake .5s}
 .czb .cq.chk{background:radial-gradient(#ff6b5a 0 45%,transparent 75%),#e9b8a0}
 .czb .cq.hint{animation:czh .8s ease-in-out infinite;box-shadow:inset 0 0 0 4px rgba(58,143,196,.95)}
 .czb .cq.bad{animation:czx .6s}
+.cz .chb.show.cz-answer-press,.czb .cq.good.cz-answer-press{animation:czAnswerPress .24s ease-out}
+@keyframes czAnswerPress{from{transform:scale(.94);filter:brightness(.78)}to{transform:scale(1);filter:brightness(1)}}
+@keyframes czAnswerPressQuiet{from{filter:brightness(.78)}to{filter:brightness(1)}}
+@media (prefers-reduced-motion:reduce){
+  .cz .chb.show.cz-answer-press,.czb .cq.good.cz-answer-press{animation-name:czAnswerPressQuiet}
+}
 @keyframes czh{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
 @keyframes czx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
 .cz .czq{padding:10px 18px}
@@ -6816,7 +6850,8 @@ function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם �
   open.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
   s.appendChild(grid);window.__gamesHub={tiles:open.map(g=>g.id)};}
 /* --- memory --- */
-function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
+function memory(back){const id='think-mem',mem=T.S().mem||{lv:plays(id)>0?1:0};
+  const lv=Math.max(0,Math.min(2,mem.lv|0));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
   const deck=shuffle([...pool,...pool]);let open=[],moves=0,found=0,lock=false;O.setScreen('sTal','city',back);T.hudT('זִכָּרוֹן');O.sayNow='מִצְאוּ זוּגוֹת';const s=$('#sTal');s.innerHTML='';
   const info=h('div','lcap','מִצְאוּ אֶת כָּל הַזּוּגוֹת');const g=h('div','memg c4');
   deck.forEach((k,i)=>{const c=h('button','mc',`<span class="fr">${ALLSPR(k)}</span><span class="bk2">?</span>`);c.dataset.k=k;c.setAttribute('aria-label','קלף '+(i+1));
@@ -6824,7 +6859,13 @@ function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8
       if(a.dataset.k===b.dataset.k){const card=++found===pairs?win():null;T.stay(g,()=>{a.classList.add('got');b.classList.add('got');sfx.ok(found-1);open=[];lock=false;info.textContent=`מָצָאתָ ${found} מִתּוֹךְ ${pairs}`;if(card)T.stay(g,card,D(600));},D(350));}
       else setTimeout(()=>{a.classList.remove('flip');b.classList.remove('flip');open=[];lock=false;},D(900));}};g.appendChild(c);});
   s.append(info,g);
-  T.evq('think-mem','p'+pairs,lv);function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;T.eva('think-mem',err===0,lv,Math.max(0,extra));return T.settleCard('think-mem',err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל בְּ-${moves} נִסְיוֹנוֹת!`);}
+  T.evq(id,'p'+pairs,lv);
+  function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;
+    // With ten questions, the existing 0 and 2 error tiers earn at least two stars.
+    if(err<5)T.S().mem={lv:Math.min(2,lv+1),weak:0};
+    else if(mem.weak)T.S().mem={lv:Math.max(0,lv-1),weak:0};
+    else T.S().mem={lv,weak:1};
+    T.eva(id,err===0,lv,Math.max(0,extra));return T.settleCard(id,err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל בְּ-${moves} נִסְיוֹנוֹת!`);}
   window.__mem={solve:()=>{const by={};[...g.children].forEach(c=>(by[c.dataset.k]=by[c.dataset.k]||[]).push(c));let t=0;Object.values(by).forEach(([a,b])=>{setTimeout(()=>{a.click();b.click();},t);t+=D(500);});}};}
 building({id:'think',name:'מִגְדַּל הַחֲשִׁיבָה',color:'#e8a33d',bg:'mount',icon:()=>X.puzzle,blurb:'חִידוֹת שֶׁמְּאַמְּנוֹת אֶת הַמֹּחַ.',acts:[
   {id:'think-sudoku',name:'סוּדוֹקוּ',icon:()=>X.puzzle,run:back=>window.LESSONS?window.LESSONS.first('think-sud',back,()=>sudoku(back)):sudoku(back)},
@@ -9573,13 +9614,17 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
-       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes */
+       The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes.
+       #6716 'again' / 'something else' whose middle was in view keep it in view the same way */
     if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
       /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
       const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
-      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */$('#app').insertBefore(el,$('.ground'));
-      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(under());if(d>0)move(d);};
-      if(fits){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
+      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
+      /* how far the middle of a small button (+2px, so a tap lands on it) is below the scrolling part when home is scrolled to the top */
+      const low=x=>{const r=x.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+2+sc.scrollTop-sc.clientHeight;};
+      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)<=0);$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(low)));if(d>0)move(d);};
+      if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
         el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
@@ -9786,7 +9831,7 @@ function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
   return a==null?null:r.children[a];}catch(e){return null;}}
 document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('.chs .chb');if(!b)return;const r=b.closest('.chs');
   lastRow=r;if(r._q)r._q.lt=Date.now();if(O.save)O.save.frt=Date.now();if(lsOff())return;const s=gate(r);
-  if(r.classList.contains('lsn')){e.stopImmediatePropagation();e.preventDefault();return;}
+  if(r.classList.contains('lsn')&&!b.classList.contains('show')){e.stopImmediatePropagation();e.preventDefault();return;}/* #6692 an answer already shown (help) is no guess: its tap passes */
   if(s.w&&Date.now()-s.w<LS.FAST&&!b.disabled&&!done(r)&&!speedy(r)&&right(r)!==b){e.stopImmediatePropagation();e.preventDefault();
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);
@@ -12693,6 +12738,10 @@ function paint(el,b,mk={}){el.querySelectorAll('.cq').forEach(c=>{const s=+c.dat
   c.className='cq '+(c.classList.contains('dk')?'dk':'lt')+(mk.sel===s?' sel':'')+(mk.chk===s?' chk':'')+(mk.last&&mk.last.includes(s)?' last':'')+(mk.good&&mk.good.has(s)?' good':'')+(mk.hint===s?' hint':'');
   c.innerHTML=(pc?piece(pc):'')+((mk.dots&&mk.dots.has(s))?`<i class="${pc?'ring':'dot'}"></i>`:'');});}
 const flashSq=(el,s,cls='bad')=>{const c=el.querySelector(`.cq[data-s="${s}"]`);if(!c)return;c.classList.remove(cls);void c.offsetWidth;c.classList.add(cls);setTimeout(()=>c.classList.remove(cls),D(600));};
+/* A revealed answer can be tapped while the lesson's existing advance timer runs. */
+function pressAnswer(el){sfx.pop(1);el.classList.remove('cz-answer-press');void el.offsetWidth;el.classList.add('cz-answer-press');}
+function revealBoard(el,b,marks){paint(el,b,marks);
+  el.onclick=e=>{const c=e.target.closest('.cq.good');if(c)pressAnswer(c);};}
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
 
 /* ---------- state ---------- */
@@ -12749,11 +12798,14 @@ const note=(wrap)=>{const n=h('div','lcap czmsg','');wrap.appendChild(n);return 
 /* multiple choice (same look as the game's quizzes; .chs children so the shared test loop can answer) */
 /* #54 hp = {clue, explain} for the one help button (#1561 ladder: 1 clue, 2 one wrong option goes away, 3 a similar one, 4 the answer); after(card,quiet) */
 function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lock=false;const card=h('div','prq tqc',pr);wrap.appendChild(card);say(T.plainHe(pr));if(T.rdQ)T.rdQ({pr},card);
-  const row=h('div','chs');opts.forEach((op,k)=>{const b=h('button','chb tx',op);b.onclick=()=>{if(lock||b.disabled)return;
+  const row=h('div','chs');
+  const reveal=quiet=>{if(lock)return;lock=true;const answer=row.children[ans];answer.classList.add('show');
+    answer.onclick=()=>pressAnswer(answer);if(after)after(card,quiet);done(2,null);};
+  opts.forEach((op,k)=>{const b=h('button','chb tx',op);b.onclick=()=>{if(lock||b.disabled)return;
     if(k===ans){lock=true;b.classList.add('ok');sfx.ok(tries);if(after)after(card);done(Math.max(tries,HB&&HB.step?1:0),b);return;}
-    tries++;b.disabled=true;b.classList.add('bad');sfx.no();if(tries>=2||opts.length<=2){if(tries>=2&&HB&&HB.el.isConnected)return HB.step>=2?HB.answer():HB.tap();/* #1734, #2464 one rung per miss */lock=true;row.children[ans].classList.add('show');if(after)after(card);done(2,null);}};row.appendChild(b);});
+    tries++;b.disabled=true;b.classList.add('bad');sfx.no();if(tries>=2||opts.length<=2){if(tries>=2&&HB&&HB.el.isConnected)return HB.step>=2?HB.answer():HB.tap();/* #1734, #2464 one rung per miss */reveal();}};row.appendChild(b);});
   wrap.appendChild(row);
-  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{steps:3,onStep:chessStep,row,ans,clue:hp.clue||(()=>LOOK_Q),explain:hp.explain,reveal:()=>{if(lock)return;lock=true;if(after)after(card,true);done(2,null);}}):null;
+  const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{steps:3,onStep:chessStep,row,ans,clue:hp.clue||(()=>LOOK_Q),explain:hp.explain,reveal:()=>reveal(true)}):null;
   return {ans:()=>ans,solve:()=>row.children[ans].click()};};}
 
 /* #1561 the help ladder on a board: 1-2 the generic hints, 3 o.clue() marks the moving piece (never a target square) and returns the text
@@ -12790,7 +12842,7 @@ const findClue=pc=>`${isW(pc)?'הַכֵּלִים הַלְּבָנִים לְמ�
 function findTask(pc){return (wrap,done)=>{const u=pc.toUpperCase(),c=side(pc),[ind,def,fem]=NM[u];const uniq=u==='K'||u==='Q';
   const txt=uniq?`אֵיפֹה ${def} ${COL[c][1][fem]}? גַּע ${fem?'בָּהּ':'בּוֹ'}.`:`אֵיפֹה יֵשׁ ${ind} ${COL[c][0][fem]}? גַּע בּוֹ.`;
   prompt(wrap,txt);const b=fromFEN(START).b;let tries=0,lock=false;
-  const end=()=>{if(lock)return;lock=true;paint(el,b,{good:new Set(b.map((x,k)=>x===pc?k:-1).filter(k=>k>=0))});done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,b,{good:new Set(b.map((x,k)=>x===pc?k:-1).filter(k=>k>=0))});done(2,null);};
   const miss=s=>{tries++;sfx.no();flashSq(el,s);helpAfter(hb,tries,3,end);};
   const el=boardEl((s)=>{if(lock)return;if(b[s]===pc){lock=true;paint(el,b,{good:new Set([s])});sfx.ok(tries);done(Math.max(tries,helped(hb)),el.querySelector(`[data-s="${s}"]`));return;}miss(s);});
   paint(el,b);wrap.appendChild(el);
@@ -12803,7 +12855,7 @@ function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.fl
   const tgt=new Set([...Array(8).keys()].map(j=>col?at(s&7,j):at(j,s>>3)).filter(x=>x!==s));
   prompt(wrap,col?'עַמּוּד הוֹלֵךְ לְמַעְלָה וּלְמַטָּה. גַּע בְּכָל הַמִּשְׁבָּצוֹת בָּעַמּוּד שֶׁל הַמֶּלֶךְ.':'שׁוּרָה הוֹלֶכֶת מִצַּד לְצַד. גַּע בְּכָל הַמִּשְׁבָּצוֹת בַּשּׁוּרָה שֶׁל הַמֶּלֶךְ.');
   const got=new Set();let errs=0,lock=false;const msg=note(wrap);
-  const end=()=>{if(lock)return;lock=true;paint(el,b,{sel:s,good:tgt});msg.textContent=col?'הִנֵּה הָעַמּוּד.':'הִנֵּה הַשּׁוּרָה.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,b,{sel:s,good:tgt});msg.textContent=col?'הִנֵּה הָעַמּוּד.':'הִנֵּה הַשּׁוּרָה.';done(2,null);};
   const miss=t=>{errs++;sfx.no();flashSq(el,t);helpAfter(hb,errs,4,end);};
   const el=boardEl(t=>{if(lock||t===s||got.has(t))return;if(tgt.has(t)){got.add(t);sfx.pop(2);paint(el,b,{sel:s,good:got});
     if(got.size===tgt.size){lock=true;msg.textContent=col?'מְצֻיָּן! זֶה עַמּוּד!':'מְצֻיָּן! זוֹ שׁוּרָה!';sfx.ok(errs);done(Math.max(errs>3?2:errs>1?1:0,helped(hb)),el);}return;}miss(t);});
@@ -12841,7 +12893,7 @@ function moveBoard(u,k){const b=empty();const W=u;let s;
 function moveTask(u,k){return (wrap,done)=>{let su=moveBoard(u,k);while(!reach(su.b,su.s).size)su=moveBoard(u,k);const {b,s}=su;const tgt=reach(b,s);const [ind,def,fem]=NM[u];
   prompt(wrap,`לְאָן ${def} ${fem?'יְכוֹלָה':'יָכוֹל'} לָלֶכֶת? גַּע בְּכָל הַמִּשְׁבָּצוֹת.`);
   const got=new Set();let errs=0,lock=false;const msg=note(wrap);
-  const end=()=>{if(lock)return;lock=true;paint(el,b,{sel:s,dots:tgt,good:new Set([...tgt].filter(x=>!got.has(x)))});msg.textContent='הִנֵּה כָּל הַמִּשְׁבָּצוֹת.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,b,{sel:s,dots:tgt,good:new Set([...tgt].filter(x=>!got.has(x)))});msg.textContent='הִנֵּה כָּל הַמִּשְׁבָּצוֹת.';done(2,null);};
   const miss=t=>{errs++;sfx.no();flashSq(el,t);helpAfter(hb,errs,5,end);};
   const el=boardEl(t=>{if(lock||t===s||got.has(t))return;if(tgt.has(t)){got.add(t);sfx.pop(2);paint(el,b,{sel:s,dots:got});if(got.size===tgt.size){lock=true;msg.textContent='מָצָאתָ אֶת כֻּלָּן!';sfx.ok(errs);done(Math.max(errs>3?2:errs>1?1:0,helped(hb)),el);}return;}miss(t);});
   paint(el,b,{sel:s});wrap.appendChild(el);
@@ -12878,7 +12930,7 @@ function captureSetup(n){const kinds=ORDER.slice(0,Math.max(1,Math.min(6,ST().mv
 function captureTask(n){return (wrap,done)=>{let su=captureSetup(n);while(!su)su=captureSetup(n);const {b,target,from,guard,other}=su;
   prompt(wrap,guard?'אֶפְשָׁר לֶאֱכֹל שְׁנֵי כֵּלִים שְׁחֹרִים. עַל אֵיזֶה מֵהֶם אַף אֶחָד לֹא שׁוֹמֵר? גַּע בּוֹ.':'אֵיזֶה כְּלִי שָׁחֹר אֶפְשָׁר לֶאֱכֹל? גַּע בּוֹ.');const msg=note(wrap);let tries=0,lock=false;
   const [,def,fem]=NM[from.pc];
-  const end=()=>{if(lock)return;lock=true;paint(el,b,{good:new Set([target]),sel:from.f});msg.textContent=`${def} ${fem?'יְכוֹלָה':'יָכוֹל'} לֶאֱכֹל כָּאן.`;done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,b,{good:new Set([target]),sel:from.f});msg.textContent=`${def} ${fem?'יְכוֹלָה':'יָכוֹל'} לֶאֱכֹל כָּאן.`;done(2,null);};
   const miss=s=>{tries++;sfx.no();flashSq(el,s);if(guard&&s===other)msg.textContent='עַל הַכְּלִי הַזֶּה שׁוֹמְרִים: אִם תֹּאכַל אוֹתוֹ, יֹאכְלוּ אוֹתְךָ.';helpAfter(hb,tries,2,end);};
   const el=boardEl(s=>{if(lock||side(b[s])!=='b')return;if(s===target){lock=true;const nb=make(posOf(b,'w'),from).b;paint(el,nb,{last:[from.f,from.t]});msg.textContent='יָפֶה! אָכַלְתָּ!';sfx.ok(tries);done(Math.max(tries,helped(hb)),el);return;}miss(s);});
   paint(el,b);wrap.appendChild(el);
@@ -12921,7 +12973,7 @@ function isCheckTask(){return (wrap,done)=>{const yes=Math.random()<.5;const {p,
 function escapeTask(withHelp){return (wrap,done)=>{let su=null;for(let t=0;t<50&&!su;t++){su=checkSetup('esc');if(su&&withHelp){const b=su.p.b;const r=freeSq(b,x=>{const bb=b.slice();bb[x]='R';return legal(posOf(bb,'w'),x).some(m=>m.t===su.as)&&near(x,su.K)>1;});if(r==null){su=null;continue;}b[r]='R';}}
   let p=su.p;prompt(wrap,'הַמֶּלֶךְ שֶׁלְּךָ בְּשַׁח! הַצֵּל אוֹתוֹ.');const msg=note(wrap);let errs=0,lock=false,hs=null;
   const ms0=legal(p);const best=ms0.find(m=>withHelp&&m.t===su.as&&m.pc==='R')||ms0.find(m=>m.pc==='K')||ms0[0];const [,bdef,bfem]=NM[best.pc];
-  const end=()=>{if(lock)return;lock=true;paint(el,p.b,{dots:new Set(legal(p).map(x=>x.t)),sel:best.f,good:new Set([best.t])});msg.textContent='לְכָאן אֶפְשָׁר לָלֶכֶת.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,p.b,{dots:new Set(legal(p).map(x=>x.t)),sel:best.f,good:new Set([best.t])});msg.textContent='לְכָאן אֶפְשָׁר לָלֶכֶת.';done(2,null);};
   const miss=pseudoOk=>{errs++;sfx.no();msg.textContent=pseudoOk?'עֲדַיִן שַׁח! נַסֵּה מִשְׁבֶּצֶת אַחֶרֶת.':'הַכְּלִי לֹא זָז כָּכָה.';if(!withHelp)mv.select(su.K);else mv.draw();helpAfter(hb,errs,4,end);};
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:false,locked:()=>lock,hint:()=>hs,onMove:(m,pseudoOk,from)=>{
     if(m){lock=true;p=make(p,m);paint(el,p.b,{last:[m.f,m.t]});msg.textContent='הַמֶּלֶךְ בָּטוּחַ!';sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}miss(pseudoOk);}});
@@ -12934,7 +12986,7 @@ function runCheck(back){lesson('chess-check','שַׁח!',[isCheckTask(),isCheckT
 /* ---------- 5. mate in one (hand-made puzzles) ---------- */
 function mateTask(fen){return (wrap,done)=>{evShow(fen);let p=fromFEN(fen);const sol=mates(p);prompt(wrap,'תֵּן מָט בְּמַהֲלָךְ אֶחָד!');const msg=note(wrap);let errs=0,lock=false,hs=null;
   const [,def,fem]=NM[sol[0].pc];
-  const end=()=>{if(lock)return;lock=true;paint(el,p.b,{sel:sol[0].f,good:new Set([sol[0].t])});msg.textContent='הִנֵּה הַמָּט.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,p.b,{sel:sol[0].f,good:new Set([sol[0].t])});msg.textContent='הִנֵּה הַמָּט.';done(2,null);};
   const miss=m=>{errs++;sfx.no();msg.textContent=m&&status(make(p,m))==='check'?'זֶה שַׁח, אֲבָל לֹא מָט. נַסֵּה שׁוּב.':m?'זֶה לֹא מָט. נַסֵּה שׁוּב.':'הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);};
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:(m,pseudoOk)=>{
     if(m&&status(make(p,m))==='mate'){lock=true;p=make(p,m);paint(el,p.b,{last:[m.f,m.t],chk:kingSq(p.b,'b')});msg.textContent='מָט! כָּל הַכָּבוֹד!';sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}miss(m);}});
@@ -12968,7 +13020,7 @@ function miniTask(sp){return (wrap,done)=>{const u=sp.u;const wk=sp.min2?sp.min2
   const W=miniWords(sp,min);prompt(wrap,`${sp.txt} ${W.goal}`);const msg=note(wrap);   /* the goal is part of the spoken instruction */
   const bd=()=>{const b=empty();b[cur]=u;return b;};
   const draw=()=>{paint(el,bd(),{dots:reach(bd(),cur),sel:cur,hint:hs});markT(el,left(),sp.ch);};
-  const end=()=>{if(lock)return;lock=true;paint(el,bd(),{good:new Set(left()),sel:cur});markT(el,left(),sp.ch);msg.textContent=W.end;done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,bd(),{good:new Set(left()),sel:cur});markT(el,left(),sp.ch);msg.textContent=W.end;done(2,null);};
   let errs=0;const miss=t=>{errs++;sfx.no();flashSq(el,t);helpAfter(hb,errs,5,end);};
   const el=boardEl(t=>{if(lock||t===cur)return;if(!reach(bd(),cur).has(t)){miss(t);return;}
     cur=t;moves++;hs=null;if(tg.includes(t)&&!got.has(t)){got.add(t);sfx.ok(0);}else sfx.pop(2);draw();
@@ -12983,7 +13035,7 @@ function runMini(back){lesson('chess-mini','מִשְׂחָקֵי הַכֵּלִ�
 /* ---------- #1742 the opening ideas in kid words: the centre, bring out the horses and bishops, the castle ---------- */
 function goalTask(fen,txt,okPred,wrongTxt,helpTxt,po){return (wrap,done)=>{evShow(po||fen);let p=fromFEN(fen);prompt(wrap,txt);const msg=note(wrap);let errs=0,lock=false,hs=null;
   const goods=legal(p).filter(okPred);const g0=goods[0];const [,def,fem]=NM[g0.pc.toUpperCase()];
-  const end=()=>{if(lock)return;lock=true;paint(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;revealBoard(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
   const miss=()=>{errs++;sfx.no();msg.textContent=wrongTxt;mv.draw();helpAfter(hb,errs,3,end);};
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:(m)=>{
     if(m&&okPred(m)){lock=true;p=make(p,m);paint(el,p.b,{last:[m.f,m.t]});msg.textContent='מְצֻיָּן! זֶה רַעְיוֹן טוֹב.';sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}miss();}});
@@ -13132,7 +13184,7 @@ function tactTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz
   const dang=win?-1:p0.b.findIndex((x,k)=>x&&x!=='K'&&isW(x)&&attacked(p0.b,k,'b'));
   prompt(wrap,win?ch.ask:(ch.askSave||ch.ask));const msg=note(wrap);let errs=0,lock=false,hs=null,arrow=null;
   const okM=m=>!!m&&G.good.some(g=>g.f===m.f&&g.t===m.t);
-  const end=()=>{if(lock)return;lock=true;hs=null;paint(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;hs=null;revealBoard(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
   const fade=()=>{if(!arrow)return;const o=ARROW_OP[errs];if(o==null){arrow.el.remove();arrow=null;return;}arrow.el.style.opacity=o;};
   const miss=m=>{errs++;sfx.no();fade();msg.textContent=m?'כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.':'הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);};
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:m=>{
@@ -13203,7 +13255,7 @@ function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.
   const left=()=>Math.max(1,K-moves),good=()=>winMoves(p,left(),goal);
   const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
   prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
-  const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
+  const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();revealBoard(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,dead:ch.id==='chess-qmate'||ch.id==='chess-qstep'?()=>{sfx.no();msg.textContent=DEAD_MSG;}:null,onMove:m=>{
     tried++;if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
     const a=make(p,m);
@@ -13816,7 +13868,8 @@ const piece=t=>t==='s'
   :`<svg class="fp m" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="#e9eaff" stroke="#6a6fc4" stroke-width="5"/><path d="M62 18 A34 34 0 1 0 62 82 A27 27 0 1 1 62 18 Z" fill="#8f95e6" stroke="#5a60b8" stroke-width="3"/><circle cx="45" cy="52" r="3.5" fill="#3a3f8a"/><path d="M40 63 Q47 69 54 63" fill="none" stroke="#3a3f8a" stroke-width="3.5" stroke-linecap="round"/></svg>`;
 const icon=()=>piece('s');
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
-const ST=()=>{const s=T.S();s.fo=s.fo||{};return s.fo;};
+const ST=()=>T.S().fo||{};/* #6725 a read never writes: an empty record made by only opening the game would be the newest change and win the family sync */
+const setST=x=>{T.S().fo=Object.assign({},ST(),x);};
 const LV=()=>Math.max(0,Math.min(2,ST().lv|0));
 /* ---------- play log (#3395, same shape as checkers #3131): one cgame event per game (a = start|end|leave; md = four (the friend) | four2 (two players); mv moves, hn hints, lv the friend's strength, sec); ids and numbers only ---------- */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -13854,7 +13907,7 @@ function run(back,screen,opt){opt=opt||{};
   function tapCol(c){if(over||busy||!human())return;
     if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);T.stay(bd,()=>run(back,'step2'),D(900));});}
     if(step){const want=TUTOR[id].col;if(c!==want){showHint(want);setText(TEXT.miss);return;}
-      if(id==='step3'){ST().taught=1;O.persist&&O.persist();}
+      if(id==='step3'){setST({taught:1});O.persist&&O.persist();}
       return place(drop(p,c),()=>{const w=winner(p.b);markWin(w);sfx.build&&sfx.build();setText(id==='step2'?TEXT.s2ok:TEXT.s3ok);
         T.stay(bd,()=>run(back,id==='step2'?'step3':'menu'),D(1500));});}
     const n=drop(p,c);if(!n){setText(TEXT.full);const cs=cells(c);cs.forEach(q=>q.classList.add('bad'));setTimeout(()=>cs.forEach(q=>q.classList.remove('bad')),D(600));return;}
@@ -13869,11 +13922,14 @@ function run(back,screen,opt){opt=opt||{};
   function after(){
     hintUsed=false;clearHint();upd();setText(turnText());
     if(friend&&p.t==='m'){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
-  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; the friend gets one step stronger only after the kid wins */
+  /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; adjust friend strength between games */
   function finish(who,delay=0,w=null){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
-    const up=kidWon&&LV()<2;if(kidWon){ST().lv=Math.min(2,LV()+1);}O.persist&&O.persist();
+    const lv=friend?LV():0,up=kidWon&&lv<2;
+    if(kidWon)setST({lv:Math.min(2,lv+1),loss:0});
+    else if(res==='lose')setST(ST().loss?{lv:Math.max(0,lv-1),loss:0}:{loss:1});
+    O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
     if(who!=='d'&&(kidWon||!friend))sfx.build&&sfx.build();else sfx.pop&&sfx.pop(2);
