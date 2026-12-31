@@ -24,12 +24,15 @@ function init() {
   try { localStorage.clear(); } catch (e) {}
   let a = 1;
   Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  window.__seed = n => { a = n >>> 0; };
-  // the sky, particle and idle loops draw random numbers at their own pace: their draws are taken back, so they do not move the question's
-  const aside = f => typeof f !== 'function' ? f : function (...x) { const at = a; try { return f.apply(this, x); } finally { a = at; } };
-  const raf = window.requestAnimationFrame.bind(window), every = window.setInterval.bind(window);
+  let screen = 0;
+  window.__seed = n => { a = n >>> 0; screen++; };
+  // Draws that would come at their own pace are taken back, so they do not move the question's: the sky, particle and idle loops (always),
+  // and a timer left over from an earlier screen (it fires sooner or later depending on the machine's load).
+  const aside = (f, mine) => typeof f !== 'function' ? f : function (...x) { const at = a, kept = mine === screen; try { return f.apply(this, x); } finally { if (!kept) a = at; } };
+  const raf = window.requestAnimationFrame.bind(window), every = window.setInterval.bind(window), later = window.setTimeout.bind(window);
   window.requestAnimationFrame = f => raf(aside(f));
   window.setInterval = (f, ...x) => every(aside(f), ...x);
+  window.setTimeout = (f, ...x) => later(aside(f, screen), ...x);
 }
 
 async function newPage(b, [width, height], errs) {
@@ -42,6 +45,8 @@ async function newPage(b, [width, height], errs) {
   await p.evaluate(() => {
     window.OREN.save.set.skip = 'all'; window.TAL.S().set.thTest = 1;
     window.__snap = JSON.stringify(window.OREN.save);
+    // the "try to read first" line stays, as it opens: the reading aloud that takes it away comes on a timer, sooner or later by the machine's load
+    window.TAL.readEl = () => new Promise(() => {});
   });
   return { ctx, p };
 }
@@ -234,5 +239,5 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
   ok('no page errors', !errs.length, [...new Set(errs)].slice(0, 3).join(' | '));
   console.log('screens with help in part ' + part + ': ' + have.length + ', sizes: ' + SIZES.length);
   await b.close();
-  L.finish('bubblewalk ' + part, res);
+  L.finish('bubblewalk-' + part, res);
 })();
