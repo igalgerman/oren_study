@@ -148,7 +148,7 @@ DOC_JOIN = re.compile(r"""\bdocs\b["']?\)?((?:\s*[/,]\s*["'][\w.-]+["'])+)""", r
 DOC_READ = re.compile(r"""\b(?:open|readFileSync|readFile|Path|join)\([^\n]*?\bdocs/([\w./-]+)""")     # open("oren2/docs/x.md")
 def ci_docs_left_out(root, paths):
     root = Path(root); out = set()
-    for f in (root / "oren2/ci").rglob("*"):
+    for f in (root / "oren2/ci").rglob("*"):   # game-tree-ok: the test skips itself without the game tree
         if f.suffix not in (".py", ".js"): continue
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.lstrip().startswith(("#", "//")): continue   # a comment reads nothing
