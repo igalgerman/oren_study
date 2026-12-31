@@ -52,7 +52,7 @@ assert H.settle(9, [cm("VERDICT: PASS", "2026-12-13T09:00:00Z")], head_now=HEAD,
 d = fresh(); R_runs = R.RUNS; R.RUNS = d
 calls = []
 def st(n, t, cwd, **k): calls.append(k); return {"ok": True, "url": "https://claude.ai/code/session_1"}
-pv = lambda pr: {"number": pr, "headRefName": "lane/7", "body": "Fixes #7", "headRefOid": HEAD, "labels": [{"name": "model:opus"}]}
+pv = lambda pr: {"number": pr, "headRefName": "lane/7", "body": "Fixes #7", "headRefOid": HEAD, "labels": [{"name": "model:opus"}]} if R.cur_repo() == R.REPO else None      # #6801: asked in every repo; this PR is the factory's
 try:
     out = R.cloud_job(7, "review", pr=70, start=st, pr_view=pv)
     assert out.startswith("started") and calls == [{"model": "opus", "effort": "medium", "take_as": "review-7-pr70"}], (out, calls)      # #4806: model:opus alone reviews on medium
