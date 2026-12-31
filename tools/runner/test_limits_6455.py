@@ -199,7 +199,8 @@ assert L.five_of({"buckets": [{"kind": "five_hour", "pct": 12, "reset": "r"}]}) 
 assert L.five_ratio([s("2026-12-28 21:00", 7, pct=6, reset="a"), s("2026-12-28 22:12", 10, pct=30, reset="a")], 0, 5.0) == 8.0
 assert L.five_ratio([], 0, 5.0) == 5.0
 
-# the real config holds the dated setting
+# the real config holds the dated setting. #6799: the official end is 3 Jan 16:00 PT = 4 Jan 02:00 Israel = 00:00 UTC
 import localcfg
-assert L.double_end(localcfg.load(Path(__file__).resolve().parent)) == END
+real = L.double_end(localcfg.load(Path(__file__).resolve().parent))
+assert real == datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc).timestamp(), real
 print("ok test_limits_6455")
