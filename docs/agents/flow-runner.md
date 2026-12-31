@@ -21,6 +21,8 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 
 The daily `INBOX WAITS` line records ready, blocked, verifying, stuck, waiting for the owner (each apart), waits over 24 hours, oldest wait (counted from the first hold), the three longest waits with how often each date moved, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
 
+#6798: before a "no end condition" notice each listed task is read live (wait labels, a non-draft open PR on `lane/<n>`); a failed read sends nothing and the next pass asks again. A task with a live Codex claim is never `ready-unpickable`.
+
 ## Automatic lanes and the soft daily limit (#2412, v1)
 Automatic pacing uses the weekly plan (`tools/runner/auto_lanes.py`, `auto_lanes = true`). The allowed count is the lower of the budget pace and the active owner order. Changes wait 30 minutes from the last change. New owner orders, hard budget stops and recovery from an idle zero can apply immediately. `runner.py --lanes-mode` and `governor.py rule` require the exact owner words in `--quote`. Budget formula:
 A decision made without a usage reading (stale or missing) is never braked by the pace and never goes under the floor (only the week stop gives 0). A 0 is recomputed about 3 min after a newer reading (`watchdog.gov_stale`), and 0 lanes with ready work for 5 min raises `ZERO-LANES` to the orchestrator with the reason (#5498).
