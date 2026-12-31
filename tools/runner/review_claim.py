@@ -34,7 +34,7 @@ def _verdicts(runs, pr, heads):
 def _carry_pass(runs, pr, head, row):
     """The merge gate reads the review log per head: copy the PASS row of the same diff to `head` (same model and effort, never upgraded)."""
     if not head or review_log.last_on_head(pr, head, runs): return
-    if review_log.record(pr, head, row.get("model"), row.get("effort"), "review", row.get("verdict"), runs, narrow=bool(row.get("narrow")), level=row.get("level", "")):
+    if review_log.record(pr, head, row.get("model"), row.get("effort"), "review", row.get("verdict"), runs, narrow=bool(row.get("narrow")), level=row.get("level", ""), repo=row.get("repo", ""), task=row.get("task")):
         review_log._mark_carried(pr, head, row.get("head"), runs)
 
 def take(runs, pr, head, diff, who, local=False, now=None):
