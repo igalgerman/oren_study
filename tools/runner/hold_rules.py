@@ -96,6 +96,13 @@ def warn_ceiling(n, d, used, limit, runs=None):
     _say(LOG, f"[hold] #{n}: owner order over the token ceiling ({used} of {limit}): warning only, holds at {OWNER_CEILING}x (#5280)")
 
 # ---------- the third hit
+def decision_due(body, now):
+    """Whether a future Due records a decision to keep the task held."""
+    import due
+
+    dated = due.due_of(body)
+    return bool(dated and now < dated[1] and due.SET_BY not in due.due_line(body))
+
 def third_hit(n, why, now, runs=None, late=False):
     starts.change(n, runs, decide_by=int(now) + DECIDE_S)
     _say(TELL, f"LIMIT #{n}{' OVERDUE' if late else ''}: held after the planner's split ({why}). Decide within 60 minutes: "

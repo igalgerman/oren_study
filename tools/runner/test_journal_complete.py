@@ -94,7 +94,18 @@ r7 = fresh()
 for rc in (6, 5, 0, 2, 4): E.on_ci(r7, 8004, rc)
 ci = evs(r7, event="ci_result", task=8004)
 check([(e["detail"]["result"], e["severity"]) for e in ci] == [("red", "warn"), ("timeout", "warn"), ("green", "info"), ("conflict", "warn"), ("failed", "warn")], "CI results: %r" % ci)
-check("return merge_round(" in src[src.index("def integrate():"):src.index("rounds = [0]")] and "on_ci(_R().RUNS, n, rc)" in (Path(__file__).with_name("merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]), "the runner's integrate step reports every CI round")
+body = src[src.index("def integrate():"):src.index("rounds = [0]")]
+check("return red_integrate(" in body and "merge_round(" in body and "on_ci(_R().RUNS, n, rc)" in (Path(__file__).with_name("merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]), "the runner's integrate step reports every merge try")
+# #6763: the early CI RED return skips merge_round: it reports its round too
+saved = R.RUNS, R.merge_red_state, R.not_here
+R.RUNS = fresh()
+R.merge_red_state = lambda pr, log: ({"headRefOid": "a" * 40, "state": "OPEN", "baseRefName": R.BRANCH}, ["tests"], "key")
+R.not_here = lambda: ""
+try:
+    got = R.red_integrate(8005, 9, None, "a" * 40, {}, lambda: (0, "merged"))
+    ci = evs(R.RUNS, event="ci_result", task=8005)
+    check(got[0] == 6 and [e["detail"]["result"] for e in ci] == ["red"], "the early CI RED return is journalled: %r %r" % (got, ci))
+finally: R.RUNS, R.merge_red_state, R.not_here = saved
 # restarts
 r8 = fresh()
 E.on_restart(r8, "control", "orchestrator", 0, "closed"); E.on_restart(r8, "control", "inspector", 1, "finished"); E.on_restart(r8, "watchdog", "watchdog", 0, "new code on main")

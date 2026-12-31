@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'head_oid_fresh', 'named_head', 'tester_stop','fresh_tester','_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -317,6 +317,35 @@ def _waiting_for_tester(path):
         pass
     try: yield
     finally: path.unlink(missing_ok=True)
+
+def head_oid_fresh(pr):
+    """#6748: the head a review, a tester start or a stored PASS is tied to: read live (#4032). Only a failed live read falls back to the cached one:
+    a stale sha refuses the tester, an empty one would switch its head check off."""
+    R = _R()
+    return R.head_oid_live(pr) or R.head_oid(pr)
+
+
+def named_head(pr, sha, comment, delta_patch=None):
+    """#6748: a commit that landed before the verdict, read by the reviewer: the head the verdict names (#5475), only when it is the live head; else `sha`.
+    A delta review keeps `sha`: its delta was cut before the review, so a newer head's lines are not in it and a blocker on them would be dropped."""
+    if delta_patch is not None: return sha
+    import reviewed_head
+    named, live = reviewed_head.reviewed_head(comment), _R().head_oid_live(pr)
+    return live if named and live.lower().startswith(named) else sha
+
+
+def tester_stop(n, level, why, moves):
+    """#6748: the tester gave no verdict. The PR head has lines no review saw -> returns: the caller reviews that head (a comment, no blocked task: the
+    trend watcher counts only real failures). Anything else raises Blocked, and so does a head that moved more than HEAD_MOVES_MAX times in this run
+    (moves = [count])."""
+    R = _R()
+    if why not in R.tester.HEAD_MOVED or moves[0] >= HEAD_MOVES_MAX: raise R.Blocked(f"tester ({level}): {why[:300]}")
+    moves[0] += 1
+    R.gh("issue", "comment", str(n), "--body", "Runner: the PR changed after its review; reviewing the new head before the tester.")
+
+
+HEAD_MOVES_MAX = 2
+
 
 def tester_hooks(n, pr):
     """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
