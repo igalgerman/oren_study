@@ -67,7 +67,7 @@ async function open(p, id) {
     (0, eval)(code);
   }, [hash(id), code]);
   if (id === CHESS) await p.waitForFunction(() => window.__quiz.i === 1, null, { timeout: 5000 });
-  // some activities start behind one button; then 100 ms for the screen's own fit to a short window
+  // some activities start behind one button; then, only where the screen is taller than its window, 130 ms for its own fit (core.html fitNow, 90-120 ms later)
   return p.evaluate(async () => {
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const shown = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length);
@@ -77,7 +77,8 @@ async function open(p, id) {
       if (shown('.helpq').length || c.length !== 1 || !document.querySelector('#ov').hidden) break;
       c[0].click();
     }
-    await sleep(100);
+    const box = document.querySelector('#screens');
+    await sleep(box.scrollHeight > box.clientHeight + 1 ? 130 : 20);
     return !!shown('.helpq').length;
   });
 }
@@ -145,9 +146,11 @@ function tapAndMeasure() {
     if (w._help.step === before) return { faults: [...faults.values()], bubbles, err: 'help tap ' + step + ' did nothing' };
     const at = screens.scrollTop;
     measure(step);                                       // as the window opens
-    screens.scrollTop = 0; measure(step);
-    screens.scrollTop = 1e5; measure(step);
-    screens.scrollTop = at;
+    if (screens.scrollHeight > screens.clientHeight) {   // else there is nothing to scroll: the three looks are the same one
+      screens.scrollTop = 0; measure(step);
+      screens.scrollTop = 1e5; measure(step);
+      screens.scrollTop = at;
+    }
   }
   return { faults: [...faults.values()], bubbles };
 }
