@@ -37,7 +37,9 @@ All four are in `oren2/cf/tools/make_worker.py`, on the game site, and answer 50
 
 - **Why not keep:** the routes are part of a child's game site, and the rule speaks of the site, not of who presses the button. The text makes no exception for parent-only tools.
 - **Why not move them off the site:** the checked sentences and fixes still end up in the child's game, so whether a move is enough is unclear. It would also be new work on a tool that is being replaced.
-- **Replacement:** the local open-model checker (#5761), which sends nothing to an outside service. It is built but stays off until its accuracy measurement passes (#6016). The old Gemini routes are deleted in #5769.
+- **Replacement:** the local open-model checker (#5761), which sends nothing to an outside service. It is built but stays off until its accuracy measurement passes (#6016). The planned deletion of the old Gemini routes (#5769) was closed as not planned on 29 Dec 2026; no open task deletes them.
+
+**Until the replacement is ready:** the Gemini calls are not paused (checked in the code on main, 2026-12-31). The `voicecheck` job of `deploy.yml` runs `voicecheck.js` after every real deploy. It may call `/api/tts/respell` and `/api/tts/nikud` for the parent's choices and marked sentences, and at most once a day it runs the full sweep, which calls `/api/tts/nikud` and `/api/tts/verify` through the game site. The routes reach Gemini only when `GEMINI_KEY` is set on the site.
 
 ## Open point: the game voice
 
