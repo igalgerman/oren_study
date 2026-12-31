@@ -4036,7 +4036,7 @@ def budget_watch_tick():
         except OSError: pass
 
 def gh_copy_tick():
-    """Every 5 min: the public copy of tasks and PRs that cloud sessions read instead of GitHub (ghcopy.py); App identity only."""
+    """Every 5 min: the public copy of tasks, PRs and comments that cloud sessions read instead of GitHub (ghcopy.py); App identity only."""
     import ghcopy; ghcopy.tick(log)
 
 _palarm = {"last": 0.0}
