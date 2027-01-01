@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#6848 (30-31 Dec): two draft PRs held until a set date were warned as 'has not moved' although there was nothing to do."""
+    global W
     import time, calendar
     now = calendar.timegm((2026, 12, 31, 12, 0, 0))
     held = {"number": 6513, "labels": [], "title": "t", "body": "Due: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(now + 3600))}
