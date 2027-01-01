@@ -20,6 +20,13 @@
 "created_at": "2027-01-01T18:17:31Z",
 "id": 8287712520,
 "updated_at": "2027-01-01T18:17:31Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: two real game cloud runs after PR 6892 (merged 1 Jan 20:15) finished on game PR 192 with no permission card and without the factory repo: the T3 tester started 20:43 (result 21:06) and the re-review of head 3d0a0601 (verdict 21:30). Read 2027-01-01 21:40.",
+"created_at": "2027-01-01T19:40:32Z",
+"id": 8289312866,
+"updated_at": "2027-01-01T19:40:32Z"
 }
 ],
 "events": [
@@ -176,13 +183,20 @@
 "event": "unlabeled",
 "id": 41481783668,
 "label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T19:40:34Z",
+"event": "closed",
+"id": 41487086528,
+"label": null
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "**Problem (seen 2027-01-01 about 18:40):** cloud sessions of game tasks start in the game checkout only. Reading or commenting on the task in the factory repo answers 403, the session calls `add_repo`, and that raises a permission card nobody is there to answer. The run hangs. Seen on the #6888 worker and on the review of game PR 192.\n\n**Where:** `tools/runner/runner_projects.py` (the worker and reviewer prompts tell the session to use `add_repo`) and `tools/runner/remote.py` (the cloud start).\n\nChanging `.claude` settings or permission rules is the owner's: if that is the only fix, say so in the RESULT with one ready command for him.\n\n## Acceptance\n1. A cloud game worker reads its task and reports its result with no permission card.\n2. A cloud review of a game PR reads the task and posts its verdict with no permission card.\n3. A test fails if a game-session prompt tells the session to add a repository.\n4. LIVE: one real game run finishes with no card.\n\n\nNext step: orchestrator: PR 6892 is merged (1 Jan 20:15 Israel); on the first real cloud game run after it, check it finished with no permission card, post the LIVE: line and close. If it asks for a card, release this task to a worker again.\n\nDue: 2027-01-02 20:00 (orchestrator: live proof, one real game run with no card)",
-"closed_at": null,
-"comments_total": 3,
+"closed_at": "2027-01-01T19:40:33Z",
+"comments_total": 4,
 "created_at": "2027-01-01T16:52:15Z",
 "is_pr": false,
 "labels": [
@@ -195,10 +209,10 @@
 "pack",
 "verifying"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "Cloud game runs hang on a permission card to add the factory repo",
-"updated_at": "2027-01-01T18:23:06Z"
+"updated_at": "2027-01-01T19:40:33Z"
 },
 "number": 6890
 }
