@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:05Z",
+"event": "labeled",
+"id": 41468154093,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:05Z",
+"event": "labeled",
+"id": 41468154422,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468154609,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468154806,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468154982,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468155219,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468155388,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:06Z",
+"event": "labeled",
+"id": 41468155557,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:07Z",
+"event": "labeled",
+"id": 41468155747,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a fault on main, found by the tester while it tested PR #6864: place-value table sticks out of the clue bubble.\n\nIf never done: the fault stays on main.\n\nRepro: level-7, tap help until the clue has a place-value table, 1440x600\nMain commit: c84569d\nSeen on main: the table is wider than the bubble and sticks out on its left, as on the PR\nPR: #6864\n\n## Acceptance\n- [ ] The repro steps no longer show the fault.\n- [ ] An automatic test fails when the fault is back.\n\n<!-- found-by: tester -->",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T15:05:04Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"needs-triage",
+"pack",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Fault also on main: place-value table sticks out of the clue bubble",
+"updated_at": "2027-01-01T15:05:04Z"
+},
+"number": 6875
+}

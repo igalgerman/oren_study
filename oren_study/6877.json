@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:08Z",
+"event": "labeled",
+"id": 41468157803,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:09Z",
+"event": "labeled",
+"id": 41468158107,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:09Z",
+"event": "labeled",
+"id": 41468158421,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:09Z",
+"event": "labeled",
+"id": 41468158565,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:09Z",
+"event": "labeled",
+"id": 41468158723,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:09Z",
+"event": "labeled",
+"id": 41468158937,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:10Z",
+"event": "labeled",
+"id": 41468159116,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:10Z",
+"event": "labeled",
+"id": 41468159284,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:10Z",
+"event": "labeled",
+"id": 41468159500,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a fault on main, found by the tester while it tested PR #6864: chess light/dark clue covers the question at 320x568.\n\nIf never done: the fault stays on main.\n\nRepro: chess board mission, second question (light or dark), tap help, 320x568\nMain commit: c84569d\nSeen on main: the clue lies over the question and its read-aloud button, as on the PR\nPR: #6864\n\n## Acceptance\n- [ ] The repro steps no longer show the fault.\n- [ ] An automatic test fails when the fault is back.\n\n<!-- found-by: tester -->",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T15:05:07Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"needs-triage",
+"pack",
+"sub:content"
+],
+"state": "open",
+"state_reason": null,
+"title": "Fault also on main: chess light/dark clue covers the question at 320x568",
+"updated_at": "2027-01-01T15:05:07Z"
+},
+"number": 6877
+}

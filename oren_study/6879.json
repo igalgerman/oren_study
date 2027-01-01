@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:13Z",
+"event": "labeled",
+"id": 41468162649,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:13Z",
+"event": "labeled",
+"id": 41468162862,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:13Z",
+"event": "labeled",
+"id": 41468163158,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:13Z",
+"event": "labeled",
+"id": 41468163395,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:13Z",
+"event": "labeled",
+"id": 41468163584,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:14Z",
+"event": "labeled",
+"id": 41468163782,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:14Z",
+"event": "labeled",
+"id": 41468163992,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:14Z",
+"event": "labeled",
+"id": 41468164192,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:05:14Z",
+"event": "labeled",
+"id": 41468164397,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a fault on main, found by the tester while it tested PR #6864: skip button cut off under the ground on chess board screens.\n\nIf never done: the fault stays on main.\n\nRepro: chess capture mission, tap help, 1366x768\nMain commit: c84569d\nSeen on main: only the top edge of skip shows under help\nPR: #6864\n\n## Acceptance\n- [ ] The repro steps no longer show the fault.\n- [ ] An automatic test fails when the fault is back.\n\n<!-- found-by: tester -->",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T15:05:11Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"needs-triage",
+"pack",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Fault also on main: skip button cut off under the ground on chess board screens",
+"updated_at": "2027-01-01T15:05:11Z"
+},
+"number": 6879
+}
