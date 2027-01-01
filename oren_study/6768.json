@@ -6,6 +6,13 @@
 "created_at": "2026-12-31T00:30:26Z",
 "id": 8239371191,
 "updated_at": "2026-12-31T00:30:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-01T11:10:20Z",
+"id": 8279620777,
+"updated_at": "2027-01-01T11:10:20Z"
 }
 ],
 "events": [
@@ -113,32 +120,60 @@
 "event": "unlabeled",
 "id": 41312094502,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T11:09:25Z",
+"event": "labeled",
+"id": 41453340782,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T11:09:26Z",
+"event": "unlabeled",
+"id": 41453341638,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T11:09:26Z",
+"event": "unlabeled",
+"id": 41453342468,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T11:10:08Z",
+"event": "labeled",
+"id": 41453386894,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "שם בעברית: שחמט, הצלה: נגיעה במשבצת הירוקה שהעזרה הראתה לא עושה כלום\n\nBlocked by: #6740\n\nProblem: a fault on main, found by the tester while it tested PR #6718: rescue shown answer ignores a tap.\n\nIf never done: the kid is shown the rescue move, taps the green square and nothing happens.\n\nRepro: open chess-rescue (all chess unlocked), tap Help three times, tap the green square (1366×768 and 390×844)\nMain commit: ac0aa964e1ef75279e5d0f9ae25d9d40198d45fc\nSeen on main: the piece looks selected and the square is green, but the tap gives no sound, no move and nothing changes; the PR preview behaves the same.\nPR: #6718\n\nCause (read in the code, not replayed in a browser): in `rescueTask` (oren2/chess.js) the third help tap only paints the piece as selected and the square as green. The board's input handler (`mover`) does not have that piece selected, so a tap on the green square is dropped. In rescue the third tap does not end the question, unlike the lessons of #6692.\n\nChoice taken (reversible): after the answer is shown, one tap on the green square plays that rescue move, the same as if the kid had picked the piece and then the square. Not chosen: only a sound and a press as in #6692 (the question is still waiting, so the kid would stay stuck); the move playing by itself (the kid does it).\n\n## Acceptance\n- [ ] After the third Help tap, one tap on the green square plays the shown move: the piece moves, with the usual success sound and text, and the next board comes. On all three rescue boards. Test: oren2/tests/chess9.test.js.\n- [ ] After the third Help tap, tapping the marked piece first and then the green square also works, and the green square stays marked after the piece is tapped. Test: oren2/tests/chess9.test.js.\n- [ ] After the third Help tap, another legal move of any white piece still behaves as today: a move that rescues is accepted, one that does not gives the retry text. Test: oren2/tests/chess9.test.js.\n- [ ] Repeated quick taps on the green square play the move once and skip no board; stars and gems are the same as when the move is made by picking the piece. Test: oren2/tests/chess9.test.js.\n- [ ] Holds at 1366×768 and 390×844, in the kid's lesson and in the parent's try-out. Test: oren2/tests/chess9.test.js.\n- [ ] No chess lesson has a shown answer that ignores a tap: the walk added by #6692 (`oren2/tests/walk.js`) also taps the shown square where the question stays open, and fails with the list of lessons where nothing happens. Test: oren2/tests/chess7.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nThe three help steps and their texts; the rescue positions and which moves count as a rescue; stars and gems rules; lessons where the third tap ends the question (#6692); the answer square hidden under the top bar (#6740); new buttons or settings.\n\nFiles: oren2/chess.js, oren2/tests/chess9.test.js, oren2/tests/chess7.test.js\n\n<!-- found-by: tester -->\n\nWaits for #6740 (auto)",
+"body": "שם בעברית: שחמט, הצלה: נגיעה במשבצת הירוקה שהעזרה הראתה לא עושה כלום\n\n\nProblem: a fault on main, found by the tester while it tested PR #6718: rescue shown answer ignores a tap.\n\nIf never done: the kid is shown the rescue move, taps the green square and nothing happens.\n\nRepro: open chess-rescue (all chess unlocked), tap Help three times, tap the green square (1366×768 and 390×844)\nMain commit: ac0aa964e1ef75279e5d0f9ae25d9d40198d45fc\nSeen on main: the piece looks selected and the square is green, but the tap gives no sound, no move and nothing changes; the PR preview behaves the same.\nPR: #6718\n\nCause (read in the code, not replayed in a browser): in `rescueTask` (oren2/chess.js) the third help tap only paints the piece as selected and the square as green. The board's input handler (`mover`) does not have that piece selected, so a tap on the green square is dropped. In rescue the third tap does not end the question, unlike the lessons of #6692.\n\nChoice taken (reversible): after the answer is shown, one tap on the green square plays that rescue move, the same as if the kid had picked the piece and then the square. Not chosen: only a sound and a press as in #6692 (the question is still waiting, so the kid would stay stuck); the move playing by itself (the kid does it).\n\n## Acceptance\n- [ ] After the third Help tap, one tap on the green square plays the shown move: the piece moves, with the usual success sound and text, and the next board comes. On all three rescue boards. Test: oren2/tests/chess9.test.js.\n- [ ] After the third Help tap, tapping the marked piece first and then the green square also works, and the green square stays marked after the piece is tapped. Test: oren2/tests/chess9.test.js.\n- [ ] After the third Help tap, another legal move of any white piece still behaves as today: a move that rescues is accepted, one that does not gives the retry text. Test: oren2/tests/chess9.test.js.\n- [ ] Repeated quick taps on the green square play the move once and skip no board; stars and gems are the same as when the move is made by picking the piece. Test: oren2/tests/chess9.test.js.\n- [ ] Holds at 1366×768 and 390×844, in the kid's lesson and in the parent's try-out. Test: oren2/tests/chess9.test.js.\n- [ ] No chess lesson has a shown answer that ignores a tap: the walk added by #6692 (`oren2/tests/walk.js`) also taps the shown square where the question stays open, and fails with the list of lessons where nothing happens. Test: oren2/tests/chess7.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nThe three help steps and their texts; the rescue positions and which moves count as a rescue; stars and gems rules; lessons where the third tap ends the question (#6692); the answer square hidden under the top bar (#6740); new buttons or settings.\n\nFiles: oren2/chess.js, oren2/tests/chess9.test.js, oren2/tests/chess7.test.js\n\n<!-- found-by: tester -->",
 "closed_at": null,
-"comments_total": 1,
+"comments_total": 2,
 "created_at": "2026-12-31T00:28:05Z",
 "is_pr": false,
 "labels": [
 "P1",
 "area:game",
-"auto-wait",
-"blocked",
 "bug",
 "creator:agent",
 "effort:medium",
 "game",
+"in-progress",
 "model:sonnet",
 "pack",
+"ready-for-agent",
 "sub:fixes"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Fault also on main: rescue shown answer ignores a tap",
-"updated_at": "2026-12-31T01:49:22Z"
+"updated_at": "2027-01-01T11:10:20Z"
 },
 "number": 6768
 }
