@@ -36,7 +36,7 @@ class World:
                         ask=lambda q: (self.said.append(q), a.pop(0) if a else "")[1], home=h, tok="t", now=lambda: NOW, wait=0, tries=2, out=lines.append, **kw)
         return rc, "\n".join(map(str, lines))
     def n(self, q): return self.c.execute(q).fetchone()[0]
-    def writes(self): return [q for q in self.sql if not q.startswith("SELECT")]
+    def writes(self): return [q for q in self.sql if not q.startswith("SELECT") and q != S.PROBE]
 PAR = "SELECT count(*) FROM famadm a JOIN famdev d ON d.dev=a.dev"
 
 w = World(); rc, t = w.run("47", "y"); val = w.sent[0]["deployment_configs"]["production"]["env_vars"]["FAMILY_SIGN"]
@@ -50,6 +50,8 @@ for kw in ({}, {"names": ["FAMILY_SIGN"]}):
     w = World(**kw); rc, t = w.run(check=True); assert rc == 0 and not w.writes() and not w.sent and not w.deploys and not w.said and "Nothing changed" in t, t
 w = World(names=["FAMILY_SIGN"], fail="UPDATE famask"); rc, t = w.run("47", "y"); assert rc == 1 and w.n("SELECT count(*) FROM famadm") == 0, "answer not stored: no parent's mark stays: " + t
 w = World(fail="famask"); rc, t = w.run("47", "y"); assert rc == 1 and not w.sent, "the feature is not on the site: no secret is set: " + t
+w = World(); w.c.execute("INSERT INTO famadm(dev,at) VALUES(?,1)", (OTHER,)); w.db(S.PROBE); assert w.n("SELECT count(*) FROM famadm") == 1, "the permission try fits no row"
+for chk in (True, False): w = World(fail=S.PROBE); rc, t = w.run("47", "y", check=chk); assert rc == 1 and not w.sent and not w.writes() and "D1 > Edit" in t, t
 w = World(status=403); rc, t = w.run("47", "y"); assert rc == 1 and not w.writes(), t
 w = World(names=["FAMILY_SIGN"], fetch=False); rc, t = w.run("47", "y"); assert rc == 2 and "keep the page open" in t, t
 w = World(names=["FAMILY_SIGN"]); w.run("47", "y"); assert w.run(undo=DEV, check=True)[0] == 0 and w.n(PAR) == 1 and w.run(undo=DEV)[0] == 0 and w.n("SELECT count(*) FROM famdev") + w.n("SELECT count(*) FROM famadm") == 0 and w.n("SELECT count(*) FROM famask WHERE st='ok'") == 0

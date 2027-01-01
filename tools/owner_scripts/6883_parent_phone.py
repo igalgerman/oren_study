@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Owner script (#6883): make a phone a PARENT'S device of the game: it approves new devices, sees the list and disconnects. Agents never run it (only --check, which writes nothing and asks nothing, is safe for an agent).
+"""Owner script (#6883): make a phone a PARENT'S device of the game: it approves new devices, sees the list and disconnects. Agents never run it (only --check, which changes nothing and asks nothing, is safe for an agent).
 For the first phone, and for a new one after a lost phone (then disconnect the old one on the new phone). There is no code and no link: the phone shows a number, you type it here.
   1. First run only: sets the random Pages secret FAMILY_SIGN (the signature of a device's connection; never printed, never replaced) and redeploys from the game repo.
   2. On the phone: open <site>/pair, tap the button, type the number here. The script shows what asked (phone / computer, country) and asks once more.
-  --check     = dry run: only READS, changes NOTHING and prints what it would do.
+  --check     = dry run: changes NOTHING and prints what it would do (it reads, and tries the token's database permission with a DELETE that fits no row).
   --undo DEV  = disconnect the device this script connected (the id is printed at the end).
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit, D1 edit) in the environment or in <repo>/.env.
 Run from any folder: python3 <repo>/tools/owner_scripts/6883_parent_phone.py [--check | --undo DEV]"""
@@ -16,6 +16,8 @@ S = _load("fam6883", "2785_fam_switch.py"); K = S.B     # the D1 and the Cloudfl
 
 NAME, ME, OPEN_MS = "FAMILY_SIGN", "tools/owner_scripts/6883_parent_phone.py", 300_000   # OPEN_MS: DA_OPEN in devask_part.js
 WAITS = "SELECT id,dev,num,kind,cc FROM famask WHERE st='new' AND at>? AND num=?"
+
+PROBE = "DELETE FROM famadm WHERE dev=''"   # fits no row (a device id is 32 characters): only shows that the token may write
 
 def tell(out, s): out(s); return 1
 
@@ -40,16 +42,17 @@ def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, a
     cf = call or (lambda m, p, b=None: K.http(m, K.API + p, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, b))
     live = live or (lambda: K.http("GET", K.SITE + "/api/dev", {"User-Agent": "owner-script-6883"})[0])   # 200 = the game's new part is on the site and the secret is live
     st, d = cf("GET", ""); have = K.names_of(d) if st == 200 else None
-    if have is None: return tell(out, "Cannot read the Pages project %s (token or access). Nothing changed." % K.PROJECT)
+    if have is None: return tell(out, "Cannot read the Pages project %s: the token is not valid, or it needs the permission Account > Cloudflare Pages > Edit. Nothing changed." % K.PROJECT)
     if db("SELECT count(*) AS n FROM famask") is None or db("SELECT count(*) AS n FROM famadm") is None:
         return tell(out, "The site does not have this feature yet (its tables are missing), or the database cannot be read. Nothing changed.")
+    if db(PROBE) is None: return tell(out, "The token can read the database but not write to it: it needs the permission Account > D1 > Edit. Nothing changed.")
     if check:
-        out("CHECK: would %s, then wait for the phone's number and make that phone a parent's device. Nothing changed." % ("use the secret %s that is set" % NAME if NAME in have else "set the random secret %s (not shown) and redeploy" % NAME)); return 0
+        out("CHECK: the token reads the site and may write to the database. Would %s, then wait for the phone's number and make that phone a parent's device. Nothing changed." % ("use the secret %s that is set" % NAME if NAME in have else "set the random secret %s (not shown) and redeploy" % NAME)); return 0
     if NAME not in have:
         if dispatch is None and not _deploy_dispatch.gh_token(): return tell(out, "No GitHub login here, so the deploy could not be started. Run gh auth login first. Nothing changed.")
         out("Backup (secret names): %s" % K.backup(home, have, out))
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": secrets.token_urlsafe(48)}}}}})
-        if st != 200: return tell(out, "Could not set %s (HTTP %s). Nothing changed." % (NAME, st))
+        if st != 200: return tell(out, "Could not set %s (HTTP %s): the token needs the permission Account > Cloudflare Pages > Edit. Nothing changed." % (NAME, st))
     if live() != 200 and not K.redeploy(dispatch or K.dispatch_deploy, lambda: live() == 200, wait, tries, out):
         out("The secret is set, but the site does not answer with it yet (the deploy workflow of the game repo). Run this same command again in a few minutes."); return 2
     out("On the phone: open %s/pair and tap the button. A number appears." % K.SITE)
