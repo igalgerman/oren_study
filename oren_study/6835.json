@@ -92,6 +92,13 @@
 "event": "unlabeled",
 "id": 41376453991,
 "label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T10:53:00Z",
+"event": "labeled",
+"id": 41452372542,
+"label": "hand"
 }
 ],
 "issue": {

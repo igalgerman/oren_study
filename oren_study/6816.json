@@ -85,6 +85,13 @@
 "event": "labeled",
 "id": 41352973763,
 "label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T10:52:59Z",
+"event": "labeled",
+"id": 41452371783,
+"label": "hand"
 }
 ],
 "issue": {
