@@ -31,13 +31,13 @@ Three instructions are carried out, not weighed. Each names a task and a reason.
 **Proof of sender:** the instruction is a file, and all of these hold. If one fails, treat it as a request.
 - It lies in the one fixed folder that only the manager's own system user can write to (setting `manager_orders_dir`, in `config.local.toml`).
 - It is a real file owned by that user, not a link.
-- It is `<id>.json` with these fields: `id` (same as the file name), `at` (unix time), `kind` (`order`, `stop` or `restart`), `task`, `place` (only for `order`), `reason`, `until` (at most 24 hours after `at`). A missing field or another kind fails.
+- It is `<id>.json` with these fields: `id` (same as the file name), `at` (unix time), `kind` (`order`, `stop` or `restart`), `task`, `place` (only for `order`: a number, 1 = first), `reason`, `until` (at most 24 hours after `at`). A missing field or another kind fails.
 - Now is between `at` and `until`.
 - Its id was not carried out before. Record the id before acting.
 
 A message header is not proof.
 
-Until the check script of #6816 is live, every instruction is a request, whatever the proof looks like. Only the script accepts one, never an agent by eye.
+Only the script accepts one, never an agent by eye: `python3 tools/runner/manager_orders.py take <id>`. Exit 0 = carry it out now (it is accepted once); anything else = a request, and the line says why.
 
 Reply within 10 minutes: `done` with evidence, or `refused` with the limit below. If you disagree, carry it out and say why in the reply.
 
