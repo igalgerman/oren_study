@@ -2688,6 +2688,10 @@ _G.set_flipped([50], _runs); assert _mb(_pr(GAMEF, body="Fixes #77", head="lane/
 # 4 after the flip: an in-flight PR of an issue routed to INFRA before it, and the --back PR, are allowed
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(["oren2/x.js"], body="", head="back/abc123")) == ""
 assert _mb(_pr(["oren2/docs/STATUS.md", "tools/split/game_CLAUDE.md"], body="Fixes #77", head="lane/77")) == ""    # docs and the shared INFRA-owned files stay in INFRA
+# 5 #6888: after the flip a PR that is IN the game repo is not told to go there; the same PR in this repo still is, also afterwards
+with r.in_repo("o/learn-quest"):
+    assert _mb(_pr(GAMEF, body="Fixes o/infra#77", head="lane/77")) == "" and "no-automerge" in _mb(_pr(GAMEF, labels=["no-automerge"]))
+assert _mb(_pr(GAMEF, body="Fixes #77", head="lane/77")).startswith("the game tree now lives in the game repo")
 # the label guards still come first
 assert "no-automerge" in _mb(_pr(INFRAF, labels=["no-automerge"]))
 # GAME PR (repo=): commits with another author/committer e-mail are refused with the count only

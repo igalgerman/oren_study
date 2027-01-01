@@ -777,8 +777,9 @@ def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
-    why = _R()._split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
-    if why: return why
+    if _R().cur_repo() == _R().REPO:                             # #6888: only a PR of THIS repo; inside `with in_repo(GAME):` the PR read above is already the game repo's own
+        why = _R()._split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
+        if why: return why
     head, plain = sha or d.get("headRefOid") or "", not merge_ok_labels(d.get("labels")); import owner_q as OQ      # #5428: plain = this head needs no owner OK
     if plain: OQ.carry_first(pr, head, _R().pr_issues(body))      # #5559: a session's own merge of main carries first, so the reject check and the card drop see the older head
     why = _R().stack_refusal(_R().pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, _R().pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
