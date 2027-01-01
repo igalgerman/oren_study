@@ -105,7 +105,9 @@ def not_ready(db, ms):
 def put(db, k, v): return db("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v)) is not None
 
 def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None):
-    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed) or a wrong value (nothing changed)."""
+    if (forget is not None and not forget.strip()) or (restore is not None and not restore.strip()):
+        out("An empty --forget or --restore is a mistake. Nothing changed."); return 2
     if db is None:
         tok = B.token() if tok is None else tok
         db = make_db(tok) if tok else None
