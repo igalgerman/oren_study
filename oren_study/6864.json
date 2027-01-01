@@ -26,14 +26,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Help clue has its own room: covers no question, answer, help or skip (#6769)",
-"updated_at": "2027-01-01T12:43:29Z"
+"updated_at": "2027-01-01T13:16:14Z"
 },
 "number": 6864,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6769",
-"head_sha": "14359aff00edfad042cbbade5ceaf1822c06f118",
+"head_sha": "dc48e007af63121f7a6b02aa51fd3f2af988a415",
 "merge_sha": null,
 "merged_at": null
 }
