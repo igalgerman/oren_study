@@ -1023,6 +1023,34 @@
 "event": "unlabeled",
 "id": 41426400551,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T02:55:51Z",
+"event": "labeled",
+"id": 41426856463,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T02:55:52Z",
+"event": "unlabeled",
+"id": 41426857228,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T02:58:24Z",
+"event": "labeled",
+"id": 41426990116,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T02:58:25Z",
+"event": "unlabeled",
+"id": 41426991005,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
@@ -1049,7 +1077,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Repo switch: check the GitHub calls left now, not a stall that ended",
-"updated_at": "2027-01-01T02:47:08Z"
+"updated_at": "2027-01-01T02:58:25Z"
 },
 "number": 6829
 }
