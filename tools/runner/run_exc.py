@@ -31,3 +31,9 @@ if "Blocked" not in globals():
 
     class Parked(Exception):
         """The issue waits for the owner (question unanswered for park_minutes): lane freed, windows stay open, the run exits cleanly."""
+
+if "PrHeld" not in globals():      # its own guard: a process that loaded this file before #6838 gets the class at the next reload
+    class PrHeld(Blocked):
+        """#6838: PR `pr` carries the `blocked` label, a deliberate hold: a wait (pr_held_wait), never a block, a FIX or a merge."""
+        def __init__(self, msg, pr):
+            super().__init__(msg); self.pr = pr

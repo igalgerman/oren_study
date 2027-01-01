@@ -45,7 +45,7 @@ got = R.tester_wait(7, "pack", err, None)
 assert got.startswith("WAITING:"), got
 assert stats == [("waiting", "tester hold")] and labels == [(["ready-for-agent"], ["in-progress"])], (stats, labels)
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("    except TesterHeld as e") < src.index("    except Exception as e:                      # any crash")
+assert src.index("    except (TesterHeld, PrHeld) as e") <src.index("    except Exception as e:                      # any crash")
 
 # 3. one line on the PR, once: not again on a second hold of the same PR
 assert len(posts) == 1 and posts[0][0] == "5" and "6173" in posts[0][1] and "\n" not in posts[0][1] and not T.RESULT.search(posts[0][1]), posts
