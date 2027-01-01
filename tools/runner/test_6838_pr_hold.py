@@ -48,8 +48,9 @@ for labels in (HELD, [{"name": "owner-merge"}, *HELD]):      # also a Tier R PR:
     assert any("--disable-auto" in c for c in GH), "an armed auto-merge of a held PR is taken off"
 
 # the guard itself is not weakened: every merge path still refuses the label
-assert R.merge_refusal(json.dumps({"labels": HELD})) == "PR has label blocked"
-assert R.merge_refusal(json.dumps({"labels": HELD}), allow_owner=True) == "PR has label blocked"
+refusal = __import__("merge").merge_refusal
+assert refusal(json.dumps({"labels": HELD})) == "PR has label blocked"
+assert refusal(json.dumps({"labels": HELD}), allow_owner=True) == "PR has label blocked"
 # the label can appear between the merge-OK read and the guard: still a wait
 real_wait, R.merge_ok_wait = R.merge_ok_wait, lambda *a, **k: None
 R.HIS_REASON = lambda pr, log=None: ""
@@ -80,7 +81,7 @@ assert any("in-progress" in rm and "ready-for-agent" in add for _, add, rm in LA
 assert R.open_pr_resumes(C, lookup) == [] and R.pr_waits(7, lookup=lookup) is True, "no start while held"
 assert R.auto_resume([{"number": 7, "labels": ["ready-for-agent"]}], lookup, R.set_labels, None, None) == [] and not R._resume_file(7, "resumes").exists()
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("except PrHeld as e") < src.index("    except Blocked as e:\n        if starts.hit(n)"), "the run's own handler comes before the Blocked one"
+assert src.index("except (TesterHeld, PrHeld) as e") <src.index("    except Blocked as e:\n        if starts.hit(n)"), "the run's own handler comes before the Blocked one"
 
 # ---- 3. the label comes off: the next pass starts the merge step by itself ----
 PR["labels"] = []; released()

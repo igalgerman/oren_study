@@ -1597,9 +1597,8 @@ def precheck_text(n, pr, log=None, pending_ok=False):
         if rc or not (out or "").strip(): return None
         d = {**json.loads(out), "project": pr_project()}      # #5832: an added project's PR has its own file rules
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
-        if precheck.held(d): raise PrHeld(f"PR #{pr} is held by its `blocked` label", pr)      # #6838: no verdict, no fix round, no review
         main_red_gate(n, pr, log, data=d)
-        if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
+        if CFG.get("flaky_rerun", True) and not precheck.held(d) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
             try: __import__("hygiene_flags").acted("flaky_rerun", key=f"{pr}-{n}"); res = flaky_rerun(n, pr, names, log)
             except Exception as e: log_to(log, f"[runner] #3676 #{pr}: flaky rerun skipped: {e!r}"); res = {}
             if res.get("flaky"):
@@ -1611,7 +1610,7 @@ def precheck_text(n, pr, log=None, pending_ok=False):
         if (body := precheck.refs_rewrite(d, n, info, precheck.cfg_max_lines(CFG), precheck.cfg_new_mode(CFG))) and write_refs(n, pr, body, log):
             d = {**d, "body": body}                                        # #5349: the one finding is fixed by the script: the review starts
         gate, text = precheck.gate_logged(d, n, CFG, info, lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")), lambda why: (stat(n, "", "precheck_weak", pr=pr, found=why[:600]), log_to(log, f"[runner] #5904 #{pr}: log mode, would refuse: {why[:400]}")), pending_ok=pending_ok)      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282; #5904
-        if gate == "wait": raise TestsPending(f"PR #{pr}: {text}: no review is started (#3906)", pr)     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
+        if gate == "wait": raise (PrHeld if precheck.held(d) else TestsPending)(f"PR #{pr}: {text}: no review is started (#3906)", pr)     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
         text = text or None
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
@@ -4033,12 +4032,9 @@ def process_locked(issue, where="local"):
     except TestsPending as e:                    # #5544: queued / running tests are a wait: no label, the lane is free, a later pass starts the review
         settle_waiting(n, base0, resumed[0], fixed[0], "tests")
         return tests_wait(n, lane, e, log)
-    except TesterHeld as e:                      # #6245: a wait at the test step: no label, the lane is free, the tester starts when the hold ends
-        settle_waiting(n, base0, resumed[0], fixed[0], "tester hold")
-        return tester_wait(n, lane, e, log)
-    except PrHeld as e:                          # #6838: a `blocked` PR is a hold: no label, no stuck, no auto-resume; the pass goes on when the label comes off
-        settle_waiting(n, base0, resumed[0], fixed[0], "PR hold")
-        return pr_held_wait(n, lane, e, log)
+    except (TesterHeld, PrHeld) as e:            # #6245: a wait at the test step; #6838: a `blocked` PR. No label, the lane is free, it goes on when the hold ends
+        settle_waiting(n, base0, resumed[0], fixed[0], "hold")
+        return (pr_held_wait if isinstance(e, PrHeld) else tester_wait)(n, lane, e, log)
     except Blocked as e:
         if starts.hit(n) and not starts._read(n).get("rereview_out"):   # #5279: out for a PR step, its failure is a normal block; #1259: a start refused at the limit surfaced as a failure: parked, no second alarm
             stat(n, lane, "parked", why="model start limit"); return f"PARKED: model start limit ({e})"
