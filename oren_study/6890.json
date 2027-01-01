@@ -113,6 +113,13 @@
 "event": "labeled",
 "id": 41476729972,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T18:12:37Z",
+"event": "unlabeled",
+"id": 41481037704,
+"label": "in-progress"
 }
 ],
 "issue": {
