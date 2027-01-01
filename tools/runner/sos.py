@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KILL_GRACE_MIN, KEEP = 30, 10, 3, 30, 5, 10
+STOP_FRESH_S = 3600             # #6897: an older stop decision (a dead governor) no longer silences SOS
 DRAIN_ALARM_S = 300        # #2878: a queued pick that waited this long behind a poller drain is an alarm (the poller itself retires after lanes.DRAIN_MAX_S; an older poller cannot)
 
 # result texts of a lanes run (runner.py `done`) that mean the worker session never started
@@ -106,6 +107,11 @@ def day_limit_hold(gv):
     the watchdog takes the ready work out of the SOS counts (budget_zero.quiet_counts) and the lanes line names the day limit (lane_count.factor). Pure, never raises."""
     try: return "day limit used" if room_used(gv) and int((gv or {}).get("lanes", 1)) <= 0 else None
     except (TypeError, ValueError, AttributeError): return None
+
+def weekly_stop_hold(gv, now):
+    """#6897: True while a fresh (1 h at most) governor decision says stop: workers wait on purpose and STOPPED has its own alarm, so no SOS. Pure, never raises."""
+    try: return bool(gv and gv.get("stop") and now - float(gv["at"]) <= STOP_FRESH_S)
+    except (KeyError, TypeError, ValueError, AttributeError): return False
 
 def room_used(gv):
     """#4031/#4870: the ONE 'today's day room is used up' check (the governor's auto.room <= 0), shared with gap_check.day_limit. Raises on a bad value (callers catch)."""
