@@ -30,14 +30,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Task sizes: join small tasks up to about 150 lines, split above it (#6814)",
-"updated_at": "2027-01-01T10:07:11Z"
+"updated_at": "2027-01-01T10:13:26Z"
 },
 "number": 6856,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6814",
-"head_sha": "5648dab9bb5f6d86c1a6491d2fd1be3adb1e578e",
+"head_sha": "5b2b799742d6784d5dc1689452ccd3179f9011da",
 "merge_sha": null,
 "merged_at": null
 }

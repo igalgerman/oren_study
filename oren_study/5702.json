@@ -181,6 +181,20 @@
 "created_at": "2027-01-01T10:09:08Z",
 "id": 8278620266,
 "updated_at": "2027-01-01T10:09:08Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 12:15 Israel time). Correction to the 12:10 review: the script put `stuck` back and took `blocked` off at 12:10, because the refusal of 09:18 still has no written end. The inbox does not end it and removes no label again. `Blocked by: #6835` stays.\n\nOpen for the orchestrator, who owns that refusal: if nothing is left to run (the manager asks for no guard session before #6835 is decided), write it with `Hold released:`; if something is left, name it.\n",
+"created_at": "2027-01-01T10:14:37Z",
+"id": 8278710253,
+"updated_at": "2027-01-01T10:14:37Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold released: nothing is left to run from the refusal of 1 Jan 09:18. The refused command only recorded the live check; that result (not passed) is already written on this issue. The command is not retried, no guard changed, and no guard session is needed for it. What is left (inspector start lines counted as owner messages) waits for #6835: trial kept = close with that reason; rolled back = release for the fix. The live check still has not passed.",
+"created_at": "2027-01-01T10:15:02Z",
+"id": 8278717100,
+"updated_at": "2027-01-01T10:15:02Z"
 }
 ],
 "events": [
@@ -463,13 +477,41 @@
 "event": "unlabeled",
 "id": 41449972706,
 "label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T10:15:04Z",
+"event": "unlabeled",
+"id": 41450218058,
+"label": "stuck"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T10:15:05Z",
+"event": "labeled",
+"id": 41450219193,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T10:16:50Z",
+"event": "labeled",
+"id": 41450319412,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T10:16:51Z",
+"event": "unlabeled",
+"id": 41450320408,
+"label": "blocked"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The inspector starts in the parent folder of the checkout (`recover.control_argv`), which has no Claude settings folder on the server, and the settings it gets on the command line hold only the Fable check. So for the inspector none of the repo hooks run: owner messages are not written to the asks ledger (#2602), the Stop check 'asked N, answered N' never runs, the free-to-talk hold (#5345, #5398) never fires, and the command guard checks nothing. #5661 covers the ledger file that was not copied; this is why no new entries are written either.\n2. The pre-push hook that refuses a push holding a private name (#1824) runs only when `core.hooksPath` is `.githooks`. `tools/setup/setup.sh` does not set it, so on the server it is off. Workers still run the name guard because their prompt says so; hand pushes by control sessions have no backstop, and CI fails only after the push.\n\nMeasured: (server, 24 Dec) the stop-event log has Stop events for 3 control roles and 0 for the inspector; no asks ledger exists although the owner wrote to the inspector many times; `git config core.hooksPath` is unset in the main checkout and in 2 worktrees checked.\n\n## Acceptance\n- [ ] The inspector's start settings carry the repo's hooks with absolute paths (the guard on PreToolUse and UserPromptSubmit, the ask gate on Stop). A test checks the argv; on the server a new owner message appears in the asks ledger (the PR quotes the count, no text).\n- [ ] `setup.sh` sets `core.hooksPath` for the main checkout and has a check line for it; the dry run shows it.\n- Out of scope: copying the old ledger (#5661).\n\nIf never done: owner asks can be forgotten silently (the bug #2602 was built for), and one hand push can put a private name on a public repo.\nFiles: tools/runner/recover.py, tools/setup/setup.sh\n\nשם בעברית: שתי הגנות לא מחוברות בשרת\n\n\n\n\n\n\nNext step: orchestrator: when #6835 is decided: trial kept = close this with that reason; trial rolled back = release it for the fix (inspector start-prompt lines must not be recorded as owner asks; then one real owner message shows in the ledger, count only). No worker and no guard session before that.\n\nBlocked by: #6835\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)",
+"body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The inspector starts in the parent folder of the checkout (`recover.control_argv`), which has no Claude settings folder on the server, and the settings it gets on the command line hold only the Fable check. So for the inspector none of the repo hooks run: owner messages are not written to the asks ledger (#2602), the Stop check 'asked N, answered N' never runs, the free-to-talk hold (#5345, #5398) never fires, and the command guard checks nothing. #5661 covers the ledger file that was not copied; this is why no new entries are written either.\n2. The pre-push hook that refuses a push holding a private name (#1824) runs only when `core.hooksPath` is `.githooks`. `tools/setup/setup.sh` does not set it, so on the server it is off. Workers still run the name guard because their prompt says so; hand pushes by control sessions have no backstop, and CI fails only after the push.\n\nMeasured: (server, 24 Dec) the stop-event log has Stop events for 3 control roles and 0 for the inspector; no asks ledger exists although the owner wrote to the inspector many times; `git config core.hooksPath` is unset in the main checkout and in 2 worktrees checked.\n\n## Acceptance\n- [ ] The inspector's start settings carry the repo's hooks with absolute paths (the guard on PreToolUse and UserPromptSubmit, the ask gate on Stop). A test checks the argv; on the server a new owner message appears in the asks ledger (the PR quotes the count, no text).\n- [ ] `setup.sh` sets `core.hooksPath` for the main checkout and has a check line for it; the dry run shows it.\n- Out of scope: copying the old ledger (#5661).\n\nIf never done: owner asks can be forgotten silently (the bug #2602 was built for), and one hand push can put a private name on a public repo.\nFiles: tools/runner/recover.py, tools/setup/setup.sh\n\nשם בעברית: שתי הגנות לא מחוברות בשרת\n\n\n\n\n\n\nNext step: orchestrator: when #6835 is decided: trial kept = close this with that reason; trial rolled back = release it for the fix (inspector start-prompt lines must not be recorded as owner asks; then one real owner message shows in the ledger, count only). No worker and no guard session before that.\n\nBlocked by: #6835\n\nDue: 2027-01-02 12:00 (orchestrator: orchestrator: when #6835 is decided: trial kept = close this with that reason; trial rolled back = release it for the fix (inspector start-prompt lines must not be recorded as owner asks; then one real owner message shows in the ledger, count only). No worker and no guard session before that.; set by script #6722)",
 "closed_at": null,
-"comments_total": 26,
+"comments_total": 28,
 "created_at": "2026-12-24T16:12:57Z",
 "is_pr": false,
 "labels": [
@@ -479,13 +521,13 @@
 "effort:medium",
 "model:opus",
 "pack",
-"stuck",
-"sub:roles"
+"sub:roles",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Server setup left two guards unwired: the inspector loads none of the repo hooks, and the push hook that checks names is off",
-"updated_at": "2027-01-01T10:10:57Z"
+"updated_at": "2027-01-01T10:16:51Z"
 },
 "number": 5702
 }
