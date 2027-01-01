@@ -26,6 +26,7 @@
 .cz .czsub{font-family:var(--read);font-size:20px;color:#5a4a3a;text-align:center}
 .cz .czmsg{min-height:1.4em;font-family:var(--read)}
 .cz .czmsg:empty{visibility:hidden}
+.cz.fitline .czmsg:empty{display:block}
 .czbig .czp{width:120px;height:120px}
 .czhead{display:flex;align-items:center;gap:10px;justify-content:center}.czhead .czp{width:64px;height:64px}.czhead b{font-family:var(--read);font-size:30px}
 .actc .ai .czp{width:54px;height:54px}

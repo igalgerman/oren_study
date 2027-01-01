@@ -4659,6 +4659,7 @@ button.shake{animation:holdshake .5s}
 .cz .czsub{font-family:var(--read);font-size:20px;color:#5a4a3a;text-align:center}
 .cz .czmsg{min-height:1.4em;font-family:var(--read)}
 .cz .czmsg:empty{visibility:hidden}
+.cz.fitline .czmsg:empty{display:block}
 .czbig .czp{width:120px;height:120px}
 .czhead{display:flex;align-items:center;gap:10px;justify-content:center}.czhead .czp{width:64px;height:64px}.czhead b{font-family:var(--read);font-size:30px}
 .actc .ai .czp{width:54px;height:54px}
@@ -12845,8 +12846,10 @@ const FIT_GAP=6,FIT_MIN=180;
 function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help||document.documentElement.classList.contains('fitshort'))return;
   const boards=[...help.closest('.cz').querySelectorAll('.czb:not(.mini)')];if(!boards.length)return;
   const y=e=>{let t=0;for(;e&&e!==sc;e=e.offsetParent)t+=e.offsetTop;return t;};
+  const wrap=help.closest('.cz'),msg=wrap.querySelector('.czmsg');
+  if(msg)wrap.classList.add('fitline');/* #6863 the message line keeps its room while still empty: the success line then appears on screen */
   const measure=()=>{const box=help.querySelector('.helpbox'),bub=$('.frb');
-    const top=Math.min(...boards.map(y)),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
+    const top=Math.min(...boards.map(y),...(msg?[y(msg)]:[])),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
     const bottom=box&&!box.hidden?Math.max(board,y(box)+box.offsetHeight):board;
     let room=sc.clientHeight;
     const pb=$('.pbar2');if(pb&&!pb.hidden&&pb.offsetHeight)room=Math.min(room,pb.getBoundingClientRect().top-sc.getBoundingClientRect().top);/* the try-out bar covers the bottom */
@@ -12857,11 +12860,11 @@ function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help|
   for(let k=0;k<4;k++){const over=m.bottom-m.top+2*FIT_GAP-m.room;if(over<=0)break;
     const stacked=new Set(boards.map(y)).size;/* two boards one above the other share the cut */
     boards.forEach(b=>{b.style.minWidth='0';b.style.maxWidth=Math.max(FIT_MIN,Math.floor(b.clientWidth-over/stacked))+'px';/* max-width is the width inside the frame */});m=measure();}
-  const to=Math.min(Math.max(sc.scrollTop,m.bottom+FIT_GAP-m.room),m.top-FIT_GAP),wrap=help.closest('.cz');
+  const to=Math.min(Math.max(sc.scrollTop,m.bottom+FIT_GAP-m.room),m.top-FIT_GAP);
   if(to>sc.scrollHeight-sc.clientHeight){wrap.style.minHeight=Math.ceil(to+sc.clientHeight-y(wrap))+'px';wrap.dataset.fit=1;}/* a screen too short to scroll that far: make the room */
   if(to!==sc.scrollTop){sc.scrollTop=to;wrap.dataset.fit=1;}}
 /* the next question starts from the top again, with its own room */
-function unfit(wrap){if(!wrap.dataset.fit)return;delete wrap.dataset.fit;wrap.style.minHeight='';$('#screens').scrollTop=0;}
+function unfit(wrap){wrap.classList.remove('fitline');if(!wrap.dataset.fit)return;delete wrap.dataset.fit;wrap.style.minHeight='';$('#screens').scrollTop=0;}
 const boardHelp=(wrap,o)=>{unfit(wrap);const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,replaceClue:o.sim,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
