@@ -36,4 +36,14 @@ d = tempfile.mkdtemp(); tp = Path(d) / "projects.toml"
 tp.write_text('default = "infra"\n[project.infra]\nrepo = "x/infra"\nkind = "infra"\npaths = ["tools/"]\n[project.dummy]\nrepo = "x/dummy-app"\nkind = "app"\nprivate = false\npaths = ["dummy/"]\n', encoding="utf-8")
 assert P.projects(P.load(tp))["dummy"]["repo"] == "x/dummy-app"
 assert P.project_for_path("dummy/a.txt", P.load(tp)) == ("dummy", "")
+# 4. #796: the repo of the code (PRs, deploy workflow, variables) can differ from the repo of the tasks; without `code_repo` it is the same one
+import repos, d1_meter_tick as DT
+assert P.code_repo("dummy", P.load(tp)) == "x/dummy-app" and P.code_repo("game", {"project": {"game": {"repo": "x/a", "code_repo": "x/b"}}}) == "x/b"
+assert P.code_repo("infra") == P.repo_for("infra") and P.code_repo("game", P.load(ROOT / "projects.toml")) == (repos.GAME or P.repo_for("game")), "projects.toml and config.toml name two different game repos"
+CR, sent = P.code_repo("game"), []
+class Ran: returncode = 0
+assert DT.publish_stop(1, run=lambda a, **k: sent.append(a) or Ran()) and sent[0][4] == f"repos/{CR}/actions/variables/{DT.STOP_VAR}", sent   # the live-site walks that read it run there
+sys.path.insert(0, str(ROOT / "tools" / "owner_scripts")); import _deploy_dispatch as DD
+DD.gh_token = lambda: "t"; sent.clear(); DD.dispatch_deploy(lambda *a: sent.append(a) or (204, None))
+assert sent[0][1] == f"https://api.github.com/repos/{CR}/actions/workflows/deploy.yml/dispatches", "a deploy starts where the deploy switch is on"
 print("ok")

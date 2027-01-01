@@ -96,12 +96,12 @@ def _gh_rows(repo_state, fields, key_field, R):
     """gh list of the registry's repos -> [{labels, ts}] or None when unreadable."""
     import json, projects
     out = []
-    for repo in dict.fromkeys((projects.repo_for("infra"), projects.repo_for("game"))):
+    for repo in dict.fromkeys((projects.repo_for("infra"), projects.code_repo("game"))):
         rc, txt = R.run(["gh", repo_state[0], "list", "--repo", repo, "--state", repo_state[1], "--limit", "300", "--json", fields], timeout=120)
         if rc: return None
         try: rows = json.loads(txt or "[]")
         except ValueError: return None
-        out += [{"labels": r.get("labels") or [], "ts": iso(r.get(key_field)), "game_repo": repo == projects.repo_for("game") != projects.repo_for("infra")} for r in rows]
+        out += [{"labels": r.get("labels") or [], "ts": iso(r.get(key_field)), "game_repo": repo == projects.code_repo("game") != projects.repo_for("infra")} for r in rows]
     return [{**r, "labels": r["labels"] + (["game"] if r["game_repo"] else [])} for r in out]
 
 def line_now(now=None, R=None, merged=None, issues=None, prs=None, log=None, open_issues=None, reopened=None):
