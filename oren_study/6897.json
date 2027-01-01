@@ -1,0 +1,99 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489538622,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489538826,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489539019,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489539204,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489539396,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:41Z",
+"event": "labeled",
+"id": 41489539568,
+"label": "area:credit"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:42Z",
+"event": "labeled",
+"id": 41489539727,
+"label": "sub:budget"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:42Z",
+"event": "labeled",
+"id": 41489539903,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:42Z",
+"event": "labeled",
+"id": 41489540083,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:16:42Z",
+"event": "labeled",
+"id": 41489540294,
+"label": "value:stopper"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: when the governor decides stop (week budget used, 0 lanes), sos_tick still reports 'no lane has run' and re-sends it every 10 minutes. The quieting covers only budget_zero and the day limit. STOPPED already has its own governor alarm.\n\nGain: speed: no useless wake-ups that spend the quota the stop protects.\n\nMeasured: SOS #6 on 1 Jan 22:12 at 95% week used, 19 h before the reset, re-sent every 10 min.\n\nStopper: every 10 minutes it spends part of the last 5% of the week, which reviews and merges need.\n\nWhy not remove: SOS is still needed for real stalls; only the deliberate stop is quieted.\n\nFiles: tools/runner/sos.py, tools/runner/watchdog.py, tools/runner/test_sos.py\n\n## Acceptance\n- [ ] A fresh governor decision with stop=true takes ready work out of the SOS counts.\n- [ ] A stale decision (older than 1 hour) does not silence SOS.\n- [ ] A unit test covers both.\n\nReason: every 10 minutes it spends part of the last 5% of the week, which reviews and merges need.",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T20:16:39Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:credit",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"showstopper",
+"sub:budget",
+"value:stopper"
+],
+"state": "open",
+"state_reason": null,
+"title": "SOS keeps waking the orchestrator every 10 minutes during the weekly budget stop",
+"updated_at": "2027-01-01T20:17:16Z"
+},
+"number": 6897
+}
