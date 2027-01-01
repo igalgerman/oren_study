@@ -300,6 +300,10 @@ def main(argv=None):
         return rc
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
+    if not a.back:                        # #6829: never start a flip GitHub cannot carry to its end; the way back is never held
+        import go_line
+        why = go_line.github_room()
+        if why: print(f"refused: {why}; nothing changed"); return 1
     t0 = time.time()
     rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)), wait_s=FLIP_WAIT_S)
     print(f"{line} ({int(time.time() - t0)} s)"); note_watch(a.back, rc, line); return rc

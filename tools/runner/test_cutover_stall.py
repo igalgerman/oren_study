@@ -9,6 +9,7 @@ from unittest.mock import patch
 os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "split"))
 import go_line
+go_line.read_rooms = lambda: {"App": 9000, "owner login": 4800}      # #6829
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cutover_stall
 
