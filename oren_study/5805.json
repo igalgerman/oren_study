@@ -1749,6 +1749,13 @@
 "created_at": "2027-01-01T16:34:48Z",
 "id": 8285692310,
 "updated_at": "2027-01-01T16:34:48Z"
+},
+{
+"author": "igalgerman",
+"body": "2027-01-01 18:46 [agent] Night report and console still read the game's old repo in a few places | Problem: follow-ups from the review of PR #6886 (#6885). The nightly scoreboard asks the game's code repo for issues, but issues are off there (read 1 Jan 2027), so its \"new issues\" line is expected to read unknown. The parked-issue read in the nightly report asks the same repo. The console's merged-PR rows still look only at the task repo, so the game's own PRs are missing. Gain: quality. The night report and the console count the game correctly. Stopper: none. Measured: from the PR 6886 review; the issues-off setting read by API on 1 Jan 2027. Target: 0 reads of issues from the code repo; game PRs appear in the console rows. Check date: 2027-01-05 If never done: the night report shows \"unknown\" and the console misses game PRs. Files: tools/runner/scoreboard.py, tools/runner/nightly.py, tools/runner/topics.py, tools/file.py ## Acceptance - [ ] The scoreboard lists issues from the task repo; a test covers it - [ ] The nightly parked-issue read works with issues off in the code repo; a test covers it - [ ] The console merged-PR rows include the game's code repo - [ ] A test pins the nightly merged-PR read to the code repo - [ ] `file.py pr --project game` without `--repo` opens the PR in the code repo\n\n<!-- file-job:jb0ef9b -->",
+"created_at": "2027-01-01T16:46:19Z",
+"id": 8285914027,
+"updated_at": "2027-01-01T16:46:19Z"
 }
 ],
 "events": [
@@ -1806,7 +1813,7 @@
 "author": "igalgerman",
 "body": "2026-12-24 20:33 [agent] Rolling follow-up lists are worked and re-created after a few lines, filling the machine-issue cap | Problem: followup_create (tools/runner/runner_followup.py) files each new rolling list at once as ready-for-agent. Workers close it with a few lines, the next PR finding opens a new one, so the machine-made issue cap fills (6 of 25 in 24 h). ## Fix File the list without ready-for-agent; add that label only at 8 or more findings, or when the oldest line nears the 7-day drop. Appends keep going to the same open list. Do not use the rolling-list label for this (no_lane.py never works those). Check that no other pass adds ready-for-agent back. ## Acceptance - An automatic test shows a new list is not ready with 2 findings, becomes ready at 8 or by age, and later findings append to it, so no second list is filed for that area. If never done: the cap keeps filling with near-empty follow-up issues and real machine-found problems are not filed. Files: tools/runner/runner_followup.py, tools/runner/runner.py, tools/runner/severity.py Measured: 6 of 25 machine-made issues in 24 h were follow-up lists (inspector m42bc9a). Gain: speed; machine-issue slots stay free for real findings and fewer worker runs go to near-empty lists.",
 "closed_at": null,
-"comments_total": 250,
+"comments_total": 251,
 "created_at": "2026-12-24T18:33:03Z",
 "is_pr": false,
 "labels": [
@@ -1821,7 +1828,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Rolling list: agent",
-"updated_at": "2027-01-01T16:34:48Z"
+"updated_at": "2027-01-01T16:46:19Z"
 },
 "number": 5805
 }

@@ -1,0 +1,82 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 1 Jan 18:52 (Israel): the merge step is slow, not broken. PR 6887 merged 18:47:12, 9 s after the alarm. Timeline: review PASS 18:24; the run went on only at 18:38, after its 'open PR quiet 10 min, no RESULT line' wait; then main was merged into the branch and CI ran about 9 min. Fix to look at: let a run with a PASS verdict and green CI go to merge without the quiet wait, or make the canary worker post its RESULT line at once. Held until the weekly usage reset (week at 93%).",
+"created_at": "2027-01-01T16:48:06Z",
+"id": 8285948026,
+"updated_at": "2027-01-01T16:48:06Z"
+}
+],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475068730,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475068880,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069029,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069224,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069365,
+"label": "creator:canary"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:51:15Z",
+"event": "labeled",
+"id": 41475365079,
+"label": "later"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:51:16Z",
+"event": "unlabeled",
+"id": 41475366137,
+"label": "needs-orchestrator"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nDue: 2027-01-01 20:00 (orchestrator: run cutover_watch.py; infra-canary must no longer FAIL after the late canary merged. If it still fails, fix now. The fix for the quiet wait stays held to 2 Jan 18:00, after the usage reset)\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)",
+"closed_at": null,
+"comments_total": 1,
+"created_at": "2027-01-01T16:47:06Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"later",
+"sub:health"
+],
+"state": "open",
+"state_reason": null,
+"title": "Canary: step 'merge' of the flow is broken",
+"updated_at": "2027-01-01T16:51:16Z"
+},
+"number": 6889
+}
