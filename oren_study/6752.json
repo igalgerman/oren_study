@@ -211,6 +211,13 @@
 "event": "unlabeled",
 "id": 41427195132,
 "label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:04:07Z",
+"event": "labeled",
+"id": 41427292591,
+"label": "verifying"
 }
 ],
 "issue": {
@@ -228,12 +235,13 @@
 "model:sonnet",
 "pack",
 "sub:health",
-"value:gain"
+"value:gain",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Watchdog slow steps, third round: 343 lines an hour (limit 150)",
-"updated_at": "2027-01-01T03:02:19Z"
+"updated_at": "2027-01-01T03:04:07Z"
 },
 "number": 6752
 }
