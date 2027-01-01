@@ -98,8 +98,8 @@ chess5-desktop 60          # #2381 chess "is my piece safe?": engine hints (node
 chess5-phone 60            # same file on the phone viewport
 chess6-desktop 60          # #2390 chess compare two boards + replay one position: engine checks (node) + both screens in the browser: ~15 s
 chess6-phone 60            # same file on the phone viewport
-chess7-desktop 90         # #2464 chess help ladder: walks every chess lesson (look, idea, exact move; wrong tries climb one step): ~40 s ; #6841 21 -> 36 s is right: #6692 added a third walk of all chess lessons (every shown answer is tapped, ~13 s of 35)
-chess7-phone 90           # same file on the phone viewport ; #6841 21 -> 35 s is right: the same #6692 walk of shown answers
+chess7-desktop 180        # #2464 chess help ladder: walks every chess lesson (look, idea, exact move; wrong tries climb one step); #6740 +4 walks of every board question (kid and parent, taps and auto): ~95 s alone ; #6841 21 -> 36 s is right: #6692 added a third walk of all chess lessons (every shown answer is tapped, ~13 s of 35)
+chess7-phone 180          # same file on the phone viewport ; #6841 21 -> 35 s is right: the same #6692 walk of shown answers
 restoreui 60               # #6841 16 -> 30 s is right: #5772 (in #5791) added a backup import, a full reset and lost answers over two devices (~19 s), each waiting for a real sync; #5828 and #6419 ~1 s
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
 chess8-phone 40            # same file on the phone viewport

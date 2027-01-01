@@ -97,10 +97,14 @@ function placeChessBubble(){
 }
 /* #6676 the window changes size (the screen is turned): an open bubble moves to its place for the new size. It is not said again. */
 addEventListener('resize',()=>{if(bub&&!bub.hidden)placeChessBubble();});
+/* #6740 a bubble that lies over the help text under the question goes away (its line is still said) */
+FR.clearHelp=()=>{if(!bub||bub.hidden)return;const r=bub.getBoundingClientRect();
+  if([...document.querySelectorAll('#screens .helpbox:not([hidden])')].some(x=>{const q=x.getBoundingClientRect();return q.height&&r.left<q.right&&r.right>q.left&&r.top<q.bottom&&r.bottom>q.top;}))bub.hidden=true;};
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
   placeChessBubble();
+  FR.clearHelp();
   void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
