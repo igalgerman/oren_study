@@ -13,6 +13,13 @@
 "created_at": "2027-01-01T00:12:59Z",
 "id": 8268766356,
 "updated_at": "2027-01-01T00:12:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (core lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-01T14:55:06Z",
+"id": 8283676304,
+"updated_at": "2027-01-01T14:55:06Z"
 }
 ],
 "events": [
@@ -92,13 +99,20 @@
 "event": "labeled",
 "id": 41463939953,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T14:54:55Z",
+"event": "labeled",
+"id": 41467501412,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'merge step failed: PR #n: PR has label blocked' blocked 3 issues in the last 6 h: #6788, #6792, #6831. A failure that repeats is real: find the cause, fix it once.\n\nCause (inbox, 31 Dec 2026, read live): the three pull requests carried the `blocked` label as a deliberate hold (orchestrator, merge stop until part A of #796 ends). The runner read the refused merge as a failure, resumed 2 times and marked the task stuck.\n\n## Acceptance\n- [ ] A pull request with the `blocked` label is a hold: the merge step waits, starts no auto-resume and adds no `stuck` or `needs-orchestrator`. A test covers it.\n- [ ] When the label comes off, the merge goes on with no hand start. A test covers it.\n- [ ] (retro 31 Dec, line 1) Before taking a lane the runner reads the owner gate and the day start limit; when either refuses, it writes the wait once and starts again only when the gate, the limit or the head changes. A test covers it.\n- [ ] (retro 31 Dec, line 2) precheck.py reports a `blocked` PR as a wait: no verdict, no fix round, no counted start; the PR is reviewed when the label comes off. A test covers it.\n- [ ] (retro 31 Dec, line 3) The owner gate is read when a PR is opened and by `deploy_flip.py --check`; a closed gate goes to the owner once, by the normal question route. A test covers it.\n- [ ] No merge gate or check is weakened: a held pull request is never merged.\n\nשם בעברית: בקשת מיזוג מוחזקת בכוונה נספרת כתקלה\n\nNext step: orchestrator: after part A of #796 ends, take off the holds, resume #6792 and #6831 if still stuck, then release this for the fix (or close it if holds by label stop being used).",
 "closed_at": null,
-"comments_total": 2,
+"comments_total": 3,
 "created_at": "2026-12-31T14:30:42Z",
 "is_pr": false,
 "labels": [
@@ -108,6 +122,7 @@
 "core",
 "creator:diagnosis",
 "effort:medium",
+"in-progress",
 "model:sonnet",
 "ready-for-agent",
 "sub:alarms"
@@ -115,7 +130,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Repeated runner failure: merge step failed: PR #n: PR has label blocked",
-"updated_at": "2027-01-01T14:05:07Z"
+"updated_at": "2027-01-01T14:55:06Z"
 },
 "number": 6838
 }
