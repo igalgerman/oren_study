@@ -62,6 +62,13 @@
 "created_at": "2027-01-01T09:10:54Z",
 "id": 8277673569,
 "updated_at": "2027-01-01T09:10:54Z"
+},
+{
+"author": "igalgerman",
+"body": "Cause found (orchestrator, 1 Jan 11:16 Israel, read-only lookup): the merge safety net (mergegap_tick in tools/runner/watchdog.py) lists the factory repo only, so the trial PR learn-quest#154 is never picked up; the runner's own run skips this task because of 'manual'. Next step: fix under #6801 (loop both repos, separate state per repo). No hand start. Checking whether game PRs are listed at all while route_to_game is off: review lists do include them.",
+"created_at": "2027-01-01T09:16:28Z",
+"id": 8277765012,
+"updated_at": "2027-01-01T09:16:28Z"
 }
 ],
 "events": [
@@ -140,7 +147,7 @@
 "author": "igalgerman",
 "body": "Problem: the move (#796) has no passed trial that a cloud session can work a task in the game repo.\nGain: quality: a broken game-repo flow is found before the switch, not after it.\nMeasured: 1 incident: 31 Dec 01:55, no proof of any trial task was found in the game repo.\nStopper: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\nFiles: TRIAL-796.md\n\nThrowaway trial, hand-started: a cloud session starts in the game repo checkout, reads this task, adds one small file TRIAL-796.md at the root of igalgerman/learn-quest and opens a PR there. The orchestrator has it reviewed and merged, then closes this task. It does not test the routing rule (route_to_game stays off until the switch).\n\n## Acceptance\n- [ ] A PR in igalgerman/learn-quest from a lane branch, adding only TRIAL-796.md, with the required check green and merged.\n- [ ] The mirror stays at lag 0 after the merge.\n\nReason: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\n\nNext step: orchestrator: find why nothing picks up PR 154 (review PASS-NOTES, T0, checks green, no log line from the watchdog); it must get through with no hand start, then mirror lag 0 and a LIVE line\n\n\n\nDue: 2027-01-01 18:00 (orchestrator: find why nothing picks up PR 154 of the game repo; it must get through with no hand start, then mirror lag 0 and a LIVE line)\n\n\n\n\n\n",
 "closed_at": null,
-"comments_total": 9,
+"comments_total": 10,
 "created_at": "2026-12-31T04:46:54Z",
 "is_pr": false,
 "labels": [
@@ -158,7 +165,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Trial game task before the repo switch (#796)",
-"updated_at": "2027-01-01T09:10:54Z"
+"updated_at": "2027-01-01T09:16:28Z"
 },
 "number": 6781
 }
