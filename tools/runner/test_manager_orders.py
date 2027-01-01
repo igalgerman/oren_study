@@ -8,7 +8,7 @@ RUNS = Path(tempfile.mkdtemp(prefix="runs-test-")); os.environ["RUNNER_RUNS"] = 
 import manager_orders as O, msg
 if not hasattr(os, "getuid"): print("skip: no system users here"); sys.exit(0)
 
-NOW = 1_800_000_000; BOX = Path(tempfile.mkdtemp()); BOX.chmod(0o755); ME = os.getuid(); MANAGER = 4242
+NOW = 1_800_000_000; BOX = Path(tempfile.mkdtemp()); BOX.chmod(0o755); MANAGER = 4242
 def made_by(uid=MANAGER, folder=None):
     """The test cannot create files of another user: the owner is made up, everything else is what the system says."""
     def f(fd):
@@ -18,9 +18,9 @@ def made_by(uid=MANAGER, folder=None):
 def put(oid, box=BOX, **kw):
     d = {"id": oid, "at": NOW - 60, "kind": "stop", "task": 7, "reason": "waits for 8", "until": NOW + 3600, **kw}
     p = box / f"{oid}.json"; p.write_text(json.dumps({k: v for k, v in d.items() if v is not ...})); p.chmod(0o644); return p
-def why(oid, d=BOX, now=NOW, fstat=None, me=ME):
+def why(oid, d=BOX, now=NOW, fstat=None):
     """'' = accepted, else why it is only a request."""
-    try: O.take(oid, now=now, d=str(d), fstat=fstat or made_by(), me=me); return ""
+    try: O.take(oid, now=now, d=str(d), fstat=fstat or made_by(), uid=MANAGER); return ""
     except O.Request as e: return str(e)
 def ids(): p = RUNS / O.STATE; return set(json.loads(p.read_text())) if p.exists() else set()
 
@@ -54,10 +54,31 @@ put("d3", box=other); assert "no such" in why("d3")
 ln = other / "box"; ln.symlink_to(BOX); put("d4"); assert "folder" in why("d4", d=ln)
 (BOX / "d5.json").mkdir(); os.mkfifo(BOX / "d6.json"); assert "plain file" in why("d5") and "plain file" in why("d6")
 
-# another user's file; a file or folder of our own user or of root; one that others may write to
-put("e1"); assert "own" in why("e1", fstat=made_by(uid=4343, folder=MANAGER))
-assert "folder" in why("e1", fstat=os.fstat), "an agent's own folder and file prove nothing"
-assert "folder" in why("e1", fstat=made_by(uid=0)) and "own" in why("e1", fstat=made_by(uid=ME or 1, folder=MANAGER), me=ME or 1)
+# only the one user counts: another ordinary user's folder and file, root's, our own, or a mix; one that others may write to
+put("e1")
+for u in (4343, MANAGER - 1, MANAGER + 1, 0, os.getuid()):
+    assert "folder" in why("e1", fstat=made_by(uid=u)), u
+    assert "file is not" in why("e1", fstat=made_by(uid=u, folder=MANAGER)), u
+    assert "folder" in why("e1", fstat=made_by(uid=MANAGER, folder=u)), u
+assert "folder" in why("e1", fstat=os.fstat)
+# which user that is comes from the system, by the exact name; no such user, root, or we ourselves = a request
+import pwd; real_pw = pwd.getpwnam; names = []
+def users(uid):
+    def f(n):
+        names.append(n)
+        if uid is None: raise KeyError(n)
+        return SimpleNamespace(pw_uid=uid)
+    return f
+def who():
+    try: return O.manager_uid()
+    except O.Request as e: return str(e)
+pwd.getpwnam = users(MANAGER); assert who() == MANAGER and names == ["manager"]
+pwd.getpwnam = users(None); assert "no such user" in who()
+for u in (0, os.getuid()): pwd.getpwnam = users(u); assert "of his own" in who(), u
+pwd.getpwnam = users(None)
+try: O.take("e1", now=NOW, d=str(BOX)); raise AssertionError("accepted without the user")
+except O.Request as e: assert "no such user" in str(e)
+pwd.getpwnam = users(MANAGER)
 (BOX / "e1.json").chmod(0o664); assert "own" in why("e1"); (BOX / "e1.json").chmod(0o644)
 BOX.chmod(0o777); assert "folder" in why("e1"); BOX.chmod(0o755)
 assert ids() == before, "a request is never recorded"

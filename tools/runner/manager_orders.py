@@ -3,14 +3,15 @@
   python3 tools/runner/manager_orders.py take <id>   exit 0 + one JSON line = accepted, carry it out now; exit 1 + `request: <why>` = only a request
 Accepted once: the id is recorded before the line is printed, so the same instruction is never carried out twice.
 The folder comes only from `manager_orders_dir` in the main checkout's config.local.toml (never config.toml, never this repo). The proof is the system's file
-rights, not that setting: folder and file must belong to one other user (not root, not us) and nobody else may write to them, so an agent
-cannot make such a file, whatever folder it names. The folder and the file are opened once, never through a link, and the open file is what is checked.
+rights, not that setting: folder and file must belong to exactly the system user `manager` and nobody else may write to them.
+No such user, or we are that user = every instruction is a request. The folder and the file are opened once, never through a link, and the open file is what is checked.
 It proves the sender only. The limits under 'Refuse' in MANAGER.md still hold, and it is never the owner's word.
 State: .runs/manager_orders.json {id: until}; unreadable = nothing is accepted."""
 import json, os, re, stat, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 
+OWNER = "manager"
 KINDS, STATE, LOCK = ("order", "stop", "restart"), "manager_orders.json", "manager_orders.lock"
 MAX_S, MAX_BYTES, KEEP_S = 24 * 3600, 16384, 7 * 24 * 3600
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -26,26 +27,33 @@ def folder():
     if not isinstance(d, str) or not os.path.isabs(d): raise Request("no folder is set (manager_orders_dir)")
     return d
 
-def _others_only(st, me):
-    """Belongs to another ordinary user, and only he can write to it."""
-    return st.st_uid not in (0, me) and not st.st_mode & 0o022
+def manager_uid():
+    """The uid of exactly that user. A process of his own, or root, proves nothing about the sender."""
+    try:
+        import pwd
+        uid = pwd.getpwnam(OWNER).pw_uid
+    except (ImportError, KeyError): raise Request("this system has no such user as the manager") from None
+    if uid in (0, os.getuid()): raise Request("the manager is not a user of his own here")
+    return uid
 
-def read(oid, d, me=None, fstat=os.fstat):
+def _his(st, uid):
+    """Belongs to him, and only he can write to it."""
+    return st.st_uid == uid and not st.st_mode & 0o022
+
+def read(oid, d, uid=None, fstat=os.fstat):
     """-> the file's bytes. Everything is checked on what was opened, so a swap between check and read changes nothing."""
     if not ID_RE.fullmatch(oid): raise Request("not an instruction id")
-    if not hasattr(os, "getuid"): raise Request("this system cannot prove who owns a file")
-    me = os.getuid() if me is None else me
+    uid = manager_uid() if uid is None else uid
     try: dfd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError: raise Request("the folder cannot be opened") from None
     try:
-        ds = fstat(dfd)
-        if not _others_only(ds, me): raise Request("the folder is not the manager's own")
+        if not _his(fstat(dfd), uid): raise Request("the folder is not the manager's own")
         try: fd = os.open(f"{oid}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
         except OSError: raise Request("no such instruction file, or it is a link") from None
         try:
             st = fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1: raise Request("not a plain file")
-            if st.st_uid != ds.st_uid or not _others_only(st, me): raise Request("the file is not the manager's own")
+            if not _his(st, uid): raise Request("the file is not the manager's own")
             raw = os.read(fd, MAX_BYTES + 1)
         finally: os.close(fd)
     finally: os.close(dfd)
