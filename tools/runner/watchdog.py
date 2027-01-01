@@ -943,12 +943,13 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     except Exception: pass
     f = R.RUNS / "control_state.json"
     state = read_state(f)
-    plan, state = recover.control_plan(state, ts, now)
+    import inspector_off; off = inspector_off.away()      # #6835: silent on purpose: never started here
+    plan, state = recover.control_plan(state, ts, now, off=off)
     rows = ts
-    if not plan and recover.missing_control(ts) and (recheck or reread is not None):
+    if not plan and recover.missing_control(ts, off) and (recheck or reread is not None):
         (sleep or time.sleep)(CONTROL_RECHECK_S)      # #935: tick length made 'two checks' ~5 min; the 2nd check is one `hc ls` after the grace
         ts2 = (reread or (lambda: (R.hc_json("ls", "--all", "--json") or {}).get("terminals", [])))()
-        if ts2: plan, state = recover.control_plan(state, ts2, now + CONTROL_RECHECK_S); rows = ts2
+        if ts2: plan, state = recover.control_plan(state, ts2, now + CONTROL_RECHECK_S, off=off); rows = ts2
     try: f.write_text(json.dumps(state), encoding="utf-8")
     except OSError: pass
     import control_health as CH
@@ -1026,7 +1027,9 @@ def _tg(text):
 
 def control_tick(ts):
     """#890: heartbeat on the live control sessions (orchestrator/inbox/inspector/executor): error, approval, frozen -> owner push + a note. Read-only."""
-    import control_health as CH
+    import control_health as CH, inspector_off, recover
+    off = inspector_off.away()
+    if off: ts = [t for t in ts if recover.control_role(t) not in off]      # #6835
     def get(addr): return R.hc_json("get", addr, "--json") or {}
     def note(role, text): R.hc("send", role, text, timeout=30)
     CH.tick(ts, CH.IO(get=get, read=lambda a, n: R.hc("read", a, "--lines", str(n), timeout=30)[1], tell=note, tg=_tg, log=log, alarm=lambda role, t: alarm("CONTROL", role, t)), time.time(), R.CFG)
@@ -1037,10 +1040,11 @@ def handoff_tick(ts):
     import handoff, recover, usage_entities as UE, freeze
     if not _here("control"): ts = [t for t in ts if not recover.control_role(t)]      # #5323: no restart is decided for a session whose log is on the machine that holds it
     if any(handoff.owner_task_tabs(ts)) and not _here("owner_tasks"): ts = [t for t in ts if not str(t.get("name")).startswith("owner-task-")]
+    import inspector_off; off = inspector_off.away()      # #6835: a silent inspector is not refreshed
     live = {}
     for t in ts:
         r = recover.control_role(t) if t.get("state") == "live" else None
-        if r and t.get("address") and r not in live: live[r] = t["address"]
+        if r and t.get("address") and r not in live and r not in off: live[r] = t["address"]
     try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): sessions = {}
     mc = R.CFG.get("main_checkout", str(R.ROOT))
@@ -1060,7 +1064,7 @@ def handoff_tick(ts):
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
     import codex_role, role_switch
     role_switch.refresh(R.CFG)
-    handoff.tick(dict(moved=lambda role: codex_role.moved(role, R.CFG, R.RUNS), alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    handoff.tick(dict(moved=lambda role: codex_role.moved(role, R.CFG, R.RUNS), alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=[r for r in recover.CONTROL if r not in off], live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
@@ -3265,21 +3269,39 @@ def merge_gap_note(rule, subject, text, *a, **k):
 _mergegap = {"last": 0.0}
 def mergegap_tick(now=None):
     """#1472: every 5 min, a PR with review PASS (+ TEST: PASS where needed), green checks and no conflict that waited 30+ min is merged
-    (merge.merge_pr: the runner's own guard, nothing loosened; P0 first), or its blocker is named in ONE MERGE-GAP alarm per head."""
+    (merge.merge_pr: the runner's own guard, nothing loosened; P0 first), or its blocker is named in ONE MERGE-GAP alarm per head.
+    #6801: the factory repo's PRs and the game repo's, each with its own state files (one PR number exists in both)."""
+    import remote
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
     import mergegap, merge; importlib.reload(mergegap)
-    def snap():
-        rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
-        return json.loads(out) if rc == 0 else None
     def live_merge(*a, **k):      # #4422: the step reuses one read per PR (tick memo); the merge itself reads live, then the flag is restored
         prev = getattr(R.ghcache._TICK, "nomemo", False); R.ghcache._TICK.nomemo = True
         try: return merge.merge_pr(*a, **k)
         finally: R.ghcache._TICK.nomemo = prev
     R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
-    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, read_prs=snap, log=log)   # #862
-    if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
+    for rp in [remote.REPO] + ([R.repos.GAME] if R.repos.GAME and R.repos.GAME != remote.REPO else []):
+        with R.in_repo(rp): _mergegap_repo(mergegap, rp, live_merge, now)
+
+def _mergegap_repo(mergegap, rp, live_merge, now):
+    """mergegap_tick for the open PRs of repo rp (this thread's PR repo is rp: the guard, the diff, the merge and the card all go there). Another repo
+    than the factory's: its own state and snapshot files, its repo named in the gate text, and no number-only 'not now' lookup."""
+    import remote
+    home = rp == remote.REPO
+    name = rp.split("/")[-1]
+    def snap():
+        if not home:
+            try: return _snap_repo(rp)
+            except RuntimeError as e:
+                if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return None      # #2153: a test run never makes the real gh read
+                raise
+        rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
+        return json.loads(out) if rc == 0 else None
+    note = merge_gap_note if home else (lambda rule, subject, text, *a, **k: merge_gap_note(rule, f"{name}-{subject}", f"[{rp}] {text}"))
+    rows = mergegap.tick(R.gh, live_merge, note, R.RUNS / ("mergegap.json" if home else f"mergegap-{name}.json"), now=now, read_prs=snap, log=log,   # #862
+                         refusal=None if home else (lambda pr: None))
+    if rows: log(f"#1472 merge gap{'' if home else ' of ' + rp}: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
     now = now or time.time()
@@ -4087,7 +4109,7 @@ def progress_signals(cache, busy, lanes):
          "tester_wait": PA.waiting_testers(R.RUNS)}      # #1396: runs that wait for their tester
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
     except (OSError, ValueError): s["beat_age_s"] = None
-    s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector"))
+    s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector") if w not in __import__("inspector_off").away())
     rc, out = R.run(["gh", "api", f"repos/{R.REPO}/commits/{R.CFG.get('branch', 'main')}/check-runs?per_page=100"])
     try: s["main_red"] = rc == 0 and any(c.get("conclusion") in ("failure", "timed_out") for c in json.loads(out).get("check_runs", []))
     except ValueError: s["main_red"] = False

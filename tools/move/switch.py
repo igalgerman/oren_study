@@ -35,7 +35,7 @@ WAIT_MIN = 180           # default time for the running work to end
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
 # The last block (#5260): guard marks and `already told` marks; without them the other machine repeats an alarm or its work. What stays, with the reason: STAYS in test_switch.py.
 ALLOW = tuple("runs/" + p for p in """
-roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
+roles/*-state.md inspector_queue.jsonl inspector_off.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
 owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_task_moves.json owner_task_places.json owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json manager_orders.json
@@ -52,7 +52,7 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 [0-9]*/wait_checkpoint.json
 codex/approved-[0-9]*.json codex/toclaude-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
 mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json nightly_dated.json owner_merge_audit.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
-gate_unreadable.json actions_told.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json wait_relabel_undo.json
+gate_unreadable.json actions_told.json mergegap.json mergegap-*.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json wait_relabel_undo.json
 alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json inbox_waits.json wait_checks.json wait_merges.json stuck_decide.json cutover_stall.json startable_alarm.json free_lane_alarm.json gap_check.json sos.json sos_held.json
 usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
 gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
@@ -383,8 +383,9 @@ class Side:
         return self.io.recover()
 
     def op_up(self):
-        """The watchdog loop runs (a beat since the start) and every role session lives."""
-        return (self.runs / "watchdog.beat").exists() and "watchdog" in self._locks() and recover.live_roles(self._live()) >= set(recover.CONTROL)
+        """The watchdog loop runs (a beat since the start) and every role session lives (#6835: but one that is off on purpose)."""
+        import inspector_off
+        return (self.runs / "watchdog.beat").exists() and "watchdog" in self._locks() and recover.live_roles(self._live()) >= set(recover.CONTROL) - set(inspector_off.away())
 
 
     def op_view(self):

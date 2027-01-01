@@ -213,6 +213,61 @@ asked = []
 assert H.settle_pending(lambda pr: (asked.append(R.cur_repo()), (cm, H1))[1], runs=d) == 1 and asked == [GAME], asked
 print("ok review log settles in the PR's repo")
 
+# ---- #6801 (learn-quest PR 154 never merged): the merge safety net covers the game repo too, with its own state per repo
+def ready_pr(repo, n):
+    said = {"author": {"login": trust.BOTS[0]}, "createdAt": old, "body": "TEST: T0\nVERDICT: PASS"}
+    return {**gap_pr(repo, n), "mergeable": "MERGEABLE", "files": [{"path": "docs/a.md"}], "title": "t", "comments": [said], "commits": [{"committedDate": old}]}
+ready = {FACTORY: [ready_pr(FACTORY, 8)], GAME: [ready_pr(GAME, 7)]}      # both are PR 154
+W._pl_read = lambda fields: (0, json.dumps(ready[FACTORY]))
+W._snap_repo = lambda rp: ready[rp]
+def tick_gh(*a, **k):
+    if a[:2] == ("issue", "list"): return 0, "[]"
+    if a[:2] == ("pr", "diff"): return 0, "diff --git a/docs/a.md b/docs/a.md\n"
+    return 1, ""
+W.R.gh = tick_gh
+merged, notes = [], []
+refuse = {GAME}
+def fake_merge(pr, **k):
+    repo = R.cur_repo(); merged.append((repo, str(pr)))
+    return (1, "REFUSED: the game says no") if repo in refuse else (0, "merged")
+merge.merge_pr = fake_merge
+W.merge_gap_note = lambda rule, subject, text, *a, **k: notes.append((subject, text))
+def tick(at):
+    merged.clear(); notes.clear(); W._mergegap["last"] = 0; W.mergegap_tick(now=at)
+R.repos.set_pr_repo(None)
+tick(1e10)
+assert sorted(merged) == sorted([(FACTORY, str(PR)), (GAME, str(PR))]), merged
+assert R.cur_repo() == FACTORY, "the tick leaves the thread's PR repo as it was"
+assert len(notes) == 1 and notes[0][0] != f"pr-{PR}" and GAME in notes[0][1], ("a game PR's gate text never lands on the factory PR of the same number", notes)
+game_name = GAME.split("/")[-1]
+mine, theirs = (json.loads((RUNS / f).read_text()) for f in ("mergegap.json", f"mergegap-{game_name}.json"))
+assert not mine.get(str(PR), {}).get("told") and theirs[str(PR)]["told"] and theirs[str(PR)]["head"] == H1, (mine, theirs)
+rows = json.loads((RUNS / f"mergegap-{game_name}_prs.json").read_text())["rows"]
+assert [r["sha"] for r in rows] == [H1], rows
+assert [r["sha"] for r in json.loads((RUNS / "mergegap_prs.json").read_text())["rows"]] == [H2], "the factory snapshot stays the factory's"
+refuse = {FACTORY}; tick(1e10 + 600)
+assert len(notes) == 1 and notes[0][0] == f"pr-{PR}", ("the game's 'already told' never silences the factory PR", notes)
+assert (GAME, str(PR)) not in merged, "the same game head is not asked again"
+# a 'not now' he gave on the factory PR never counts for the game PR of the same number
+import merge_ok as MOK, mergegap as MG
+MOK_last = MOK.last_refusal
+MOK.last_refusal = lambda pr: "f" * 40
+(RUNS / f"mergegap-{game_name}.json").write_text(json.dumps({str(PR): {"declined": H1}}))
+tick(1e10 + 1200)
+assert json.loads((RUNS / f"mergegap-{game_name}.json").read_text())[str(PR)].get("notnow") == H1, "the game PR keeps its own 'not now'"
+MOK.last_refusal = MOK_last
+# a new card of one repo's PR never retires the other repo's card of the same number
+def card(repo, head):
+    return {"author": {"login": trust.BOTS[0]}, "body": f"<!-- owner-q:k{head[:4]} -->\n" + MOK.question(PR, head, "t", "VERDICT: PASS", repo)}
+import owner_q as OQ
+cards = [card(FACTORY, H2), card(GAME, H1)]
+open_was = OQ.open_questions
+OQ.open_questions = lambda cs: [{"key": str(i), "text": c["body"]} for i, c in enumerate(cs)]
+assert [h for _, h in MOK.old_head_cards(PR, "c" * 40, cards, {}, repo=GAME)] == [H1]
+assert [h for _, h in MOK.old_head_cards(PR, "c" * 40, cards, {}, repo=FACTORY)] == [H2]
+OQ.open_questions = open_was
+print("ok the merge safety net covers both repos, each with its own state")
+
 # ---- walk: every place in tools/runner that starts a cloud session with a checkout takes it from the PR's own repo
 PR_CWD = ("pr_checkout", "pr_start", "resolve_cwd")
 STARTERS = {"start", "launch", "rstart"}
