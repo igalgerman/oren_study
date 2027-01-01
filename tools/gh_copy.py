@@ -65,9 +65,14 @@ def main(argv=None):
     else:
         d = load(dest, a.repo).get(a.n)
         if d is None: print(f"gh_copy: #{a.n} is not in the copy (closed and unchanged since {m['since']}?)", file=sys.stderr); return 1
+        name = next((r for r in m["repos"] if r.split("/")[-1] == (a.repo or m["repos"][0]).split("/")[-1]), "")
         here, total = len(d.get("comments", [])), d["issue"].get("comments_total")
-        print(f"gh_copy: {here} of {'?' if total is None else total} comments" + (", older ones only on GitHub" if total is None or here < total else ""), file=sys.stderr)
+        print(f"gh_copy: {here} of {'?' if total is None else total} comments" + (", older ones only on GitHub" if total is None or here < total else "")
+              + f"; label and close events since {(m.get('events_since') or {}).get(name) or '?: still filling'}", file=sys.stderr)
         print(json.dumps(d, ensure_ascii=False, indent=1))
     return 3 if old > OLD_S else 0
 
-if __name__ == "__main__": sys.exit(main())
+if __name__ == "__main__":
+    try: rc = main(); sys.stdout.flush()
+    except BrokenPipeError: os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno()); rc = 0      # `list | head`: the reader has enough
+    sys.exit(rc)

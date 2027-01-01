@@ -78,6 +78,7 @@ class Copy:
         except (OSError, ValueError):
             _rm(s.dir)      # no position = unknown content: start over
             s.st = {"since": _iso(now - WINDOW_DAYS * 86400), "cur": {}}
+        s.end = ""                 # said once in the log: GitHub gave no older events
         s.dir.mkdir(parents=True, exist_ok=True)
 
     def save(s): AW.write_text(s.pos, json.dumps(s.st))
@@ -131,8 +132,10 @@ class Copy:
         while True:
             try: rows = get(f"repos/{repo}/issues/events?per_page=100&page={e['page']}")
             except Stop as x:
-                if not str(x) or e["since"] or e["page"] <= DEEP: raise
-                e.update(since=e["oldest"], floor=e["top"], page=1, top=""); return
+                if not str(x) or e["since"] or e["page"] <= DEEP or re.search(r"rate limit|budget guard|App token|timed out|no time left", str(x), re.I): raise      # ours, not the end of the list
+                again = e.get("bad") == e["page"]; e["bad"] = e["page"]      # one failed answer (a 502) is tried again in the next tick
+                if not again and "pagination" not in str(x).lower(): raise
+                e.update(since=e["oldest"], floor=e["top"], page=1, top=""); s.end = f"{repo}: no events before {e['since']}: {x}"; return
             by = {}
             for r in rows:
                 e["top"] = max(e["top"], r["created_at"])
@@ -200,6 +203,7 @@ def run(now, repos_, url, email, read=app_read, root=None, log=print, clock=time
                 for r in repos_: c.events(r, get)
             except Stop as e:
                 if str(e): log(f"ghcopy: events: {e}")
+            if c.end: log(f"ghcopy: events: {c.end}")
         except Stop as e:
             if str(e): log(f"ghcopy: {e}")
             c.save()
