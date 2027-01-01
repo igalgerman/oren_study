@@ -15,8 +15,9 @@ which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the login cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub);
-only the DEPLOY_ENABLED reads and writes and the plain `repos/<owner>/<repo>` read (that login's role) run as the owner's gh login
-(#5128: the App gets a 403 on Actions variables); --check and the flip's preconditions test that access."""
+only the DEPLOY_ENABLED reads and writes, the plain `repos/<owner>/<repo>` read (that login's role), the GAME deploy start and the cancel
+of a timed-out run use the owner's gh login (#5128: the App gets a 403 on Actions variables; #6853: it has `actions: read` only);
+--check and the flip's preconditions test the switch access."""
 import argparse, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,8 +39,10 @@ def is_wait(why):
 
 def as_owner(cmd):
     """#5128: True for the calls that run with the owner's login: the reads and writes of DEPLOY_ENABLED (the App gets a 403 on Actions variables),
-    and the plain read of `repos/<owner>/<repo>` that says whether that same login may write (switch_access)."""
+    the plain read of `repos/<owner>/<repo>` that says whether that same login may write (switch_access), and (#6853, the App has `actions: read`
+    only) the deploy.yml start and the cancel of its run."""
     path = next((str(x) for x in cmd if str(x).startswith("repos/")), "")
+    if path.endswith("/actions/workflows/deploy.yml/dispatches") or re.search(r"/actions/runs/\d+/cancel$", path): return True
     return path.endswith(f"/actions/variables/{VAR}") or (path.endswith("/actions/variables") and f"name={VAR}" in cmd) or path.count("/") == 2
 
 def default_run(cmd):
