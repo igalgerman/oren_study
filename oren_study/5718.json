@@ -199,6 +199,20 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:28Z",
+"event": "unlabeled",
+"id": 40621139146,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:28Z",
+"event": "labeled",
+"id": 40621139176,
+"label": "blocked"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T17:05:18Z",
 "event": "labeled",

@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T20:35:20Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:49:19Z",
+"event": "closed",
+"id": 40623621125,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "`governor.py status` took 106-200 s on 24 Dec, so the reset guard raised a false alarm.\n\n**Cause:** its \"ready now\" line promises no GitHub call, but made about 20 reads, one after another: `due_hold` looked up the PR of every task with a `Due:` time, and `blocker_open` read each stacked blocker. While GitHub refused reads, each one waited and tried again.\n\n**Change:** while that line is computed (this thread only), `due_hold` answers from `due_skip.json`, the holds the last pass saved, and `blocker_open` from the cached open list. The start checks still ask GitHub as before.\n\n**Measured on live data:** the line makes 0 GitHub requests and takes 9.8 s; the whole command took 15-20 s before, with GitHub answering.\n\n**Not covered:**\n- A task over its run cap still asks GitHub whether it has a PR (`run_cap.HAS_PR`). It did not happen in the live run.\n- The remaining time is mostly local work on `stats.jsonl`.\n\nTest: `python3 tools/runner/test_5758_status_no_gh.py` fails on any GitHub call from the status line.\n\nRefs #5758\nFast-path: #5758\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

@@ -122,6 +122,69 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:38Z",
+"event": "labeled",
+"id": 40637081537,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:38Z",
+"event": "labeled",
+"id": 40637081726,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:38Z",
+"event": "labeled",
+"id": 40637081948,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:39Z",
+"event": "labeled",
+"id": 40637082188,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:39Z",
+"event": "labeled",
+"id": 40637082387,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:39Z",
+"event": "labeled",
+"id": 40637082634,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:39:39Z",
+"event": "labeled",
+"id": 40637082812,
+"label": "creator:diagnosis"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:53:43Z",
+"event": "unlabeled",
+"id": 40642748454,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:53:43Z",
+"event": "labeled",
+"id": 40642748457,
+"label": "blocked"
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-26T00:28:11Z",
 "event": "labeled",

@@ -113,6 +113,155 @@
 "updated_at": "2026-12-25T05:07:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:54Z",
+"event": "labeled",
+"id": 40636145607,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:54Z",
+"event": "labeled",
+"id": 40636145910,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:54Z",
+"event": "labeled",
+"id": 40636146133,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:54Z",
+"event": "labeled",
+"id": 40636146417,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:54Z",
+"event": "labeled",
+"id": 40636146640,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:55Z",
+"event": "labeled",
+"id": 40636146850,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:26:55Z",
+"event": "labeled",
+"id": 40636147056,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T23:28:14Z",
+"event": "labeled",
+"id": 40636244860,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:35:34Z",
+"event": "labeled",
+"id": 40636790251,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:36:02Z",
+"event": "unlabeled",
+"id": 40636823698,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:42:21Z",
+"event": "labeled",
+"id": 40637271219,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:54:22Z",
+"event": "labeled",
+"id": 40647262405,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:54:22Z",
+"event": "labeled",
+"id": 40647262474,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:54:23Z",
+"event": "unlabeled",
+"id": 40647263799,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:54:35Z",
+"event": "unlabeled",
+"id": 40647278886,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:54:41Z",
+"event": "unlabeled",
+"id": 40647286148,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:56:49Z",
+"event": "labeled",
+"id": 40647435178,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:15:13Z",
+"event": "unlabeled",
+"id": 40648844141,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:52:09Z",
+"event": "labeled",
+"id": 40651550758,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:00:38Z",
+"event": "closed",
+"id": 40656603859,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:00:39Z",
+"event": "unlabeled",
+"id": 40656605613,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From closed code reviews, security or privacy findings. Read from the code, not reproduced: confirm each first.\n\nPoints (5), by review and finding number or count only: #5873 (2); #5877 (2); #5878 finding 3.\n\nNo details are kept in public text.\n\nGain: quality. Each point gets a decision.\n\n## Fix\nRe-read the files named by each review, confirm each point, write details to the private data folder only, fix or answer each, and report to the orchestrator privately.\n\n## Acceptance\n- [ ] The orchestrator has the private report and each of the 5 points has a decision (fixed or answered).\n\nProblem: 5 review points are open with no decision.\nMeasured: 5 findings of code reviews, 24 Dec.\nIf never done: the points stay unfixed and undecided.\n\nשם בעברית: בדיקה פרטית של ממצאים במשחק\n",

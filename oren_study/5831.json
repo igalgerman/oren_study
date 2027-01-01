@@ -22,6 +22,71 @@
 "updated_at": "2026-12-24T21:41:37Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620962290,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620962584,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620962795,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620962991,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620963214,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:26Z",
+"event": "labeled",
+"id": 40620963443,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:27Z",
+"event": "labeled",
+"id": 40620963692,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:21:27Z",
+"event": "labeled",
+"id": 40621299679,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:41:38Z",
+"event": "closed",
+"id": 40627977478,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only. List every open task that cannot start (blocked by a task, a file held by running work or an open PR, a failing test run, the guard, an owner step, or no stated reason), group by root cause, and for each group propose and start the unblock: what an agent can do is handed to the orchestrator; only real owner steps are listed for the owner (plain words, one command or yes/no). Run it on Opus (label model:opus).\n\n## Acceptance\n- [ ] Count of blocked tasks per root cause, with task numbers.\n- [ ] For the biggest roots, a concrete unblock action, handed to the orchestrator.\n- [ ] A short list of real owner steps, sent to the inspector.\n- [ ] No play data or secrets in the report on GitHub.\n\nOwner order (his words): also need a task by opus to make stuff that blocking and find ways to unblock them\n\nStatus: the report was posted on 24 Dec (last comment). Waits for the orchestrator to check the Acceptance list and close.\n\n",

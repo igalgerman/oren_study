@@ -78,6 +78,134 @@
 "updated_at": "2026-12-25T00:49:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:35Z",
+"event": "labeled",
+"id": 40631798560,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:36Z",
+"event": "labeled",
+"id": 40631798894,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:36Z",
+"event": "labeled",
+"id": 40631799243,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:36Z",
+"event": "labeled",
+"id": 40631799438,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:36Z",
+"event": "labeled",
+"id": 40631799666,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:37Z",
+"event": "labeled",
+"id": 40631799862,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:37Z",
+"event": "labeled",
+"id": 40631800123,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:37Z",
+"event": "labeled",
+"id": 40631800385,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:37Z",
+"event": "labeled",
+"id": 40631800591,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:33:18Z",
+"event": "labeled",
+"id": 40632080288,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:41:40Z",
+"event": "labeled",
+"id": 40637224263,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:41:40Z",
+"event": "labeled",
+"id": 40637224318,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:41:41Z",
+"event": "unlabeled",
+"id": 40637225443,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:47:40Z",
+"event": "unlabeled",
+"id": 40637683953,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:47:41Z",
+"event": "unlabeled",
+"id": 40637684994,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:50:56Z",
+"event": "labeled",
+"id": 40637922235,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:48:20Z",
+"event": "closed",
+"id": 40642352803,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:49:36Z",
+"event": "unlabeled",
+"id": 40642446883,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: The reviewer is never tested itself, and a model or prompt change can change what it catches.\n\nFrom the research report of #5834 (sources there).\n\n## Acceptance\n- [ ] 20-30 fixed cases from merged PRs: about two thirds with a known defect (escapes, reverts, reopens), one third clean.\n- [ ] One command runs the current reviewer prompt on the set and prints defects caught and false alarms.\n- [ ] It runs only when the reviewer prompt, model or effort changes, inside the usage budget, never on every PR.\n- [ ] A drop below the saved baseline gives one alarm to the orchestrator.\n- [ ] No play data and no names in the cases (CI check).\n\nשם בעברית: מבחן קבוע לסוקר הקוד מתוך טעויות העבר\n\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\nDue: 2026-12-25 03:45 (orchestrator: PR 5917 checks were queued at 01:41; if green, unblock.py 5905 and runner.py 5905 --cloud-review --pr=5917; else move this 1 h)\n\n",

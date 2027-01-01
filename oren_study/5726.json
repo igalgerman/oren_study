@@ -113,6 +113,29 @@
 "updated_at": "2026-12-24T18:44:43Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:40:27Z",
+"event": "labeled",
+"id": 40612544852,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:41:43Z",
+"event": "closed",
+"id": 40612650732,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:44:44Z",
+"event": "unlabeled",
+"id": 40612915472,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Today the script gate refuses an owner script by matching words in its source (the NEVER list in `tools/runner/script_gate.py`), before the Opus approver ever reads it. A harmless script that only mentions such a word becomes an owner to-do card.\n\nOwner decision 24 Dec ('3b', report 7 choice 3; recorded on #5299): the Opus approver judges what an owner script does, not a word match. Split out of #5299: this part does not need the guard fix #5311.\n\nValue: rung 2 (owner order). Gain: fewer owner cards for harmless scripts. Measured sign: rows in `script_gate.jsonl` refused with \"owner only (never: ...)\" where the script does not really do that thing.\n\n**Changing the gate itself still needs the owner's OK** (his choice 1b: the gates that let agents run scripts stay his). An agent may prepare and review the PR; the merge is his.\n\n## Acceptance\n- The Opus approver judges what an owner script does; a word in its source, comment or message alone no longer refuses it. A test covers a harmless script that only has such a word.\n- Owner-only stays: real secrets, money, privacy, forever deletes, Claude settings and the command guard. The approver prompt says so, and a test shows a script that really does each of these still goes to the owner.\n- Other hard stops (force push, bypassing checks, stable release, live parent or kid action) are still refused: 3b does not lift them.\n- Unchanged: a registry `owner-only` entry is never auto-run; the --check, backup, undo and strict-flag rules; unsure or failed approver = owner card; only the reviewed file hash runs.\n- The PR merge asks the owner (a test or the existing path rule shows it).\n\nשם בעברית: המאשר שופט מה הסקריפט עושה, לא לפי מילים\n\nFiles: tools/runner/script_gate.py, tools/runner/test_script_gate.py\n\nOwner order (his words): 3b",

@@ -78,6 +78,183 @@
 "updated_at": "2026-12-25T00:08:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:38Z",
+"event": "labeled",
+"id": 40625931921,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:38Z",
+"event": "labeled",
+"id": 40625932131,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625932321,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625932554,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625932764,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625933021,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625933231,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:16:39Z",
+"event": "labeled",
+"id": 40625933454,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:20:09Z",
+"event": "labeled",
+"id": 40626217094,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:22:14Z",
+"event": "unlabeled",
+"id": 40626387638,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:35:45Z",
+"event": "labeled",
+"id": 40627488493,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:36:12Z",
+"event": "labeled",
+"id": 40632302451,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:36:12Z",
+"event": "labeled",
+"id": 40632302516,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:36:18Z",
+"event": "unlabeled",
+"id": 40632310117,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:36:32Z",
+"event": "unlabeled",
+"id": 40632327009,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:36:33Z",
+"event": "unlabeled",
+"id": 40632327969,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:42:58Z",
+"event": "labeled",
+"id": 40632805870,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:43:47Z",
+"event": "labeled",
+"id": 40632870261,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:43:47Z",
+"event": "labeled",
+"id": 40632870325,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:43:48Z",
+"event": "unlabeled",
+"id": 40632871643,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:44:34Z",
+"event": "unlabeled",
+"id": 40632931140,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:44:35Z",
+"event": "unlabeled",
+"id": 40632932157,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:07:02Z",
+"event": "labeled",
+"id": 40634665580,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:07:04Z",
+"event": "closed",
+"id": 40639169916,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:08:20Z",
+"event": "unlabeled",
+"id": 40639279140,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From code review #5862, security finding. Read from the code, not reproduced: confirm it first.\n\nProblem: tools/runner/view.py, around line 12: needs a private report. No details are kept in public text.\n\nGain: quality. The point is fixed with a test, or answered with a reason, with no detail in public text.\n\nMeasured: 1 finding of code review #5862 on 24 Dec, read from the code, not reproduced.\n\n## Fix\nRe-read the file, write the point to the private data folder, then fix it.\n\n## Acceptance\n- [ ] The point is fixed with a test, or answered with a reason, with no detail in public text.\n\nשם בעברית: בדיקה פרטית נדרשת לקובץ תצוגת המשימות\n",

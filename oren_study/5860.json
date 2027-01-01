@@ -57,6 +57,106 @@
 "updated_at": "2026-12-24T21:29:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:30Z",
+"event": "labeled",
+"id": 40622880091,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:31Z",
+"event": "labeled",
+"id": 40622880366,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:31Z",
+"event": "labeled",
+"id": 40622880757,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:31Z",
+"event": "labeled",
+"id": 40622881058,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:31Z",
+"event": "labeled",
+"id": 40622881433,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:31Z",
+"event": "labeled",
+"id": 40622881756,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:32Z",
+"event": "labeled",
+"id": 40622882059,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:32Z",
+"event": "labeled",
+"id": 40622882339,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:40:32Z",
+"event": "labeled",
+"id": 40622882619,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:02:37Z",
+"event": "labeled",
+"id": 40624740873,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:02:56Z",
+"event": "unlabeled",
+"id": 40624768226,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:24:33Z",
+"event": "labeled",
+"id": 40626579344,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:29:20Z",
+"event": "closed",
+"id": 40626962453,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:29:23Z",
+"event": "unlabeled",
+"id": 40626966587,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/groom.py, tools/runner/groom_apply.py, tools/runner/groom_events.py, tools/runner/groom_health.py, tools/runner/groom_ladder.py, tools/runner/groom_review.py, tools/runner/ticket_groom.py, tools/runner/backlog_upkeep.py, tools/runner/blocker_hygiene.py, tools/runner/unblock.py, tools/runner/unblock_overlap.py, tools/runner/unblock_priority.py, tools/runner/stuck.py, tools/runner/stuck_ladder.py, tools/runner/stuck_wire.py, tools/runner/hygiene_flags.py, tools/runner/hygiene_hooks.py, tools/runner/hygiene_log.py, tools/runner/hygiene_summary.py, tools/runner/fold_followups.py, tools/runner/parked.py\n\n## Related open issues\n#5829, #5704, #5703, #5280\n\nשם בעברית: סקירת קוד 14: ניקוי הרשימה וקשרים בין משימות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

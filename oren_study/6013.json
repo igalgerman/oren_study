@@ -74,6 +74,104 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-25T17:00:20Z",
+"event": "labeled",
+"id": 40713928641,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:00:20Z",
+"event": "labeled",
+"id": 40713928836,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:00:20Z",
+"event": "labeled",
+"id": 40713929044,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:00:20Z",
+"event": "labeled",
+"id": 40713929248,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:00:21Z",
+"event": "labeled",
+"id": 40713929444,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:00:21Z",
+"event": "labeled",
+"id": 40713929604,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:07:52Z",
+"event": "labeled",
+"id": 40714458781,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:44:45Z",
+"event": "labeled",
+"id": 40716990416,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:47:14Z",
+"event": "unlabeled",
+"id": 40717155307,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:47:14Z",
+"event": "labeled",
+"id": 40717155334,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:47:14Z",
+"event": "labeled",
+"id": 40717155392,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:56:07Z",
+"event": "labeled",
+"id": 40717761023,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:56:07Z",
+"event": "labeled",
+"id": 40717761069,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:56:08Z",
+"event": "unlabeled",
+"id": 40717762132,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-25T19:15:53Z",
 "event": "labeled",
 "id": 40723059673,

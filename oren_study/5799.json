@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T20:20:45Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:28:37Z",
+"event": "closed",
+"id": 40621897551,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Redo of #5773\n\nRefs #5755. Refs #5676.\n\nOne root owner setup script for Linux Codex (--check / --undo) and one alarm when Codex is enabled but not set up.\n\nReview of #5773, both blocking points fixed:\n- name-check: clean commits on a fresh branch; the private folder name comes from tools/runner/scrub.py.\n- the alarm reads the config as written, and its test goes through providers.for_machine.\nLevel 3 points fixed too: --undo closes the old work folder, a failed AppArmor load is retried, a FAIL prints the check log, the to-do card closes only after every step, the card holds the server path.\n\nFor the reviewer: root runs the script from a checkout the factory user can write; built and tested with fakes only (no real sudo, AppArmor, login or systemd); tools/runner/test_owner_todo.py stops on this server at an assertion that also fails without this change.\n\nLIVE-CHECK: grep -n codex-server-5755 tools/runner/owner_todo_seed.json\nLIVE-PROOF: the real run on the server, by the owner (to-do card codex-server-5755).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

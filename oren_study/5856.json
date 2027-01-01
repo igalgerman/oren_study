@@ -57,6 +57,106 @@
 "updated_at": "2026-12-24T21:27:43Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:21Z",
+"event": "labeled",
+"id": 40622700221,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622700440,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622700720,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622700986,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622701239,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622701554,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:22Z",
+"event": "labeled",
+"id": 40622701868,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:23Z",
+"event": "labeled",
+"id": 40622702191,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:38:23Z",
+"event": "labeled",
+"id": 40622702420,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:02:29Z",
+"event": "labeled",
+"id": 40624729971,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:02:57Z",
+"event": "unlabeled",
+"id": 40624770475,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:24:20Z",
+"event": "labeled",
+"id": 40626561320,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:27:44Z",
+"event": "closed",
+"id": 40626836223,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:27:45Z",
+"event": "unlabeled",
+"id": 40626837476,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/owner_todo.py, tools/runner/owner_task.py, tools/runner/owner_order.py, tools/runner/owner_action.py, tools/runner/owner_apply.py, tools/runner/owner_auto.py, tools/runner/owner_days.py, tools/runner/owner_weekly.py, tools/runner/pc_setting.py, tools/runner/owner_apply_allow.json, tools/runner/owner_todo_seed.json, tools/runner/owner_notice_seed.json, tools/owner_run.py\n\n## Related open issues\n#5667, #5707, #5798\n\nשם בעברית: סקירת קוד 12: משימות והוראות של הבעלים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

@@ -50,6 +50,106 @@
 "updated_at": "2026-12-24T21:37:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623221981,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623222210,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623222439,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623222708,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623222957,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:34Z",
+"event": "labeled",
+"id": 40623223206,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:35Z",
+"event": "labeled",
+"id": 40623223437,
+"label": "area:console"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:35Z",
+"event": "labeled",
+"id": 40623223656,
+"label": "sub:console-screens"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:44:35Z",
+"event": "labeled",
+"id": 40623223895,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:44Z",
+"event": "labeled",
+"id": 40625182276,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:08:11Z",
+"event": "unlabeled",
+"id": 40625220834,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:31:06Z",
+"event": "labeled",
+"id": 40627100383,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:33Z",
+"event": "closed",
+"id": 40627640193,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:36Z",
+"event": "unlabeled",
+"id": 40627644904,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/console.py, tools/runner/console_copy.py, tools/runner/console_mirror.py, tools/runner/console_now.py, tools/runner/console_probe.py, tools/runner/console_state.py, tools/runner/journal_events.py, tools/runner/journal_items.py, tools/runner/journal_merges.py, tools/runner/journal_view.py, tools/runner/factory_journal.py, tools/runner/scrub.py, tools/runner/old_console_hits.py\n\n## Related open issues\n#5734, #5748, #5668, #5125\n\nשם בעברית: סקירת קוד 18: סנכרון הקונסולה מהמריץ\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

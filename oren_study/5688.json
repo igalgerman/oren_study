@@ -141,6 +141,134 @@
 "updated_at": "2026-12-24T22:45:01Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:43:21Z",
+"event": "labeled",
+"id": 40612793687,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:58:26Z",
+"event": "unlabeled",
+"id": 40619356282,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:08Z",
+"event": "labeled",
+"id": 40619995834,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:10Z",
+"event": "unlabeled",
+"id": 40619997360,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:14:37Z",
+"event": "labeled",
+"id": 40620717359,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:51:52Z",
+"event": "labeled",
+"id": 40623829745,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:51:52Z",
+"event": "labeled",
+"id": 40623829814,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:51:54Z",
+"event": "unlabeled",
+"id": 40623832396,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:18:37Z",
+"event": "unlabeled",
+"id": 40626092778,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:18:38Z",
+"event": "unlabeled",
+"id": 40626094109,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:28:07Z",
+"event": "labeled",
+"id": 40626866446,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:30:42Z",
+"event": "unlabeled",
+"id": 40627066158,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:40:33Z",
+"event": "labeled",
+"id": 40627892980,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:31:16Z",
+"event": "labeled",
+"id": 40631926203,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:31:16Z",
+"event": "labeled",
+"id": 40631926262,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:31:22Z",
+"event": "unlabeled",
+"id": 40631934156,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:31:24Z",
+"event": "unlabeled",
+"id": 40631935610,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:45:02Z",
+"event": "closed",
+"id": 40632966586,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe server's clock zone is not Israel and nothing sets `TZ` for the runner, the poller, the watchdog or their systemd units. Every place that uses the machine's local time (`time.localtime`, `datetime.now()`, `date.today()`) is one hour behind Israel time; newer code that uses `israel_time` is right, so the two families now disagree on 'today'. The repo rule is Israel time everywhere (#951, #1092).\n\nMeasured: 115 such uses under tools/runner, tools/move and tools/backup (tests not counted), more in the board, the dashboard and the play-log tools. On 24 Dec the governor log (Israel helper) stamped 17:49 while the runner, watchdog and handoff logs stamped 16:5x. Effects seen in the code: the ETA line, 'paused until HH:MM' and park comments are 1 h early; the nightly retro (23:00) runs at 00:00 Israel time and the ticket groom (05:00) at 06:00; day keys and the credit day roll at 01:00; the board and console show 'updated at', week reset and 'until' times 1 h early; play reviews print times 1 h early.\n\n## Acceptance\n- [ ] Off Windows the runner, watchdog, poller, eta.py and the factory's systemd units run with Israel time (one place, for example `TZ` set at the entry points and in `linux_units.service_text`). A test covers the unit text and the entry points.\n- [ ] `tools/setup/setup.sh` has a check line that fails when the machine's local time is not Israel time.\n- [ ] On the server a watchdog log line and `python3 tools/runner/israel_time.py` show the same hour (the PR quotes both).\n- [ ] Windows behaviour is unchanged.\n- Out of scope: rewriting each local-time call.\n\nIf never done: every ETA, pause time and reset time the owner reads is an hour wrong, nightly jobs run an hour late, and day caps turn over at 01:00.\nFiles: tools/runner/runner.py, tools/runner/watchdog.py, tools/runner/eta.py, tools/runner/linux_units.py, tools/setup/setup.sh\n\nשם בעברית: שעון השרת מפגר בשעה משעון ישראל\n\n\n\n\nDue: 2026-12-25 00:50 (orchestrator: PR 5821 merged 00:29. After the watchdog restarted on it: compare a new watchdog.log line with israel_time.py; same hour = post LIVE: line and close; else find why TZ is not applied)\n\n",

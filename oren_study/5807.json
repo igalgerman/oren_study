@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T20:20:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:24:37Z",
+"event": "closed",
+"id": 40621561466,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5758\n\nFast-path: #5758\n\nThe two review notes of PR 5771, in `tools/runner/budget.py` (the guard on GitHub API calls; no money):\n\n- **A low GraphQL pool could hide behind core.** Only the lowest pool of a reading was kept, and the core one is scaled by the time left to its hourly reset. With 15 minutes to go, core 17% and GraphQL 18% gave `normal`. Now each pool is kept and counted by itself, only core is scaled, and the lowest result decides. A GraphQL count older than 150 s is dropped once a newer core header has come in.\n- **The refusal text could name the wrong pool.** It now names the pool that caused the refusal.\n\nUndo: revert this PR.\n\nTests: new cases in `test_5758_gh_pace.py`; run locally on the current main with `test_ghcache.py` and `test_use_it.py`, all pass. The other tests that import `budget` passed on the commit before the rebase, except `test_owner_q.py`, which stops locally with `StopIteration` with and without this change. The full suite is left to CI.\n\nLIVE-CHECK: grep -n \"_pools\" tools/runner/budget.py\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",

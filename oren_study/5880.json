@@ -753,6 +753,48 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T21:01:06Z",
+"event": "labeled",
+"id": 40624613663,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:01:06Z",
+"event": "labeled",
+"id": 40624613965,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:01:07Z",
+"event": "labeled",
+"id": 40624614271,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:01:07Z",
+"event": "labeled",
+"id": 40624614544,
+"label": "rolling-list"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:04:42Z",
+"event": "labeled",
+"id": 40624921085,
+"label": "not-a-task"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:16:37Z",
+"event": "labeled",
+"id": 40625930864,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-26T09:41:54Z",
 "event": "labeled",
 "id": 40775477289,

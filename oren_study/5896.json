@@ -25,6 +25,62 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T21:46:45Z",
+"event": "labeled",
+"id": 40628412332,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:45Z",
+"event": "labeled",
+"id": 40628412663,
+"label": "P3"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:45Z",
+"event": "labeled",
+"id": 40628412886,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "labeled",
+"id": 40628413171,
+"label": "effort:low"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "labeled",
+"id": 40628413417,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "labeled",
+"id": 40628413632,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "labeled",
+"id": 40628413905,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "labeled",
+"id": 40628414157,
+"label": "creator:groomer"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-31T13:28:41Z",
 "event": "closed",
 "id": 41369237313,

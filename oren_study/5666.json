@@ -155,6 +155,78 @@
 "updated_at": "2026-12-24T22:30:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:54:57Z",
+"event": "labeled",
+"id": 40619078839,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:54:58Z",
+"event": "labeled",
+"id": 40619078895,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:54:59Z",
+"event": "unlabeled",
+"id": 40619080662,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T19:55:13Z",
+"event": "unlabeled",
+"id": 40619100540,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T19:55:13Z",
+"event": "unlabeled",
+"id": 40619100572,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:59:30Z",
+"event": "labeled",
+"id": 40619442412,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:11:56Z",
+"event": "unlabeled",
+"id": 40620489836,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:17:48Z",
+"event": "labeled",
+"id": 40620995752,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:27:42Z",
+"event": "closed",
+"id": 40631654649,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:30:28Z",
+"event": "unlabeled",
+"id": 40631865576,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בדיקת הקנרית נחסמת בגלל כישלונות מריצות קודמות\n\nThe rolling canary task is reused for every run. canary.py resets its start counters on a new run, but not the failed worker attempts count (loops rule 11), so after 3 failed runs every later run is refused at pick and the canary alarms 'step start missed'. Seen 24 Dec 16:33 on #653 (P0 #5663). The orchestrator cleared the count by hand once.\n\nIf never done: the end-to-end canary stops working for good after three bad runs.\nFiles: tools/runner/canary.py, tools/runner/test_canary.py\nMeasured: #653 refused 'rule 11' in the pick log, 24 Dec.\n\n## Acceptance\n- [ ] When canary.py opens a new run on the reused task, it restarts that task's failed-attempts count (`loops.mark_decided`, event `unblocked`: it is not a groomer decision), so earlier runs never refuse its pick. Test: `tools/runner/test_canary.py`, on fakes, a reused canary task with 3 old failed attempts has a count of 0 and is not refused by `loops.retry_stopped` (with the groomer on) after the new run opens.\n- [ ] Failures inside one run still count. Test: same file, 3 worker blocks after the new run opened refuse the pick again.\n- [ ] The count restarts only when a new run really starts: a queued request (the earlier run or its PR still open) or a failed issue edit leaves it unchanged. Test: same file, both cases.\n- [ ] No other task's count changes. Test: same file, a second task with 3 failed attempts is still refused after the canary opens.\n\n## Out of scope\n- Rules 11 and 31 themselves (the limits, what counts as a worker failure) for any other task.\n- Why the earlier canary runs failed, and the merge-step alarm (#5314).\n- The canary's cadence, deadlines and alarms.\n",

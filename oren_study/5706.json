@@ -148,6 +148,113 @@
 "updated_at": "2026-12-24T22:20:26Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:28Z",
+"event": "labeled",
+"id": 40616694996,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:28Z",
+"event": "labeled",
+"id": 40616695062,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:29Z",
+"event": "unlabeled",
+"id": 40616697403,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:29:24Z",
+"event": "unlabeled",
+"id": 40616865641,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:27Z",
+"event": "labeled",
+"id": 40617148909,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:29Z",
+"event": "unlabeled",
+"id": 40617150992,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:30Z",
+"event": "unlabeled",
+"id": 40617153102,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:52Z",
+"event": "labeled",
+"id": 40617536161,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:51:06Z",
+"event": "unlabeled",
+"id": 40623764872,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:55:34Z",
+"event": "labeled",
+"id": 40624148256,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:01:45Z",
+"event": "labeled",
+"id": 40629596010,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:01:45Z",
+"event": "labeled",
+"id": 40629596073,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:01:46Z",
+"event": "unlabeled",
+"id": 40629597268,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:57Z",
+"event": "unlabeled",
+"id": 40631825209,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:20:19Z",
+"event": "closed",
+"id": 40640204030,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nIn the game's service worker `networkFirst` returns the server's answer as it is, also when it is an error (a 5xx, or the 403/404 of a gateway or deploy hiccup): `if (r.ok) await c.put(...); return r;`. Only a network failure or the 4 s timeout falls back to the saved copy. So during a short server or deploy hiccup the kid sees an error page although a good saved copy of the game exists.\n\nMeasured: 1 code path (line 21 of the service worker) returns a not-ok answer without looking in the cache; 0 tests cover an error answer.\n\n## Acceptance\n- [ ] When the answer is not ok and a saved copy exists, the saved copy is served. A test covers a 503 and a 404 with a saved copy, and a 503 without one.\n- [ ] A good answer still replaces the saved copy (a deploy still reaches the device on the next online load).\n- Out of scope: caching more files.\n\nIf never done: a short server hiccup shows a blank error page instead of the game.\nFiles: oren2/cf/public/sw.js\n\nשם בעברית: משחק: להשתמש בעותק השמור כשהשרת מחזיר שגיאה\n\n\nDue: 2026-12-25 02:20 (orchestrator: rerun the failed preview of PR 5727 after the D1 limit resets, then unblock)\n\n",

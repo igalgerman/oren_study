@@ -330,6 +330,274 @@
 "updated_at": "2026-12-25T08:42:06Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:09:05Z",
+"event": "unlabeled",
+"id": 40615074604,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:27:52Z",
+"event": "labeled",
+"id": 40621834186,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:56:29Z",
+"event": "labeled",
+"id": 40624225297,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:56:29Z",
+"event": "labeled",
+"id": 40624225371,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:56:30Z",
+"event": "unlabeled",
+"id": 40624226816,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:56:46Z",
+"event": "unlabeled",
+"id": 40624248464,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:56:47Z",
+"event": "unlabeled",
+"id": 40624249556,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:17:19Z",
+"event": "labeled",
+"id": 40625987779,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:21:09Z",
+"event": "labeled",
+"id": 40626296951,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:21:09Z",
+"event": "labeled",
+"id": 40626297017,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:21:12Z",
+"event": "unlabeled",
+"id": 40626300988,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:21:34Z",
+"event": "unlabeled",
+"id": 40626331483,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:21:35Z",
+"event": "unlabeled",
+"id": 40626332537,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:47:24Z",
+"event": "labeled",
+"id": 40655629587,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:30Z",
+"event": "labeled",
+"id": 40660368886,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:30Z",
+"event": "labeled",
+"id": 40660368959,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:36Z",
+"event": "unlabeled",
+"id": 40660376649,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:37Z",
+"event": "unlabeled",
+"id": 40660377948,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:52:55Z",
+"event": "labeled",
+"id": 40660571238,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:52:56Z",
+"event": "unlabeled",
+"id": 40660572032,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:52:56Z",
+"event": "unlabeled",
+"id": 40660572904,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:21:47Z",
+"event": "labeled",
+"id": 40667141390,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:42:03Z",
+"event": "labeled",
+"id": 40668736514,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:42:03Z",
+"event": "labeled",
+"id": 40668736555,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:42:05Z",
+"event": "unlabeled",
+"id": 40668738150,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:47:46Z",
+"event": "unlabeled",
+"id": 40669183028,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:47:46Z",
+"event": "unlabeled",
+"id": 40669184073,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:50:11Z",
+"event": "labeled",
+"id": 40669370718,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:10:05Z",
+"event": "labeled",
+"id": 40670951618,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:10:05Z",
+"event": "labeled",
+"id": 40670951688,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:10:06Z",
+"event": "unlabeled",
+"id": 40670953542,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:16:24Z",
+"event": "unlabeled",
+"id": 40671476834,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:16:31Z",
+"event": "unlabeled",
+"id": 40671485157,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:19:53Z",
+"event": "labeled",
+"id": 40671750244,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:41:02Z",
+"event": "labeled",
+"id": 40678027920,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:41:02Z",
+"event": "labeled",
+"id": 40678027989,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:41:03Z",
+"event": "unlabeled",
+"id": 40678029122,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:37:46Z",
+"event": "closed",
+"id": 40690801647,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303.\n\n**State (re-spec after the run cap, #3674): the work is built, in PR #5467 (branch `lane/5323`). Only landing it is left. Do not build it again and do not open a second PR.**\n\n## What is left\n1. Merge `origin/main` into `lane/5323`. At this re-spec there was one conflict, in the main loop of `tools/runner/watchdog.py`. Keep both sides: `W.turn()` from the PR in place of `W.tick()`, followed by main's new line `if not once: W.memory_tick()` (#5847). The memory check runs on every machine, holder or not.\n2. No fix is needed for `tools/runner/test_fixlock.py`, the only test file that failed in the PR's last tools CI run. The failure came from an older main; main has the fix, so step 1 brings it.\n3. Replace the `Acceptance:` lines in the PR body with one line for each of the three points below. Then push; review, approval and merge follow as usual.\n\n## Acceptance\n- [ ] PR #5467 contains the current main with no conflict, and the watchdog loop calls both `turn()` and `memory_tick()`. Proof: `tools/runner/watchdog.py`.\n- [ ] `tools/runner/test_placement_5323.py` passes with no check removed or weakened. It covers the behaviour list below.\n- [ ] CI is green on the PR head, `tools/runner/test_fixlock.py` included.\n\n## Behaviour the PR must keep (the seven original points, each with a test)\n1. Settings name the groups and the machine holding each; the control block moves only as a whole.\n2. The holder is also in one shared record. If it is unreadable or disagrees with the settings, this machine starts and merges nothing for that group and raises an alarm. No secret and no private data in the record.\n3. Runner pass, merge, watchdog restarts and recover all refuse on a machine that does not hold the group.\n4. A role held by the other machine is never treated as missing, also when the link is down.\n5. No context restart is decided for a session whose log is on the other machine.\n6. With one machine, behaviour is as today.\n7. With three named machines, a group can be given to any of them and moved back; only the holder starts or merges.\n\n## Out of scope\n- The switch command (separate part).\n- The non-blocking review notes on PR #5467, already listed in #5634. Two of them matter before a real split onto a second machine: a lanes poller that is already running asks for the holder only at its start (queued picks can still start; merges refuse), and a merge sweep run by hand on another machine disarms the holder's auto-merges. No second machine exists today.\n\n## Background (unchanged)\nNot deferred (owner, 22 Dec ~23:26, on #5303): a partial move must be possible too; the owner picks one-go or partial at move time. Build right after the one-go parts, with fakes: no real move or real server is needed first.\n\nGeneric (owner, 22 Dec, on #5303): machines are a named list in settings, not a fixed PC and second machine; adding a third machine is a settings change, not code. Any worker or role group can move from one named machine to another and back, and sessions on any machine can message sessions on any other.\n\nWhat: each role group has exactly one machine from the named list that holds it: (1) the control block (orchestrator, inbox, inspector, executor, runner, watchdog), (2) owner-task workers, (3) Codex. A machine starts, restarts and merges only what it holds.\n\nWhy: two machines must never start or merge the same work.\n\nFiles: tools/runner/placement.py, tools/runner/recover.py, watchdog.py, runner.py, config.toml.\n\nMeasured: the runner and watchdog keep their run state in one local folder that 211 files refer to (#5303).\n\nIf never done: a dropped link can start a second copy of a role and run the same work twice.\n\nשם בעברית: רק מחשב אחד מחזיק כל קבוצת תפקידים, כדי שעבודה לא תרוץ פעמיים\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

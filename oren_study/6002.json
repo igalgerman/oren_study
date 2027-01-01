@@ -15,6 +15,78 @@
 "updated_at": "2026-12-25T14:22:26Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:58Z",
+"event": "labeled",
+"id": 40700287254,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:58Z",
+"event": "labeled",
+"id": 40700287550,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:58Z",
+"event": "labeled",
+"id": 40700287831,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:58Z",
+"event": "labeled",
+"id": 40700287994,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:59Z",
+"event": "labeled",
+"id": 40700288172,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:59Z",
+"event": "labeled",
+"id": 40700288323,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:59Z",
+"event": "labeled",
+"id": 40700288494,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:47:59Z",
+"event": "labeled",
+"id": 40700288676,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:51:56Z",
+"event": "labeled",
+"id": 40700569566,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:22:26Z",
+"event": "closed",
+"id": 40702730336,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From code review #5859, a security or privacy finding (read from the code, not reproduced: confirm first).\n\nPoints (1), by review and finding number only: #5859 finding 1. No details are kept in public text.\n\nGain: quality. Problem: one review point is open with no decision. Measured: 1 finding of a code review, 25 Dec. If never done: the point stays unfixed and undecided.\n\n## Fix\nRe-read the file named by the review, confirm the point, write details to the private data folder only, fix or answer it, and report to the orchestrator privately.\n\n## Acceptance\n- [ ] The orchestrator has the private report and the point has a decision (fixed with a test, or answered).\n\nשם בעברית: בדיקה פרטית של ממצא בפתיחת משימות אוטומטית",

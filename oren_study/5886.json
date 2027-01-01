@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T22:22:30Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:27:54Z",
+"event": "closed",
+"id": 40631669404,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, Refs #5758\n\n## Why\nThe runner's hourly GitHub allowance (5000 REST calls) ran out before the hour did, so passes failed on the budget guard. One big part: REST `pulls/<n>` carries the whole repo inside it (last push, open issue count), so every push anywhere makes the answer \"changed\" and it is paid again. In a 6 minute sample 91 of 92 repeat reads were paid again. The GraphQL allowance was about 88% free at the same time.\n\n## What changes\n- **pr_rest.py:** the read of one PR goes through one GraphQL query (1 point) and gives the same fields. Files, commits, comments and checks stay on REST.\n- **budget.py:** `graphql_room()` says yes only when a fresh reading shows 50% or more of GraphQL left. No reading, an old one or a low one = REST as before.\n- Any doubt in the GraphQL answer (refused, not readable, wrong number) = REST as before.\n- **test_repos.py:** two checks expected the first call to name the repo with `--repo`. They now check that every call reads the right repo.\n- **test_5758_etag_keep.py:** failed once here under load: files written in one clock tick tied, and the prune drops ties by file name. The test now sets the times itself. No product code changed for this.\n\nPR #5814 also changes `pr_rest.py` (file, commit and comment lists). It should merge first; this one only changes the line that reads the PR itself.\n\n## Tests\n`test_5758_pr_gql.py` (new) compares both ways field by field, for open, closed, merged, draft, conflicting, fork and bot PRs, and every fallback to REST. Live compare on two open PRs: the same answer both ways. The related runner tests and `tools/pre_push_rules.py` pass. `test_precheck.py` fails on this server with and without the change, because there it reads a real issue from GitHub; it passes in a copy without git.\n\nLIVE-CHECK: grep -q \"def _pull_gql\" tools/runner/pr_rest.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

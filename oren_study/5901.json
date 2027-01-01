@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T23:07:33Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:30:48Z",
+"event": "closed",
+"id": 40636433656,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, Refs #5758\n\n## Why\nGitHub counts the REST reads of one token in separate budgets by address, each with its own reset second. Measured at 00:12 on 25 Dec (5 of 5 samples): `pulls/<n>` had 56 calls left while `issues/<n>` had 2532 of 5000. The budget guard kept one number per token, so it jumped between the two. When the pulls budget was empty it also refused issue reads: failed passes and idle lanes.\n\n## What changes\n- **budget.py:** every answer's reading is stored under its reset time (resets within 2 s are one budget), and the guard remembers which budget each address was last seen in. A read is judged by its own budget. There is no fixed list of addresses.\n- An address not seen yet, or a question without an address (health, governor): the lowest budget counts.\n- When the reset of an address has passed, its budget is new: the next read is allowed and its answer gives the new count.\n- A GraphQL read is judged by the GraphQL budget only. A low GraphQL budget still holds REST reads, as before.\n- **ghcache.py:** passes the address to the guard and stores each reading under it.\n- **test_ghcache.py:** the fake guard takes the new argument; the \"slow\" fixture of the merge test is now low in both budgets, because `gh pr view` spends GraphQL.\n\nAn old `gh_budget.json` loads as before. Limits and shares are unchanged.\n\nNot changed here: a real refusal by GitHub still marks the whole REST side of the token as limited for a minute.\n\n## Tests\n`test_5758_gh_pace.py`: pulls empty while issue reads go on, whatever the order of the answers; 1 s of reset jitter; one budget renewed before the other; unknown address; GraphQL; old state file; the read cache end to end. All tests that name the guard pass, except `test_precheck.py` (fails the same on this server on main: it reads a real issue there). `test_watchdog_gh_budget.py` also fails here with and without the change. `test_runner.py` was not run here; it runs in CI.\n\nLIVE-CHECK: grep -q \"def _core_groups\" tools/runner/budget.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

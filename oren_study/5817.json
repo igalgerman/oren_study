@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T18:56:25Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:19:59Z",
+"event": "closed",
+"id": 40616034052,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Every test that runs a whole watchdog tick sent a real canary session to the live game site. When that request fails, the `tools` job goes red on every PR (seen on 5807, lanes 5796 and 5721).\n\n- `game_canary.run` now sends nothing when it runs inside a test with no fake sender. One guard covers every tick test, so no test needs its own fake.\n- New test: with an unreachable site the call is no failure, sends nothing and counts no try.\n\nChecked: `OREN_SITE=http://127.0.0.1:9 python3 tools/runner/test_tick_steps.py` passes (the issue's command); test_game_canary, test_beat and test_selfreload pass. test_tick_real runs in CI only.\n\nFast-path: #5809\nFixes #5809\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

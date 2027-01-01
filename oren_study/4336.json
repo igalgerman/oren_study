@@ -15,6 +15,36 @@
 "updated_at": "2026-12-24T22:13:29Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:13:13Z",
+"event": "reopened",
+"id": 40630502813,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:13:20Z",
+"event": "labeled",
+"id": 40630512523,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:13:21Z",
+"event": "labeled",
+"id": 40630512579,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:13:30Z",
+"event": "closed",
+"id": 40630525342,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the watchdog reported the runner pass failing; ready + express issues (4329, 4330, 4331) were not started by the pass and had to be started by hand (runner.py n --remote, 22:15 15 Dec).\n\n## Acceptance\n- The cause of the failing pass is found in the pass log and fixed.\n- A test or check proves a ready owner-order issue is started by the pass when a lane is free.\n- A failing pass raises ONE alarm with the reason, and the next pass does not repeat the same failure silently.\n\nשם בעברית: הרצת הרץ נכשלת ולא מתחילה משימות מוכנות\n",

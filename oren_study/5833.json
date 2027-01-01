@@ -22,6 +22,64 @@
 "updated_at": "2026-12-24T21:41:39Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:20Z",
+"event": "labeled",
+"id": 40621128228,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:20Z",
+"event": "labeled",
+"id": 40621128504,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:20Z",
+"event": "labeled",
+"id": 40621128770,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:21Z",
+"event": "labeled",
+"id": 40621129001,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:21Z",
+"event": "labeled",
+"id": 40621129246,
+"label": "area:panel"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:21Z",
+"event": "labeled",
+"id": 40621129502,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:21:32Z",
+"event": "labeled",
+"id": 40621306119,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:41:39Z",
+"event": "closed",
+"id": 40627979562,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only study, no code change. List every place the factory needs herdr (hc commands, tabs, screen reading, the board, restarts), what breaks without it, the alternatives (our own message queue, tmux, systemd services, Claude Code background and cloud sessions), effort and risk, and a recommendation: keep, hide behind one small layer, or replace in steps.\n\n## Acceptance\n- [ ] Inventory of every herdr use with file names.\n- [ ] Options with effort, risk and what gets better.\n- [ ] One recommendation and, if not 'keep', the ordered steps.\n\nOwner order (his words): maybe also we should think if and how we remove depency on herder..\n\nStatus: the report was posted on 24 Dec (last comment). Waits for the orchestrator to check the Acceptance list and close.\n\n",

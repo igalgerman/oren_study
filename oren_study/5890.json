@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T21:51:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:51:37Z",
+"event": "closed",
+"id": 40628800759,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857\n\nFollow-up for the review note of PR #5865 on `runner_ahead.py`.\n\n## Why\n`resume_lookup` reads twice: which PR belongs to the issue, then that PR. When GitHub refused only the second read (budget guard), it answered with a PR that has no number. So an orphaned run lost its first-seen time and waited its 5 minutes again, and a start check could take the issue as free although it has an open PR.\n\n## What changes\n`runner_ahead._lookup` raises `ReadRefused` when the second read is refused or unreadable. The first read (`find_pr`) already raises it, so every caller already handles it: the start check tries again in the next pass, `resume_lookup_safe` ends its look-ups for the pass. A draft PR and \"no open PR\" answer as before.\n\n## Tests\n`test_5857_lookup_refused.py` (new). 13 more test files that use the look-up were run: 12 pass. `test_4707_start_checks.py` is flaky: it fails 8 of 20 runs on main and 11 of 20 here; with the test fix of PR #5875 it passes 20 of 20 here. `tools/pre_push_rules.py` passes.\n\nLIVE-CHECK: grep -q \"unreadable answer for PR\" tools/runner/runner_ahead.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",

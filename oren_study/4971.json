@@ -36,6 +36,57 @@
 "updated_at": "2026-12-25T12:31:50Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:28:45Z",
+"event": "labeled",
+"id": 40694475450,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:28:46Z",
+"event": "unlabeled",
+"id": 40694476595,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:28:47Z",
+"event": "unlabeled",
+"id": 40694477897,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:30:05Z",
+"event": "labeled",
+"id": 40694573652,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:30:05Z",
+"event": "labeled",
+"id": 40694573708,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:30:06Z",
+"event": "unlabeled",
+"id": 40694575024,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:31:51Z",
+"event": "closed",
+"id": 40694709127,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## What\nThe watchdog step due_tick is abandoned at its 120 s limit three runs in a row; its Due: lines are not worked. The slow call is unknown. Alarm digest of 2026-12-20 19:06 (#3855, #2803).\n\n## Acceptance\n- [ ] due_tick finishes inside its limit: find the slow call (read repeated per issue?), share the reads per pass, test in tools/runner/test_watchdog.py.\n- [ ] Live: watchdog.log shows due_tick under 20 s for 3 passes after merge.\n\nIf never done: Due: lines are not read on time and later checks are silently missed.\n\nFiles: tools/runner/watchdog.py\n\nMeasured: due_tick 120 s (budget 20 s), abandoned 3 runs in a row, 19 Dec-20 Dec digest.\nDue: 2026-12-26 12:00 (orchestrator: needs due_tick under 20 s for 3 passes; on 25 Dec 13:21-14:31 it was 19-30 s, almost all of it one gh issue list read)\n\nWaits for #5674: same file tools/runner/watchdog.py (auto)\n",

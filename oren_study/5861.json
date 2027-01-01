@@ -22,6 +22,15 @@
 "updated_at": "2026-12-25T04:52:34Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:25:59Z",
+"event": "closed",
+"id": 40719765783,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, Refs #5758\n\nFollow-up of the review notes on the two merged PRs (GitHub call guard, GitHub answer store).\n\n## What changes\n- **Backup:** `.runs/gh_etag` is left out. It is a cache of GitHub answers that fills itself again, and it can now hold 5000 files (about 275 MB).\n- **Usage note:** the BEHIND note names the GitHub pool that decided the level (`budget.low_pool`), not the one with the lowest raw count. Late in the hour these can differ.\n- **`ETAG_ERR_MAX`:** 20,000 -> 25,000 bytes. The longest error answer is 2000 characters of 12 bytes each, 24,000 bytes plus the etag and the time, so the old limit skipped it in the purge.\n- **Test fix:** `test_5758_etag_keep.py` failed once here. Files written in one clock tick have the same mtime, so the file just written could be the one dropped. The test now sets the older times itself; 80 of 80 repeat runs pass.\n\n## Tests\nPass locally: `test_5758_etag_keep`, `test_ghcache`, `test_5758_gh_pace`, `test_behind_fix`, `test_runner_split`, `test_backup`.\n\nNo LIVE-CHECK line on purpose: it would close the issue, and issue 5758 stays open until part 2 of its live proof is written by hand.\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

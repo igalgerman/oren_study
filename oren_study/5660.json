@@ -155,6 +155,141 @@
 "updated_at": "2026-12-25T00:42:46Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:18:58Z",
+"event": "unlabeled",
+"id": 40621095922,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:18:58Z",
+"event": "labeled",
+"id": 40621095956,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:49:42Z",
+"event": "unlabeled",
+"id": 40633326847,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:49:42Z",
+"event": "labeled",
+"id": 40633327694,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:58:39Z",
+"event": "labeled",
+"id": 40634002724,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:59:15Z",
+"event": "unlabeled",
+"id": 40634049547,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:59:59Z",
+"event": "labeled",
+"id": 40634106701,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:04:14Z",
+"event": "labeled",
+"id": 40638931597,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:04:14Z",
+"event": "labeled",
+"id": 40638931683,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:04:16Z",
+"event": "unlabeled",
+"id": 40638934832,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:10:14Z",
+"event": "unlabeled",
+"id": 40639430675,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:10:15Z",
+"event": "unlabeled",
+"id": 40639432251,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:16:39Z",
+"event": "labeled",
+"id": 40639928630,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:37:06Z",
+"event": "labeled",
+"id": 40641504311,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:37:06Z",
+"event": "labeled",
+"id": 40641504374,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:37:08Z",
+"event": "unlabeled",
+"id": 40641506248,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:43:56Z",
+"event": "unlabeled",
+"id": 40646511476,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:43:57Z",
+"event": "unlabeled",
+"id": 40646512401,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:24:16Z",
+"event": "closed",
+"id": 40649497844,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בשרת, המפקח נשאר בלשונית במחשב גם אחרי הפעלה מחדש\n\nOwner 24 Dec (through the inspector): 'do the fix and do the missing and run the server all in parallel'. This is the missing part.\n\n## Problem\nOn a server without the herdr app there are no spaces, so no session gets the `herdr.space` label, the inspector too. `show_sessions` changes nothing, and the PC's herdr app shows no tab for the inspector. A label set by hand is lost at every restart of the role, also the automatic handoff restart.\n\n## Facts (checked 24 Dec)\n- Sessions with no tab are still listed: `hc ls` on the PC shows them as `server/<address>`. herdr.dev/mobile says the phone app lists every terminal on every machine.\n- The mark is the existing label `herdr.space=<id>` (herdr-app `defaults/AGENTS.md`: a labelled terminal shows up there; an unknown id becomes a new space). Proven on the real server: see the 15:24 comment.\n\n## Decision (by rule, reversible)\nOn a machine where the herdr app is not installed, the space lookup gives one fixed space id, the same on every start. So every path that already labels a session (role start, restart, `runner.space_args`, owner worker, governor) gets it with no second mechanism, and `show_sessions` filters as on the PC. A machine that has the app keeps today's behaviour, also when `herdr-app ls` fails there.\n\n## Acceptance\n- [ ] On a machine without the herdr app, a session that `show_sessions` lists starts with `--label herdr.space=<fixed id>`, on the first start and on the restart by handoff. Test on fakes: tools/move/test_window.py.\n- [ ] A session that `show_sessions` does not list gets no label. A named runner session (`runner.space_args`) follows the same two rules. Test on fakes: tools/move/test_window.py.\n- [ ] A machine with the herdr app never gets the fixed id, also when its space list comes back empty. Test on fakes: tools/move/test_window.py.\n- [ ] `switch.py to` and `--check` no longer report `show_sessions` as MISSING. Test: tools/move/test_switch.py.\n- [ ] docs/agents/two-machines.md says which sessions get a tab on a server, that the others are still listed and opened with `hc attach <name>`, and drops the 'does not work yet' text and its first-day checklist item.\n- [ ] Live proof, noted in a comment: after the inspector's next automatic restart on the server, `hc get inspector` there shows the label.\n- [ ] `owner_task.py start --where local` on a machine without the herdr app skips the tab naming and ends as started, with its `started` log line (today `show_tab` crashes: FileNotFoundError /usr/local/bin/herdr-app, set in config.local.toml). Test on fakes.\n\n## Out of scope\n- Hiding background sessions from the phone's list of all terminals, or a separate mark for the phone: role names already tell them apart.\n- Naming the server's space, or separate spaces for control roles and workers there.\n- Pinning, settling tabs and sounds on the server (they need the herdr app).\n- Changing the `show_sessions` default.\n\nIf never done: the owner loses the inspector's tab on the PC at every restart of the inspector.\nFiles: tools/runner/owner_task.py, tools/runner/recover.py, tools/runner/runner.py, tools/move/switch.py, tools/move/test_window.py, tools/move/test_switch.py, docs/agents/two-machines.md\nMeasured: switch.py and two-machines.md report the setting as having no effect (read on main, 2026-12-24).\n\n\n\n\nDue: 2026-12-25 03:45 (orchestrator: PR 5920 had one check pending at 02:03; if green and no verdict, unblock.py 5660 and runner.py 5660 --cloud-review --pr=5920; else move this 1 h)\n\n",

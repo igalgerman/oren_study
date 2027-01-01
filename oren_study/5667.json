@@ -78,6 +78,85 @@
 "updated_at": "2026-12-24T21:39:41Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:44:12Z",
+"event": "labeled",
+"id": 40612868078,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:58:32Z",
+"event": "unlabeled",
+"id": 40619363403,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:13Z",
+"event": "labeled",
+"id": 40620002378,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:14Z",
+"event": "unlabeled",
+"id": 40620003889,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:13:29Z",
+"event": "labeled",
+"id": 40620622507,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:14:29Z",
+"event": "unlabeled",
+"id": 40620705991,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:20:16Z",
+"event": "labeled",
+"id": 40621204769,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:25:41Z",
+"event": "unlabeled",
+"id": 40621652626,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:00:26Z",
+"event": "labeled",
+"id": 40624557660,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:36:46Z",
+"event": "closed",
+"id": 40627573483,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:39:48Z",
+"event": "unlabeled",
+"id": 40627833520,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: ניקוי רשימת הסקריפטים של הבעלים אחרי המעבר לשרת\n\nThe server move left the pending owner scripts list with entries that are done, moot or cannot run there.\n\n## Checked at triage (24 Dec, main d6711615)\n- 3385 and 4149 already have `pc_only: true`; 1890 is PC-only by rule (`owner_run.pc_only`: pc-setting + own-task). No edit needed for these three, only a test that keeps it so.\n- 5044: `.claude/hooks/tokens_gate.py` and its Stop entry are present. 3381: neither trigger secret is in `gh secret list`. reviews_to_plan: `[credit_review] enabled = false` in config.toml.\n- 2456 writes a Windows `.cmd` launcher and names a Windows python. The registry has no \"obsolete on the server\" field, so use `pc_only: true` (reversible; the script stays usable on the PC).\n\n## Acceptance\n- [ ] In `tools/owner_scripts/registry.json`, 5044, 3381 and reviews_to_plan have status `retired`, each with a `note` saying why; their script files stay.\n- [ ] 2456 has `pc_only: true` and a `note` saying it is obsolete on the server.\n- [ ] A new test `tools/test_owner_registry_5667.py` fails unless, on the real registry: the three are `retired`, and `owner_run.pc_only` is true for 3385, 4149, 1890 and 2456.\n- [ ] The same test runs `owner_run.main(check=True)` and `owner_run.ready(check=True)` on a copy of these entries as a server (fake script runner): none of the seven is checked or run.\n- [ ] Existing registry checks pass in CI, including `test_owner_run.py`, `test_owner_run_ready.py`, `test_owner_run_5516.py`, `test_owner_script_talk_reviews.py` and `tools/runner/test_private_jobs_5516.py`.\n- [ ] No owner script is run by this task.\n\n## Out of scope\n- A new registry field or status (for example \"obsolete on server\").\n- Changing how `owner_run` or the to-do cards treat PC-only scripts: a PC-only script may still be named as \"runs on the PC\" (#5516).\n- Deleting script files; other pending entries.\n\nIf never done: the owner is offered scripts that are already done or cannot work on the server.\nFiles: tools/owner_scripts/registry.json, tools/test_owner_registry_5667.py\nMeasured: inspector's dry runs, 24 Dec.\n",

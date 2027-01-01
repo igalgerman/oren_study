@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T21:51:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:51:37Z",
+"event": "closed",
+"id": 40628800533,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857\n\n## Why\nA review of one head may start at most twice (#5279). The brake looked up the head through the task's first open PR, also when the review was for another PR of the same task. On 24 Dec one review of PR #5865 and one of PR #5875 were both counted on the head of #5865. The next request was refused and the task was labelled blocked, so the merge step held #5865 (reviewed, green) and no approver started.\n\n## What changes\nA review start now names its PR in the step name (`review-<task>-pr<PR>`), and `runner.step_head` reads the head of that PR (`starts.step_pr`). This covers the start by hand (`--cloud-review --pr=`), the watchdog's review-gap start and the cloud reviews of the runner. The window names stay as they were. Two reviews per head stays the limit. A resolve or test start still uses the task's own PR.\n\n## Tests\n`test_5279_pr_steps.py`: a task with two PRs, one review of the first and two of the second start; the third of the second is refused, the first can still start. Two older tests got the new step name. Run here: `test_5279_pr_steps`, `test_4957_day_rule`, `test_run_cap`, `test_5575_park_loop`, `test_creator_fixes`, `test_housekeeping`: pass. `test_review_log_hand_3647` and `test_runner` run the watchdog tick, so CI runs them.\n\nLIVE-CHECK: grep -q \"def step_pr\" tools/runner/starts.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

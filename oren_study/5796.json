@@ -36,6 +36,22 @@
 "updated_at": "2026-12-24T20:50:56Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:08Z",
+"event": "closed",
+"id": 40628190247,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "unlabeled",
+"id": 40628413271,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Agents follow links to files that are not there and wait for a person who is not there. From the reviewed prompt audit of 24 Dec (task 4). Replaces those parts of #5775 and #5776.\n\n## Acceptance\n- [ ] No link to a missing file in `mp-tdd`, `mp-triage`, `mp-diagnosing-bugs` or `docs/agents/skills/diagnosing-bugs.md`; `mp-triage` says in one sentence what an agent brief holds (behaviour wanted, acceptance points, out of scope).\n- [ ] `mp-triage` names its own command as `/mp-triage`, not `/triage`.\n- [ ] `mp-tdd`: with a person in the chat, confirm the test seams; unattended, take them from the issue's Acceptance and name them in the PR. The \"Ask:\" line matches. The review skill is named `mp-code-review`.\n- [ ] Both diagnosing files: the \"Be aggressive\" sentence becomes \"if one kind of loop does not work, try the next on the list\".\n- [ ] `mp-code-review`, both briefs: \"report every finding, each in a line or two\" instead of the 400-word cap.\n- [ ] `test_skill_usage.py` and `test_role_skills.py` pass.\n- [ ] Instruction-file edits get an Opus review and a backup.\n\nFiles: .claude/skills/mp-tdd/SKILL.md, .claude/skills/mp-triage/SKILL.md, .claude/skills/mp-diagnosing-bugs/SKILL.md, .claude/skills/mp-code-review/SKILL.md, docs/agents/skills/diagnosing-bugs.md\n\nשם בעברית: לתקן קישורים שבורים והוראות לא ברורות בהעתקי הכישורים\n\nMeasured: 5 links to files that do not exist, in 3 project skills (#5775).\nIf never done: agents following these skills hit dead ends and wait for confirmations nobody gives.",

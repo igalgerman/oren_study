@@ -36,6 +36,92 @@
 "updated_at": "2026-12-24T21:15:21Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:47Z",
+"event": "labeled",
+"id": 40623822422,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:47Z",
+"event": "labeled",
+"id": 40623822680,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:47Z",
+"event": "labeled",
+"id": 40623822963,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:47Z",
+"event": "labeled",
+"id": 40623823283,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:47Z",
+"event": "labeled",
+"id": 40623823592,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:48Z",
+"event": "labeled",
+"id": 40623823890,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:48Z",
+"event": "labeled",
+"id": 40623824142,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:48Z",
+"event": "labeled",
+"id": 40623824387,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:51:48Z",
+"event": "labeled",
+"id": 40623824633,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:09:22Z",
+"event": "labeled",
+"id": 40625322193,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:15:22Z",
+"event": "closed",
+"id": 40625828155,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:15:26Z",
+"event": "unlabeled",
+"id": 40625833589,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): oren2/cf/tools/pregen.js, oren2/cf/tools/voicecheck.js, oren2/cf/tools/voicemissing.js, oren2/help.js, oren2/music2.js\n\n## Related open issues\n#5772, #5800, #5789, #5770, #5769, #5768, #5767, #5766, #5765, #5764, #5763, #5762, #5761, #5760, #5759\n\nשם בעברית: סקירת קוד 25: קול וצלילים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

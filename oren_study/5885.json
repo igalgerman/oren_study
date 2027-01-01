@@ -183,6 +183,225 @@
 "updated_at": "2026-12-25T06:51:57Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:30:59Z",
+"event": "labeled",
+"id": 40627089826,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:30:59Z",
+"event": "labeled",
+"id": 40627090062,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:30:59Z",
+"event": "labeled",
+"id": 40627090289,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:30:59Z",
+"event": "labeled",
+"id": 40627090497,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:30:59Z",
+"event": "labeled",
+"id": 40627090740,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:31:00Z",
+"event": "labeled",
+"id": 40627091021,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:31:00Z",
+"event": "labeled",
+"id": 40627091295,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:31:00Z",
+"event": "labeled",
+"id": 40627091502,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:34:41Z",
+"event": "labeled",
+"id": 40627395442,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:39:50Z",
+"event": "labeled",
+"id": 40627835258,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:39:50Z",
+"event": "unlabeled",
+"id": 40627835312,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:39:50Z",
+"event": "labeled",
+"id": 40627835322,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:46:05Z",
+"event": "labeled",
+"id": 40628354958,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:48:24Z",
+"event": "unlabeled",
+"id": 40628545715,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:18:32Z",
+"event": "labeled",
+"id": 40630913201,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:23:08Z",
+"event": "unlabeled",
+"id": 40635858814,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:45:00Z",
+"event": "labeled",
+"id": 40637483664,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:13:20Z",
+"event": "unlabeled",
+"id": 40639669424,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:46:22Z",
+"event": "labeled",
+"id": 40646689897,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:55:17Z",
+"event": "unlabeled",
+"id": 40647329583,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:39:06Z",
+"event": "labeled",
+"id": 40650576957,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:45:55Z",
+"event": "unlabeled",
+"id": 40651080282,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:41:07Z",
+"event": "labeled",
+"id": 40655182254,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:10:48Z",
+"event": "unlabeled",
+"id": 40657358031,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:18:26Z",
+"event": "labeled",
+"id": 40657924483,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:54:58Z",
+"event": "unlabeled",
+"id": 40660742516,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:58:38Z",
+"event": "labeled",
+"id": 40665407943,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:21:35Z",
+"event": "unlabeled",
+"id": 40667127325,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:28:51Z",
+"event": "labeled",
+"id": 40667688490,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:51:11Z",
+"event": "closed",
+"id": 40669447653,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:51:58Z",
+"event": "unlabeled",
+"id": 40669507465,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## Problem\nProblem: a PR cannot get a review because of another PR's cap.\nGain: speed, the second PR of an issue can be reviewed without a manual reset.\nMeasured: incident 24 Dec, issue #5857, review of PR #5875 refused on the head of PR #5865.\nWhen one issue has two open PRs, a review asked for one of them (`--cloud-review --pr=<number>`) is counted on the head of the other one, so the review-step cap (#5279) refuses it.\n\nSeen 24 Dec: issue #5857 with PRs #5865 (head 8c62b51) and #5875. The review of #5875 is refused because of the runs counted on 8c62b51.\n\nCause, read from the code: the step head is taken from the issue's default PR (`step_head` calls `find_pr`), not from the PR named on the command line.\n\nStopper: PR #5875 cannot be reviewed.\n\nIf never done: the second PR of an issue can stay without a review until someone resets the count by hand.\n\n## Acceptance\n- [ ] The step cap counts a review, approver, resolve or test start on the head of the PR the run is for, including the one named with `--pr=`. Test: `test_5279_pr_steps.py`, a hand review with `--pr=<second PR>` (through `cloud_job`) logs the second PR's head in `model_starts.json`.\n- [ ] With two open PRs on one issue, a capped head on one PR does not refuse a step on the other. Test: two PRs with different heads, the first at 2 review starts, the review of the second starts.\n- [ ] A third start of the same step on the same head of the same PR is still refused. Test: same setup, the third review of the named PR raises the limit refusal and nothing starts.\n- [ ] When the named PR's head cannot be read, the start is not counted on another PR's head (unreadable head = no brake, as today). Test: the named PR's head reads empty while the default PR is capped, and the review starts.\n- [ ] Runs without `--pr=` count as today. Test: the existing cases in `test_5279_pr_steps.py` pass unchanged.\n\nNote for the test: `step_head` returns '' when `OREN_TEST=1`, and the existing test replaces `starts.HEAD_OF`, so the new cases must run the real head lookup with a stubbed GitHub read.\n\n## Out of scope\n- The cap itself (#5279): the number of starts and which steps count.\n- A capped step still marks the whole issue `blocked`, also when the issue has a second PR.\n- Which PR the lane or the auto-resume picks when an issue has two open PRs.\n- Resetting the counts already saved for #5857.\n\nFiles: tools/runner/runner.py, tools/runner/starts.py, tools/runner/test_5279_pr_steps.py\nRelated: #5279 (the cap itself; this task only fixes which head it counts).\n\nשם בעברית: ביקורת נחסמת בגלל בקשת מיזוג אחרת של אותה משימה\n\n",

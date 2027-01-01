@@ -50,6 +50,134 @@
 "updated_at": "2026-12-25T01:27:03Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:55Z",
+"event": "labeled",
+"id": 40632426291,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:55Z",
+"event": "labeled",
+"id": 40632426558,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:55Z",
+"event": "labeled",
+"id": 40632426764,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:55Z",
+"event": "labeled",
+"id": 40632426998,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:55Z",
+"event": "labeled",
+"id": 40632427219,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:56Z",
+"event": "labeled",
+"id": 40632427408,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:56Z",
+"event": "labeled",
+"id": 40632427620,
+"label": "creator:diagnosis"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:38:36Z",
+"event": "labeled",
+"id": 40632476666,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:38:36Z",
+"event": "unlabeled",
+"id": 40632476679,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:38:36Z",
+"event": "unlabeled",
+"id": 40632476714,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:38:36Z",
+"event": "labeled",
+"id": 40632476724,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:38:36Z",
+"event": "labeled",
+"id": 40632476783,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:48:52Z",
+"event": "labeled",
+"id": 40633264573,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:19:17Z",
+"event": "labeled",
+"id": 40635575840,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:19:52Z",
+"event": "unlabeled",
+"id": 40635618087,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:36:36Z",
+"event": "labeled",
+"id": 40636865021,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:43:10Z",
+"event": "unlabeled",
+"id": 40646455044,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:23:36Z",
+"event": "closed",
+"id": 40649449186,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'worker STUCK: remote fix silent for 60 min (stopped, #n)' blocked 3 issues in the last 6 h: #5076, #5118, #5135.\n\nCause (orchestrator, 25 Dec): all three are fixed by one shared PR, #5850 (Fixes six issues). Each got its own fix run on that one branch, in parallel, and the runs stalled.\n\n## Acceptance\n- A PR that fixes several issues gets at most one fix run per head; the other issues wait without a model start and are not marked STUCK (shown by a test).\n\nIf never done: every shared PR with a review FIX burns several Opus runs and lanes for nothing.\nFiles: tools/runner/runner.py\nMeasured: 3 STUCK fix runs on PR #5850, 25 Dec 00:28-00:33 Israel time.\n",

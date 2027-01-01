@@ -99,6 +99,162 @@
 "updated_at": "2026-12-25T14:40:46Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:09Z",
+"event": "labeled",
+"id": 40648298384,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:09Z",
+"event": "labeled",
+"id": 40648298469,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:42:32Z",
+"event": "labeled",
+"id": 40695566444,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:42:33Z",
+"event": "unlabeled",
+"id": 40695567994,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:42:34Z",
+"event": "unlabeled",
+"id": 40695569781,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:46:40Z",
+"event": "labeled",
+"id": 40695925672,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:46:40Z",
+"event": "labeled",
+"id": 40695925740,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:46:42Z",
+"event": "unlabeled",
+"id": 40695927605,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T12:50:07Z",
+"event": "unlabeled",
+"id": 40696218734,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T12:50:08Z",
+"event": "unlabeled",
+"id": 40696219932,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T12:50:09Z",
+"event": "labeled",
+"id": 40696221215,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:53:47Z",
+"event": "labeled",
+"id": 40696476649,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:54:33Z",
+"event": "unlabeled",
+"id": 40696529407,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:24:27Z",
+"event": "labeled",
+"id": 40702874473,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:43:56Z",
+"event": "unlabeled",
+"id": 40704231738,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:08Z",
+"event": "labeled",
+"id": 40704740942,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:08Z",
+"event": "labeled",
+"id": 40704741003,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:09Z",
+"event": "unlabeled",
+"id": 40704742283,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:55:42Z",
+"event": "labeled",
+"id": 40705064124,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:55:43Z",
+"event": "unlabeled",
+"id": 40705065363,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:55:45Z",
+"event": "unlabeled",
+"id": 40705067214,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T15:11:59Z",
+"event": "closed",
+"id": 40706203253,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F1 (ready wait: oldest startable issue, minutes) is red, red since 2026-12-02. Orchestrator: caused by the owner usage brake (lanes=1, until Sat 5 Dec 17:00) plus main red; expected, not a runner fault. The brake ended and the issue is ready again. Issue 1833 (F5) has the same cause and is folded into this one. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Acceptance\n- [ ] Re-read F1 after the brake ended and the queue ran for a while: if it is back under its limit, close this issue and 1833 with one line (numbers only).\n- [ ] If it is still red, the cause is named from the numbers (brake time, a stuck issue, lanes) and fixed once: either the issue is started, or the metric ignores brake time (one fix for F1 and F5), with the rule in the PR.\n- [ ] A test proves the metric: a startable issue waiting during a brake does not count as ready wait; one waiting with free lanes does.\n- [ ] No change to the brake or the governor numbers.\n- [ ] tools CI green.\nOut of scope: the usage brake itself.\nPriority P1. Lane pack.\n\n\n\n\n## Remaining work (orchestrator, 25 Dec; replaces the live re-read above)\nF1 went red again on 25 Dec with free lanes. One cause found in the code: ready_hold.split does not check loops.retry_stopped (rule 11), while the pick step does, so F1 and the startable count can include tasks that cannot start.\n- [ ] A task stopped by rule 11 is not in the startable list of ready_hold.split and does not age in F1. Test with a stopped and a normal task.\n- [ ] The same task counts again when rule 11 no longer stops it (groomer off or attempts cleared). Test.\n- [ ] One comment line `CAUSES: <n> (...)` naming every known path to a red F1.",

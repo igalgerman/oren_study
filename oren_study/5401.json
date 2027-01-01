@@ -22,6 +22,15 @@
 "updated_at": "2026-12-24T18:47:10Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:47:03Z",
+"event": "closed",
+"id": 40613121434,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: להאריך את 6 העובדים עד 24 בדצמבר בשעה 22:00\n\nOwner 23 Dec ~20:33 (inspector message maf1397): \"why onky one worker.. we have 1 d to get 45%\". This replaces the earlier steady-3-lanes order. Applied 23 Dec 20:34 as `governor.py rule boost 6` (rule 24) and `rule cap 8` (rule 25), both end 24 Dec 20:34.\n\n## Acceptance\n- [ ] At the Due time the executor runs `python tools/runner/governor.py status`.\n- [ ] If the owner has not yet reset (week percent did not drop) and it is before 24 Dec 22:00: run `python tools/runner/governor.py rule boost 6 --for 2.5 --reason \"owner 23 Dec: use the week before the reset\" --quote \"why onky one worker.. we have 1 d to get 45%\"` and the same with `rule cap 8`.\n- [ ] Already reset, or past 24 Dec 22:00: do not renew.\n- [ ] Never set a 3-lane cap from the older order.\n- [ ] A comment here with the status line as proof, or why not renewed; then close.\n\nTests: no code changes; the command output is the proof.\n\n## Out of scope\n- Changing the governor or the gap check.\n- The usage reset itself (the owner presses it).\n\nIf never done: the lane floor ends at 20:34 on 24 Dec, 86 minutes before the planned time.\n\nDue: 2026-12-24 19:45\nDue-task: executor\n\nFiles: none (runtime setting only)\n\nMeasured: #2294; inspector messages m11ef98, maf1397\n",

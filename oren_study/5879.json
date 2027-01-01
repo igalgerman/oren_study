@@ -43,6 +43,92 @@
 "updated_at": "2026-12-24T21:22:43Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:49Z",
+"event": "labeled",
+"id": 40624086394,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:50Z",
+"event": "labeled",
+"id": 40624086675,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:50Z",
+"event": "labeled",
+"id": 40624086941,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:50Z",
+"event": "labeled",
+"id": 40624087209,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:50Z",
+"event": "labeled",
+"id": 40624087543,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:50Z",
+"event": "labeled",
+"id": 40624087778,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:51Z",
+"event": "labeled",
+"id": 40624088028,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:51Z",
+"event": "labeled",
+"id": 40624088234,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:54:51Z",
+"event": "labeled",
+"id": 40624088437,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:17:18Z",
+"event": "labeled",
+"id": 40625986349,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:22:44Z",
+"event": "closed",
+"id": 40626427653,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:22:45Z",
+"event": "unlabeled",
+"id": 40626429744,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/setup/claude_user.py, tools/setup/server_backup.py, tools/setup/server_users.py, tools/setup/setup.sh, tools/setup/setup.ps1, tools/move/alive.py, tools/move/data_jobs.py, tools/move/data_user.py, tools/move/harden.py, tools/move/switch.py, tools/move/window.py, tools/backup/backup.py, tools/backup/drive.py, tools/move_to_data.py, tools/owner_scripts/TEMPLATE.py, tools/owner_scripts/registry.json, tools/owner_scripts/_vault.py, tools/owner_scripts/_start.py, tools/owner_scripts/_py.py, tools/owner_scripts/_deploy_dispatch.py, tools/runner/linux_units.py, tools/runner/localcfg.py, tools/runner/diskwatch.py, tools/runner/cutover_watch.py, tools/runner/move_check.py\n\n## Related open issues\n#5715, #5702, #5688, #5667, #5652, #5520, #5303\n\nשם בעברית: סקירת קוד 28: התקנת שרת, גיבוי וסקריפטים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

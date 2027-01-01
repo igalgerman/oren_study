@@ -22,6 +22,15 @@
 "updated_at": "2026-12-24T17:30:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:01:41Z",
+"event": "closed",
+"id": 40614430435,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בדיקת שמות חסרים לפני מיזוג\n\nStay on Python. Two changes that are each green can together leave a name undefined, and no names check, lint or type check runs in CI (seen once: #3671 stopped every merge).\n\n## Acceptance\n- [ ] CI runs pyflakes on the tool Python files of the merged tree on every PR and fails on an undefined name (other findings do not fail it). The version is pinned.\n- [ ] A test shows a removed-but-used name fails the check.\n- [ ] No workflow permission changes.\n- [ ] The added CI time is under 1 minute.\n\n## Value gate (#5716)\nGain: a missing name is caught before merge, not by a red main.\nMeasured sign: red-main or crash tasks caused by an undefined name: target zero. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\nNote: names that arrive through \"import *\" are not seen until #5675 makes them named. #5694 also edits the tests workflow.\nFiles: .github/workflows/tests.yml, tools/test_names_check.py\n",

@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T23:08:22Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:54:52Z",
+"event": "closed",
+"id": 40638216962,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857\n\nThree small fixes in one PR, to save CI runs and reviews (it replaces PR 5890 and PR 5895, whose branches are merged in here unchanged).\n\n## 1. Workers on Sonnet inside the Opus window (`provider_run.py`)\n- **Rule:** until `smart_until` (Sat 26 Dec 17:00 Israel time, owner: \"we have 100% use smart model\") every worker starts at least on Opus.\n- **Seen:** with the worker router on, ten starts (8 first starts, 2 restarts) between 23:17 and 23:36 on 24 Dec ran on Sonnet, three of them with the label `model:opus`.\n- **Cause:** `runner.process_locked` applies `smart_start` first and calls `provider_run.hook` after it. The router takes the lowest Claude grade that is enough (Sonnet medium has 86.35, `model:opus` + `effort:high` needs 85), and its answer replaced Opus.\n- **Fix:** when the router picks Claude with a model the window lifts, the runner's own model and effort start. The task record names the model that really starts, so the grades are not credited to Sonnet. Codex picks and everything after the window are unchanged.\n\n## 2. A review counts on the PR it reads (`runner.py`, `starts.py`, `watchdog.py`)\nA review of one head may start at most twice (#5279). The brake took the head of the task's first open PR, also for a review of another PR of the same task. On 24 Dec one review of PR 5865 and one of PR 5875 were both counted on 5865, the task was labelled blocked and a reviewed, green PR was held. Now the step name carries the PR (`review-<task>-pr<PR>`) and `step_head` reads that PR's head. The limit stays two; window names are unchanged; a resolve or test start still uses the task's own PR.\n\n## 3. A refused PR read is a refusal (`runner_ahead.py`)\n`resume_lookup` reads twice: which PR, then that PR. When GitHub refused only the second read, the answer was a PR without a number, so an orphaned run waited its 5 minutes again and a start check could take the task as free. It now raises `ReadRefused`, which every caller already handles.\n\n## Tests\n- `test_provider_run.py`: a `model:sonnet` and a `model:opus` + `effort:high` task in the window: model, effort, record. Both fail without the fix.\n- `test_5279_pr_steps.py`: a task with two PRs; the third review of one is refused, the other can still start.\n- `test_5857_lookup_refused.py` (new).\n- `test_review_log_hand_3647.py` (new step name) and `test_runner.py` run the watchdog tick, so only CI runs them.\n- `test_4707_start_checks.py` is flaky on main (8 of 20 runs fail); PR 5875 fixes the test.\n\nLIVE-CHECK: grep -q \"smart window (smart_until\" tools/runner/provider_run.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",

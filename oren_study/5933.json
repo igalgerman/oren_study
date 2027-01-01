@@ -15,6 +15,15 @@
 "updated_at": "2026-12-25T04:52:43Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:08:27Z",
+"event": "closed",
+"id": 40718580776,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, refs #5758\n\nThe open review notes of PR 5897, PR 5886 and PR 5901, in one small PR.\n\n## 1. The step brake follows the PR it was set on (`starts.py`, `runner_resume.py`; note on 5897)\nA review of one head starts at most twice; then the task is held until that head changes. Since 5897 the brake can be on the task's second PR, but `auto_resume` compared it with the head of the first one, so the task was let go although nothing had changed. The brake now keeps the PR number, and `step_held` compares with that PR's own head while it is open. A refused read means \"still held\", looked at again on the next pass.\n\n## 2. A refused PR read is said as such (`runner.py cloud_job`)\nA review asked for by hand answered \"does not belong to this task\" when GitHub only refused the read. It now says the PR could not be read, try again.\n\n## 3. Single PR reads by GraphQL (`pr_rest.py`; notes on 5886)\n- A GraphQL budget that GitHub refused is not asked and never waited for: REST answers at once. Before, outside a pass, each read could wait 4 times 60 s.\n- The count is stored under the login that answered (bot or owner).\n- The points of these reads are logged (label `pr`).\n- Four fetched fields that nothing used are gone.\n\n## 4. \"A new budget\" has an end (`budget.py`; note on 5901)\nWhen the hour of an address was over, its reads were always allowed until an answer brought a new count; plain reads bring none. Now that holds for 5 minutes (`FRESH_S`); after that the address counts by the lowest budget, like one never seen. `flow-runner.md` now says that each address counts in its own budget.\n\n## Not in this PR\n- Callers that name no address (`behind_step`) still see the lowest budget (note on 5901): on purpose, they do not know which one they need.\n- `budget.pool()` stays: the rate log uses it.\n- A brake on one PR still labels the whole task blocked (note on 5897, not new there).\n- The `low_pool` part belongs to PR 5861.\n\n## Tests\n- `test_5279_pr_steps.py`: held, refused read, merged PR, new head, and every review start names its PR.\n- `test_5758_pr_gql.py`: refused budget, no waiting, login, logged cost.\n- `test_5758_gh_pace.py`: just after the reset, 5 minutes later without a count, and with a new count.\n- The PR read was compared live on PRs 5886, 5865 and 5890: the same answer by REST and by GraphQL.\n\nLIVE-CHECK: grep -q \"def step_held\" tools/runner/runner_resume.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

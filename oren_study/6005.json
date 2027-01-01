@@ -1,4 +1,83 @@
 {
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:44Z",
+"event": "labeled",
+"id": 40702680498,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:44Z",
+"event": "labeled",
+"id": 40702680703,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:44Z",
+"event": "labeled",
+"id": 40702680899,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:44Z",
+"event": "labeled",
+"id": 40702681098,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:45Z",
+"event": "labeled",
+"id": 40702681291,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:45Z",
+"event": "labeled",
+"id": 40702681538,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:45Z",
+"event": "labeled",
+"id": 40702681769,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:45Z",
+"event": "labeled",
+"id": 40702681964,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:21:58Z",
+"event": "labeled",
+"id": 40702696362,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:25:08Z",
+"event": "labeled",
+"id": 40702922016,
+"label": "manual"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:15:43Z",
+"event": "closed",
+"id": 40719073007,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From code review #5859, finding 1 (security). Checked in #6002: a code fix is needed.\n\nNo details are kept in public text. They are in the private report on the PC: /home/factory/.oren/reports/private-6002.md. Only an agent on the PC can read it, so this is hand work, not for a cloud worker.\n\n## Acceptance\n- [ ] The point in the private report is fixed.\n- [ ] An automatic test fails without the fix and passes with it.\n- [ ] No issue, PR, commit message or comment describes the point; they refer to review 5859 finding 1 only.\n\nFiles: tools/runner/task_trigger.py, tools/runner/test_task_trigger.py\n\n\nDue: 2026-12-26 12:00 (is there a local builder for this task?)\n",

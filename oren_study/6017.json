@@ -73,6 +73,132 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:49Z",
+"event": "labeled",
+"id": 40716241317,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:49Z",
+"event": "labeled",
+"id": 40716241497,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:50Z",
+"event": "labeled",
+"id": 40716241635,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:50Z",
+"event": "labeled",
+"id": 40716241874,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:50Z",
+"event": "labeled",
+"id": 40716242099,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:50Z",
+"event": "labeled",
+"id": 40716242345,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:33:50Z",
+"event": "labeled",
+"id": 40716242587,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:44:43Z",
+"event": "labeled",
+"id": 40716987435,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:44:48Z",
+"event": "labeled",
+"id": 40716993666,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "unlabeled",
+"id": 40717592575,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "labeled",
+"id": 40717592577,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "unlabeled",
+"id": 40717592598,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "unlabeled",
+"id": 40717592621,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "labeled",
+"id": 40717592628,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "labeled",
+"id": 40717592701,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:53:38Z",
+"event": "labeled",
+"id": 40717592754,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:59:47Z",
+"event": "labeled",
+"id": 40717997278,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:35:23Z",
+"event": "unlabeled",
+"id": 40720393159,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-25T19:09:38Z",
 "event": "labeled",

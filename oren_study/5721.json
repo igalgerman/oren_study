@@ -113,6 +113,78 @@
 "updated_at": "2026-12-24T21:39:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:18:11Z",
+"event": "labeled",
+"id": 40615875857,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:18:11Z",
+"event": "labeled",
+"id": 40615875950,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:18:14Z",
+"event": "unlabeled",
+"id": 40615880038,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:21:47Z",
+"event": "unlabeled",
+"id": 40616192469,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:21:48Z",
+"event": "unlabeled",
+"id": 40616194286,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:29:07Z",
+"event": "labeled",
+"id": 40616841543,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:55:36Z",
+"event": "unlabeled",
+"id": 40619133190,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:23:04Z",
+"event": "labeled",
+"id": 40621430822,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:36:29Z",
+"event": "closed",
+"id": 40627548456,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:39:13Z",
+"event": "unlabeled",
+"id": 40627785169,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: לא לשאול אם לשאול: שאלה אחת לכל נושא\n\nThe factory can put a card to the owner that only asks whether a waiting task should go back to the agents, and several sessions can each ask him about the same topic.\n\n## Acceptance\n- [ ] A task that waits for the owner with no recorded question is returned to the agents automatically, with no card. Test.\n- [ ] No card can ask whether to ask. Test.\n- [ ] A second question on a topic that already has an open one, from any session, creates no second card; it is added to the open one. Test.\n- [ ] No safety limit changes: what is owner-only stays owner-only.\n\n## Value gate (#5716)\nGain: fewer owner cards that decide nothing.\nMeasured sign: daily ask count (owner_count) of cards of this kind: target zero. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\n\nFiles: tools/runner/nocard_fix.py, tools/runner/owner_q.py\n\n\nDue: 2026-12-24 22:30 (orchestrator: PR 5788 checks were only queued in CI; once they finish, unblock)\n",

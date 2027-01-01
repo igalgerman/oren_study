@@ -29,6 +29,15 @@
 "updated_at": "2026-12-24T22:23:45Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:29:31Z",
+"event": "closed",
+"id": 40631792562,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, Refs #5758\n\nFollow-up for the review notes of PR 5813 and PR 5825, both merged.\n\n## What changes\n- **SOS journal (5813, sos.py):** when the poller check at the start of a tick asked a busy old poller to exit and the SOS cleared in that same tick, the journal said `no_ready_work`. The time of the request is now kept (`asked_at`), so the cause is `restart`. A request made before the SOS opened does not count.\n- **Status line (5825, ready_hold.py):** two cases still read GitHub live. A ready issue whose own PR is stacked, and the run cap's question \"does this task have an open PR\", are now answered from the cached PR list. That answer is not kept for the pass, which still reads live.\n- **State note (5825, test_state_formats.py):** a missing `due_skip.json` also makes the status line count held tasks as startable until the next pass.\n- **Flaky test:** `test_4707_start_checks.py` failed in 6 of 24 runs, with and without this change. It wrote the cache file in place twice within one clock tick, so the reader took both for one version. It now saves a new file, as the real refresh does: 40 of 40 runs pass. No product code changed for this.\n\n## Tests\nNew cases in `test_5758_old_poller.py` and `test_5758_status_no_gh.py`; both fail without the fix. 24 related test files and `tools/pre_push_rules.py` pass.\n\nLIVE-CHECK: grep -q \"def cached_prs\" tools/runner/runner_due.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",

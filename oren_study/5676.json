@@ -141,6 +141,120 @@
 "updated_at": "2026-12-25T00:02:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:46:22Z",
+"event": "unlabeled",
+"id": 40613059707,
+"label": "manual"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:09:38Z",
+"event": "labeled",
+"id": 40615123168,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:09:39Z",
+"event": "unlabeled",
+"id": 40615124514,
+"label": "ready-for-human"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:30Z",
+"event": "labeled",
+"id": 40616966050,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:31Z",
+"event": "unlabeled",
+"id": 40616967631,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:32Z",
+"event": "unlabeled",
+"id": 40616969215,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:56Z",
+"event": "labeled",
+"id": 40617192051,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:05:12Z",
+"event": "unlabeled",
+"id": 40619917835,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:01Z",
+"event": "unlabeled",
+"id": 40621101049,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:01Z",
+"event": "labeled",
+"id": 40621101105,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:20:47Z",
+"event": "labeled",
+"id": 40631104521,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:43:53Z",
+"event": "labeled",
+"id": 40637387845,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:43:54Z",
+"event": "unlabeled",
+"id": 40637389828,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:50:34Z",
+"event": "labeled",
+"id": 40637894113,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:02:19Z",
+"event": "closed",
+"id": 40638775605,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:02:21Z",
+"event": "unlabeled",
+"id": 40638778172,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order 24 Dec (item 5; executor ask m89e694). Codex was never set up on the server (#5324 left the user setup for later) and worker=router did not move.\n\n## Acceptance\n- [ ] A root owner script with --check and --undo: runs tools/setup/server_users.py, installs bubblewrap with its AppArmor rule, makes the work folder outside the homes (mode 2770, group factory-codex), the Codex program in /opt/codex writable by factory, the sudoers rule factory to codex, writes ~/.oren/codex.json. Registered in registry.json; after review the owner gets ONE command.\n- [ ] The script or its done check restarts the factory processes.\n- [ ] switch.py carries .runs/codex and reports a machine-local role_routing that does not move; checked whether an open PC Codex PR needs those records.\n- [ ] One alarm when Codex is configured but not set up on this machine.\n\nIf never done: the paid Codex lanes stay idle on the server.\nFiles: tools/setup/server_users.py, tools/owner_scripts/registry.json, tools/move/switch.py\nMeasured: no codex user, group or codex.json on the server, 24 Dec.\n\n\n",

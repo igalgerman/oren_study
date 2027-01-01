@@ -92,6 +92,176 @@
 "updated_at": "2026-12-25T10:13:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:30Z",
+"event": "labeled",
+"id": 40651201021,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:30Z",
+"event": "labeled",
+"id": 40651201287,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:31Z",
+"event": "labeled",
+"id": 40651201462,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:31Z",
+"event": "labeled",
+"id": 40651201649,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:31Z",
+"event": "labeled",
+"id": 40651201824,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:31Z",
+"event": "labeled",
+"id": 40651202016,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:31Z",
+"event": "labeled",
+"id": 40651202328,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:50:55Z",
+"event": "labeled",
+"id": 40651455267,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:54:06Z",
+"event": "labeled",
+"id": 40651708165,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:33:31Z",
+"event": "labeled",
+"id": 40654655818,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:51:13Z",
+"event": "labeled",
+"id": 40664871212,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:51:13Z",
+"event": "labeled",
+"id": 40664871258,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:51:15Z",
+"event": "unlabeled",
+"id": 40664872636,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:51:47Z",
+"event": "unlabeled",
+"id": 40664910808,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:51:47Z",
+"event": "unlabeled",
+"id": 40664911561,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:17Z",
+"event": "labeled",
+"id": 40665095100,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:51Z",
+"event": "labeled",
+"id": 40665138253,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:51Z",
+"event": "labeled",
+"id": 40665138309,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:52Z",
+"event": "unlabeled",
+"id": 40665139637,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:55:34Z",
+"event": "unlabeled",
+"id": 40665190820,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:57:23Z",
+"event": "unlabeled",
+"id": 40665321516,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:59:20Z",
+"event": "labeled",
+"id": 40665457291,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:13:26Z",
+"event": "closed",
+"id": 40684880456,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:13:46Z",
+"event": "unlabeled",
+"id": 40684906040,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: in case d2 (cat/owl/whale) the clue 'awake at night' is meant to rule out the whale, which it does not.\nGain: quality: every case has one right answer.\n## Acceptance\n- [ ] The clue excludes the whale beyond doubt (nikud and plain text)\n- [ ] After the 3 clues only the answer is left; a test checks it\n- [ ] A 3-round game never repeats a case\n- [ ] Audio is made after deploy\nIf never done: the kid can be told a right answer is wrong.\nFiles: oren2/read-bank2.js\nMeasured: read on origin/main 2026-12-25, no test run. From PR 3254.\n\n\nשם בעברית: בלש הקריאה: רמז שלא פוסל את הלווייתן\n",

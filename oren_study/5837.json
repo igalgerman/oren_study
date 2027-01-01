@@ -71,6 +71,99 @@
 "updated_at": "2026-12-24T23:16:57Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:55Z",
+"event": "labeled",
+"id": 40621673113,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:55Z",
+"event": "labeled",
+"id": 40621673460,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:55Z",
+"event": "labeled",
+"id": 40621673700,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:56Z",
+"event": "labeled",
+"id": 40621673952,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:56Z",
+"event": "labeled",
+"id": 40621674195,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:56Z",
+"event": "labeled",
+"id": 40621674428,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:56Z",
+"event": "labeled",
+"id": 40621674672,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:25:56Z",
+"event": "labeled",
+"id": 40621674919,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:30:38Z",
+"event": "labeled",
+"id": 40622057874,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:28:53Z",
+"event": "unlabeled",
+"id": 40626927007,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:30:26Z",
+"event": "labeled",
+"id": 40627049125,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:34:29Z",
+"event": "closed",
+"id": 40627378141,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:34:36Z",
+"event": "unlabeled",
+"id": 40627387649,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/lanes.py, tools/runner/remote.py, tools/runner/lane_count.py, tools/runner/pool_wait.py, tools/runner/term_adapter.py, tools/runner/procs.py, tools/runner/pcload.py, tools/runner/modcache.py, tools/runner/rundir.py, tools/runner/atomic_io.py\n\n## Related open issues\n#5785, #5738, #5325, #5692, #5660, #5263\n\nשם בעברית: סקירת קוד 3: נתיבים, הרצות בענן וחלונות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",

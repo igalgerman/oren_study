@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T21:17:53Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:16Z",
+"event": "closed",
+"id": 40628201606,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5857, Refs #5758\n\n## What happened\nOn 24 Dec at 22:34 herdr restarted and all five lanes pollers died with it. 36 runs had nobody watching them. The watchdog step that hands them to a new poller (`orphan_tick`) ended at 22:39 with `ReadRefused` from the GitHub budget guard. No poller came back until I started a pass by hand at 22:42.\n\n## Cause\n`orphan_resumes` looks up each issue's PR. One refused read raised through the whole step, so nothing was handed over, the first-seen times were not saved and the pass that starts the poller was not run. Late in the GitHub hour this can repeat on every run until the reset.\n\n## Fix\n- `runner_resume.orphan_resumes`: a refused read skips that issue only. It keeps its first-seen time, so it is picked up as soon as GitHub answers.\n- `watchdog.orphan_tick`: after one refusal the other issues are not each asked live with three tries; they wait for the next run (2 minutes).\n- An abandoned step (`StepCancelled`) still ends at once.\n\n## Tests\nNew `test_5857_orphan_refused.py` fails without the fix and passes with it. Also pass: `test_resume`, `test_4172_snap_reads`, `test_4587_main_loop`, `test_5523_scenarios`, `test_held_red`, `test_4611_held_no_retry`, `test_runner_split`, `test_state_formats`.\n\nLIVE-CHECK: grep -q \"def live_lookup\" tools/runner/watchdog.py\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",

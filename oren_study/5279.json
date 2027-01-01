@@ -60,6 +60,13 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T20:18:33Z",
+"event": "labeled",
+"id": 40621060679,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-26T08:09:40Z",
 "event": "closed",
 "id": 40770062580,

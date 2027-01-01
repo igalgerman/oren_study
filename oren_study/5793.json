@@ -64,6 +64,99 @@
 "updated_at": "2026-12-25T00:32:35Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:26:56Z",
+"event": "labeled",
+"id": 40626772114,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:27:56Z",
+"event": "unlabeled",
+"id": 40626851066,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:35:38Z",
+"event": "labeled",
+"id": 40627477850,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:53:37Z",
+"event": "unlabeled",
+"id": 40628956919,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:20:35Z",
+"event": "labeled",
+"id": 40631086683,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:21:50Z",
+"event": "unlabeled",
+"id": 40631191917,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:09:05Z",
+"event": "labeled",
+"id": 40634824149,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:33Z",
+"event": "labeled",
+"id": 40641161908,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:33Z",
+"event": "labeled",
+"id": 40641161970,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:34Z",
+"event": "unlabeled",
+"id": 40641163780,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:32:40Z",
+"event": "unlabeled",
+"id": 40641171906,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:32:41Z",
+"event": "unlabeled",
+"id": 40641173037,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:33:08Z",
+"event": "closed",
+"id": 40641207387,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Sessions follow refused commands, wrong names and old history notes. From the reviewed prompt audit of 24 Dec (task 5). Replaces those parts of #5776.\n\n## Acceptance\n- [ ] `owner-round`: while self-managed is on, judgment items are not asked; take the recommended option and list it in the round as a notice. The Telegram note is gone.\n- [ ] `play-review`: names the section 'Play data never goes to GitHub'; summary in plain English; duplicate check also searches by key word.\n- [ ] `status.md`: \"one screen\" instead of \"8 lines\".\n- [ ] `batch`: size is 3 to 8, as `batch_plan.py` uses. `owner-task`: the setting is `handoff_owner_task_tokens`.\n- [ ] `three-repos`: inbox and workers read it only when an issue touches the move; history notes removed there and in `flow-upkeep`, `flow-inspector`, `flow-tester`; no rule changes meaning.\n- [ ] `test_play_review_skill.py`, `test_three_repos.py`, `test_role_skills.py`, `test_5108_model_named.py` pass.\n- [ ] Instruction-file edits get an Opus review and a backup. The sentences that `tools/owner_scripts/5273_blocked_by_wording.py` replaces stay word for word (`tools/test_owner_script_5273.py`).\n\nRelated: open PR #5750 edits `three-repos`, open PR #5739 edits `flow-upkeep`.\n\nFiles: .claude/skills/owner-round/SKILL.md, .claude/skills/play-review/SKILL.md, .claude/commands/status.md, .claude/skills/batch/SKILL.md, .claude/skills/owner-task/SKILL.md, .claude/skills/three-repos/SKILL.md, .claude/skills/flow-upkeep/SKILL.md, .claude/skills/flow-inspector/SKILL.md, .claude/skills/flow-tester/SKILL.md\n\nשם בעברית: לתקן כישורים ופקודת מצב שאומרים דברים לא נכונים",

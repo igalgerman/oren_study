@@ -71,6 +71,43 @@
 "updated_at": "2026-12-26T22:44:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:44:16Z",
+"event": "labeled",
+"id": 40612874520,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:22Z",
+"event": "unlabeled",
+"id": 40625150730,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:40:32Z",
+"event": "labeled",
+"id": 40627891438,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:41:59Z",
+"event": "closed",
+"id": 40632729423,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:42:04Z",
+"event": "unlabeled",
+"id": 40632735485,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner approved 24 Dec. Tier 2 (proven gain): tokens of the first model call of a local session go down.\n\nEvery local session loads connectors and skill lists the factory does not use. Start each one with only what it uses.\n\nNot here: cloud sessions; how often control sessions wake and restart (#5674, #4290). The account skill-sync setting is the owner's step and is not part of this task.\n\n## Acceptance\n- [ ] Every local start path (control roles, owner-task windows, intake windows, their sub-agents) loads only the connectors that role used in the last 30 days; the list is rebuilt from the server's real connectors (the inspector keeps what it needs, Slack included).\n- [ ] Skill lists the factory never uses (program built-ins, the plugin that repeats the project's own mp- skills) are not loaded, as far as a launch option allows; what only an account or settings change can remove is named in a comment with the one command.\n- [ ] First-call tokens of each local session kind, before and after, are written here.\n- [ ] 48 h after: no \"tool not found\" or \"skill not available\" error in the local transcripts.\n- Out of scope: any model or effort change; removing a review.\n\nIf never done: every step of every local session keeps paying for unused lists.\nFiles: tools/runner/recover.py, tools/runner/owner_task.py, tools/runner/watchdog.py, tools/runner/test_lean_start.py\n\nשם בעברית: פתיחת סשן רזה בלי מחברים ומיומנויות מיותרים\n",

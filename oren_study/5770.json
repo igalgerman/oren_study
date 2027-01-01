@@ -225,6 +225,211 @@
 "updated_at": "2026-12-25T02:31:37Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:44:38Z",
+"event": "labeled",
+"id": 40623228791,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:45:38Z",
+"event": "unlabeled",
+"id": 40623316416,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:22:04Z",
+"event": "labeled",
+"id": 40626372168,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:23:46Z",
+"event": "unlabeled",
+"id": 40626515006,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:40:31Z",
+"event": "labeled",
+"id": 40627889983,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:12Z",
+"event": "labeled",
+"id": 40628196439,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:12Z",
+"event": "labeled",
+"id": 40628196494,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:13Z",
+"event": "unlabeled",
+"id": 40628197775,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:01:36Z",
+"event": "unlabeled",
+"id": 40629584519,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:01:37Z",
+"event": "unlabeled",
+"id": 40629585684,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:16:31Z",
+"event": "labeled",
+"id": 40630761079,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:17:41Z",
+"event": "unlabeled",
+"id": 40630847438,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:37:28Z",
+"event": "labeled",
+"id": 40632394120,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:39:33Z",
+"event": "labeled",
+"id": 40632545546,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:39:33Z",
+"event": "labeled",
+"id": 40632545608,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:39:35Z",
+"event": "unlabeled",
+"id": 40632546968,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:44:05Z",
+"event": "unlabeled",
+"id": 40632893740,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:44:06Z",
+"event": "unlabeled",
+"id": 40632895104,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:46:56Z",
+"event": "labeled",
+"id": 40633115267,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:50:40Z",
+"event": "labeled",
+"id": 40633400043,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:50:40Z",
+"event": "labeled",
+"id": 40633400094,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:50:41Z",
+"event": "unlabeled",
+"id": 40633401497,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:28:00Z",
+"event": "unlabeled",
+"id": 40636227097,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:15Z",
+"event": "unlabeled",
+"id": 40641062347,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:16Z",
+"event": "unlabeled",
+"id": 40641063521,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:17Z",
+"event": "labeled",
+"id": 40641064763,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:34:40Z",
+"event": "labeled",
+"id": 40641322099,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:50Z",
+"event": "unlabeled",
+"id": 40642837077,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:31:38Z",
+"event": "closed",
+"id": 40650019050,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Make the output of the voice tools compact and uniform: counts and short ids only, in the job log, the job summary and any commit status. Full findings go only to the parent review page.\n\nThe deploy workflow is paused by hand until this is merged. After the merge: run 'gh workflow enable deploy' and check one green deploy.\n\n## Acceptance\n- [ ] voicecheck, voicemissing and pregen print counts and short ids only (log, summary, status).\n- [ ] A CI test runs each tool on a sample and fails if the output holds any sentence text.\n- [ ] After merge the deploy workflow is enabled again and one deploy is green.\n\nIf never done: deploys stay paused.\n\nFiles: oren2/cf/tools/voicecheck.js, oren2/cf/tools/voicemissing.js, oren2/cf/tools/pregen.js, .github/workflows/deploy.yml\nMeasured: 3 tools in 1 workflow.\n\n\nDue: 2026-12-25 05:30 (orchestrator: check deploy run 51709744350 is green and its log holds counts and short ids only, never copy log text; then tick Acceptance 3, post a LIVE line, close; a red run: find why and re-run)\n\n",

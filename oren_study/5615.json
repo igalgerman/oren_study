@@ -340,6 +340,13 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:44:39Z",
+"event": "unlabeled",
+"id": 40618213396,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-26T08:57:32Z",
 "event": "labeled",
 "id": 40772840874,

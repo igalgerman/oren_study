@@ -141,6 +141,29 @@
 "updated_at": "2026-12-24T18:54:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:40:11Z",
+"event": "labeled",
+"id": 40612520844,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:41:21Z",
+"event": "closed",
+"id": 40612619534,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:43:11Z",
+"event": "unlabeled",
+"id": 40612778196,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The panel on the owner PC shows, in Hebrew, \"no connection to the computer the factory moved to\" with \"latest data from 18:54, 2 minutes old\" (screenshot 24 Dec 18:56). He sees it many times.\n\n## Acceptance\n- [ ] The cause is named with evidence (slow or dropped link, refresh timeout, server side not answering).\n- [ ] A short gap or fresh data (a few minutes) does not replace the panel with the no-connection screen; the last data stays visible with its age.\n- [ ] A real outage is still shown.\n- [ ] A test covers the fresh-data case.\n- [ ] One slow or failed side command in `switch.Side.op_view` (`remote.py cloud`, `owner_q.py open`, the terminal list) never loses the board or the other files: the answer still comes, without that one file. Test on fakes: the side command raises `subprocess.TimeoutExpired`, `pull` returns `ok` and the board is the fresh one.\n- [ ] A file left out because its command was slow keeps its last copy in `.runs/away_view/` (today `pull` deletes files that are not in the answer).\n\nOwner order (his words): i see this many times .. bug\n\nDue: 2026-12-24 20:45",

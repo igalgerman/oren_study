@@ -297,6 +297,27 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:28:17Z",
+"event": "closed",
+"id": 40621869711,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:39:55Z",
+"event": "labeled",
+"id": 40622830758,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:39:57Z",
+"event": "reopened",
+"id": 40622833545,
+"label": null
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-27T11:26:05Z",
 "event": "closed",

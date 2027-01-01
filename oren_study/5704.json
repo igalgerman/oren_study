@@ -78,6 +78,85 @@
 "updated_at": "2026-12-24T20:56:58Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:37:29Z",
+"event": "unlabeled",
+"id": 40612285862,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:37:30Z",
+"event": "unlabeled",
+"id": 40612287248,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:43:23Z",
+"event": "labeled",
+"id": 40612796435,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:50:51Z",
+"event": "labeled",
+"id": 40618738847,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:50:51Z",
+"event": "labeled",
+"id": 40618738914,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:50:52Z",
+"event": "unlabeled",
+"id": 40618740189,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T19:51:12Z",
+"event": "unlabeled",
+"id": 40618768479,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T19:51:12Z",
+"event": "unlabeled",
+"id": 40618768523,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:55:35Z",
+"event": "labeled",
+"id": 40624149624,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:44:14Z",
+"event": "closed",
+"id": 40628198589,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:46:40Z",
+"event": "unlabeled",
+"id": 40628405968,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. `backlog_upkeep.PROTECTED` is its own short list. It lacks the hands-off labels of `task_class.HANDS_OFF_LABELS` (privacy, security, money, secret, play-data, kid-safety), the game label the inbox really uses (`area:game`) and several owner labels. The upkeep closes any open task named by a 'Fixes/Closes #n' of a PR merged more than 24 h ago, and the newer of two open tasks with the same title, with a plain close. That breaks 'money, privacy, secrets, kid safety: never auto-closed' and 'a game task closes only with a LIVE proof' (#1343), and the close is not written to the groomer's snapshot log, so there is no undo. `batch_plan.py` already uses the shared classifier.\n2. The duplicate check of `tools/file.py` matches exact titles against all open tasks plus the last 300 closed ones (`ghcache.CLOSED_KEEP`). The similarity rule (0.8 against closed tasks) is in log mode and refuses nothing.\n3. Groomer MERGE-INTO and FOLD write a text built at proposal time over the target without checking that the target is still the text that was judged; `undo` restores whole old bodies, so undoing an older fold after a newer one wipes the newer section while its source stays closed. The header promises a check for a new open PR that `skip_reason` does not make. Latent today: no close, merge or fold has been applied yet.\n\nMeasured: the upkeep list has 9 labels and misses all 6 hands-off labels; no wrong close was found in the server's one-day log. At the pace of 24 Dec the 300 closed tasks reach back 2.7 days out of 2,976 closed. The three cleaners (nightly cleanup, daily upkeep, the groomer) carry 3 different do-not-touch lists.\n\n## Acceptance\n- [ ] Neither upkeep close path (merged 'Fixes' line, same title) closes a task that `task_class.classify` calls hands-off or owner (the upkeep reads the author too), or any task with a `task_class.GAME_LABELS` label. Today's protected labels stay protected. Test (`tools/runner/test_backlog_upkeep.py`): a privacy task, an `area:game` task and an owner task named by a merged PR, and a same-title pair of each, stay open.\n- [ ] Each upkeep close writes a `close` line with a snapshot (state, body, labels) to the action log before closing; no line written = no close. `groom_apply.py undo <n>` reopens it, and no later upkeep pass closes it again on either path. Test (`test_backlog_upkeep.py`): close, undo, second pass; and a log that cannot be written.\n- [ ] The gh cache refresh keeps number, title and state of every closed task (filled in steps, kept across refreshes). Filing an issue prints one warning line with the open and closed tasks whose title is 0.8 similar or the same, in every `intake-rules` mode. A match found only in this index warns and never refuses. Test (`tools/runner/test_ghcache.py`, `tools/test_file.py`): a closed task older than the last 300 is named and the issue is still filed.\n- [ ] A merge or fold that replaces the target's text is skipped with 'target changed' when the live target body differs from the judged one. A merge that only appends a section to the live body still applies. Test (`tools/runner/test_groom.py`): changed target, unchanged target, two members appended into one survivor.\n- [ ] `undo` refuses, naming the later entries, when an issue in its snapshot has a later log entry that is not undone. `--run` and `--day` still undo newest first. Test (`test_groom.py`): two folds into one target, undo of the older refused, undo of both works.\n- [ ] `apply` does what the `groom_apply.py` header says: it skips when the task or the target has an open PR it did not have at proposal time. Test (`test_groom.py`): a PR opened after the proposal.\n\n## Out of scope\n- Turning the groomer's close gate on.\n- One shared do-not-touch list for all three cleaners (the nightly cleanup's own fault is #5703).\n- Filing from a session with no gh cache (cloud): checked as today.\n- Keeping hand edits made after an action when it is undone.\n\nIf never done: one day a privacy or kid-safety task is closed by a PR that only mentioned it; finished work older than three days gets filed and built again; the groomer's first real merges lose edits on the feature that promises 'with undo'.\nFiles: tools/runner/backlog_upkeep.py, tools/file.py, tools/runner/ghcache.py, tools/runner/groom_apply.py, tools/runner/groom.py\n\nשם בעברית: חבילת תיקונים לכלי רשימת המשימות\n\n",

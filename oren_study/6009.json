@@ -8,6 +8,85 @@
 "updated_at": "2026-12-25T15:09:02Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:01:59Z",
+"event": "labeled",
+"id": 40705493490,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:01:59Z",
+"event": "labeled",
+"id": 40705493755,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:01:59Z",
+"event": "labeled",
+"id": 40705494023,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:01:59Z",
+"event": "labeled",
+"id": 40705494238,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:01:59Z",
+"event": "labeled",
+"id": 40705494481,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:02:00Z",
+"event": "labeled",
+"id": 40705494752,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:02:00Z",
+"event": "labeled",
+"id": 40705495008,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:02:00Z",
+"event": "labeled",
+"id": 40705495247,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T15:02:00Z",
+"event": "labeled",
+"id": 40705495466,
+"label": "creator:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T15:07:35Z",
+"event": "labeled",
+"id": 40705898394,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T15:28:53Z",
+"event": "closed",
+"id": 40707414283,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: #2123 skips the frozen alarm only for an empty prompt. A finished turn with background shells and text on the prompt line (a suggestion or unsent text) is reported as frozen. Seen 25 Dec 17:01 on the inspector: its last line was a finished turn and its queue messages had been handled.\n\nGain (quality or speed): quality, no false stuck alarms to the owner and the orchestrator.\n\n## Acceptance\n- [ ] A screen with a finished-turn line, no spinner and text on the prompt line is not 'frozen' (test with that screen).\n- [ ] A screen with a running spinner and an unchanged screen is still 'frozen' (test).\n\nIf never done: the same false alarm repeats whenever the prompt line is not empty.\n\nFiles: tools/runner/control_health.py\n\nMeasured: 1 false alarm, 25 Dec 17:01.",

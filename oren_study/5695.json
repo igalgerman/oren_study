@@ -78,6 +78,78 @@
 "updated_at": "2026-12-24T20:18:58Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:26Z",
+"event": "labeled",
+"id": 40616692806,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:26Z",
+"event": "labeled",
+"id": 40616692888,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:27:28Z",
+"event": "unlabeled",
+"id": 40616695807,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:29:28Z",
+"event": "unlabeled",
+"id": 40616872234,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:45Z",
+"event": "labeled",
+"id": 40617175779,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:46Z",
+"event": "unlabeled",
+"id": 40617177160,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:47Z",
+"event": "unlabeled",
+"id": 40617178558,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:54Z",
+"event": "labeled",
+"id": 40617539950,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:15:16Z",
+"event": "closed",
+"id": 40620772789,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:59Z",
+"event": "unlabeled",
+"id": 40621098360,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe console server answers 400 for a card whose first text is over 2000 chars, that has more than 10 options, a `recommended` over 200 chars or an odd key. The factory side has no caps before sending (`question_payload`). In `console_mirror.push` the first non-200 sets `failed` and breaks the loop, so the cards after it are not pushed either; in `tick`, saving the listed cards, closing gone cards, pulling the owner's answers and the receipts all run only `if not failed`. Every pass then fails the same way: the owner taps answers in the console and nothing reaches the factory, closed cards stay open on his screen, and the 'needs you' count freezes. The only signal is one line to the orchestrator after 30 minutes that names no card.\n\nMeasured: server limits 2000 chars / 10 options / 200 chars against 0 caps on the factory side; 4 later steps of the pass are skipped after one refused card. Not happening on 24 Dec: 0 'not mirrored' lines since the restart.\n\n## Acceptance\n- [ ] A 4xx answer for one card is logged with its key, raised once as a named alarm, and the pass goes on to the other cards and to the answers; only a 5xx or no answer fails the pass. A test covers a refused card followed by a good one and an answer pull.\n- [ ] `question_payload` cuts the text to 2000 chars and the options to 10 before sending. A test covers both.\n- Out of scope: the server limits.\n\nIf never done: one long or odd card silently turns the console into a dead screen until someone reads the log.\nFiles: tools/runner/console_mirror.py\n\nשם בעברית: כרטיס אחד פסול עוצר את סנכרון הקונסולה\n\n\nDue: 2026-12-24 22:30 (orchestrator: CI queue delay; once the PR checks finish, unblock)\n",

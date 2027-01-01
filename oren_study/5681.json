@@ -11,6 +11,13 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T20:19:03Z",
+"event": "labeled",
+"id": 40621103275,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-27T06:08:23Z",
 "event": "closed",
 "id": 40853888823,

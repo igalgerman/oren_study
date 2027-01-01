@@ -43,6 +43,15 @@
 "updated_at": "2026-12-24T19:02:15Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T19:02:15Z",
+"event": "closed",
+"id": 40614479840,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "High priority (owner). A plan by Fable 5.2 (high effort) to raise the quality of all game audio for the kid.\n\n## Acceptance\n- [ ] Measured picture of today: how speech and other sounds are made, cached and checked, and which Hebrew words come out wrong (from the voice review data; private details stay out of GitHub).\n- [ ] Current options compared from live vendor docs: Google (incl. newer voice models), OpenAI, ElevenLabs, Azure, others: Hebrew quality, nikud or pronunciation control, price, data terms.\n- [ ] A side-by-side listening test of real game sentences the parent can rate, with its cost stated before any paid call.\n- [ ] A way to catch wrong Hebrew automatically, not by the kid hearing it.\n- [ ] Sound effects, music and feedback sounds covered too.\n- [ ] Phased plan with tasks, costs and what the owner must decide.\n- [ ] The kid name and data sent to a vendor are called out.\n\nOwner order (his words): ask fabel 5.2 to do plan for the following the sound in the game is not so good, many hebrow words all the system of creatting sound and other stuff is kind of not wow new sound model that can be better google open ai other companies need to make it best beacuse it kid and it impoet it high priority",

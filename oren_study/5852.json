@@ -50,6 +50,99 @@
 "updated_at": "2026-12-24T21:23:40Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622283603,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622283821,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622284096,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622284357,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622284583,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:23Z",
+"event": "labeled",
+"id": 40622284839,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:24Z",
+"event": "labeled",
+"id": 40622285108,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:33:24Z",
+"event": "labeled",
+"id": 40622285324,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:56:20Z",
+"event": "labeled",
+"id": 40624211332,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:57:06Z",
+"event": "unlabeled",
+"id": 40624274969,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:19:23Z",
+"event": "labeled",
+"id": 40626154954,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:23:41Z",
+"event": "closed",
+"id": 40626506871,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:23:46Z",
+"event": "unlabeled",
+"id": 40626514998,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/merge.py, tools/runner/merge_rules.py, tools/runner/mergegap.py, tools/runner/automerge_check.py, tools/runner/automerge_dry.py, tools/runner/ci_gate.py, tools/runner/close_gate.py, tools/runner/behind_fix.py, tools/runner/mainsync.py, tools/runner/mechsync.py, tools/runner/conflicts.py, tools/runner/precheck.py, tools/runner/fast_path.py, tools/runner/red_stale.py, tools/runner/split_blocked.py, tools/integrate.sh\n\n## Related open issues\n#5831, #5806, #5736, #5713, #5694, #5685, #5651, #5593, #5544, #5451, #5425, #5376, #5282\n\nשם בעברית: סקירת קוד 9: שער המיזוג ובדיקות מקדימות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

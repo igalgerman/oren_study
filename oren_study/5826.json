@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T20:30:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:32:47Z",
+"event": "closed",
+"id": 40622233145,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5758\n\nFast-path: #5758\n\n## Why\nThe factory runs out of GitHub calls (5000 an hour) about 15 minutes before each reset once 24 lanes work, and then passes fail and no task starts. A repeated read of unchanged data is meant to be free (ETag, answer 304), but the store of those answers kept only 400 files.\n\nMeasured live on 24 Dec 21:28: 400 files, the oldest **70 s** old; about 500 different answers written in 50 s; a pass comes every 2-3 minutes. So most answers were deleted before their second use and the same unchanged data was paid for again. Our own log for that hour: 9827 counted REST reads, 13835 free ones (this log is known to count more than GitHub does).\n\n## What\n- `ETAG_KEEP` 400 -> 5000 files (about 55 KB each now, so about 275 MB; the disk has 134 GB free).\n- The least recently **used** file goes first: a 304 touches the file. Before, the oldest written went first, so an answer that never changes was the first to go.\n- The store is counted at most once a minute (stamp file `gh_etag/pruned`), not at every write; the purge of stored error answers skips files too big to be one.\n\nUnchanged: the 24 h age limit of a stored answer, and that every read still asks GitHub (If-None-Match), so no reader or merge gate sees older data than before.\n\n## Tests\nNew `test_5758_etag_keep.py`. Passed locally: test_ghcache, test_5758_gh_pace, test_gh_memo, test_5417_pass_memo, test_state_formats, test_runner_split.\n\nNot measured yet: the gain on the live server; it is read from `python3 tools/runner/ghcache.py saved 60` after the merge.\n\nLIVE-CHECK: after the merge the oldest file in `.runs/gh_etag` is older than 10 minutes, and the last 15 minutes before the GitHub reset have no `pass: FAILED GitHub budget guard`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

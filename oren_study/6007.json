@@ -15,6 +15,85 @@
 "updated_at": "2026-12-25T15:07:33Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:54Z",
+"event": "labeled",
+"id": 40704299735,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:55Z",
+"event": "labeled",
+"id": 40704300067,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:55Z",
+"event": "labeled",
+"id": 40704300356,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:55Z",
+"event": "labeled",
+"id": 40704300599,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:55Z",
+"event": "labeled",
+"id": 40704300821,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:55Z",
+"event": "labeled",
+"id": 40704301022,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:56Z",
+"event": "labeled",
+"id": 40704301222,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:56Z",
+"event": "labeled",
+"id": 40704301418,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T14:44:56Z",
+"event": "labeled",
+"id": 40704301607,
+"label": "creator:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:47:12Z",
+"event": "labeled",
+"id": 40704467502,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T15:06:51Z",
+"event": "closed",
+"id": 40705845378,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: tool_update reads herdr-core's latest version with urllib's default User-Agent and gets HTTP 403, so herdr-core shows 'unreadable' and no update is ever seen. Refs #5715.\n\nGain (quality or speed): quality, herdr updates are seen again.\n\n## Acceptance\n- [ ] The updater's downloads send a generic client name (no personal details).\n- [ ] A test in tools/runner/test_tool_update.py checks the request carries it.\n- [ ] After merge, tool_update.py check shows a herdr-core latest version.\n\nIf never done: herdr-core is never updated on the server and nothing says which version is out.\n\nFiles: tools/runner/tool_update.py, tools/runner/test_tool_update.py\n\nMeasured: 25 Dec 16:45, default client 403, generic client name 200, curl 200.",

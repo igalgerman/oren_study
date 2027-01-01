@@ -36,6 +36,92 @@
 "updated_at": "2026-12-24T21:15:21Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:35Z",
+"event": "labeled",
+"id": 40623559741,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:35Z",
+"event": "labeled",
+"id": 40623560080,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623560298,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623560624,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623560849,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623561082,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623561314,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:36Z",
+"event": "labeled",
+"id": 40623561533,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:48:37Z",
+"event": "labeled",
+"id": 40623561741,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:09:08Z",
+"event": "labeled",
+"id": 40625303145,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:15:22Z",
+"event": "closed",
+"id": 40625827528,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:15:26Z",
+"event": "unlabeled",
+"id": 40625833615,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): .github/workflows/tests.yml, .github/workflows/tests-nightly.yml, .github/workflows/merge.yml, .github/workflows/deploy.yml, .github/workflows/preview.yml, .github/workflows/game-only.yml, .github/workflows/fuzz.yml, .github/workflows/bench.yml, .github/workflows/kidname.yml, .github/workflows/canary-daily.yml, .github/workflows/screens-nightly.yml, .github/actions/playwright/action.yml, tools/run_tool_tests.py, oren2/ci/changes.py, oren2/ci/buildcheck.py, oren2/ci/check_bare_date.py\n\n## Related open issues\n#5710, #5694, #5600, #5651\n\nשם בעברית: סקירת קוד 22: תהליכי הבדיקה האוטומטיים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

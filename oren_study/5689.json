@@ -36,6 +36,22 @@
 "updated_at": "2026-12-24T19:53:25Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:51:41Z",
+"event": "closed",
+"id": 40618806125,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:53:26Z",
+"event": "unlabeled",
+"id": 40618949517,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n`beatcheck.decide` returns no action when the stale beat value is the one it already acted on (`if st.get(\"beat\") == beat: return [], st`). After its one restart, a watchdog that dies again at start leaves the beat unchanged, so every later run does nothing, for ever, and the only trace is one line asking a session to check. The likely trigger is the watchdog's own restart onto newly merged code: `restart_self` starts the child and the caller exits at once, with no check that the new code even imports. A merged import error kills the child, the single retry dies the same way, then silence.\n\nMeasured: the watchdog restarted itself 3 times in 43 minutes on 24 Dec (new runner code on main); 0 tests cover 'the restart did not help'.\n\n## Acceptance\n- [ ] When the beat is still stale 15 minutes after a restart, beatcheck restarts and alarms again (at most once per hour), and that alarm goes out directly as an owner push, not through a session. A test covers the repeat.\n- [ ] Before the watchdog exits for a self-restart it runs the new code's import check; a failure keeps the old process alive and raises one alarm. A test covers a broken import.\n- Out of scope: a check from outside the server (that is #5520).\n\nIf never done: one bad merge can stop the whole factory with a single line in one session as the only trace.\nFiles: tools/runner/beatcheck.py, tools/runner/watchdog.py\n\nשם בעברית: שומר המפעל שנפל נשאר כבוי\n",

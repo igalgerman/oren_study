@@ -225,6 +225,232 @@
 "updated_at": "2026-12-24T21:46:45Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:47:03Z",
+"event": "labeled",
+"id": 40613121045,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:50:10Z",
+"event": "labeled",
+"id": 40613396673,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:50:11Z",
+"event": "labeled",
+"id": 40613396735,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:50:12Z",
+"event": "unlabeled",
+"id": 40613398562,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:50:25Z",
+"event": "unlabeled",
+"id": 40613418861,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:50:25Z",
+"event": "unlabeled",
+"id": 40613418904,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:52:53Z",
+"event": "labeled",
+"id": 40613636895,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:05Z",
+"event": "labeled",
+"id": 40617469433,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:05Z",
+"event": "labeled",
+"id": 40617469519,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:07Z",
+"event": "unlabeled",
+"id": 40617472129,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:40:01Z",
+"event": "unlabeled",
+"id": 40617804176,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:40:02Z",
+"event": "unlabeled",
+"id": 40617806923,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:46:32Z",
+"event": "labeled",
+"id": 40618371968,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:46:33Z",
+"event": "unlabeled",
+"id": 40618373381,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:11Z",
+"event": "labeled",
+"id": 40619998639,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:12Z",
+"event": "unlabeled",
+"id": 40620000178,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:15:14Z",
+"event": "labeled",
+"id": 40620770334,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:56:48Z",
+"event": "unlabeled",
+"id": 40624250520,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:32:56Z",
+"event": "labeled",
+"id": 40627248706,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:21Z",
+"event": "labeled",
+"id": 40627623411,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:21Z",
+"event": "labeled",
+"id": 40627623471,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:23Z",
+"event": "unlabeled",
+"id": 40627625894,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:37:44Z",
+"event": "unlabeled",
+"id": 40627655599,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:37:45Z",
+"event": "unlabeled",
+"id": 40627656876,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:43:25Z",
+"event": "labeled",
+"id": 40628130098,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:45:31Z",
+"event": "labeled",
+"id": 40628307367,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:45:31Z",
+"event": "labeled",
+"id": 40628307446,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:45:32Z",
+"event": "unlabeled",
+"id": 40628309094,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:45:33Z",
+"event": "unlabeled",
+"id": 40628310309,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "closed",
+"id": 40628413239,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:46Z",
+"event": "unlabeled",
+"id": 40628414331,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:46:47Z",
+"event": "unlabeled",
+"id": 40628415439,
+"label": "hand"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: משימה שנבנתה מחדש לא נשארת תקועה בגלל חסם ישן\n\nReplaces #5416.\n\n## What to build\nA task that was first started on top of another task's unmerged PR, and later rebuilt from main, must not stay held by that old stack record. A PR that really builds on the parent still waits.\n\nEvidence: 23 Dec, PR #5404 (task #5044) has a PASS on head 6556a2e, was built fresh from main, and the merge is refused with \"stacked on #3600 (its PR is not merged yet)\". Its one commit is shared with neither recorded parent PR (#4765, #4775).\n\n## Decided by rule (triage)\nA record stops holding only when the child PR shares NO commit with the recorded parent PR and its head does not contain the recorded parent head. Stricter than \"does not contain the recorded head\" alone: the record can be rewritten with a newer parent head while the child still carries older, unapproved parent commits, and those must not merge through the child. Anything unreadable or cut short (a commit list that is not complete) keeps holding.\n\n## One answer everywhere (added at grilling, decided by rule)\n`stack_holders` (health, board) is pure and cannot read commit lists. So the merge guard, after a successful live read, stores the release in the stack record together with the child head it was checked on, and the pure readers honour it only while the PR head is still that head. A new child head is checked again (it may have merged the parent branch in). The merge guard itself always reads live. A task with two recorded parents is released per parent.\n\n## Acceptance\n- [ ] A child PR rebuilt from main (no shared commit, recorded head not contained) is not refused by the merge guard and takes the merge step. Test: tools/runner/test_stack_blocked.py.\n- [ ] A really stacked child PR still waits, both when it contains the recorded parent head and when it holds only older commits of the parent PR. Test: tools/runner/test_stack_blocked.py.\n- [ ] A failed or incomplete read of either PR keeps the hold. Test: tools/runner/test_stack_blocked.py.\n- [ ] The merge guard, the \"wait, no lane\" check and the health and board \"held by a stack\" counts give the same answer for a rebuilt PR. Tests: tools/runner/test_5066_stack_wait.py, tools/runner/test_health.py.\n- [ ] A task with no PR yet behaves as today (worker prompt and start cover unchanged). Tests: tools/runner/test_stack_chain.py, tools/runner/test_stack_start_waits.py.\n- [ ] LIVE: the next merge try of PR #5404 (or a later rebuilt task) is no longer refused for the stack.\n\nIf never done: every rebuilt task waits for an unrelated blocker until someone notices.\n\n## Out of scope\n- When a task starts stacked, and what the worker is told.\n- The owner merge-OK rules and other merge gates.\n- Cleaning old record files by hand.\n- Parent code copied into the child as new commits (cherry-pick, applied patch) is not detected: the child's own review and merge gates cover its whole diff.\n\nFiles: tools/runner/runner_stack.py, tools/runner/test_stack_blocked.py\n\n\n\n\n\n\n\n\n\n\n\nDue: 2026-12-24 22:30 (orchestrator: CI queue delay; once PR 5743 checks finish, unblock)\n",

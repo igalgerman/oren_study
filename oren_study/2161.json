@@ -81,6 +81,34 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T20:17:46Z",
+"event": "labeled",
+"id": 40620992762,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:07Z",
+"event": "labeled",
+"id": 40648295430,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:07Z",
+"event": "labeled",
+"id": 40648295500,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:08Z",
+"event": "unlabeled",
+"id": 40648296597,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-28T18:10:14Z",
 "event": "closed",
 "id": 41018360121,

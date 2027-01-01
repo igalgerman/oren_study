@@ -29,6 +29,15 @@
 "updated_at": "2026-12-24T17:04:26Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:57:07Z",
+"event": "closed",
+"id": 40619252402,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order 24 Dec (item 4). Part of #4912, plan docs/plans/plan-4912-runner-split.md: #4912 was closed after move 1 only.\n\n## Acceptance\n- [ ] Move 2 of the plan: the pick code moves to tools/runner/runner_picks.py, no behaviour change, names re-exported in runner.py.\n- [ ] The size ceiling in tools/runner/test_runner_split.py goes down to the new size; tools/runner tests pass unchanged.\n- [ ] The next move of the plan is filed as its own task before this one closes.\n\nIf never done: tasks that name runner.py keep waiting for each other.\nFiles: tools/runner/runner.py, tools/runner/runner_picks.py, tools/runner/test_runner_split.py\nMeasured: 24 Dec: runner.py 7394 lines, 155 commits in 7 days, 14 open tasks name it.",

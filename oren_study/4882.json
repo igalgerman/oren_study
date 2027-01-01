@@ -59,6 +59,34 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:31:56Z",
+"event": "unlabeled",
+"id": 40622163001,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:31:56Z",
+"event": "labeled",
+"id": 40622163047,
+"label": "later"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:41:42Z",
+"event": "labeled",
+"id": 40627982577,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:56:00Z",
+"event": "unlabeled",
+"id": 40633803861,
+"label": "manual"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-26T09:52:07Z",
 "event": "closed",

@@ -165,6 +165,20 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T20:17:51Z",
+"event": "unlabeled",
+"id": 40621000849,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:17:51Z",
+"event": "labeled",
+"id": 40621000918,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-25T20:56:04Z",
 "event": "unlabeled",
 "id": 40729654936,

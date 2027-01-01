@@ -165,6 +165,41 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T18:37:07Z",
+"event": "reopened",
+"id": 40612254048,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:32:42Z",
+"event": "labeled",
+"id": 40622226533,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:32:44Z",
+"event": "unlabeled",
+"id": 40622228955,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:29:21Z",
+"event": "unlabeled",
+"id": 40631779940,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:08:04Z",
+"event": "labeled",
+"id": 40648291677,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-26T15:46:04Z",
 "event": "closed",
 "id": 40799563245,

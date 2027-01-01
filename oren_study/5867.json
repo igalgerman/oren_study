@@ -57,6 +57,113 @@
 "updated_at": "2026-12-24T21:17:26Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:35Z",
+"event": "labeled",
+"id": 40623311523,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:35Z",
+"event": "labeled",
+"id": 40623311797,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:35Z",
+"event": "labeled",
+"id": 40623312018,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:35Z",
+"event": "labeled",
+"id": 40623312259,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:35Z",
+"event": "labeled",
+"id": 40623312523,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:36Z",
+"event": "labeled",
+"id": 40623312846,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:36Z",
+"event": "labeled",
+"id": 40623313156,
+"label": "area:console"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:36Z",
+"event": "labeled",
+"id": 40623313468,
+"label": "sub:console-server"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:45:36Z",
+"event": "labeled",
+"id": 40623313725,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:03:21Z",
+"event": "labeled",
+"id": 40624804913,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:17Z",
+"event": "labeled",
+"id": 40625143888,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:17Z",
+"event": "labeled",
+"id": 40625143953,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:18Z",
+"event": "unlabeled",
+"id": 40625145529,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:16:42Z",
+"event": "unlabeled",
+"id": 40625937827,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:17:29Z",
+"event": "closed",
+"id": 40626000133,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/console/console_page.html, tools/console/console_part.js, tools/console/console_sw.js, tools/console/worker_part.js, tools/console/ghhook_part.js, tools/console/make_console_worker.py, tools/console/deploy.py, .github/workflows/console-deploy.yml\n\n## Related open issues\n#5709, #5728, #5748, #5668, #5125\n\nשם בעברית: סקירת קוד 19: אתר הקונסולה והשרת שלו\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",

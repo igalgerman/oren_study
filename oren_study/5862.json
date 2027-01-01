@@ -50,6 +50,113 @@
 "updated_at": "2026-12-24T21:17:27Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:31Z",
+"event": "labeled",
+"id": 40622961895,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:31Z",
+"event": "labeled",
+"id": 40622962232,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:31Z",
+"event": "labeled",
+"id": 40622962452,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:31Z",
+"event": "labeled",
+"id": 40622962665,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:31Z",
+"event": "labeled",
+"id": 40622963011,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:32Z",
+"event": "labeled",
+"id": 40622963217,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:32Z",
+"event": "labeled",
+"id": 40622963472,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:32Z",
+"event": "labeled",
+"id": 40622963731,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:41:32Z",
+"event": "labeled",
+"id": 40622964037,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:02:40Z",
+"event": "labeled",
+"id": 40624746120,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:18Z",
+"event": "labeled",
+"id": 40625144906,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:18Z",
+"event": "labeled",
+"id": 40625144997,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:19Z",
+"event": "unlabeled",
+"id": 40625146670,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:16:45Z",
+"event": "unlabeled",
+"id": 40625941693,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:17:34Z",
+"event": "closed",
+"id": 40626007931,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/ghcache.py, tools/runner/ghauth.py, tools/runner/gh_http.py, tools/runner/ghwebhook.py, tools/runner/restread.py, tools/runner/issue_rest.py, tools/runner/pr_read.py, tools/runner/pr_rest.py, tools/runner/pr_list.py, tools/runner/repo_access.py, tools/runner/repos.py, tools/runner/gitid.py, tools/runner/jobq.py, tools/runner/backoff.py, tools/runner/gate_backoff.py, tools/runner/gh_calls_2h.py, tools/runner/actions_health.py, tools/runner/view.py\n\n## Related open issues\n#5802, #5777, #5785, #5283\n\nשם בעברית: סקירת קוד 15: גישה ל-GitHub ומטמון\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",

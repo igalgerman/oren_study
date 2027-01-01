@@ -71,6 +71,127 @@
 "updated_at": "2026-12-25T01:37:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:38Z",
+"event": "unlabeled",
+"id": 40621152705,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:38Z",
+"event": "labeled",
+"id": 40621152738,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:49:39Z",
+"event": "unlabeled",
+"id": 40633323963,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T22:49:40Z",
+"event": "labeled",
+"id": 40633324839,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:52:55Z",
+"event": "labeled",
+"id": 40633567982,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:53:43Z",
+"event": "unlabeled",
+"id": 40633631109,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T23:06:57Z",
+"event": "labeled",
+"id": 40634658888,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:06:24Z",
+"event": "unlabeled",
+"id": 40639115017,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:22:03Z",
+"event": "labeled",
+"id": 40640335705,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:33:15Z",
+"event": "labeled",
+"id": 40645732734,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:33:15Z",
+"event": "labeled",
+"id": 40645732784,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:33:16Z",
+"event": "unlabeled",
+"id": 40645734413,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:33:26Z",
+"event": "unlabeled",
+"id": 40645747188,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:33:27Z",
+"event": "unlabeled",
+"id": 40645747951,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:35:33Z",
+"event": "labeled",
+"id": 40645905880,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:36:36Z",
+"event": "closed",
+"id": 40645981710,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:37:37Z",
+"event": "unlabeled",
+"id": 40646054729,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found during the intake of #5734 (code reading). `question_payload` (tools/runner/console_mirror.py) strips the \"(מומלץ)\" / \"(recommended)\" marker from `recommended` but sends the options with it. The console stars and puts first only the option that is exactly equal to `recommended` (tools/console/console_page.html `openCard`, tools/console/console_part.js `q1`), so a normal card shows no star and keeps the original order. Merge cards are fine (their options are sent plain).\n\nEvidence: tools/runner/test_qwin.py expects `options == [\"כן (מומלץ)\", \"לא\"]` with `recommended == \"כן\"`.\n\n## Acceptance\n- [ ] On a normal card with a marked option, `recommended` in the payload is exactly equal to one of the sent `options`. Test in tools/runner/test_console_mirror.py, for both marker words.\n- [ ] The option texts sent are unchanged, so the answer text of a tap is the same as today. Same test.\n- [ ] A merge card still sends the plain option as `recommended`: tools/runner/test_merge_card_rejected.py passes unchanged.\n- [ ] The round plan (tools/runner/owner_round.py `plan`) does not list the recommended option twice. Test in tools/runner/test_owner_round.py with a payload built by `question_payload`.\n- [ ] An option that is only the marker word still sends no `recommended` (the rule of #5734). Test in tools/runner/test_console_mirror.py.\n- [ ] tools/runner/test_qwin.py expects the marked option as `recommended` and passes.\n\n## Out of scope\n- Changing the console pages or the server.\n- A recommended option over 200 characters (the server limit, #5734): it may stay without a star.\n\nIf never done: the owner sees no recommended button on normal console cards.\n\nFiles: tools/runner/console_mirror.py, tools/runner/test_console_mirror.py, tools/runner/test_qwin.py, tools/runner/test_owner_round.py\n\n\nשם בעברית: כפתור ההמלצה בקונסולה לא מסומן בכוכב\n\n\n",

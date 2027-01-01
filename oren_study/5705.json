@@ -92,6 +92,99 @@
 "updated_at": "2026-12-24T20:19:50Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:30Z",
+"event": "labeled",
+"id": 40616966595,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:30Z",
+"event": "labeled",
+"id": 40616966656,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:30:32Z",
+"event": "unlabeled",
+"id": 40616968242,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:35Z",
+"event": "unlabeled",
+"id": 40617160623,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:32:36Z",
+"event": "unlabeled",
+"id": 40617161823,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:36:53Z",
+"event": "labeled",
+"id": 40617537906,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:15:32Z",
+"event": "closed",
+"id": 40620796759,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:29Z",
+"event": "reopened",
+"id": 40621054880,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:30Z",
+"event": "labeled",
+"id": 40621057599,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:31Z",
+"event": "labeled",
+"id": 40621057673,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:32Z",
+"event": "unlabeled",
+"id": 40621059805,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:18:34Z",
+"event": "unlabeled",
+"id": 40621063019,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:51Z",
+"event": "closed",
+"id": 40621171168,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n`inspector_queue.read()` writes the new read position and only then returns the text to be printed. The reader is a background `wait` child of the inspector session. If that session is replaced (refresh, restart from a handoff, crash) while the child is alive or its output was not yet read, the batch is consumed: the position moved, the text went nowhere, and the 30-minute 'unread' alarm does not fire because the queue looks read. Everything except the owner's own words reaches the inspector only through this queue (results it asked for, alarms, the handoff order). `wait` also reads the whole log every 5 s, and the log is never trimmed.\n\nMeasured: (server, 24 Dec) the waiter runs in its own session with no terminal, so it does not end with the session; the log holds 206 records / 103 KB since 23 Dec, read whole 12 times a minute. No lost batch was caught live.\n\n## Acceptance\n- [ ] `wait` stops before reading when its parent session is gone or another reader took over. A test covers an orphaned waiter.\n- [ ] The position is committed in a second step: a batch handed out and not acknowledged is handed out again. A test covers a reader that dies after `read`.\n- [ ] The log is trimmed below the acknowledged position once a day. A test covers it.\n- Out of scope: what is queued.\n\nIf never done: now and then a result or an alarm for the inspector vanishes with no trace, usually while a session is being replaced, which is when it matters.\nFiles: tools/runner/inspector_queue.py\n\nשם בעברית: הודעות למפקח עלולות להיעלם\n\n\nDue: 2026-12-24 22:30 (orchestrator: CI queue delay; once the PR checks finish, unblock)\n",

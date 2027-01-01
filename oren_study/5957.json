@@ -50,6 +50,148 @@
 "updated_at": "2026-12-25T05:01:58Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:02Z",
+"event": "labeled",
+"id": 40649624476,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:02Z",
+"event": "labeled",
+"id": 40649624694,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:02Z",
+"event": "labeled",
+"id": 40649624906,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649625159,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649625344,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649625545,
+"label": "followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649625750,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649625968,
+"label": "sub:leftovers"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:26:03Z",
+"event": "labeled",
+"id": 40649626190,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:30:39Z",
+"event": "labeled",
+"id": 40649946983,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:31:17Z",
+"event": "unlabeled",
+"id": 40649992789,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:42:08Z",
+"event": "labeled",
+"id": 40650804568,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:42:30Z",
+"event": "unlabeled",
+"id": 40650832231,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:01:38Z",
+"event": "labeled",
+"id": 40652279050,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:12:30Z",
+"event": "labeled",
+"id": 40653109218,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:12:30Z",
+"event": "labeled",
+"id": 40653109287,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:12:32Z",
+"event": "unlabeled",
+"id": 40653111537,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:12:50Z",
+"event": "unlabeled",
+"id": 40653133329,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:43:58Z",
+"event": "unlabeled",
+"id": 40659857874,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:01:59Z",
+"event": "closed",
+"id": 40661282224,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the runner area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [3/medium] @tools/runner/runner_gov.py:1 point 3 is pending: file the plan move 7 task (runner_gov_pass.py) from the ready body on #5738 before that issue is closed (PR #5955) fp:3d9cb260 d:2026-12-25\n- [5/cosmetic] @tools/runner/runner.py:6 `timedelta` is no longer used in runner.py after the move; drop it from the import in a later move (PR #5955) fp:277fe0a9 d:2026-12-25\n- [4/low] @tools/runner/conflicts.py:162 tick() has no hints, so a wrong PullRequest key set there passes the check (the PR body names this limit) (PR #5780) fp:f88c93e7 d:2026-12-25\n- [4/low] @tools/runner/owner_q.py:1142 `held_issues` and `_held_cards` in board.py build the same set (window issue plus gates) from the same pending list; one shared pure helper would keep them from drifting apart (PR #5956) fp:1c763941 d:2026-12-25\n- [5/cosmetic] @tools/runner/nocard_fix.py:77 the shortened alarm is made by replacing text inside the board's sentence, so a later wording change there could silently leave the old count or list (PR #5956) fp:a8aba225 d:2026-12-25\n\nBlocked by: #5118\n- [3/medium] @tools/runner/runner.py:6267 the skipped fix round goes to the tester gate without looking for a TEST: PASS already on the head (the resume-at-merge path does look), so a T2+ game PR that was already tested gets a second tester run (PR #5970) fp:dcaaec4d d:2026-12-25\n- [4/low] @tools/runner/runner_fixround.py:53 a passed head that now conflicts with main gives step `resolve`, so head_pass returns None and the fix round starts with the old stored points; the log could say so (PR #5970) fp:1a4d01e0 d:2026-12-25\n- [4/low] @tools/runner/runner.py:6267 the LIVE-CHECK only greps that this line exists, it does not measure that passed heads stop ending STUCK; the issue's check date covers that (PR #5970) fp:fb768d07 d:2026-12-25\n- [4/low] @tools/runner/test_fixlock.py:126 this fixes #5971, but the PR body does not mention the file or say `Closes #5971`, so that issue stays open after the merge (PR #5965) fp:ab3aa8c8 d:2026-12-25\n- [3/medium] @tools/runner/weakened.py:7 `TEST_FILE` does not match `scenarios_5523/<name>.py`, so a later PR that deletes a scenario file is not reported as testing less, and this PR's pure move is logged as \"61 fewer check(s)\"; accept the folder, with a case in its test (PR #5774) fp:d1cd0c8c d:2026-12-25",

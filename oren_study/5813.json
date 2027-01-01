@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T20:34:30Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:49:13Z",
+"event": "closed",
+"id": 40623611921,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Fast-path: #5758\n**Same-file rule, two small additions** (24 lanes work, but few tasks can start):\n- A task's own `Files:` line now decides which files it holds. A file only mentioned elsewhere in the text no longer makes another task wait. With no usable `Files:` line, every path in the text counts, as before. Measured on 24 Dec: 86 of 108 ready tasks have the line; two more tasks (5793, 5797) can start, none lose their start.\n- The owner-script template joins the shared files: tasks name it as a pattern, they do not change it.\n\nRefs #5758\n\nAfter PR 5771 merged (every worker starts on Opus until Sat 17:00), 7 of the next 8 workers still started on Sonnet. Starts run inside a long-lived lane poller, and that one ran code from two minutes before the merge. The watchdog asks an old poller to stop taking work, but only after it has read the issue list. GitHub refused that read, so the poller was never asked.\n\n- The old-poller check is now the first thing in `sos_tick`. It reads only local files.\n- `sos.poller_step` is the same code as before, moved out of `sos.tick`. The full check still runs it later in the tick; the state file keeps it to one request per poller.\n- No running lane is stopped. A busy poller gets the same request as before.\n\nTests: `test_5758_old_poller.py` (refused read, asked once, idle one stopped once, new code left alone); `test_sos*.py` pass.\n\n**Also: starts no longer stop when many old pollers still run.** On 24 Dec about 22:00 the working poller was asked to retire while five older ones were still finishing. All five window names were taken, so no replacement could start and 8 picks waited 10 minutes. Now the working poller is not asked while 3 or more retired pollers are alive; it is asked on a later check. This covers part of point 1 of issue 5692 (not the once-an-hour limit and not the POLLER-NAMES alarm).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",

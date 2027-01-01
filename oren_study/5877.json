@@ -57,6 +57,106 @@
 "updated_at": "2026-12-24T21:37:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:47Z",
+"event": "labeled",
+"id": 40623911857,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623912064,
+"label": "review"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623912257,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623912467,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623912702,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623912951,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:48Z",
+"event": "labeled",
+"id": 40623913237,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:49Z",
+"event": "labeled",
+"id": 40623913576,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:52:49Z",
+"event": "labeled",
+"id": 40623913838,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:09:26Z",
+"event": "labeled",
+"id": 40625327690,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:09:49Z",
+"event": "unlabeled",
+"id": 40625361771,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:31:22Z",
+"event": "labeled",
+"id": 40627122368,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:33Z",
+"event": "closed",
+"id": 40627639434,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:37:35Z",
+"event": "unlabeled",
+"id": 40627643489,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/playlog.py, tools/privacy_cleanup.py, tools/name_guard.py, tools/parent_actions.py, tools/parent_digest.py, tools/seen_in_play.py, tools/game_health.py, tools/game_health_file.py, tools/game_health_presence.py, tools/game_health_sessions.py, tools/game_health_trials.py, tools/runner/private_jobs.py, tools/runner/report_registry.py, tools/runner/reports.toml, tools/runner/logkey_check.py, tools/runner/game_health_tick.py, tools/runner/game_health_act.py, tools/runner/game_health_weekly.py, tools/runner/game_retro.py\n\n## Related open issues\n#5710, #5698\n\nשם בעברית: סקירת קוד 26: נתוני משחק, פרטיות וכלים להורים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",

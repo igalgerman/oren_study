@@ -64,6 +64,36 @@
 "updated_at": "2026-12-24T22:31:48Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:51:06Z",
+"event": "unlabeled",
+"id": 40623764982,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:32:55Z",
+"event": "labeled",
+"id": 40627247437,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:28:53Z",
+"event": "closed",
+"id": 40631744431,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:31:49Z",
+"event": "unlabeled",
+"id": 40631968801,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Three owner commands start the runner with a launcher that exists only on Windows, and the factory runs on Linux. From the reviewed prompt audit of 24 Dec (task 2). Replaces that part of #5775.\n\n## Acceptance\n- [ ] `go.md`, `bug.md`, `task.md` use `tools/runner/run.sh` (Windows: `tools/runner/run.cmd`).\n- [ ] `bug.md` passes no issue number (a number starts a local run that ignores the parallel cap), and its answer line no longer promises a window `issue-<n>`.\n- [ ] `go.md` says the runner config decides lanes and `core`, not \"3 lanes, max 1 core\".\n- [ ] The `run.cmd` lines in `docs/agents/orchestrator-reference.md` say the same.\n- [ ] `test_machine_paths.py` and `test_intake.py` pass.\n- [ ] Instruction-file edits get an Opus review and a backup. The sentences that `tools/owner_scripts/5273_blocked_by_wording.py` replaces stay word for word (`tools/test_owner_script_5273.py`).\n\nPriority note: the watchdog starts runner passes by itself, so this does not stop the factory (P1, not show stopper).\nRelated: #5317 (made `run.sh`), PR #5754 also edits `task.md`.\n\nFiles: .claude/commands/go.md, .claude/commands/bug.md, .claude/commands/task.md, docs/agents/orchestrator-reference.md\n\nשם בעברית: פקודות ההתחלה יעבדו גם בשרת\n\nMeasured: 3 of 3 start commands (go.md, bug.md, task.md) name the Windows-only run.cmd while the factory runs on Linux (#5775).\nIf never done: the start step of three owner commands keeps failing as written.",

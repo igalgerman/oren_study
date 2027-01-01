@@ -190,6 +190,323 @@
 "updated_at": "2026-12-25T11:32:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:53Z",
+"event": "labeled",
+"id": 40643371773,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:53Z",
+"event": "labeled",
+"id": 40643372010,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:53Z",
+"event": "labeled",
+"id": 40643372239,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:53Z",
+"event": "labeled",
+"id": 40643372485,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:53Z",
+"event": "labeled",
+"id": 40643372739,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:54Z",
+"event": "labeled",
+"id": 40643372997,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:54Z",
+"event": "labeled",
+"id": 40643373262,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:01:54Z",
+"event": "labeled",
+"id": 40643373506,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:02:00Z",
+"event": "labeled",
+"id": 40643381176,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:30:46Z",
+"event": "labeled",
+"id": 40645540534,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:31:22Z",
+"event": "unlabeled",
+"id": 40645585964,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:51:51Z",
+"event": "labeled",
+"id": 40647079941,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:53:36Z",
+"event": "labeled",
+"id": 40651667680,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:53:36Z",
+"event": "labeled",
+"id": 40651667746,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:53:38Z",
+"event": "unlabeled",
+"id": 40651669198,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:53:55Z",
+"event": "unlabeled",
+"id": 40651692457,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:53:56Z",
+"event": "unlabeled",
+"id": 40651693617,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:58:33Z",
+"event": "labeled",
+"id": 40652052005,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:13:19Z",
+"event": "labeled",
+"id": 40657549054,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:13:19Z",
+"event": "labeled",
+"id": 40657549123,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:13:21Z",
+"event": "unlabeled",
+"id": 40657550519,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:14:09Z",
+"event": "unlabeled",
+"id": 40657613458,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:14:10Z",
+"event": "unlabeled",
+"id": 40657614468,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:16:32Z",
+"event": "labeled",
+"id": 40657786814,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:35:30Z",
+"event": "labeled",
+"id": 40659228346,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:52:26Z",
+"event": "labeled",
+"id": 40660530909,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:52:26Z",
+"event": "labeled",
+"id": 40660530953,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:52:27Z",
+"event": "unlabeled",
+"id": 40660532352,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:18:16Z",
+"event": "unlabeled",
+"id": 40662552606,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:18:17Z",
+"event": "unlabeled",
+"id": 40662554453,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:18:18Z",
+"event": "unlabeled",
+"id": 40662555376,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:21:46Z",
+"event": "labeled",
+"id": 40667140915,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:40:14Z",
+"event": "labeled",
+"id": 40668589724,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:40:14Z",
+"event": "labeled",
+"id": 40668589779,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:40:15Z",
+"event": "unlabeled",
+"id": 40668591919,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T06:40:40Z",
+"event": "unlabeled",
+"id": 40668626236,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T06:40:40Z",
+"event": "unlabeled",
+"id": 40668627346,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T07:09:40Z",
+"event": "labeled",
+"id": 40670918698,
+"label": "showstopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:00:22Z",
+"event": "labeled",
+"id": 40674889857,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:00:22Z",
+"event": "labeled",
+"id": 40674889928,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:00:23Z",
+"event": "unlabeled",
+"id": 40674891441,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T09:01:10Z",
+"event": "labeled",
+"id": 40679534813,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T09:01:11Z",
+"event": "unlabeled",
+"id": 40679536052,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T09:01:12Z",
+"event": "unlabeled",
+"id": 40679537326,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T11:32:08Z",
+"event": "closed",
+"id": 40690411831,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a task that asks for a private report ends in a cloud session, which has no terminal tool to send it. The report stays in the session transcript until someone reads it by hand, or the task is stuck.\nGain: quality - findings get a decision; speed - no hand relay.\nStopper: a task whose Acceptance needs the report cannot finish by itself.\nRepeated: 3+ times\nTarget: 0\nCheck date: 2027-01-05\n\n## Acceptance\n- [ ] A task that needs a private report runs where it can deliver it, or a cloud worker has a private way to hand it over that writes nothing to GitHub.\n- [ ] A test covers the choice, and fails when such a task would end with no delivery path.\n\nIf never done: each such task needs a hand relay and reports can be lost with their session.\nFiles: tools/runner/msg.py, tools/runner/runner.py\nMeasured: incident count 3 on 25 Dec (#5924, #5925, #5926).\n\nשם בעברית: עובד בענן לא מצליח למסור דוח פרטי",

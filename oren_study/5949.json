@@ -148,6 +148,190 @@
 "updated_at": "2026-12-25T05:55:31Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643942321,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643942504,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643942888,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643943060,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643943224,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:34Z",
+"event": "labeled",
+"id": 40643943418,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:35Z",
+"event": "labeled",
+"id": 40643943602,
+"label": "creator:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:09:38Z",
+"event": "labeled",
+"id": 40643948015,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:28:41Z",
+"event": "labeled",
+"id": 40645382668,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:29:18Z",
+"event": "unlabeled",
+"id": 40645429426,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:33:50Z",
+"event": "labeled",
+"id": 40645776912,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:11:43Z",
+"event": "unlabeled",
+"id": 40648573387,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:38:05Z",
+"event": "labeled",
+"id": 40650501735,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:42:53Z",
+"event": "unlabeled",
+"id": 40650858821,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:36:54Z",
+"event": "labeled",
+"id": 40654894679,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:41:34Z",
+"event": "unlabeled",
+"id": 40655213413,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:05:26Z",
+"event": "labeled",
+"id": 40656955500,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:10:31Z",
+"event": "unlabeled",
+"id": 40657336533,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:55:46Z",
+"event": "labeled",
+"id": 40660805912,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:47:07Z",
+"event": "closed",
+"id": 40664574125,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:38Z",
+"event": "reopened",
+"id": 40665122104,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:40Z",
+"event": "labeled",
+"id": 40665124545,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:41Z",
+"event": "labeled",
+"id": 40665124603,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:42Z",
+"event": "unlabeled",
+"id": 40665125960,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:54:42Z",
+"event": "unlabeled",
+"id": 40665127003,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:55:33Z",
+"event": "closed",
+"id": 40665189487,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the server has gh 2.45.0, where 'gh pr checks --json' answers 'unknown flag'. The runner reads that as an empty check list, so a finished test run is never seen as green or red. Affected in tools/runner/runner.py: the CI wait, the merge-OK card after green, and the failed-check names for a fix round.\nGain: speed - finished tests are acted on at once; quality - merge cards and fix rounds get real data.\nStopper: tasks end STUCK with 'CI timed out' or 'tests still pending' although the tests finished.\n\n## Acceptance\n- [ ] Every place that lists a PR's checks works with gh 2.45.0 (for example through gh api), with one shared function.\n- [ ] A failed check read is reported as a failed read, never as 'no checks'.\n- [ ] A test runs those places against a gh that refuses --json on 'pr checks'.\n\nIf never done: finished PRs keep waiting and need a hand unblock each time.\nFiles: tools/runner/runner.py, tools/runner/pr_rest.py\nMeasured: 72 task run logs on the server hold 'unknown flag: --json' (25 Dec).\n\nשם בעברית: השרת לא מצליח לקרוא את תוצאות הבדיקות של בקשת מיזוג\n\nDue: 2026-12-25 07:45 (orchestrator: PR 5951 had main merged at 07:00 after the test_fixlock fix; confirm it merged)\n\n\n",

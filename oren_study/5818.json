@@ -246,6 +246,316 @@
 "updated_at": "2026-12-25T05:09:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:14Z",
+"event": "labeled",
+"id": 40613668274,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:14Z",
+"event": "labeled",
+"id": 40613668545,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:14Z",
+"event": "labeled",
+"id": 40613668779,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:14Z",
+"event": "labeled",
+"id": 40613669064,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:15Z",
+"event": "labeled",
+"id": 40613669305,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:15Z",
+"event": "labeled",
+"id": 40613669549,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:53:15Z",
+"event": "labeled",
+"id": 40613669922,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:57:29Z",
+"event": "labeled",
+"id": 40614062949,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:57:29Z",
+"event": "labeled",
+"id": 40614063020,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:19:27Z",
+"event": "labeled",
+"id": 40615986989,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T19:58:38Z",
+"event": "unlabeled",
+"id": 40619371469,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:00Z",
+"event": "labeled",
+"id": 40619984416,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:06:02Z",
+"event": "unlabeled",
+"id": 40619986269,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:17:41Z",
+"event": "labeled",
+"id": 40620985114,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:25:35Z",
+"event": "unlabeled",
+"id": 40621644725,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T20:34:09Z",
+"event": "labeled",
+"id": 40622349552,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:04:11Z",
+"event": "unlabeled",
+"id": 40624875494,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:06:13Z",
+"event": "labeled",
+"id": 40625052873,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:07:06Z",
+"event": "unlabeled",
+"id": 40625128044,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:11:23Z",
+"event": "labeled",
+"id": 40625493790,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:12:03Z",
+"event": "unlabeled",
+"id": 40625548407,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:21:57Z",
+"event": "labeled",
+"id": 40626363188,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T21:23:31Z",
+"event": "labeled",
+"id": 40626493781,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:25:35Z",
+"event": "labeled",
+"id": 40626663562,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:25:35Z",
+"event": "labeled",
+"id": 40626663616,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:25:36Z",
+"event": "unlabeled",
+"id": 40626665345,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:29:36Z",
+"event": "unlabeled",
+"id": 40626983897,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:29:38Z",
+"event": "unlabeled",
+"id": 40626985686,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:34:37Z",
+"event": "labeled",
+"id": 40627389642,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:36:45Z",
+"event": "unlabeled",
+"id": 40627571736,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T21:53:46Z",
+"event": "labeled",
+"id": 40628969140,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:20:26Z",
+"event": "labeled",
+"id": 40631074048,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:20:26Z",
+"event": "labeled",
+"id": 40631074110,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T22:20:27Z",
+"event": "unlabeled",
+"id": 40631075579,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:06Z",
+"event": "labeled",
+"id": 40641051029,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:09Z",
+"event": "unlabeled",
+"id": 40641054480,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:10Z",
+"event": "unlabeled",
+"id": 40641055618,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:34:33Z",
+"event": "labeled",
+"id": 40641312911,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:38:33Z",
+"event": "unlabeled",
+"id": 40641611221,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:06:51Z",
+"event": "labeled",
+"id": 40661658464,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:07:41Z",
+"event": "labeled",
+"id": 40661720900,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:07:41Z",
+"event": "labeled",
+"id": 40661720976,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:07:43Z",
+"event": "unlabeled",
+"id": 40661722853,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:10:00Z",
+"event": "closed",
+"id": 40661902252,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Priority: P0 (proposal). Found while working on #5520, read-only on the live site.\n\nProblem: the Cloudflare account has used up D1's free daily row-write limit. A save sent to the preview of PR #5560 at about 18:55 UTC on 24 Dec answered 503: \"Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC)\". The message is about the account, not one database, so family saves and the event log on the live game are expected to fail too until 00:00 UTC (02:00 Israel). The live site was not tested, because that needs a write there.\n\nNobody was warned: `tools/runner/d1_meter_tick.py` alarms only on rows read. The meter already returns rows written, but the alarm does not use it.\n\nMeasured: the `preview` check failed on 5 of the last 5 finished runs since 18:30 UTC (lanes 5520 twice, 5770, 5772, 5789). The 4 logs read (one per lane) all say \"FAIL save\" and \"FAIL log\". Only the 5520 preview was asked for the error text.\n\nGain: quality. Saves keep working, and the preview check stops failing on every PR.\n\nStopper: the `preview` check of every PR until 00:00 UTC; family saves probably too.\n\nNot known: what used the writes. Not checked: preview deploys, test runs, voice recordings, the console site. Care with #5789 / PR #5810: moving the voice clips also writes rows on the same account.\n\nWhy not remove: the read alarm stays; this adds the missing write half to the same step, no new step.\n\n## Acceptance\n- [ ] The top writers of 24 Dec are named here (which database and which job), as a conclusion with no play data.\n- [ ] The top waste is stopped, so a normal day stays under the limit with room for family saves.\n- [ ] `d1_meter_tick.py` also alarms on rows written since the 00:00 UTC reset, against the write limit, at the same levels as reads. Test with a fake meter.\n- [ ] The `preview` check says \"the daily write limit is used up\" when the preview answers that, instead of only \"did not take its own test save\". It stays red. Test.\n- [ ] Owner decision (24 Dec): no paid plan for now; wait for the reset. Tests, previews and voice jobs found among the top writers run on our server against a local database copy, or skip the writes, so they stop using the live account's daily limit. Live family saves do NOT move to the server without asking the owner.\n- [ ] The voice clip move (#5789, PR #5810) fits inside the daily write limit with room for family saves, split over days if needed, and finishes before the database is full. Test or calculation named here.\n\n## Owner only (decided 24 Dec: no for now)\n- A paid Cloudflare plan.\n\nFiles: tools/runner/d1_meter_tick.py, oren2/ci/deploy_ci.py\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\n\n\nDue: 2026-12-25 09:00 (orchestrator: PR 5827 merged 07:07; after the console deploy read each Acceptance point, tick what is shown, unblock or split the rest)\n\n\n\n\n\n\n\n\n",

@@ -66,6 +66,125 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:55Z",
+"event": "labeled",
+"id": 40621176702,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T20:19:55Z",
+"event": "unlabeled",
+"id": 40621176732,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:11:36Z",
+"event": "unlabeled",
+"id": 40684749318,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:11:37Z",
+"event": "labeled",
+"id": 40684750334,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:30:00Z",
+"event": "labeled",
+"id": 40686074429,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:30:00Z",
+"event": "labeled",
+"id": 40686074479,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:30:02Z",
+"event": "unlabeled",
+"id": 40686076613,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:49:22Z",
+"event": "labeled",
+"id": 40687436810,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:49:23Z",
+"event": "unlabeled",
+"id": 40687437825,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:49:24Z",
+"event": "unlabeled",
+"id": 40687438812,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:10:57Z",
+"event": "labeled",
+"id": 40688942722,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:10:57Z",
+"event": "labeled",
+"id": 40688942769,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:10:58Z",
+"event": "unlabeled",
+"id": 40688943825,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:17:31Z",
+"event": "labeled",
+"id": 40689397488,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:17:31Z",
+"event": "unlabeled",
+"id": 40689398388,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:17:32Z",
+"event": "unlabeled",
+"id": 40689399429,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:51:27Z",
+"event": "labeled",
+"id": 40713331829,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-25T18:36:47Z",
 "event": "unlabeled",
