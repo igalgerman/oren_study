@@ -127,6 +127,15 @@ db.c.execute("UPDATE famsave SET data='{\"later\":1}'"); assert run(db, h2, off=
 rc, o = run(db, h2); assert rc == 0 and db.meta["fam_enforce"] == "1" and db.save("famsave") == '{"later":1}', o
 # no save content is ever read back
 assert not [x for x in db.sql if x[0].startswith("SELECT") and ("save" in x[0].split("FROM")[0] or "data" in x[0])]
+# #6257 an empty or blank value is a mistake, never "no flag": nothing changes, exit not 0
+for kw in ({"forget": ""}, {"forget": "  "}, {"restore": ""}, {"restore": " "}, {"devices": 0}):
+    db = Fake({"fam_enforce": "0"}, devs=1); rc, o = run(db, h2, **kw); assert rc == 2 and not db.sql and db.meta["fam_enforce"] == "0" and "Nothing changed" in o, (kw, o)
+# --devices N: all N of ours are connected and uploaded, so the watch time and the other devices on the list do not refuse
+use = {"aaaa1111": (1, 0), "cccc3333": (1, 0), "bbbb2222": (0, 1)}
+for kw, devs, u in (({}, 2, use), ({"devices": 3}, 2, use), ({"devices": 2}, 1, use), ({"devices": 2}, 2, {"aaaa1111": (1, 0), "bbbb2222": (0, 1)}), ({"devices": 2}, 2, {"aaaa1111": (1, 0), "server": (1, 0)})):
+    db = Fake({}, devs=devs, use=u, watched=2); rc, o = run(db, h2, **kw); assert rc == 1 and not db.writes() and "Nothing changed" in o, (kw, o)
+db = Fake({}, devs=2, use=use, watched=2); rc, o = run(db, h2, devices=2, check=True); assert rc == 0 and not db.writes() and "would refuse" not in o, o
+before = famuse(db); rc, o = run(db, h2, devices=2); assert rc == 0 and db.meta["fam_enforce"] == "1" and famuse(db) == before and "kept out" in o, o
 # flags
 env = {**os.environ, "OREN_HOME": tempfile.mkdtemp(), "CLOUDFLARE_API_TOKEN": ""}
 r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True, text=True, env=env); assert r.returncode == 2, r
