@@ -1784,6 +1784,13 @@
 "created_at": "2027-01-01T20:47:03Z",
 "id": 8290576829,
 "updated_at": "2027-01-01T20:47:03Z"
+},
+{
+"author": "igalgerman",
+"body": "2027-01-02 01:14 [agent] Two fix sessions ran on one review round: close the second way in | From the daily retro of 2027-01-01 (line 2, on #4346). Follow-up of #1473 (one fix session per PR head). Problem: two fix sessions worked on the same review round of PR #6864; the second found the work already pushed, and the task then hit its daily start limit, so the last small fix was refused. ## Acceptance - The runner log shows what started each of the two sessions (cause written here). - A fix start is refused while another fix session for the same PR is still open, on that entry path too (test). Gain: quality, no wasted fix runs and no task stuck at its daily start limit. Measured: PR #6864 (#6769) on 2027-01-01, two sessions at 13:16 and 13:36 UTC, start refused at 15:52 UTC. Files: tools/runner/runner.py",
+"created_at": "2027-01-01T23:14:02Z",
+"id": 8293311222,
+"updated_at": "2027-01-01T23:14:02Z"
 }
 ],
 "events": [
@@ -1841,7 +1848,7 @@
 "author": "igalgerman",
 "body": "2026-12-24 20:33 [agent] Rolling follow-up lists are worked and re-created after a few lines, filling the machine-issue cap | Problem: followup_create (tools/runner/runner_followup.py) files each new rolling list at once as ready-for-agent. Workers close it with a few lines, the next PR finding opens a new one, so the machine-made issue cap fills (6 of 25 in 24 h). ## Fix File the list without ready-for-agent; add that label only at 8 or more findings, or when the oldest line nears the 7-day drop. Appends keep going to the same open list. Do not use the rolling-list label for this (no_lane.py never works those). Check that no other pass adds ready-for-agent back. ## Acceptance - An automatic test shows a new list is not ready with 2 findings, becomes ready at 8 or by age, and later findings append to it, so no second list is filed for that area. If never done: the cap keeps filling with near-empty follow-up issues and real machine-found problems are not filed. Files: tools/runner/runner_followup.py, tools/runner/runner.py, tools/runner/severity.py Measured: 6 of 25 machine-made issues in 24 h were follow-up lists (inspector m42bc9a). Gain: speed; machine-issue slots stay free for real findings and fewer worker runs go to near-empty lists.",
 "closed_at": null,
-"comments_total": 255,
+"comments_total": 256,
 "created_at": "2026-12-24T18:33:03Z",
 "is_pr": false,
 "labels": [
@@ -1856,7 +1863,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Rolling list: agent",
-"updated_at": "2027-01-01T20:47:03Z"
+"updated_at": "2027-01-01T23:14:02Z"
 },
 "number": 5805
 }
