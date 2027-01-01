@@ -108,7 +108,7 @@ function bubble(t,ms,clue){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTM
   void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms,o.hint);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms,o.clue);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 let vSay='',vSayAt=0;
 function voice(s){if(s===vSay&&Date.now()-vSayAt<2500)return;vSay=s;vSayAt=Date.now();FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}
@@ -155,7 +155,7 @@ FR.reset=()=>{streak=0;missN=0;hintN=0;};
    for this line, or false if the caller needs to show its own box. */
 const friendHere=()=>petOnScreen()||FR.shown();
 FR.hint=(html,sp,ms)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
-  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();
+  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,clue:1/* #6769 only the help button's clue: a mistake line can carry a `hint` text too */,sp:sp||T.spk(html)});hintAt=Date.now();
   const target=petOnScreen()?$('#bText'):bub,line=target&&target.firstChild;
   return ()=>{if(!line||target.firstChild!==line)return;/* praise or another clue already replaced this line */
     if(target===bub){clearTimeout(bubT);target.hidden=true;}
