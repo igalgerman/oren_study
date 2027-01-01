@@ -38,7 +38,7 @@ def fake_run(cmd, *a, **k):
     path = cmd[2]; page1 = "page=" not in path or re.search(r"[?&]page=1(&|$)", path)
     def lst(x): return 0, json.dumps(x if page1 else [])
     def issue(num, title, body, cs, **more): return 0, json.dumps({"number": num, "title": title, "body": body, "user": {"login": OWNER}, "comments": len(cs), "updated_at": f"u{num}-{len(cs)}-{len(gh['factory'])}", **more})
-    if path == f"repos/{I}/issues/7": return issue(7, "The game task", 'Do the "thing".\n\n## Acceptance\n1. point one', gh["factory"], labels=[{"name": "area:game"}])
+    if path == f"repos/{I}/issues/7": return issue(7, "The game task", 'Do the "thing".\n\n## Acceptance\n1. point one', gh["factory"], labels=[{"name": l} for l in gh.get("labels", ["area:game"])])
     if path.startswith(f"repos/{I}/issues/7/comments"): return lst(gh["factory"])
     if path.startswith(f"repos/{G}/pulls?"): return lst(prs)
     if path == f"repos/{G}/pulls/5": return 0, json.dumps({**PR, "comments": len(gh["pr"]), "updated_at": f"p{len(gh['pr'])}"})
@@ -132,6 +132,13 @@ gh["report_comments"] = [cm("RESULT: STUCK no way", "2027-01-01T10:40:00Z")]
 st = status()
 assert st["state"] == "stuck" and len(copies()) == 2, (st, copies())
 print("ok #6890 a game session's report reaches the factory issue once, trusted and of this run only")
+# a game PR of an issue without a game label (the thread knows the PR's repo): its report is copied too; a factory task's status reads no game repo
+gh["labels"] = []; gh["report_comments"].append(cm("RESULT: DONE x", "2027-01-01T10:50:00Z"))
+assert status()["state"] == "stuck" and len(copies()) == 2, "a factory task: nothing copied"
+repos.set_pr_repo(G)
+assert status()["state"] == "done" and len(copies()) == 3, copies()
+repos.set_pr_repo(None)
+print("ok #6890 a game PR's report is copied whatever the labels; a factory task reads no game repo")
 
 # the exported scripts really run in the game checkout: the reader over REST only (GraphQL is refused in a cloud session), with every page of comments
 fake = Path(tempfile.mkdtemp(prefix="fakebin-"))

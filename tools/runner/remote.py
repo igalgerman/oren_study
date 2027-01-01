@@ -367,7 +367,7 @@ def status(n, run=sh, since=None, now=None):
     every = got.get("comments", [])
     if rc == 0:
         import game_task                             # #6890: a game session reports in the game repo: copy its report to the issue first
-        if game_task.routed(got.get("labels")):
+        if game_task.routed(got.get("labels")) or repos.GAME == repos.pr_repo() != REPO:
             start = next((c.get("createdAt", "") for c in current_run(every)[:1] if (c.get("body") or "").startswith(STARTED)), "")
             try: every = every + game_task.relay(n, run, every, since or start)
             except (OSError, ValueError) as e: log_line(f"#{n} game report not read: {e}")
