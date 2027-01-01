@@ -314,6 +314,13 @@
 "created_at": "2027-01-01T08:09:51Z",
 "id": 8276685624,
 "updated_at": "2027-01-01T08:09:51Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: tester started (T2, PR #6774): https://claude.ai/code/session_01USAbYRVdL12YrHYyW6apyq?from=cli&m=0",
+"created_at": "2027-01-01T10:03:28Z",
+"id": 8278526579,
+"updated_at": "2027-01-01T10:03:28Z"
 }
 ],
 "events": [
@@ -670,9 +677,9 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "שם בעברית: שחמט: אחרי העזרה המשבצת הירוקה נעלמת מתחת לפס העליון\n\n\nProblem: a fault on main, found by the tester while it tested PR #6718: chess answer square hidden under top bar.\n\nIf never done: the fault stays on main: the kid is shown the answer, cannot see it, and a tap there hits the top bar.\n\nRepro: 1366x768, chess check lesson (save the king), tap Help three times on each board question until the marked square is in the upper rows\nMain commit: eb1b5e8\nSeen on main: the page is scrolled, the green answer square is above the visible area under the top bar, and a tap there hits the bar (random board, seen in 1 of 4 runs of 8789)\nPR: #6718\n\nLikely cause (read in the code, not replayed in a browser): the help panel is added under the board and `showPanel` in oren2/help.js scrolls it into view (`scrollIntoView({block:'nearest'})`), which can push the top of the board out of the screen. Check this first.\n\nChoice taken (reversible): on a chess board question the whole board and the help text are both on screen after every help step; if they do not fit, the board gets smaller. Not chosen: scrolling back to the marked square only (the kid loses the rest of the board or the help text).\n\n## Acceptance\n- [ ] The repro steps no longer show the fault: after the third Help tap the green square is fully visible below the top bar, and a tap at its centre reaches the square. Test: oren2/tests/chess7.test.js.\n- [ ] After each of the three help taps the whole board is visible below the top bar and the help text is visible. Test: oren2/tests/chess7.test.js.\n- [ ] The same when help opens by itself after wrong tries. Test: oren2/tests/chess7.test.js.\n- [ ] Holds on every chess lesson with a board question: an automatic test walks them with `oren2/tests/walk.js` and fails with the list of lessons that break it. The test does not depend on a random board putting the answer in the upper rows. Test: oren2/tests/chess7.test.js.\n- [ ] Holds at 1366x768 and 390x844, in the kid's lesson and in the parent's try-out. Test: oren2/tests/chess7.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nThe three help steps, their texts and timing; what a tap on the shown answer does (#6692); where the friend's bubble stands (#6676); the chess games against the computer or a parent; help scrolling in maths, reading and other activities (their behaviour stays the same); new buttons or settings.\n\n## How to work (worker)\n- Start from main after the blocking task is merged.\n\nFiles: oren2/chess.js, oren2/chess.css, oren2/help.js, oren2/tests/chess7.test.js\n\n<!-- found-by: tester -->\n\n\nDue: 2027-01-01 12:00 (orchestrator: cloud fix of the duplicate chess7 lines in budget.txt started 08:0x; check CI and re-review of the new head)\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)\n\nWaits for room under a run cap (auto)",
+"body": "שם בעברית: שחמט: אחרי העזרה המשבצת הירוקה נעלמת מתחת לפס העליון\n\n\nProblem: a fault on main, found by the tester while it tested PR #6718: chess answer square hidden under top bar.\n\nIf never done: the fault stays on main: the kid is shown the answer, cannot see it, and a tap there hits the top bar.\n\nRepro: 1366x768, chess check lesson (save the king), tap Help three times on each board question until the marked square is in the upper rows\nMain commit: eb1b5e8\nSeen on main: the page is scrolled, the green answer square is above the visible area under the top bar, and a tap there hits the bar (random board, seen in 1 of 4 runs of 8789)\nPR: #6718\n\nLikely cause (read in the code, not replayed in a browser): the help panel is added under the board and `showPanel` in oren2/help.js scrolls it into view (`scrollIntoView({block:'nearest'})`), which can push the top of the board out of the screen. Check this first.\n\nChoice taken (reversible): on a chess board question the whole board and the help text are both on screen after every help step; if they do not fit, the board gets smaller. Not chosen: scrolling back to the marked square only (the kid loses the rest of the board or the help text).\n\n## Acceptance\n- [ ] The repro steps no longer show the fault: after the third Help tap the green square is fully visible below the top bar, and a tap at its centre reaches the square. Test: oren2/tests/chess7.test.js.\n- [ ] After each of the three help taps the whole board is visible below the top bar and the help text is visible. Test: oren2/tests/chess7.test.js.\n- [ ] The same when help opens by itself after wrong tries. Test: oren2/tests/chess7.test.js.\n- [ ] Holds on every chess lesson with a board question: an automatic test walks them with `oren2/tests/walk.js` and fails with the list of lessons that break it. The test does not depend on a random board putting the answer in the upper rows. Test: oren2/tests/chess7.test.js.\n- [ ] Holds at 1366x768 and 390x844, in the kid's lesson and in the parent's try-out. Test: oren2/tests/chess7.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nThe three help steps, their texts and timing; what a tap on the shown answer does (#6692); where the friend's bubble stands (#6676); the chess games against the computer or a parent; help scrolling in maths, reading and other activities (their behaviour stays the same); new buttons or settings.\n\n## How to work (worker)\n- Start from main after the blocking task is merged.\n\nFiles: oren2/chess.js, oren2/chess.css, oren2/help.js, oren2/tests/chess7.test.js\n\n<!-- found-by: tester -->\n\n\nDue: 2027-01-01 16:00 (orchestrator: PR 6774 hold removed 12:0x after the switch; read the cloud test of head 6949888, on TEST: PASS merge.py 6774)\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)\n\nWaits for room under a run cap (auto)\n",
 "closed_at": null,
-"comments_total": 45,
+"comments_total": 46,
 "created_at": "2026-12-30T19:45:03Z",
 "is_pr": false,
 "labels": [
@@ -690,7 +697,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Fault also on main: chess answer square hidden under top bar",
-"updated_at": "2027-01-01T08:09:51Z"
+"updated_at": "2027-01-01T10:03:29Z"
 },
 "number": 6740
 }

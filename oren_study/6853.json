@@ -27,6 +27,13 @@
 "created_at": "2027-01-01T09:45:48Z",
 "id": 8278241823,
 "updated_at": "2027-01-01T09:45:48Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: the 11:58 switch run got past the deploy start; game deploy run 53122541395 was started by the flip and its deploy job is green (read in the run and job log, 2027-01-01 12:02). Result on #796.",
+"created_at": "2027-01-01T10:02:34Z",
+"id": 8278511725,
+"updated_at": "2027-01-01T10:02:34Z"
 }
 ],
 "events": [
@@ -155,13 +162,27 @@
 "event": "unlabeled",
 "id": 41448593253,
 "label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T10:02:36Z",
+"event": "closed",
+"id": 41449487120,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T10:04:12Z",
+"event": "unlabeled",
+"id": 41449580637,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the repo switch starts the game deploy with the GitHub App token. The App has `actions: read` only, so GitHub refuses ('Resource not accessible by integration'). `--check` said GO, the flip ran at 11:13 on 1 Jan, failed at this step and went back by itself.\nGain: speed: the repo switch can run instead of failing at its deploy step.\nMeasured: 1 incident, 1 Jan 11:13: flip failed after 10 s with that error, both switches restored.\nStopper: it stops #796.\n\nFix: in `as_owner` (tools/split/deploy_flip.py) the deploy start (`actions/workflows/deploy.yml/dispatches`) and the run cancel used on a timeout (`actions/runs/<id>/cancel`) also run with the owner's gh login, as the factory already does for reruns of failed jobs. No new permission or setting. Nothing else uses the owner's login.\n\n## Acceptance\n- [ ] The two calls above run with the owner's login. A test fails if they do not, and shows that no other call of the flip changed login.\n- [ ] LIVE: the next switch run gets past the deploy start (its result posted on #796).\n\nFiles: tools/split/deploy_flip.py and its test\n\nDue: 2027-01-01 13:00 (orchestrator: PR reviewed and merged, then `deploy_flip.py --check`, on GO run the switch again and post the result on #796.)\n\nReason: it stops #796.",
-"closed_at": null,
-"comments_total": 4,
+"closed_at": "2027-01-01T10:02:36Z",
+"comments_total": 5,
 "created_at": "2027-01-01T09:15:05Z",
 "is_pr": false,
 "labels": [
@@ -171,17 +192,16 @@
 "effort:medium",
 "express",
 "model:sonnet",
-"needs-orchestrator",
 "pack",
 "showstopper",
 "sub:move",
 "value:stopper",
 "verifying"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "Repo switch: the game deploy cannot be started with the App token",
-"updated_at": "2027-01-01T09:46:27Z"
+"updated_at": "2027-01-01T10:04:12Z"
 },
 "number": 6853
 }
