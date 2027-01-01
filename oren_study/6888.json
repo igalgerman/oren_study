@@ -55,6 +55,13 @@
 "created_at": "2027-01-01T18:02:21Z",
 "id": 8287417267,
 "updated_at": "2027-01-01T18:02:21Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: the hold on this task is gone. PR 6893 merged on 1 Jan at 20:34 (Israel) and the task is closed. Still unproven when read at about 20:40: Acceptance point 2 (one game repo PR lands through the guarded path). Game PRs 191 (#6862) and 193 (#6874) were still open. #6874 is ready-for-agent again; #6862 is still stuck with needs-orchestrator. End condition for the live point: the first of these two PRs that merges (orchestrator: retry the merge). The review's e-mail check finding is now filed as #6894.\n",
+"created_at": "2027-01-01T18:36:09Z",
+"id": 8288080572,
+"updated_at": "2027-01-01T18:36:09Z"
 }
 ],
 "events": [
@@ -175,7 +182,7 @@
 "author": "igalgerman",
 "body": "Problem: since the game-tree guard was switched on (1 Jan, about 17:53), a pull request that is already in the game repo is refused with \"this change belongs in a PR there\". Seen: game repo PR 191 (task #6862). Likely cause (read, not tested): `tools/runner/merge.py` calls `tree_refusal` without asking which repo the pull request is in.\n\nGain: speed: game changes can land again.\nStopper: every game change made in the game repo stays open.\n\n## Acceptance\n- [ ] A game repo pull request is not refused by the game-tree guard; a game-tree pull request in this repo still is (tests for both).\n- [ ] LIVE-PROOF: one game repo pull request lands through the normal guarded path.\n\nFiles: tools/runner/merge.py, tools/split/guards.py\n\n\n\n\n\nNext step: orchestrator: PR 6893 was brought up to date with main at 20:18; merge it when CI is green, then unblock #6874 and #6862.\nDue: 2027-01-01 20:40 (orchestrator: merge PR 6893, check verdict and approver hold for the new head)\n",
 "closed_at": "2027-01-01T18:34:15Z",
-"comments_total": 8,
+"comments_total": 9,
 "created_at": "2027-01-01T16:27:18Z",
 "is_pr": false,
 "labels": [
@@ -194,7 +201,7 @@
 "state": "closed",
 "state_reason": "completed",
 "title": "Game repo pull requests are refused by the game-tree guard",
-"updated_at": "2027-01-01T18:34:15Z"
+"updated_at": "2027-01-01T18:36:09Z"
 },
 "number": 6888
 }
