@@ -48,6 +48,13 @@
 "event": "labeled",
 "id": 41489103718,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T21:15:37Z",
+"event": "labeled",
+"id": 41493454283,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
@@ -64,12 +71,13 @@
 "effort:medium",
 "model:sonnet",
 "pack",
+"ready-for-agent",
 "sub:console-server"
 ],
 "state": "open",
 "state_reason": null,
 "title": "old_console_hits.py prints UNKNOWN on the server, so the 5 Jan console check cannot run",
-"updated_at": "2027-01-01T20:10:14Z"
+"updated_at": "2027-01-01T21:15:37Z"
 },
 "number": 6896
 }
