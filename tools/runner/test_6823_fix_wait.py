@@ -57,8 +57,8 @@ now = [T + 10_000]; real_time = R.time.time; R.time.time = lambda: now[0]
 def wait(n, minutes):            # polls every 60 s for `minutes`, the last one now
     for k in range(minutes, -1, -1): L.mark_fix_wait(d, n, ["P2"], now[0] - 60 * k)
 logged = []; saved = R.log_line; R.log_line = logged.append
-def pick(issues, lanes=1):
-    return [c["number"] for c, _ in R.pass_choice(issues, 0, 4, {"lanes": lanes, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False, fx=(), fin=None)]
+def pick(issues, lanes=1, **gv):
+    return [c["number"] for c, _ in R.pass_choice(issues, 0, 4, {"lanes": lanes, "stop": False, **gv}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False, fx=(), fin=None)]
 try:
     wait(5, 22)
     for label in ("P1", "owner-order", "owner-now", "express", "fast-path"):
@@ -80,5 +80,13 @@ try:
     assert pick([new(25, "P1"), new(26, "P1")], lanes=2) == [25]            # the lane limit is not raised: one of the two lanes is kept
     # one lane, busy with a running task: nothing starts beside it (the limit is as before)
     assert pick([{"number": 30, "labels": ["in-progress"], "createdAt": "2026-12-18T00:00:00Z", "body": ""}, new(27, "P1")]) == []
+    # no normal lane allowed (governor stop, budget 0): the fix round may not go either, so it holds no start that may
+    wait(5, 22)
+    def fast_start(n, label): issue = new(n, label); issue["labels"].remove("game"); return issue
+    stop, zero = {"stop": True, "lane_changed_at": 1}, {"budget_zero": True, "lane_changed_at": 1}
+    for label, gv in (("owner-now", stop), ("fast-path", stop), ("owner-now", zero)):
+        assert L.allowed_of({"lanes": 0, **gv}) == 0
+        assert pick([fast_start(28, label)], lanes=0, **gv) == [28], (label, gv, R.PICK_WHY)
+        assert pick([fast_start(28, label)]) == [], label                  # the same start with a normal lane allowed: held
 finally: R.log_line = saved; R.time.time = real_time
 print("ok #6823 pass_choice")

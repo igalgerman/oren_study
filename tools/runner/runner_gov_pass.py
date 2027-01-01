@@ -143,7 +143,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         lanes_left = max(0, max(slots, 1) - sum(1 for b in busy if not off(b) and b not in xrun))
         slot_picks = [c for c in chosen if c not in free and c["number"] not in _R().express_picks(chosen, _R().EXPRESS - len(xrun))]
         fast = {c["number"] for c in slot_picks if _R().fast_ok(c.get("labels", []))}
-        kept, lines = lane_count.fix_first(slot_picks, waiters, lanes_left, lane_count.fix_waited(_R().RUNS, _R().time.time()), fast)
+        waited = lane_count.fix_waited(_R().RUNS, _R().time.time()) if lane_count.allowed_of(gv) else {}      # #6823: no normal lane allowed (stop, budget 0): the fix round may not go either, so only the #4694 rule
+        kept, lines = lane_count.fix_first(slot_picks, waiters, lanes_left, waited, fast)
         b4 = chosen
         chosen = [c for c in chosen if c not in slot_picks or c in kept]
         _step(b4, chosen, "fix_first", "the free lane goes to a waiting fix round (" + ", ".join(f"#{n}" for n in sorted(waiters)) + ")")
