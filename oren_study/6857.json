@@ -5,7 +5,7 @@
 "body": "[comment hidden: written by an untrusted author]",
 "created_at": "2027-01-01T11:02:17Z",
 "id": 8279483185,
-"updated_at": "2027-01-01T11:14:00Z"
+"updated_at": "2027-01-01T11:45:54Z"
 },
 {
 "author": "igalgerman",
@@ -33,7 +33,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Trial without the inspector: its messages go to the orchestrator, behind one setting (#6835)",
-"updated_at": "2027-01-01T11:45:41Z"
+"updated_at": "2027-01-01T11:45:54Z"
 },
 "number": 6857,
 "pr": {
