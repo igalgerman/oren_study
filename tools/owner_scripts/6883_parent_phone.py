@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner script (#6883): make a phone a PARENT'S device of the game: it approves new devices, sees the list and disconnects. Agents never run it.
+"""Owner script (#6883): make a phone a PARENT'S device of the game: it approves new devices, sees the list and disconnects. Agents never run it (only --check, which writes nothing and asks nothing, is safe for an agent).
 For the first phone, and for a new one after a lost phone (then disconnect the old one on the new phone). There is no code and no link: the phone shows a number, you type it here.
   1. First run only: sets the random Pages secret FAMILY_SIGN (the signature of a device's connection; never printed, never replaced) and redeploys from the game repo.
   2. On the phone: open <site>/pair, tap the button, type the number here. The script shows what asked (phone / computer, country) and asks once more.
@@ -9,7 +9,7 @@ For the first phone, and for a new one after a lost phone (then disconnect the o
 Run from any folder: python3 <repo>/tools/owner_scripts/6883_parent_phone.py [--check | --undo DEV]"""
 import argparse, importlib.util, re, secrets, sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _deploy_dispatch, _py   # #2431: the python path to print
 def _load(name, f):
     s = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 S = _load("fam6883", "2785_fam_switch.py"); K = S.B     # the D1 and the Cloudflare helpers (make_db; token, http, names_of, redeploy, backup): one tested copy
@@ -46,11 +46,12 @@ def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, a
     if check:
         out("CHECK: would %s, then wait for the phone's number and make that phone a parent's device. Nothing changed." % ("use the secret %s that is set" % NAME if NAME in have else "set the random secret %s (not shown) and redeploy" % NAME)); return 0
     if NAME not in have:
+        if dispatch is None and not _deploy_dispatch.gh_token(): return tell(out, "No GitHub login here, so the deploy could not be started. Run gh auth login first. Nothing changed.")
         out("Backup (secret names): %s" % K.backup(home, have, out))
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": secrets.token_urlsafe(48)}}}}})
         if st != 200: return tell(out, "Could not set %s (HTTP %s). Nothing changed." % (NAME, st))
     if live() != 200 and not K.redeploy(dispatch or K.dispatch_deploy, lambda: live() == 200, wait, tries, out):
-        out("The secret is set, but the site does not answer with it yet. Run this same command again in a few minutes."); return 2
+        out("The secret is set, but the site does not answer with it yet (the deploy workflow of the game repo). Run this same command again in a few minutes."); return 2
     out("On the phone: open %s/pair and tap the button. A number appears." % K.SITE)
     row = None
     for _ in range(5):
