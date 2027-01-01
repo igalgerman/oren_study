@@ -48,12 +48,32 @@ for name, kw, ans in (("no", {}, ("47", "n")), ("just Enter", {}, ("47", "")), (
     w = World(names=["FAMILY_SIGN"], **kw); rc, t = w.run(*ans); assert rc == 1 and not w.writes() and w.n(PAR) == 0, (name, t)
 for kw in ({}, {"names": ["FAMILY_SIGN"]}):
     w = World(**kw); rc, t = w.run(check=True); assert rc == 0 and not w.writes() and not w.sent and not w.deploys and not w.said and "Nothing changed" in t, t
-w = World(names=["FAMILY_SIGN"], fail="UPDATE famask"); rc, t = w.run("47", "y"); assert rc == 1 and w.n("SELECT count(*) FROM famadm") == 0, "answer not stored: no parent's mark stays: " + t
+w = World(names=["FAMILY_SIGN"], fail="UPDATE famask"); rc, t = w.run("47", "y"); assert rc == 2 and "write failed" in t and "--undo " + DEV in t and "five minutes" not in t, t
+w.fail = ""; assert w.run(undo=DEV)[0] == 0 and w.n("SELECT count(*) FROM famadm") == 0, "the printed undo takes the mark away"
+def late(was):   # the five minutes pass between the two questions
+    w = World(names=["FAMILY_SIGN"])
+    if was: w.c.execute("INSERT INTO famadm(dev,at) VALUES(?,1)", (DEV,))
+    say = iter(("47", "y"))
+    def ask(q):
+        a = next(say)
+        if a == "y": w.c.execute("UPDATE famask SET at=0")
+        return a
+    lines = []; rc = S.main(db=w.db, call=w.call, dispatch=w.dispatch, live=lambda: 200, ask=ask, tok="t", now=lambda: NOW, wait=0, tries=2, out=lines.append)
+    return rc, "\n".join(lines), w.n("SELECT count(*) FROM famadm")
+rc, t, n = late(False); assert rc == 1 and "five minutes" in t and n == 0, t
+rc, t, n = late(True); assert rc == 1 and n == 1, "a mark from before this run stays: " + t
+def eof(q):
+    if "number on the phone" in q: return "47"
+    raise EOFError
+w = World(names=["FAMILY_SIGN"]); assert S.main(db=w.db, call=w.call, dispatch=w.dispatch, live=lambda: 200, ask=eof, tok="t", now=lambda: NOW, wait=0, tries=2, out=lambda s: None) == 1 and not w.writes(), "end of input = stopped"
 w = World(fail="famask"); rc, t = w.run("47", "y"); assert rc == 1 and not w.sent, "the feature is not on the site: no secret is set: " + t
 w = World(); w.c.execute("INSERT INTO famadm(dev,at) VALUES(?,1)", (OTHER,)); w.db(S.PROBE); assert w.n("SELECT count(*) FROM famadm") == 1, "the permission try fits no row"
 for chk in (True, False): w = World(fail=S.PROBE); rc, t = w.run("47", "y", check=chk); assert rc == 1 and not w.sent and not w.writes() and "D1 > Edit" in t, t
 w = World(status=403); rc, t = w.run("47", "y"); assert rc == 1 and not w.writes(), t
 w = World(names=["FAMILY_SIGN"], fetch=False); rc, t = w.run("47", "y"); assert rc == 2 and "keep the page open" in t, t
+n = len(w.writes()); assert w.run(undo=DEV, check=True)[0] == 0 and len(w.writes()) == n, "the dry run of the undo"
+rc, t = w.run(undo=DEV); w.fetch = True; w.db("SELECT 1"); assert rc == 0 and w.n(PAR) == 0 and w.n("SELECT count(*) FROM famdev") == 0, "the undo before the phone fetched its answer: no device afterwards: " + t
+assert w.run(undo=DEV)[0] == 1, "nothing left to undo"
 w = World(names=["FAMILY_SIGN"]); w.run("47", "y"); assert w.run(undo=DEV, check=True)[0] == 0 and w.n(PAR) == 1 and w.run(undo=DEV)[0] == 0 and w.n("SELECT count(*) FROM famdev") + w.n("SELECT count(*) FROM famadm") == 0 and w.n("SELECT count(*) FROM famask WHERE st='ok'") == 0
 for bad in ("", "x", DEV.upper()): assert World().run(undo=bad)[0] == 2, bad
 # the real deploy start goes through the shared helper (_deploy_dispatch.py names the repo); no GitHub login = stopped before the secret is set
@@ -66,5 +86,6 @@ assert rc == 0 and starts == [{}] and w.deploys == 1, (starts, t)
 w = World(); w.dispatch = None
 with mock.patch.object(S._deploy_dispatch, "gh_token", lambda: ""): rc, t = w.run("47", "y")
 assert rc == 1 and not w.sent and not w.writes() and "gh auth login" in t, t
+a = S.parse(["--check", "--undo", DEV]); assert a.check and a.undo == DEV
 r = subprocess.run([sys.executable, str(SCRIPT), "--yes"], capture_output=True, text=True); assert r.returncode == 2, r
 print("ok")

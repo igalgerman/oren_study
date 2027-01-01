@@ -4,9 +4,9 @@ For the first phone, and for a new one after a lost phone (then disconnect the o
   1. First run only: sets the random Pages secret FAMILY_SIGN (the signature of a device's connection; never printed, never replaced) and redeploys from the game repo.
   2. On the phone: open <site>/pair, tap the button, type the number here. The script shows what asked (phone / computer, country) and asks once more.
   --check     = dry run: changes NOTHING and prints what it would do (it reads, and tries the token's database permission with a DELETE that fits no row).
-  --undo DEV  = disconnect the device this script connected (the id is printed at the end).
+  --undo DEV  = disconnect the device this script connected, or withdraw an approval the phone did not fetch yet (the id is printed at the end). With --check: only says what it would do.
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit, D1 edit) in the environment or in <repo>/.env.
-Run from any folder: python3 <repo>/tools/owner_scripts/6883_parent_phone.py [--check | --undo DEV]"""
+Run from any folder: python3 <repo>/tools/owner_scripts/6883_parent_phone.py [--check] [--undo DEV]"""
 import argparse, importlib.util, re, secrets, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _deploy_dispatch, _py   # #2431: the python path to print
@@ -21,16 +21,21 @@ PROBE = "DELETE FROM famadm WHERE dev=''"   # fits no row (a device id is 32 cha
 
 def tell(out, s): out(s); return 1
 
+def answer(ask, q):
+    try: return ask(q).strip()
+    except EOFError: return ""   # no more input = stop
+
 def undo_device(db, dev, check, out):
     if not re.fullmatch(r"[a-f0-9]{32}", dev): out("That is not a device id. Nothing changed."); return 2
-    r = db("SELECT label FROM famdev WHERE dev=?", (dev,))
+    # also an approval the phone did not fetch yet: without this it could still connect after the undo
+    r = db("SELECT dev FROM famdev WHERE dev=?1 UNION SELECT dev FROM famadm WHERE dev=?1 UNION SELECT dev FROM famask WHERE dev=?1 AND st='ok'", (dev,))
     if r is None: return tell(out, "Cannot read the devices (database read error). Nothing changed.")
-    if not r: return tell(out, "No device with that id is connected. Nothing changed.")
-    if check: out("CHECK: would disconnect %s. Nothing changed." % r[0]["label"]); return 0
-    # the device row last: until it is gone the device is still connected and this command can be run again
+    if not r: return tell(out, "No device with that id is connected or approved. Nothing changed.")
+    if check: out("CHECK: would disconnect this device and withdraw its approval. Nothing changed."); return 0
+    # the approval first (from then on the phone cannot fetch it), the device row last: until it is gone the device is still connected and this command can be run again
     for q in ("UPDATE famask SET st='off' WHERE dev=?", "DELETE FROM famadm WHERE dev=?", "DELETE FROM famdev WHERE dev=?"):
         if db(q, (dev,)) is None: out("A write failed. Run the same command again."); return 2
-    out("Done: disconnected. To connect it again: " + _py.cmd(ME)); return 0
+    out("Done: disconnected, and its approval is withdrawn. To connect it again: " + _py.cmd(ME)); return 0
 
 def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, ask=input, home=None, tok=None, now=None, wait=10, tries=60, out=print):
     """-> 0 done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to do is printed)."""
@@ -58,8 +63,7 @@ def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, a
     out("On the phone: open %s/pair and tap the button. A number appears." % K.SITE)
     row = None
     for _ in range(5):
-        try: num = ask("The number on the phone (empty = stop): ").strip()
-        except EOFError: num = ""
+        num = answer(ask, "The number on the phone (empty = stop): ")
         if not num: return tell(out, "Stopped. No phone was connected.")
         if not re.fullmatch(r"[1-9][0-9]", num): out("Two digits, please."); continue
         r = db(WAITS, (ms() - OPEN_MS, int(num)))
@@ -67,14 +71,17 @@ def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, a
         if len(r) != 1: out("No request with that number is waiting. A number is good for five minutes: tap the button again on the phone."); continue
         row = r[0]; break
     if not row: return tell(out, "Stopped. No phone was connected.")
-    if ask("Is it this one: %s%s, number %s? It will be able to approve and disconnect devices. [y/N] " % (row["kind"], " (" + row["cc"] + ")" if row["cc"] else "", row["num"])).strip().lower() != "y":
+    if answer(ask, "Is it this one: %s%s, number %s? It will be able to approve and disconnect devices. [y/N] " % (row["kind"], " (" + row["cc"] + ")" if row["cc"] else "", row["num"])).lower() != "y":
         return tell(out, "Stopped. No phone was connected.")
     # first the parent's mark (worth nothing without a connected device), then the answer, in one statement with the five minutes; the site connects the phone when it asks again
-    if db("INSERT OR IGNORE INTO famadm(dev,at) VALUES(?,?)", (row["dev"], ms())) is None: out("The write failed. Run this same command again."); return 2
-    ok = db("UPDATE famask SET st='ok' WHERE id=? AND st='new' AND at>? RETURNING id", (row["id"], ms() - OPEN_MS))
-    if not ok:
-        db("DELETE FROM famadm WHERE dev=?", (row["dev"],)); return tell(out, "The five minutes passed. Run this same command again.")
     undo_cmd = _py.cmd("%s --undo %s" % (ME, row["dev"]))
+    new = db("INSERT OR IGNORE INTO famadm(dev,at) VALUES(?,?) RETURNING dev", (row["dev"], ms()))   # empty = it was a parent's device before this run: its mark stays whatever happens
+    if new is None: out("The write failed. Run this same command again."); return 2
+    ok = db("UPDATE famask SET st='ok' WHERE id=? AND st='new' AND at>? RETURNING id", (row["id"], ms() - OPEN_MS))
+    if ok is None: out("The write failed, so it is not certain that the phone was approved. Withdraw it: " + undo_cmd + " , then run this command again."); return 2
+    if not ok:
+        if new: db("DELETE FROM famadm WHERE dev=?", (row["dev"],))
+        return tell(out, "The five minutes passed. Run this same command again.")
     for _ in range(12):
         if db("SELECT 1 AS x FROM famdev WHERE dev=?", (row["dev"],)):
             out("Done: the phone is a parent's device and shows the list. Undo: " + undo_cmd); return 0
@@ -82,9 +89,9 @@ def main(check=False, undo=None, db=None, call=None, dispatch=None, live=None, a
     out("Approved, but the phone did not fetch it yet: keep the page open on the phone (good for 15 minutes from the tap). Undo: " + undo_cmd); return 2
 
 def parse(argv):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False); g = ap.add_mutually_exclusive_group()
-    g.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    g.add_argument("--undo", metavar="DEV", help="disconnect the device this script connected")
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--undo", metavar="DEV", help="disconnect the device this script connected")
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
