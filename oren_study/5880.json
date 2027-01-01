@@ -750,6 +750,92 @@
 "updated_at": "2026-12-31T10:07:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:36:05Z",
+"event": "labeled",
+"id": 41262709688,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:48:42Z",
+"event": "unlabeled",
+"id": 41264048625,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:37:48Z",
+"event": "labeled",
+"id": 41275117283,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:22:55Z",
+"event": "unlabeled",
+"id": 41285382185,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:38:36Z",
+"event": "labeled",
+"id": 41286837523,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:48:23Z",
+"event": "unlabeled",
+"id": 41293374848,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:42:24Z",
+"event": "labeled",
+"id": 41298262672,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T22:48:59Z",
+"event": "unlabeled",
+"id": 41303971047,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:43:19Z",
+"event": "labeled",
+"id": 41308376273,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T00:52:23Z",
+"event": "unlabeled",
+"id": 41313669596,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T01:45:49Z",
+"event": "labeled",
+"id": 41317926836,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:32:46Z",
+"event": "unlabeled",
+"id": 41321336354,
+"label": "ready-for-agent"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: רשימת המשך לתיקונים במפעל\n\n## Acceptance\n- Each entry below that is taken is done as its own inline Acceptance list says, with a test.\n- An entry is checked against main first; one already fixed or covered by an open issue is marked so, not redone.\n- Entries not taken stay in this list, and the PR names the ones it took (it does not close the list).\n- Out of scope: anything not written in an entry.\n\n2026-12-24 23:01 [followup] Task tree: a held task that left a closed batch is not a batch orphan | Problem: the batch-orphan rule flags a former batch member that is held on purpose (manual, or blocked by a live blocker or with a written reason). It has no clean way out: adding ready-for-agent to a held task trips the ready-unpickable rule. Seen 24 Dec for #5282 (manual, waits for a date) and #5355 (blocked by #5311). Gain: quality - no false stuck alarms, so a real stuck task is not hidden among them. ## Acceptance - A former batch member that is manual, or blocked with a live blocker or a written reason, raises no batch-orphan. - A former batch member with none of these still raises it. - A test covers both. If never done: the same false stuck alarm comes back for every held former batch member. Files: tools/runner/tree_check.py, tools/runner/test_tree_check.py Measured: watchdog alarm m39aa94, 2 tasks.\n\n2026-12-25 05:14 [followup] Owner-order alarm: a future Due line is a normal wait | Problem: owner_order._state reports an open owner order as stuck when it waits for a dated check (seen 25 Dec, #5906: built and live, held until the 8 Jan comparison). Gain: speed - no false stuck alarm to triage. ## Acceptance - An owner order with a future Due line in its body and a merged PR or a hold label raises no alarm before the date. - After the date it alarms again. - A test covers both. If never done: each dated owner order raises one false alarm. Files: tools/runner/owner_order.py Measured: 1 task.\n\n",

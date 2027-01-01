@@ -57,6 +57,148 @@
 "updated_at": "2026-12-30T21:12:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:26Z",
+"event": "labeled",
+"id": 41281336901,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:27Z",
+"event": "labeled",
+"id": 41281337333,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:27Z",
+"event": "labeled",
+"id": 41281337735,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:27Z",
+"event": "labeled",
+"id": 41281338122,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:27Z",
+"event": "labeled",
+"id": 41281338528,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:27Z",
+"event": "labeled",
+"id": 41281338858,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:28Z",
+"event": "labeled",
+"id": 41281339193,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:28Z",
+"event": "labeled",
+"id": 41281339602,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:28Z",
+"event": "labeled",
+"id": 41281339943,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:28Z",
+"event": "labeled",
+"id": 41281340274,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:29Z",
+"event": "labeled",
+"id": 41281340706,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:40:29Z",
+"event": "labeled",
+"id": 41281341110,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:41:02Z",
+"event": "labeled",
+"id": 41281396820,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:45:06Z",
+"event": "unlabeled",
+"id": 41287438385,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:45:27Z",
+"event": "labeled",
+"id": 41287471462,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:04:43Z",
+"event": "unlabeled",
+"id": 41289260716,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:05:08Z",
+"event": "labeled",
+"id": 41289300090,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:58:34Z",
+"event": "unlabeled",
+"id": 41294321463,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:58:56Z",
+"event": "labeled",
+"id": 41294355546,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:10:12Z",
+"event": "closed",
+"id": 41295398220,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the health check Q6 (tests that pass only on a re-run) got new cases on 30 Dec and keeps the pause order #6627 going. Part of #6672, which keeps the reading of the clean day.\nGain: speed and quality: no re-run of a green change, and the pause can end.\nMeasured: re-runs of `tests` on 30 Dec, first failure read from the CI logs.\nRepeated: 3 times in one day (slow package download); the timing test once\nTarget: 0 new re-run-only commits from these two causes in one full day\nCheck date: 2027-01-02\nStopper: keeps Q6 red, and Q6 keeps the pause order #6627 going\n\n## What failed first\n| run (30 Dec, UTC) | first failure |\n|---|---|\n| 52721016771 (main, morning), 52797847821 (17:02), 52806706940 (17:51) | step \"Install playwright\": `apt` from the package mirror was slower than the caps (100, 150 and 180 s a try), and the step ended with \"The action has timed out\" |\n| 52789862433 (16:17) | `tools/runner/test_inspector_queue.py` line 100: `AssertionError: [watchdog>inspector ALARM m12] after the session ended` |\n\nAlready fixed, nothing to do here: `test_tick_steps` (#6686) and `test_keep_pass` (#6689).\n\n## Cause to check first\n1. `.github/actions/playwright/action.yml`: the fallback \"install chromium without system deps\" (#1852) comes only after all tries of `--with-deps`. In run 52806706940 three tries of about 100 s used the whole step limit, so the fallback never ran. For webkit and ffmpeg there is no fallback at all.\n2. `test_inspector_queue.py`: the line was printed by the waiter although its session had already ended (kill, then `hold`, at once). It looks like a race: the waiter reads a new line before it notices that its parent is gone. If so, a real alarm can be lost the same way, so fix the waiter, not only the test. Not verified.\n\nSimplest direction (the worker decides): need `apt` as little as possible: try the install without system packages first where the runner image already has them, or go to the fallback after one failed try; keep the browser and package files in the Actions cache for webkit and ffmpeg.\n\n## Acceptance\n- [ ] With `apt` that hangs, the chromium jobs still install and run inside the step limit; a test shows that the fallback is reached (red before, green after)\n- [ ] The webkit and ffmpeg install does not depend on one live download from the mirror (cache or a second source), or ends early with a clear reason and one own retry inside the job\n- [ ] `test_inspector_queue.py` passes 20 times in a row under CPU load; the cause is written in one line\n- [ ] No test is skipped, no suite is dropped and no health limit is loosened\n\nOut of scope: any other flaky test; new ones go to #6672.\n\nFiles: .github/actions/playwright/action.yml, tools/test_ci_network_caps.py, tools/runner/test_inspector_queue.py\n\nשם בעברית: בדיקות אוטומטיות לא נופלות בגלל הורדה איטית\n\nReason: keeps Q6 red, and Q6 keeps the pause order #6627 going\n\n\nIf never done: Q6 stays red and green changes keep needing a second CI run.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

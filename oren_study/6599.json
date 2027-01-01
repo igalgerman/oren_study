@@ -50,6 +50,197 @@
 "updated_at": "2026-12-29T20:02:46Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:32Z",
+"event": "labeled",
+"id": 41155355794,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:32Z",
+"event": "labeled",
+"id": 41155356550,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:32Z",
+"event": "labeled",
+"id": 41155356845,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:33Z",
+"event": "labeled",
+"id": 41155357319,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:33Z",
+"event": "labeled",
+"id": 41155357618,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:33Z",
+"event": "labeled",
+"id": 41155357896,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:33Z",
+"event": "labeled",
+"id": 41155358193,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:33Z",
+"event": "labeled",
+"id": 41155358530,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:34Z",
+"event": "labeled",
+"id": 41155358861,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:34Z",
+"event": "labeled",
+"id": 41155359235,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:10:34Z",
+"event": "labeled",
+"id": 41155359580,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:12:32Z",
+"event": "labeled",
+"id": 41155568215,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:46:30Z",
+"event": "unlabeled",
+"id": 41159129937,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:47:36Z",
+"event": "labeled",
+"id": 41159244420,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:47:36Z",
+"event": "labeled",
+"id": 41159244493,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:47:37Z",
+"event": "unlabeled",
+"id": 41159246402,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:56:41Z",
+"event": "labeled",
+"id": 41160182777,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:56:42Z",
+"event": "unlabeled",
+"id": 41160184350,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:56:43Z",
+"event": "unlabeled",
+"id": 41160186130,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:58:02Z",
+"event": "labeled",
+"id": 41160331648,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:58:02Z",
+"event": "labeled",
+"id": 41160331751,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:58:04Z",
+"event": "unlabeled",
+"id": 41160334550,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:58:33Z",
+"event": "closed",
+"id": 41160386695,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:58:44Z",
+"event": "reopened",
+"id": 41160405176,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:02:47Z",
+"event": "closed",
+"id": 41160827637,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:02:49Z",
+"event": "unlabeled",
+"id": 41160831412,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:02:49Z",
+"event": "unlabeled",
+"id": 41160831509,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 29 Dec 21:09 and 21:10: Codex up to 75%, permanently. Codex stands at 50% of its week now, so it takes no new task until this is live (its week resets 5 January 02:36).\n\n## The numbers\n| `[providers.codex]` | now | new |\n|---|---|---|\n| `stop_pct` (no new task) | 50 | 75 (the owner's number) |\n| `limit_pct` (a running task ends) | 60 | 80 |\n| `week_aim` (the pace) | 50 | 75 |\n\nThe owner named only 75. A running limit of 60 would stop every new task at once, so it must be above 75; 80 is the value he chose together with 75 on 14 Dec (#4152). `week_aim` must follow, or Codex counts as ahead of its pace and is offered no share of the work. He can change 80 with one word.\n\n## Acceptance\n- [ ] The three values above in `tools/runner/config.toml`, with the owner's order and date in the comment. No date of end.\n- [ ] `docs/agents/codex.md` and `docs/agents/providers.md` say 75 and 80 wherever they say 50 and 60 for Codex; no other rule text changes. A search for the old Codex numbers finds none.\n- [ ] Tests carry the new numbers and check the borders: a start at 74% is allowed, at 75% refused; a run goes on at 79% and ends at 80%; behind the pace at 50%.\n- [ ] `config.local.toml` on the server is read: if it overrides one of the three values, say so on this task.\n- [ ] LIVE: `providers.py show` gives stop 75 and limit 80, and one Codex task started above 50%.\n\n## Out of scope\n- `[providers.agy]`, the Claude limits, one Codex run at a time, `worker_share_pct`, which tasks Codex may do, and its approvals.\n\nFiles: tools/runner/config.toml, docs/agents/codex.md, docs/agents/providers.md, tools/runner/test_providers.py, tools/runner/test_provider_run.py\n\nIf never done: Codex stands idle for a week with half its plan unused.\n\nשם בעברית: Codex עובד עד 75 אחוז מהשבוע\n\nOwner order (his words): תעלה את Codex ל75 אחוז קבוע\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the orchestrator's decision (auto)",

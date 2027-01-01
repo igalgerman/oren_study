@@ -71,6 +71,232 @@
 "updated_at": "2026-12-30T05:26:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:25Z",
+"event": "labeled",
+"id": 41160891561,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:25Z",
+"event": "labeled",
+"id": 41160891952,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160892253,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160892555,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160892889,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160893301,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160893663,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:03:26Z",
+"event": "labeled",
+"id": 41160893974,
+"label": "creator:diagnosis"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:05:04Z",
+"event": "labeled",
+"id": 41161057795,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:05:04Z",
+"event": "labeled",
+"id": 41161057930,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:05:05Z",
+"event": "unlabeled",
+"id": 41161060346,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:15:35Z",
+"event": "labeled",
+"id": 41167911523,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:15:36Z",
+"event": "unlabeled",
+"id": 41167912960,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:15:37Z",
+"event": "unlabeled",
+"id": 41167914820,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:31:59Z",
+"event": "labeled",
+"id": 41169452550,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:31:59Z",
+"event": "labeled",
+"id": 41169452620,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:32:00Z",
+"event": "unlabeled",
+"id": 41169454122,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:08Z",
+"event": "labeled",
+"id": 41181064190,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:09Z",
+"event": "unlabeled",
+"id": 41181066013,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:10Z",
+"event": "unlabeled",
+"id": 41181067107,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:45:46Z",
+"event": "labeled",
+"id": 41181208834,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:48:49Z",
+"event": "unlabeled",
+"id": 41181463467,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:53:50Z",
+"event": "labeled",
+"id": 41195954074,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:39Z",
+"event": "closed",
+"id": 41198818835,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:50Z",
+"event": "reopened",
+"id": 41198832678,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:51Z",
+"event": "labeled",
+"id": 41198834409,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:51Z",
+"event": "labeled",
+"id": 41198834461,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:52Z",
+"event": "unlabeled",
+"id": 41198835754,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:31:53Z",
+"event": "unlabeled",
+"id": 41198836608,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:35:13Z",
+"event": "labeled",
+"id": 41199085480,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:35:14Z",
+"event": "unlabeled",
+"id": 41199086542,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T05:26:10Z",
+"event": "closed",
+"id": 41207043591,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "A stored resume step is used without checking that its PR is still open. On 29 Dec 21:54 task 5842 had a new 'Fix round' line, but the runner took a resume=review step stored on 27 Dec (for PR 6346, merged since), wrote 'RESULT: DONE (auto-resume at review)' with no worker, found no open PR and blocked the task.\n\nCause: tools/runner/runner.py, take_resume(n) and the 'if step:' branch that fakes DONE (about lines 4078-4090).\n\n## Acceptance\n- [ ] A stored resume step whose PR is no longer open is dropped; if the task still has work (for example a Fix round line written after the merge), a real worker runs (test with the state of task 5842).\n- [ ] A merged task with no work left does not get a needless worker: it goes to the normal proof and close step (test).\n- [ ] A stored step with an open PR resumes as today (test).\n- [ ] After merge, task 5842 is released and gets a real worker.\n\nOut of scope: any gate; Codex restarts on merged tasks (separate task).\n\nIf never done: a follow-up round on a merged task blocks without anyone working on it.\n\nFiles: tools/runner/runner.py, tools/runner/runner_resume.py\n\nDue: 2026-12-30 18:00 (orchestrator: 5842 released 30 Dec; read that a real worker started for it, post LIVE and close)",

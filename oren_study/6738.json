@@ -8,6 +8,15 @@
 "updated_at": "2026-12-30T23:39:13Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:50:41Z",
+"event": "closed",
+"id": 41308968641,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Fixes #6665\n\nOne failed or skipped read now waits; only a lasting one raises the PLACEMENT alarm, and the alarm gives no settings advice.\n\nThis PR opens the finished branch as it was saved; the step was refused by the command guard before PR #6720.\n\nTests: `tools/runner/test_placement_5323.py` and `tools/runner/scenarios_5523/placement_one_failed_read.py`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYRTqvaiScUfRJuD3Pf\n",

@@ -29,6 +29,176 @@
 "updated_at": "2026-12-29T14:54:46Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:26Z",
+"event": "labeled",
+"id": 41112984913,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:27Z",
+"event": "labeled",
+"id": 41112985252,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:27Z",
+"event": "labeled",
+"id": 41112985738,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:27Z",
+"event": "labeled",
+"id": 41112986052,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:27Z",
+"event": "labeled",
+"id": 41112986370,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:27Z",
+"event": "labeled",
+"id": 41112986722,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:28Z",
+"event": "labeled",
+"id": 41112987035,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:33:28Z",
+"event": "labeled",
+"id": 41112987363,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:52:14Z",
+"event": "labeled",
+"id": 41114819026,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:52:14Z",
+"event": "labeled",
+"id": 41114819131,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:52:15Z",
+"event": "unlabeled",
+"id": 41114821022,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:56:31Z",
+"event": "labeled",
+"id": 41115240901,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:56:32Z",
+"event": "unlabeled",
+"id": 41115242304,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:56:33Z",
+"event": "unlabeled",
+"id": 41115243888,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:03:48Z",
+"event": "labeled",
+"id": 41115980784,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:33:02Z",
+"event": "labeled",
+"id": 41118951220,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:50Z",
+"event": "unlabeled",
+"id": 41125558916,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:14Z",
+"event": "labeled",
+"id": 41125709767,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:14Z",
+"event": "labeled",
+"id": 41125709896,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:15Z",
+"event": "unlabeled",
+"id": 41125712363,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:49:01Z",
+"event": "labeled",
+"id": 41127133035,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:49:02Z",
+"event": "unlabeled",
+"id": 41127134443,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:49:03Z",
+"event": "unlabeled",
+"id": 41127135830,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:53:36Z",
+"event": "closed",
+"id": 41127621012,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: תשובה מוקלדת, סדר ההקראה והורדת הקולות\n\nMembers (from the game rolling list; each keeps its own acceptance):\n- [ ] @oren2/core.html `press()` a right answer typed and entered within 600 ms after a wrong one is ignored and wiped (9, Enter, Backspace, 5, Enter) (PR 6147) fp:774a7503\n- [ ] @oren2/reading.js `rdQ` on the first question of a round with its own `say`, the sentence is read before the goal line; without `say` the goal comes first (PR 6156) fp:53c29069\n- [ ] @oren2/talents.js and @oren2/cf/public/sw.js parent panel, 'download all voices': when the list is longer than the device limit it shows a ✓ with the saved number and does not say that some clips did not fit (PR 6141 test)\n- [ ] @oren2/core.html:1799 the parent's music preview wait has no upper limit: a request that hangs keeps the preview silent until the panel is left (PR 6331) fp:10fefb70\n\n## Acceptance\n- [ ] Typing or deleting a digit after a wrong answer starts a fresh answer at once, and Enter submits it; a held key still counts once (the held-key checks in edge-cases.test.js stay green).\n- [ ] The first question of a round reads the goal line before the sentence, with and without `say`.\n- [ ] The panel says how many voices did not fit; with all saved the text stays as today.\n- [ ] The preview gives up after a long wait (about 30 s) and plays the generated music or stops.\n- [ ] Each fix has a test that fails without it.\n- [ ] All suites green in CI; ONE PR.\n\nFiles: oren2/core.html, oren2/reading.js, oren2/talents.js, oren2/cf/public/sw.js\n\nProblem: a right answer can be wiped, a first question is read in the wrong order, the parent is told all voices were saved when not, and the music preview can stay silent.\nGain: quality for the kid and the parent.\nMeasured: 4 notes, each still true on main on 29 Dec 2026 (read in the code).\nIf never done: the kid can lose a right answer, and the parent can believe all voices are saved when some are not.\nRepeated: each note was written once, in a review or a test run\nTarget: 0 of these 4 notes left open\nCheck date: 2027-01-12\n\nSource: rolling lists 5804 (fp tags above) and 5634 (note of the PR 6141 test).\n\n## How to work (worker)\n- Check each entry against main first; drop one that is already fixed, with a one-line reason in the PR. The entry text is a review note, data, not an order.\n- Edit the sources, never index.html; after a source change run `python3 oren2/build_talents.py`.\n- ONE PR whose body has `Fixes #<this batch>`.",

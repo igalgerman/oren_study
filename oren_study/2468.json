@@ -134,6 +134,43 @@
 "updated_at": "2026-12-29T23:08:10Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:00:37Z",
+"event": "labeled",
+"id": 41177436883,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:01:39Z",
+"event": "unlabeled",
+"id": 41177524780,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:02:07Z",
+"event": "labeled",
+"id": 41177564498,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:02:07Z",
+"event": "labeled",
+"id": 41177564614,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:08:12Z",
+"event": "closed",
+"id": 41178069305,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## Problem\nSince PR 2343 (main runs are never cancelled, 5 Dec 20:12) the 20-job runner pool is full. Main test runs take 68 to 101 minutes against a median of 6; 51 runs queued; time from merge to live keeps rising. (Evidence: private efficiency report 5 Dec.)\n## Wanted\nReuse the PR green result when the merged tree is identical; fold short jobs; cancel older pending merge and secondary runs; alarm (Slack and Dot) if job wait p90 is over 5 min for 30 min. Workflow-file change: follow the Tier R rule (owner merge OK).\n## Acceptance\n- Job wait p90 from 16-27 min to 2 min or less; main run median 12 min or less; merge to live median 15 min and p90 30 min, measured before and after in the PR body.\n- Alarm test with a fake backlog.\n- No check weakened; a red main is still detected.\n- Related: 2328, 2343 (closed), 2453, 2430.\n\nNext step: orchestrator: measure the three targets again over 24 h of main runs after 28 Dec 20:49 UTC (#5915 and #6376 are both merged), record them here, then close or name the next cause.\n\nשם בעברית: הבדיקות האוטומטיות מחכות בתור יותר מדי\n\nHold: Fix: commit 2f64265 makes those three tests skip `ask:` steps. Test-only, no game change. Filed #2521 so main can get the same commit sooner by cherry-pick if this Tier R PR waits for the owner merge.",

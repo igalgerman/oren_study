@@ -66,6 +66,118 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338889878,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890184,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890368,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890585,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:10Z",
+"event": "labeled",
+"id": 41338890794,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:10Z",
+"event": "labeled",
+"id": 41338891030,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:10Z",
+"event": "labeled",
+"id": 41338891259,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:10Z",
+"event": "labeled",
+"id": 41338891533,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:10Z",
+"event": "labeled",
+"id": 41338891825,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:57:06Z",
+"event": "labeled",
+"id": 41339444915,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:00:40Z",
+"event": "unlabeled",
+"id": 41339697097,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:58:29Z",
+"event": "labeled",
+"id": 41343699739,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:47:18Z",
+"event": "unlabeled",
+"id": 41347355096,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:48:18Z",
+"event": "labeled",
+"id": 41347433225,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:24:10Z",
+"event": "labeled",
+"id": 41350220679,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:24:10Z",
+"event": "labeled",
+"id": 41350220767,
+"label": "needs-orchestrator"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-31T09:24:11Z",
 "event": "unlabeled",

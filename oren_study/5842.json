@@ -211,6 +211,162 @@
 "updated_at": "2026-12-30T05:39:39Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:24Z",
+"event": "unlabeled",
+"id": 41157284144,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:26Z",
+"event": "unlabeled",
+"id": 41157287576,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:31Z",
+"event": "labeled",
+"id": 41157297208,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:54:43Z",
+"event": "labeled",
+"id": 41159972811,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:55:08Z",
+"event": "labeled",
+"id": 41160013614,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:55:08Z",
+"event": "labeled",
+"id": 41160013708,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:55:09Z",
+"event": "unlabeled",
+"id": 41160015704,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:55:37Z",
+"event": "unlabeled",
+"id": 41160065284,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:55:37Z",
+"event": "unlabeled",
+"id": 41160065350,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:04:58Z",
+"event": "labeled",
+"id": 41161048400,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:04:58Z",
+"event": "labeled",
+"id": 41161048528,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:04:59Z",
+"event": "unlabeled",
+"id": 41161050572,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:32:05Z",
+"event": "labeled",
+"id": 41198851198,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:32:05Z",
+"event": "unlabeled",
+"id": 41198851215,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:32:05Z",
+"event": "unlabeled",
+"id": 41198851240,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:49:44Z",
+"event": "labeled",
+"id": 41204426316,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:26:22Z",
+"event": "unlabeled",
+"id": 41207058777,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:27:28Z",
+"event": "labeled",
+"id": 41207135898,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:27:29Z",
+"event": "unlabeled",
+"id": 41207136717,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:33:30Z",
+"event": "labeled",
+"id": 41207563185,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:33:31Z",
+"event": "unlabeled",
+"id": 41207564174,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:39:40Z",
+"event": "closed",
+"id": 41208005182,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "### T1. `/undo` picks the wrong change and then cannot push it\n- **Priority:** `showstopper`\n- **Reason:** the only command for taking a bad change off the live site would revert a month-old merge and ends in a push to main that the guard blocks.\n- **Facts:** `.claude/commands/undo.md:4` says \"last merge commit on main\". PRs are squash-merged, so the newest real merge commit on main is from 26 Nov. It then pushes to main; `.claude/hooks/guard.py` refuses that. `tools/runner/tester.py` already describes the right way (`git revert` on a lane branch, then a PR).\n\n## Acceptance\n- [ ] `/undo` picks the newest change on main's first-parent history that changed a game file (not `--merges`, not a tooling-only change), shows it and asks for the owner's yes, as now.\n- [ ] The revert goes on a `lane/<n>` branch with an issue and a PR, then normal review, CI, merge and deploy. No push to main.\n- [ ] The reverted change's issue is reopened with a comment.\n- [ ] The `/undo` lines in `docs/agents/flow-ci.md` and `tools/runner/tester.py` still match.\n- [ ] Out of scope: any automatic revert.\n- **Overlap:** no open or closed issue found for this. Related: 618, 1541, 3377.\n\nProblem: the undo command picks the newest real merge commit (from 26 Nov, not the latest change) and ends in a push to main that the guard refuses.\nGain (quality or speed): quality - a bad change can be taken off the live site.\nMeasured (a log, a count or an incident, with its number): .claude/commands/undo.md:4 says last merge commit on main; the newest real merge commit on main is from 26 Nov (prompt audit, 24 Dec).\nIf never done: a bad live change cannot be undone with the command.\n\nOwner order (his words): Undo-fix filing tell me how\n\nFiles: .claude/commands/undo.md, docs/agents/flow-ci.md, tools/runner/tester.py\n\n\n\n\n\n\n\n\n\nFix round 2026-12-29 21:55: only Acceptance 4 is left (PR 6346 merged the rest). New branch and PR. Make the /undo wording in docs/agents/flow-ci.md, tools/runner/tester.py and tools/runner/console_now.py match .claude/commands/undo.md, restore the wording check in tools/runner/test_tester.py, and put the line `revert that game change through a lane branch and PR` in docs/agents/flow-ci.md (the LIVE-CHECK of PR 6346 reads it). Do not edit anything under .claude/. If the guard refuses a step, stop and write the exact command shape on this task.",

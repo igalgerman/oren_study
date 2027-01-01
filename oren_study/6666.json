@@ -64,6 +64,169 @@
 "updated_at": "2026-12-30T10:58:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:58Z",
+"event": "labeled",
+"id": 41218409882,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:59Z",
+"event": "labeled",
+"id": 41218410143,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:59Z",
+"event": "labeled",
+"id": 41218410400,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:59Z",
+"event": "labeled",
+"id": 41218410685,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:59Z",
+"event": "labeled",
+"id": 41218410967,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:55:00Z",
+"event": "labeled",
+"id": 41218411567,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:55:00Z",
+"event": "labeled",
+"id": 41218411830,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:55:00Z",
+"event": "labeled",
+"id": 41218412083,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:55:00Z",
+"event": "labeled",
+"id": 41218412304,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:03:22Z",
+"event": "labeled",
+"id": 41219136004,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:06:51Z",
+"event": "unlabeled",
+"id": 41219438443,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:57:03Z",
+"event": "labeled",
+"id": 41229323744,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:27:55Z",
+"event": "unlabeled",
+"id": 41232245815,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:33Z",
+"event": "labeled",
+"id": 41233376348,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:57:58Z",
+"event": "closed",
+"id": 41234935530,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:58:12Z",
+"event": "reopened",
+"id": 41234956555,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:58:13Z",
+"event": "labeled",
+"id": 41234959168,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:58:13Z",
+"event": "labeled",
+"id": 41234959257,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:58:14Z",
+"event": "unlabeled",
+"id": 41234960873,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:58:15Z",
+"event": "unlabeled",
+"id": 41234962089,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:58:43Z",
+"event": "closed",
+"id": 41235003271,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:58:45Z",
+"event": "unlabeled",
+"id": 41235005400,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:58:45Z",
+"event": "unlabeled",
+"id": 41235005448,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: אותה בדיקת המתנה נשלחת שוב ושוב\n\nProblem: the inbox wait pass asks for a hold review (#6501) of the same task again and again although nothing changed since the last review (#5044 on 30 Dec: reviewed at 04:33, asked twice more, body, labels and comments unchanged).\n\nIf never done: the inbox spends turns and tokens re-checking finished reviews.\n\nGain: speed - no repeated hold reviews of an unchanged task.\nMeasured: 3 hold review requests for #5044 on 30 Dec, 2 of them after its review comment.\nRepeated: 3 times\nTarget: 1\nCheck date: 2027-01-05\nWhy not remove: the review itself is needed once after a real change (#6501).\n\nWhere to look: `auto_wait_pass` in tools/runner/watchdog.py (the `judge` callback refills `comment_review`), the send in tools/runner/groom.py, and tools/runner/auto_wait.py.\n\n## Acceptance\n- [ ] A task whose hold review is recorded and whose body, labels and trusted comments did not change since is not asked again. Test: a new case in tools/runner/test_inbox_waits.py, failing without the fix.\n- [ ] A later release, merge or new trusted comment asks once more. Test: tools/runner/test_inbox_waits.py.\n\n## Out of scope\nChanging which holds are released.\n\nWaits for: the orchestrator's decision (auto)",

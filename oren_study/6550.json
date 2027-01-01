@@ -22,6 +22,155 @@
 "updated_at": "2026-12-29T13:03:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:54Z",
+"event": "labeled",
+"id": 41106823324,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:54Z",
+"event": "labeled",
+"id": 41106823555,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:55Z",
+"event": "labeled",
+"id": 41106823817,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:55Z",
+"event": "labeled",
+"id": 41106824184,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:55Z",
+"event": "labeled",
+"id": 41106824453,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:55Z",
+"event": "labeled",
+"id": 41106824697,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:55Z",
+"event": "labeled",
+"id": 41106825096,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:28:56Z",
+"event": "labeled",
+"id": 41106825365,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:29:05Z",
+"event": "unlabeled",
+"id": 41106839089,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:29:05Z",
+"event": "labeled",
+"id": 41106839131,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:55:30Z",
+"event": "labeled",
+"id": 41109284357,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:40:11Z",
+"event": "unlabeled",
+"id": 41113624562,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:42:35Z",
+"event": "labeled",
+"id": 41113855441,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:42:35Z",
+"event": "labeled",
+"id": 41113855557,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:42:37Z",
+"event": "unlabeled",
+"id": 41113858148,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:54:13Z",
+"event": "labeled",
+"id": 41115011604,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:54:13Z",
+"event": "unlabeled",
+"id": 41115013406,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:54:14Z",
+"event": "unlabeled",
+"id": 41115014995,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:02:48Z",
+"event": "closed",
+"id": 41115875177,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:02:58Z",
+"event": "labeled",
+"id": 41115892938,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:03:13Z",
+"event": "unlabeled",
+"id": 41115920856,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Members taken from polish notes on the game core rolling list #5569 (tester runs of PRs #6415, #6421, #6423). Check each against main first; one already fixed is marked so, not redone.\n\n- [ ] Typing workshop (`type-workshop`) at 1366x768: the third keyboard row and the bottom row sit below the screen edge, so the kid has to scroll; at 390x844 all rows show.\n- [ ] Help for a missing divisor (lesson div-10, title of the form \"a : ? = b\"): the voice does not say the \"divided by\" word, because the colon is only spoken between two digits (speech() in oren2/help.js: also speak it when the right side is the missing number).\n- [ ] With sound off the top read-aloud button is hidden, so the retry mark for a missing voice clip lights a button nobody can see; keep the button visible while it carries the mark.\n\n## Acceptance\n- [ ] Every member is fixed, or dropped with its reason; each fix has a test that fails without it.\n- [ ] Screen changes are shown at 390x844 and 1366x768.\n- [ ] All suites green; ONE PR for this batch.\n\n## Out of scope\n- Other lines of #5569.\n\nשם בעברית: שלושה תיקונים במסכי המשחק: מקלדת, הקראת חילוק וכפתור השמע\n\nIf never done: the kid keeps meeting keys, words and a sound button they cannot see or hear.",

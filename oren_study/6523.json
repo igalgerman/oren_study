@@ -43,6 +43,50 @@
 "updated_at": "2026-12-29T18:17:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:18:02Z",
+"event": "unlabeled",
+"id": 41130338116,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:16:22Z",
+"event": "labeled",
+"id": 41136852942,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:17:44Z",
+"event": "unlabeled",
+"id": 41137001310,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:14:38Z",
+"event": "labeled",
+"id": 41149716771,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:17:33Z",
+"event": "closed",
+"id": 41150010363,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:17:34Z",
+"event": "unlabeled",
+"id": 41150011946,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Members taken from the game rolling list #5804 (read each entry and its PR). Each keeps its own acceptance: fixed with the test that proves it, or deliberately dropped with the reason.\n\n- [ ] @oren2/cf/tools/pregen.js:115 a part with a failed step is saved in collect.json, so a rerun of the same build reuses it and never retries that step; do not save a part that has failures (PR #6160) fp:c146d117 d:2026-12-26\n- [ ] @oren2/cf/tools/pregen.js:252 post() does not check the HTTP status, so a JSON error answer from the queue still prints \"handed to the site's queue\"; check q.ok first (PR #6160) fp:779b4de5 d:2026-12-26\n- [ ] @oren2/cf/tools/pregen.js:70 The comment still says nikud.test.js compares with main; that comparison is gone. (PR #6083) fp:7f601f99 d:2026-12-26\n- [ ] @oren2/cf/tools/nikud.js:107 גרב is listed as feminine, so the correct גרב אחד is flagged (PR #6159) fp:807582e9 d:2026-12-26\n- [ ] @oren2/cf/tools/nikud.js:110 masculine plurals in ות missing from the list (ירקות, עופות, מסעות, אוצרות, יסודות) are taken as feminine, so the correct שלושה ירקות is flagged (PR #6159) fp:799acb1d d:2026-12-26\n- [ ] @oren2/cf/tools/nikud.js:132 an hour without the word שעה (בשלוש ילדים הולכים) is still taken as a count (PR #6159) fp:72a5590e d:2026-12-26\n\n## Acceptance\n- [ ] Every member above is fixed or deliberately dropped with its reason; each fix has a test where one is possible.\n- [ ] All suites green; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\n- Other lines of #5804.\n\nשם בעברית: תיקונים קטנים בכלי הקול והניקוד של המשחק\n\nWaits for: PR #6530 (the Codex run's work) to merge, then the live proof after deploy closes this (game change, so the PR says Refs); if that PR is closed unmerged, the task is released for a new pickup.\n\n",

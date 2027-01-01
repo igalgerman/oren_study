@@ -148,6 +148,15 @@
 "updated_at": "2026-12-30T02:47:39Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:59:23Z",
+"event": "closed",
+"id": 41205084027,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Follow-up of #6133 in the parent area, with its test. The check list is in the private report on the factory server.\n\nTests run in CI only.\n\nCloses #6142\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYS3LZMR93Qiyb4GJce",

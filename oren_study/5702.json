@@ -155,6 +155,148 @@
 "updated_at": "2026-12-31T20:51:56Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:26:24Z",
+"event": "unlabeled",
+"id": 41157060418,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:26:37Z",
+"event": "labeled",
+"id": 41157085142,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:51:45Z",
+"event": "labeled",
+"id": 41218132208,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:52:22Z",
+"event": "unlabeled",
+"id": 41218182327,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:53:06Z",
+"event": "labeled",
+"id": 41218241967,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:53:06Z",
+"event": "labeled",
+"id": 41218242022,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:53:07Z",
+"event": "unlabeled",
+"id": 41218243281,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:10Z",
+"event": "labeled",
+"id": 41226827458,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:11Z",
+"event": "unlabeled",
+"id": 41226828824,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:12Z",
+"event": "unlabeled",
+"id": 41226830353,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:55:43Z",
+"event": "labeled",
+"id": 41229199900,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:14:53Z",
+"event": "unlabeled",
+"id": 41230972262,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:42Z",
+"event": "labeled",
+"id": 41233389666,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:57Z",
+"event": "unlabeled",
+"id": 41233411740,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:01:45Z",
+"event": "labeled",
+"id": 41343946862,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:01:45Z",
+"event": "labeled",
+"id": 41343946922,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:01:47Z",
+"event": "unlabeled",
+"id": 41343948442,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:06:08Z",
+"event": "labeled",
+"id": 41344284100,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:06:09Z",
+"event": "unlabeled",
+"id": 41344285433,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:06:13Z",
+"event": "unlabeled",
+"id": 41344290748,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The inspector starts in the parent folder of the checkout (`recover.control_argv`), which has no Claude settings folder on the server, and the settings it gets on the command line hold only the Fable check. So for the inspector none of the repo hooks run: owner messages are not written to the asks ledger (#2602), the Stop check 'asked N, answered N' never runs, the free-to-talk hold (#5345, #5398) never fires, and the command guard checks nothing. #5661 covers the ledger file that was not copied; this is why no new entries are written either.\n2. The pre-push hook that refuses a push holding a private name (#1824) runs only when `core.hooksPath` is `.githooks`. `tools/setup/setup.sh` does not set it, so on the server it is off. Workers still run the name guard because their prompt says so; hand pushes by control sessions have no backstop, and CI fails only after the push.\n\nMeasured: (server, 24 Dec) the stop-event log has Stop events for 3 control roles and 0 for the inspector; no asks ledger exists although the owner wrote to the inspector many times; `git config core.hooksPath` is unset in the main checkout and in 2 worktrees checked.\n\n## Acceptance\n- [ ] The inspector's start settings carry the repo's hooks with absolute paths (the guard on PreToolUse and UserPromptSubmit, the ask gate on Stop). A test checks the argv; on the server a new owner message appears in the asks ledger (the PR quotes the count, no text).\n- [ ] `setup.sh` sets `core.hooksPath` for the main checkout and has a check line for it; the dry run shows it.\n- Out of scope: copying the old ledger (#5661).\n\nIf never done: owner asks can be forgotten silently (the bug #2602 was built for), and one hand push can put a private name on a public repo.\nFiles: tools/runner/recover.py, tools/setup/setup.sh\n\nשם בעברית: שתי הגנות לא מחוברות בשרת\n\n\n\n\n\nDue: 2027-01-01 10:00 (orchestrator: if the inspector restarted after 30 Dec 12:40 and the owner wrote since, count ledger entries; more than none = post LIVE and close)\n\nNext step: orchestrator: PR 6606 merged 30 Dec 12:40; no worker needed. Do the live check: apply tools/setup/setup.sh on the server if the deploy did not (core.hooksPath set), and after the inspector next restarts, see that a new owner message appears in the asks ledger (count only). Both met: post LIVE and close; a failed one: release for a fix.\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)",

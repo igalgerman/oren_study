@@ -43,6 +43,78 @@
 "updated_at": "2026-12-31T09:59:54Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:55Z",
+"event": "labeled",
+"id": 41330701919,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:55Z",
+"event": "labeled",
+"id": 41330702120,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:56Z",
+"event": "labeled",
+"id": 41330702335,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:56Z",
+"event": "labeled",
+"id": 41330702513,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:56Z",
+"event": "labeled",
+"id": 41330702708,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:56Z",
+"event": "labeled",
+"id": 41330702906,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:56Z",
+"event": "labeled",
+"id": 41330703089,
+"label": "area:3-repos"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:57Z",
+"event": "labeled",
+"id": 41330703248,
+"label": "sub:move"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:57Z",
+"event": "labeled",
+"id": 41330703459,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:46:57Z",
+"event": "labeled",
+"id": 41330703630,
+"label": "value:stopper"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the move (#796) has no passed trial that a cloud session can work a task in the game repo.\nGain: quality: a broken game-repo flow is found before the switch, not after it.\nMeasured: 1 incident: 31 Dec 01:55, no proof of any trial task was found in the game repo.\nStopper: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\nFiles: TRIAL-796.md\n\nThrowaway trial, hand-started: a cloud session starts in the game repo checkout, reads this task, adds one small file TRIAL-796.md at the root of igalgerman/learn-quest and opens a PR there. The orchestrator has it reviewed and merged, then closes this task. It does not test the routing rule (route_to_game stays off until the switch).\n\n## Acceptance\n- [ ] A PR in igalgerman/learn-quest from a lane branch, adding only TRIAL-796.md, with the required check green and merged.\n- [ ] The mirror stays at lag 0 after the merge.\n\nReason: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\n\nNext step: orchestrator: find why nothing picks up PR 154 (review PASS-NOTES, T0, checks green, no log line from the watchdog); it must get through with no hand start, then mirror lag 0 and a LIVE line\n\n\n\nDue: 2027-01-01 10:00 (orchestrator: find why nothing picks up PR 154 (review PASS-NOTES, T0, checks green, no log line from the watchdog); it must get through with no hand start, then mirror lag 0 and a LIVE line)\n\n\n\n\n\n",

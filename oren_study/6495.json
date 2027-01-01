@@ -211,6 +211,120 @@
 "updated_at": "2026-12-30T23:51:20Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:15:45Z",
+"event": "labeled",
+"id": 41149826608,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:18Z",
+"event": "labeled",
+"id": 41194669219,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:20Z",
+"event": "unlabeled",
+"id": 41194670794,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:03:52Z",
+"event": "labeled",
+"id": 41219179985,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:05:19Z",
+"event": "unlabeled",
+"id": 41219307056,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:28:18Z",
+"event": "unlabeled",
+"id": 41221274207,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T17:40:58Z",
+"event": "labeled",
+"id": 41275422482,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:42:53Z",
+"event": "labeled",
+"id": 41275605670,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:42:54Z",
+"event": "unlabeled",
+"id": 41275607286,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:58:49Z",
+"event": "labeled",
+"id": 41283104281,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:01:36Z",
+"event": "unlabeled",
+"id": 41283375016,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:41:15Z",
+"event": "unlabeled",
+"id": 41287084966,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:00:00Z",
+"event": "labeled",
+"id": 41288811036,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:08:05Z",
+"event": "labeled",
+"id": 41295204593,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:08:07Z",
+"event": "unlabeled",
+"id": 41295206345,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:51:21Z",
+"event": "closed",
+"id": 41309020637,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the copy of the game repo (learn-quest) stopped and nobody was told. Its last commit is of 24 Dec 15:00 Israel time, while the game folder here kept changing (last on 29 Dec 05:13).\nLikely cause, to be proven first: `mirror_tick` returns without a word when `game_checkout` is not set. That key lives only in the machine's own `config.local.toml` (the default is a Windows folder), and the factory moved to the Linux server at that time. `mirror.py --status` and `.runs/mirror.json` on the server show it, or a pause.\nMeasured: about 5 days with no copy, 0 alarms. #796 cannot start: it asks for lag 0 and 3 mirrored merges in 24 hours.\n\nConfirmed on the server, 29 Dec 07:28 (read only): `config.local.toml` has no `game_checkout`, so `mirror_tick` returns silently. learn-quest holds commit b927fd43 (24 Dec 14:32): 417 commits behind main, 199 files differ. A clean clone of the right repo on main already exists on the server, next to the main checkout, in the folder `learn-quest`.\n\n## Acceptance\n- [ ] 796_game_checkout.py sets game_checkout at the top level of config.local.toml, moves a line that sits inside a section, and never writes a file that does not parse (tests). See the orchestrator comment of 30 Dec.\n- [ ] BEFORE the setting goes in: the first copy PR (all 199 files, with the guard hook, workflow files and FLOW.md) opens with auto-merge OFF. If `mirror.py` cannot do that today, add it first (test). learn-quest is public.\n- [ ] That first PR gets a full review, private-content check included (`tools/split/export.py` verify: no real name, e-mail, personal document or play data), and merges only after it passes.\n- [ ] Before that merge it is shown here that the workflow files start no deploy from learn-quest: `DEPLOY_ENABLED` is off there, and each workflow with a deploy step checks it.\n- [ ] One clone only: use the existing folder. `796_game_checkout.py` would make a second one (`<checkout>-game`); point the setting at the existing clone, or change the script to accept it.\n- [ ] The cause above is checked once more when the work starts.\n- [ ] The copy runs again. The setting goes in through `tools/runner/script_gate.py` (`--check` first), after the points above. `mirror.py --status --game <folder>` (it also does a git fetch) shows lag 0 (line posted here).\n- [ ] An alarm to the orchestrator when the copy is off or more than 24 hours behind while #796 is open and it was not stopped with `--stop`; a missing `game_checkout` counts (test).\n- [ ] `deploy_flip.py --check` is run after that and every line that is not green is posted here with the task that owns it.\n- [ ] The closed #5314 is taken off the `Blocked by:` line of #796.\n\n## Out of scope\n- The switch itself (`deploy_flip.py` without `--check`), any change of `DEPLOY_ENABLED`, secrets, the site or the saves. The owner has not said yes to the switch.\n\nIf never done: the move to three repos never happens and shows no reason.\n\nFiles: tools/runner/watchdog.py, tools/split/mirror.py\n\nOwner order (his words): מה בקשר ל3 רפו\n\n\nCheck after the script fix merges (date line removed so the fix can start): 2026-12-30 18:00 (orchestrator: the 29 Dec setup run had no effect, see the executor comment of 30 Dec; get the script fix merged, then the owner's command once more; then the first copy PR review and lag 0. Do not run the script before the fix)\n\nFix round 2026-12-30 10:02: 796_game_checkout.py writes the setting inside a section, so the copy still does not run (orchestrator comment of 30 Dec).\n\nDue: 2026-12-31 10:00 (orchestrator: before the #796 switch: deploy_flip.py --check again, then confirm the Acceptance list)\n\nNext step: orchestrator: the cleanup is done (lag 0, 31 Dec 00:15); check each Acceptance point, the off-or-behind alarm included, then close this task or name the point still open (by 31 Dec 10:00, before the #796 switch).\n\n\n\n\nFix round 2026-12-30 20:58 (orchestrator: add the deploy switch to voice-local.yml, see the comment of 30 Dec)\n\nשם בעברית: ההעתקה של מאגר המשחק נעצרה: להפעיל שוב ולהתריע כשהיא נעצרת\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)\n\n\n",

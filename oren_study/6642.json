@@ -50,6 +50,169 @@
 "updated_at": "2026-12-30T04:17:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181810517,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181810747,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181810980,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181811239,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181811477,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:52:59Z",
+"event": "labeled",
+"id": 41181811716,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:53:00Z",
+"event": "labeled",
+"id": 41181811952,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:26:33Z",
+"event": "labeled",
+"id": 41184582594,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:33:16Z",
+"event": "unlabeled",
+"id": 41185137565,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:33:16Z",
+"event": "labeled",
+"id": 41185137611,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:33:16Z",
+"event": "labeled",
+"id": 41185137693,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:33:16Z",
+"event": "labeled",
+"id": 41185137756,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:35:40Z",
+"event": "labeled",
+"id": 41185337652,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:35:40Z",
+"event": "labeled",
+"id": 41185337718,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:35:41Z",
+"event": "unlabeled",
+"id": 41185339072,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:51Z",
+"event": "labeled",
+"id": 41193128162,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:52Z",
+"event": "unlabeled",
+"id": 41193129315,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:53Z",
+"event": "unlabeled",
+"id": 41193130555,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:21:42Z",
+"event": "labeled",
+"id": 41193581071,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:23:06Z",
+"event": "unlabeled",
+"id": 41193686515,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:12:41Z",
+"event": "labeled",
+"id": 41197387692,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:17:09Z",
+"event": "closed",
+"id": 41202169030,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:17:10Z",
+"event": "unlabeled",
+"id": 41202170187,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "In math training (ln-math), some cards have an answer that is also a number inside their own strategy tip (for example mm-comp level 2: 18 − 9 and 19 − 9). The never-show-the-answer rule (#1561) then swaps the tip for the generic step. The card passes no topic to the help button, so the kid gets the general-knowledge clue, not a math one (`oren2/learn.js`, `askQ` → `HELP.mc`; `oren2/help.js`, `GEN`). The same missing topic makes help step 3 (\"let's solve a similar one together\") the general-knowledge text on every math training card.\n\nFix: `askQ` passes `topic:'math'` to `HELP.mc`, so the existing `GEN.math` texts are used. No new sentences.\n\nStart after #6637's PR is merged: it edits the same block of `oren2/tests/learn.test.js` and adds a helper that draws a sum of this kind.\n\n## Acceptance\n- [ ] On a math training sum whose answer is in its own tip (19 − 9), help step 1 says the math thinking hint (`HELP.GEN.math.think`), not the general-knowledge one. Test: a check in `oren2/tests/learn.test.js` that draws such a sum; it fails without the fix.\n- [ ] Help step 3 on a math training card shows the math \"solve a similar one\" text (`HELP.GEN.math.same`). Test: a check in `oren2/tests/learn.test.js`.\n- [ ] A sum whose tip does not hold the answer still says its own tip at step 1. Test: the existing #409 check in `oren2/tests/learn.test.js` stays unchanged.\n- [ ] The swapped hint still does not show the answer. Test: the check of point 1 also asserts `HELP.leaks(line, answer)` is false.\n- [ ] The test suites pass in CI, desktop and phone.\n\n## Out of scope\n- Changing the never-show-the-answer rule (#1561) or when a tip is swapped.\n- New or reworded hint texts, including a tip written for these two sums.\n- Help on other screens that pass no topic (thinking, chess, music and other hosts).\n- The unreliable test itself (#6637).\n\nFiles: oren2/learn.js, oren2/tests/learn.test.js\n\n\nשם בעברית: בתרגילי חשבון העזרה נותנת לפעמים רמז כללי במקום רמז בחשבון\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

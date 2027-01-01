@@ -22,6 +22,22 @@
 "updated_at": "2026-12-31T22:03:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:33:57Z",
+"event": "labeled",
+"id": 41194480545,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:33:58Z",
+"event": "unlabeled",
+"id": 41194481505,
+"label": "blocked"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2027-01-01 10:00\n\nOwner: lower the Anthropic monthly spend limit from 230 back to 200 USD at console.anthropic.com/settings/limits.\nOrchestrator on the Due date: ask the inspector to ring the owner in Slack about this, and check that no local credit_monthly_usd override stays above 200.\n\n## Acceptance\n- [ ] the owner was rung on the date\n- [ ] the owner confirms the limit is 200\n\nWaits for: owner step on 1 Jan: set the spending limit back (money)\n\nNext step: orchestrator: on 1 Jan 10:00 do the planned spending-limit step through the normal owner to-do\n\nWaiting for the owner: the owner answers one question about the cost (auto)",

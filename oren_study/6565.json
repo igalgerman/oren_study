@@ -57,6 +57,414 @@
 "updated_at": "2026-12-30T08:03:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:51Z",
+"event": "labeled",
+"id": 41113592680,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:51Z",
+"event": "labeled",
+"id": 41113593573,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:51Z",
+"event": "labeled",
+"id": 41113594110,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:52Z",
+"event": "labeled",
+"id": 41113594391,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:52Z",
+"event": "labeled",
+"id": 41113594724,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:52Z",
+"event": "labeled",
+"id": 41113595065,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:52Z",
+"event": "labeled",
+"id": 41113595383,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:53Z",
+"event": "labeled",
+"id": 41113595786,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:53Z",
+"event": "labeled",
+"id": 41113596113,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:48:40Z",
+"event": "labeled",
+"id": 41114453200,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:48:40Z",
+"event": "unlabeled",
+"id": 41114453277,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:48:40Z",
+"event": "labeled",
+"id": 41114453283,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:48:40Z",
+"event": "unlabeled",
+"id": 41114453328,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:49:38Z",
+"event": "labeled",
+"id": 41114557118,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:49:38Z",
+"event": "labeled",
+"id": 41114557207,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:49:40Z",
+"event": "unlabeled",
+"id": 41114559078,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:47Z",
+"event": "labeled",
+"id": 41116083505,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:48Z",
+"event": "unlabeled",
+"id": 41116085090,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:49Z",
+"event": "unlabeled",
+"id": 41116086547,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:57Z",
+"event": "labeled",
+"id": 41116309403,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:58Z",
+"event": "labeled",
+"id": 41116309497,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:59Z",
+"event": "unlabeled",
+"id": 41116311393,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:16Z",
+"event": "labeled",
+"id": 41118269702,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:17Z",
+"event": "unlabeled",
+"id": 41118271328,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:17Z",
+"event": "unlabeled",
+"id": 41118272856,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:58Z",
+"event": "labeled",
+"id": 41123067256,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:58Z",
+"event": "labeled",
+"id": 41123067376,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:59Z",
+"event": "unlabeled",
+"id": 41123069308,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:46Z",
+"event": "labeled",
+"id": 41125552234,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:47Z",
+"event": "unlabeled",
+"id": 41125553847,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:48Z",
+"event": "unlabeled",
+"id": 41125555462,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:18Z",
+"event": "labeled",
+"id": 41125717149,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:18Z",
+"event": "labeled",
+"id": 41125717249,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:36:19Z",
+"event": "unlabeled",
+"id": 41125719172,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:35Z",
+"event": "labeled",
+"id": 41130065383,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:37Z",
+"event": "unlabeled",
+"id": 41130067816,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:38Z",
+"event": "unlabeled",
+"id": 41130069611,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:08:38Z",
+"event": "labeled",
+"id": 41135983002,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:53:31Z",
+"event": "unlabeled",
+"id": 41147441301,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:56:02Z",
+"event": "labeled",
+"id": 41147720200,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:56:02Z",
+"event": "labeled",
+"id": 41147720307,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:56:03Z",
+"event": "unlabeled",
+"id": 41147723187,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:08:24Z",
+"event": "labeled",
+"id": 41149071763,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:08:25Z",
+"event": "unlabeled",
+"id": 41149073557,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:08:26Z",
+"event": "unlabeled",
+"id": 41149075660,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:14:32Z",
+"event": "labeled",
+"id": 41149707948,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:15:15Z",
+"event": "closed",
+"id": 41149778473,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:15:41Z",
+"event": "labeled",
+"id": 41149821225,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:15:42Z",
+"event": "labeled",
+"id": 41149821308,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:15:43Z",
+"event": "unlabeled",
+"id": 41149823368,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:15:54Z",
+"event": "unlabeled",
+"id": 41149840829,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:15:54Z",
+"event": "unlabeled",
+"id": 41149840957,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:16:41Z",
+"event": "reopened",
+"id": 41149920230,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:16:43Z",
+"event": "unlabeled",
+"id": 41149923237,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:16:43Z",
+"event": "labeled",
+"id": 41149923602,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:39Z",
+"event": "labeled",
+"id": 41194695843,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:03:21Z",
+"event": "closed",
+"id": 41219134134,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:03:26Z",
+"event": "unlabeled",
+"id": 41219141195,
+"label": "verifying"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שינוי בלוח ההורים הפתוח הולך לאיבוד אחרי סנכרון ממכשיר אחר\n\nProblem: a fault on main, found by the tester while it tested PR #6556: An already-open parent time panel ignores a grant after a synced limit change.\n\nIf never done: the fault stays on main.\n\nRepro: Leave the time panel open at 390×844, change the daily limit from a second parent session, let the kid’s 1366×768 session reach the limit, then tap +minutes on the original panel\nMain commit: 6362c67056a262c0668799adbf429f1f6276caeb\nSeen on main: The grant was not saved and the kid’s screen stayed locked.\nPR: #6556\n\n## Cause (from reading the code at triage; not run)\n`mergeIn` in `oren2/core.html` replaces the whole `save.set` object when another device has newer settings. An open parent panel keeps the object it read when it was drawn (`timeTab` in `oren2/talents.js`: `const l=LIM()`), so a later tap writes into the discarded copy and is never saved. The same pattern is in other parent tabs (`st=SET()` / `RSET()` in `talents.js`, `T.rdSettings` in `reading.js`, the password change included), so this task covers the whole parent panel.\n\n## Acceptance\n- [ ] The repro steps no longer show the fault: the grant is saved and the kid's screen unlocks. Test: `oren2/tests/timelimit.test.js`, two sessions, failing before the fix.\n- [ ] Every other control of the time tab (no limit, like every day, end now, daily minutes, bed hour, the two end-of-time switches) is saved when tapped after a synced settings change. Same test.\n- [ ] The rule holds on every parent tab that changes family settings, password change and reading help included: a tap made after a synced change is saved. A new automatic test walks every tab with `oren2/tests/walk.js` and fails with the list of tabs that lose the change.\n- [ ] The newer settings from the other device are kept: a tap changes only the setting it is about. A switch ends in the opposite of what the panel showed when tapped. Checked by the same tests.\n- [ ] All suites pass in CI (the `tests` check of the PR).\n\n## Out of scope\n- Redrawing an open panel when a sync arrives (it may show the older values until the next tap or reopen).\n- Changes to how two devices' settings are merged (newer settings still win as a whole).\n- Any new button, message or setting.\n\n<!-- found-by: tester -->\n\nDue: 2026-12-30 10:00 (orchestrator: PR 6581 merged 29 Dec 20:15 but no LIVE line; confirm the production check after deploy, post LIVE and close. No new build)\n",

@@ -120,6 +120,15 @@
 "updated_at": "2026-12-31T22:03:25Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:20Z",
+"event": "labeled",
+"id": 41194590453,
+"label": "verifying"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order 24 Dec ('why not all 6?', item 3). The week is projected over its limit and the governor names the orchestrator as a top user.\n\n## Acceptance\n- [ ] Measured usage of each of the four control sessions over 24 h, with the biggest causes of each (wake-ups, context size, restarts).\n- [ ] A fix for each cause worth doing, built or filed; never a weaker model or lower effort.\n- [ ] Before and after numbers of the control sessions' %/h.\n\nAdded, owner approved 24 Dec (tier 2, proven gain: model steps and context tokens per wake-up go down):\n- [ ] The commands the orchestrator calls most print short output (one line per item, details on request).\n- [ ] An alarm wake-up of the orchestrator takes 2-3 model steps, not many: one command per alarm type reads the state and does the standard action.\n- [ ] The inspector is not woken a second time by its own finished background command (message sends and filing return at once; see #5283).\n- [ ] A session over its hard size limit is really restarted close to it (shorter minimum gap); merges per hour watched for 48 h, revert if they drop.\n- [ ] No missed alarm in 48 h; no weaker model or lower effort.\n\nRelated: #4290 (orchestrator wake-ups): use its measures, do not redo them. The lean start of sessions is #5717, not here.\n\nIf never done: paid usage goes to the control sessions and fewer tasks run.\nFiles: tools/runner/watchdog.py, tools/runner/usage_report.py\nMeasured: governor 24 Dec 14:25: orchestrator 2.08% in 24 h, control 0.18%/h with 0 lanes.\n\nשם בעברית: חיסכון בשימוש של סוכני הניהול\n\n\n\nDue: 2027-01-04 17:00 (orchestrator: after the #4290 share measure, re-check the unmet points: before/after, alarm wake-up steps, missed alarms, short output; see the 31 Dec comment)\n\nNext step: orchestrator: after the 2 Jan 17:00 reset: add a Do line to ALARM kinds without one and see why some with one take over 3 steps; check delivery of non-info incidents with no event after 2 h; build the two #5880 lines when a lane is free; judge the points on 4 Jan\n\n\n\n\n",

@@ -43,6 +43,15 @@
 "updated_at": "2026-12-30T03:12:48Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:17:32Z",
+"event": "closed",
+"id": 41197754105,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Codex run (model gpt-6.2-sol, effort low), started by the provider router, handed back by the orchestrator. The diff is the description.\n\nRefs #6603\n\n",

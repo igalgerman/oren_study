@@ -29,6 +29,190 @@
 "updated_at": "2026-12-30T20:11:12Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:15Z",
+"event": "labeled",
+"id": 41284674498,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:15Z",
+"event": "labeled",
+"id": 41284674992,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:15Z",
+"event": "labeled",
+"id": 41284675341,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:16Z",
+"event": "labeled",
+"id": 41284675683,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:16Z",
+"event": "labeled",
+"id": 41284676096,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:16Z",
+"event": "labeled",
+"id": 41284676418,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:16Z",
+"event": "labeled",
+"id": 41284676752,
+"label": "area:panel"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:17Z",
+"event": "labeled",
+"id": 41284677099,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:15:17Z",
+"event": "labeled",
+"id": 41284677451,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:19:31Z",
+"event": "unlabeled",
+"id": 41285068408,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:19:31Z",
+"event": "labeled",
+"id": 41285068420,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:21:48Z",
+"event": "labeled",
+"id": 41285276542,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:22:41Z",
+"event": "labeled",
+"id": 41285359749,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:22:41Z",
+"event": "labeled",
+"id": 41285359834,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:22:42Z",
+"event": "unlabeled",
+"id": 41285361443,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:24:17Z",
+"event": "labeled",
+"id": 41285510254,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:24:18Z",
+"event": "unlabeled",
+"id": 41285511631,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:24:19Z",
+"event": "unlabeled",
+"id": 41285513334,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:08:07Z",
+"event": "closed",
+"id": 41289588393,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:10:40Z",
+"event": "reopened",
+"id": 41289826278,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:10:41Z",
+"event": "labeled",
+"id": 41289828643,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:10:41Z",
+"event": "labeled",
+"id": 41289828733,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:10:47Z",
+"event": "unlabeled",
+"id": 41289837803,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:11:14Z",
+"event": "closed",
+"id": 41289878262,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:11:16Z",
+"event": "unlabeled",
+"id": 41289881297,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:11:16Z",
+"event": "unlabeled",
+"id": 41289881345,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "On 30 Dec the board's health line said \"הכול תקין\" while the factory's own health check had red rows (28 of 38 fine; C5, F3, Q5, Q6, S2 red). Both are called \"health\", so the owner reads \"all fine\" when it is not. The board's line covers only its six fixed rows (`board.py` health, `board.js` healthFold).\n\n## Acceptance\n- [ ] The number in the health tile = the failing fixed rows + the red metrics of the factory's own health check; a fault that both know is counted once. Test.\n- [ ] The health line lists each red metric by a Hebrew name. Test: every metric that can be red has one.\n- [ ] \"הכול תקין\" is never shown while one is red, or while the health check was not read or is older than 30 minutes (then it says so). Test.\n\n## Out of scope\n- The checks themselves and their limits.\n\nFiles: tools/herdr/factory-board/board.py, tools/herdr/factory-board/board.js, tools/runner/board_check.py\n\nIf never done: the owner believes that the factory is healthy when it is not.\n\nשם בעברית: שורת הבריאות בלוח לא תגיד \"הכול תקין\" כשיש בדיקה אדומה\n\nProblem: two things are named health; the board shows all fine while the health check is red.\nGain: quality: one glance tells the true state.\nMeasured: 30 Dec 20:59: 5 red rows of 38 (C5, F3, Q5, Q6, S2); the board photo of the same evening said all is fine.\n\nOwner order (his words): כתוב 7 אם זה לא נכון תתקן שם חייב להיות כתוב נכון\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nBlocked by: #6733\nDue: 2026-12-31 10:00 (orchestrator: a worker started once #6733 closed? Both change the board files.)",

@@ -43,6 +43,169 @@
 "updated_at": "2026-12-30T23:46:39Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:39Z",
+"event": "labeled",
+"id": 41278319367,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:40Z",
+"event": "labeled",
+"id": 41278319731,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:40Z",
+"event": "labeled",
+"id": 41278320034,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:40Z",
+"event": "labeled",
+"id": 41278320363,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:40Z",
+"event": "labeled",
+"id": 41278320713,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:40Z",
+"event": "labeled",
+"id": 41278320989,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:10:41Z",
+"event": "labeled",
+"id": 41278321308,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:43:31Z",
+"event": "labeled",
+"id": 41281641566,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:46:46Z",
+"event": "unlabeled",
+"id": 41281955902,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:46:46Z",
+"event": "labeled",
+"id": 41281955922,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:46:46Z",
+"event": "labeled",
+"id": 41281956021,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:46:46Z",
+"event": "labeled",
+"id": 41281956104,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:48:57Z",
+"event": "labeled",
+"id": 41282158222,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:48:57Z",
+"event": "labeled",
+"id": 41282158292,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:48:58Z",
+"event": "unlabeled",
+"id": 41282160194,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:31:31Z",
+"event": "labeled",
+"id": 41297319183,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:31:32Z",
+"event": "unlabeled",
+"id": 41297320558,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:31:33Z",
+"event": "unlabeled",
+"id": 41297321961,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:32:44Z",
+"event": "labeled",
+"id": 41297427726,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:35:15Z",
+"event": "unlabeled",
+"id": 41297650021,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:13:34Z",
+"event": "labeled",
+"id": 41305983765,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:46:27Z",
+"event": "closed",
+"id": 41308633018,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:46:42Z",
+"event": "unlabeled",
+"id": 41308652658,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: while the 'did you like it?' strip is open on a small screen, it can leave the home buttons 'again' and 'something else' out of view when home is scrolled to the top. Open review finding from the rolling list #5804.\nGain: quality: the home buttons stay reachable without scrolling on small screens.\nMeasured: 3 open review findings in these files (29-30 Dec), 1 of them level 3, none taken into an own task.\nRepeated: 3 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (checked at intake against main b0cedd39, by reading the code; nothing was run in a browser)\n1. fp:5ae41d09 (strip below the visible part of a tall home): **already fixed** by #6571 (PR #6600). The strip now stands outside the scrolling part, and `oren2/tests/friend.test.js` ('#6571 the like strip is seen, tappable and covers no button') checks it at 360x640, 844x390 and 899x700. No work.\n2. fp:f4aac7bf (the open strip hides 'again' and 'something else' at scroll top, 360x640 and 899x700): **to check and fix**. The finding was written on an earlier head of PR #6600 (da5677e), where the strip took 66px. Main now has a 44px bar on low windows and takes 34px at 360x640 and 18px at 899x700 (`oren2/friend.css`), so measure first.\n3. fp:58d210ca (the 690px limit written in both friend.css and friend.js): **already fixed**. On main the number is only in `oren2/friend.js` (`placeChessBubble` sets the class `low`). No work.\n\n## Acceptance\n- [ ] At 360x640 and 899x700, usual home scrolled to the top: each of 'again' and 'something else' that takes a tap on its middle with no strip still takes it while the strip is open. Test: `oren2/tests/friend.test.js`.\n- [ ] The strip stays in view, both its buttons can be tapped, it covers no button and home does not jump when it closes. Test: the existing #6206 and #6571 checks in `oren2/tests/friend.test.js`, unchanged.\n- [ ] The big play button that was in view stays in view and tappable with the strip open, also with a long greeting. Test: the existing #6571 checks, unchanged.\n- [ ] The new check fails without the fix (the PR shows the failing run). If it already passes on main, the PR adds only the check and marks member 2 already fixed.\n- [ ] If point 1 cannot be met without breaking points 2 or 3, member 2 is dropped with that reason and the measured sizes in an issue comment (the strip closes by itself and scrolling reaches both buttons). No new control or setting is added for it.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/friend.css, oren2/friend.js, oren2/tests/friend.test.js\n\n## Out of scope\nOther entries of the rolling lists (also the `friend.test.js` timing flake), the chess hint bubble and its other size limits (#6676), the strip's text, look, timing and daily limit, other screen sizes, a redesign of home, new settings or alarms.\n\n\nשם בעברית: שאלת 'אהבת?' מסתירה כפתורים בבית במסכים קטנים",

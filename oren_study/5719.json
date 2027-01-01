@@ -162,6 +162,239 @@
 "updated_at": "2026-12-31T22:03:27Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:47Z",
+"event": "unlabeled",
+"id": 41157325910,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:50Z",
+"event": "unlabeled",
+"id": 41157331484,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:28:53Z",
+"event": "labeled",
+"id": 41157336913,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:00:35Z",
+"event": "labeled",
+"id": 41160590028,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:00:35Z",
+"event": "labeled",
+"id": 41160590110,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:00:36Z",
+"event": "unlabeled",
+"id": 41160592843,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:01:04Z",
+"event": "labeled",
+"id": 41160640722,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:01:04Z",
+"event": "unlabeled",
+"id": 41160641173,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:01:04Z",
+"event": "unlabeled",
+"id": 41160641258,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:48:45Z",
+"event": "labeled",
+"id": 41165332395,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:24:22Z",
+"event": "unlabeled",
+"id": 41168750883,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:25:29Z",
+"event": "labeled",
+"id": 41168856950,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:25:29Z",
+"event": "labeled",
+"id": 41168857039,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:25:30Z",
+"event": "unlabeled",
+"id": 41168858867,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:31:54Z",
+"event": "labeled",
+"id": 41169444922,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:31:55Z",
+"event": "unlabeled",
+"id": 41169446340,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:31:56Z",
+"event": "unlabeled",
+"id": 41169447590,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:42:47Z",
+"event": "labeled",
+"id": 41180945001,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:59:16Z",
+"event": "unlabeled",
+"id": 41182314418,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:03:40Z",
+"event": "labeled",
+"id": 41182666604,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:52:50Z",
+"event": "unlabeled",
+"id": 41186694032,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:53:23Z",
+"event": "labeled",
+"id": 41186737070,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:53:23Z",
+"event": "labeled",
+"id": 41186737119,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:53:24Z",
+"event": "unlabeled",
+"id": 41186738296,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:11Z",
+"event": "labeled",
+"id": 41188780998,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:12Z",
+"event": "unlabeled",
+"id": 41188782212,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:13Z",
+"event": "unlabeled",
+"id": 41188783459,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:30:44Z",
+"event": "labeled",
+"id": 41189655581,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:30:44Z",
+"event": "labeled",
+"id": 41189655646,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:30:45Z",
+"event": "unlabeled",
+"id": 41189657281,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:34Z",
+"event": "labeled",
+"id": 41194236067,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:35Z",
+"event": "unlabeled",
+"id": 41194236998,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:32Z",
+"event": "unlabeled",
+"id": 41292524433,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner approved 24 Dec. Tier 2 (proven gain): number of second reviews after a PASS with only script changes goes down to zero.\n\nA change that already passed is reviewed again although only the runner's own scripts touched it since (main merge, wording or CI-rule script fix). #5578 stops a second start on the same diff; this is about a new head that no model changed.\n\n## Acceptance\n- [ ] First find why the existing keep-the-PASS rule did not cover these cases; the cause is written here.\n- [ ] A head whose only difference from the passed head was made by the runner's scripts keeps the PASS; CI still runs on it. A test covers each script path.\n- [ ] A head with any change written by a model is reviewed as today (test).\n- [ ] The approver gate and its rules are unchanged.\n- [ ] Count of repeat reviews with only script changes, 48 h before and after, is written here.\n- Out of scope: any review removed for model-written changes.\n\nIf never done: reviewer runs keep being spent on changes already passed.\nFiles: tools/runner/runner.py, tools/runner/runner_resume.py, tools/runner/mechsync.py, tools/runner/test_keep_pass.py\n\nשם בעברית: בלי סקירה חוזרת אחרי תיקון של סקריפט בלבד\n\n\nCheck after the merge (orchestrator, by 31 Dec 22:00): after the fix round merges, read script_heads.py count --hours 48 again; it was 1 at 29 Dec 22:00 against a target of 0, before 10\n\n\n\n\nFix round 2026-12-29 22:01: PR 6357 is merged, this is what is left, on a new branch and PR. Point 2: a test of its own for a main merge that the script had to solve, and a test that CI still runs on a kept head. Leftovers: script_heads.keeps must ignore rows with no verdict (they can hide a FIX), with a test, and the two wording points of the review of head bb4ef1e. Point 5: find the cause of the 1 script-only repeat review that is still counted. If the guard refuses a step, stop and write the exact command shape on this task.\n\nDue: 2027-01-01 04:00 (orchestrator: run script_heads.py count --hours 48, post LIVE: with the result, close if 0; else name the PR)\n",

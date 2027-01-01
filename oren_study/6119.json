@@ -113,6 +113,15 @@
 "updated_at": "2026-12-29T11:02:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:02:22Z",
+"event": "closed",
+"id": 41104305526,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5876 (details and line numbers in its report comment). Findings 1, 2, 3, 11. The checker is to be replaced later (#5761, #5769), so keep the fixes small. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. A chosen spelling starts again from the first sentence on every run and can use up the daily budget for ever.\n2. Sentences in a friend, trio or English voice are re-recorded as the narrator, and existing clips look missing.\n3. A sentence that was never compared is stored as ok and never checked again.\n4. Every sweep ends with the reserve-kept message, also after a time limit or a full finish.\n\n## Acceptance\n- [ ] With a budget of 3 and 7 sentences each is re-recorded exactly once over several days; test\n- [ ] The fix request carries the voice and rate, and an existing English clip adds no write; test\n- [ ] A failed nikud call leaves the sentences in the to-check list, not in the ok count; test\n- [ ] The end message names the real stop reason\n\nOut of scope: anything not listed above.\n\nFiles: oren2/cf/tools/voicecheck.js\n\nשם בעברית: בודק ההגייה: לא להקליט שוב ובקול הנכון\n\nIf never done: voice quota is spent again and again and wrong clips stay.\n\n\nDue: 2026-12-29 13:00 (executor: retry-loop time-box fix merged 28 Dec, PR 6413, not yet run live; read the end line of the first sweep after 10:00 on 29 Dec on code with 77782c1b; close via tools/runner/close_gate.py if it ends by itself and names the real stop reason)\n",

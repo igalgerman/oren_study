@@ -127,6 +127,246 @@
 "updated_at": "2026-12-30T10:59:50Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:25Z",
+"event": "labeled",
+"id": 41184237655,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:25Z",
+"event": "labeled",
+"id": 41184237870,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184238105,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184238332,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184238546,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184238785,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184239025,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:26Z",
+"event": "labeled",
+"id": 41184239266,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:22:27Z",
+"event": "labeled",
+"id": 41184239502,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:41:51Z",
+"event": "unlabeled",
+"id": 41185825739,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:41:51Z",
+"event": "labeled",
+"id": 41185825772,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:41:51Z",
+"event": "unlabeled",
+"id": 41185825775,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:41:51Z",
+"event": "labeled",
+"id": 41185825875,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:17:41Z",
+"event": "labeled",
+"id": 41188669780,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:40:48Z",
+"event": "unlabeled",
+"id": 41195001922,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:45:05Z",
+"event": "labeled",
+"id": 41195327206,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:45:06Z",
+"event": "unlabeled",
+"id": 41195328604,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:03:35Z",
+"event": "labeled",
+"id": 41196680050,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:03:36Z",
+"event": "unlabeled",
+"id": 41196681338,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:08:37Z",
+"event": "labeled",
+"id": 41197081208,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:19:59Z",
+"event": "unlabeled",
+"id": 41197933302,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:26:31Z",
+"event": "labeled",
+"id": 41207069447,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:45:48Z",
+"event": "unlabeled",
+"id": 41208449562,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:37:25Z",
+"event": "labeled",
+"id": 41216980086,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:55:49Z",
+"event": "unlabeled",
+"id": 41218486607,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:30:10Z",
+"event": "labeled",
+"id": 41221428418,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:41:25Z",
+"event": "unlabeled",
+"id": 41222379830,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:14:31Z",
+"event": "labeled",
+"id": 41225376703,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:33:57Z",
+"event": "unlabeled",
+"id": 41227186205,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:55:39Z",
+"event": "labeled",
+"id": 41229194750,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:22:31Z",
+"event": "unlabeled",
+"id": 41231725741,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:40Z",
+"event": "labeled",
+"id": 41233386532,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:59:00Z",
+"event": "closed",
+"id": 41235027992,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:59:51Z",
+"event": "unlabeled",
+"id": 41235101336,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a fault on main, found by the tester while it tested PR #6600: an acknowledged parent message can return after a time grant.\n\nIf never done: the fault stays on main; the kid must answer the same message again before play resumes.\n\nשם בעברית: הודעה מההורה שכבר אושרה חוזרת אחרי תוספת זמן\n\nRepro: with the kid at 1366×768 or 390×844, send a ready message and acknowledge it on the kid screen. Reach the time limit, then grant more minutes from the parent panel.\nMain commit: 37508b2bb7a61174d36ee6092fa6989a52c93acd\nSeen on main: the time lock clears, but the same message intermittently reappears.\nPR: #6600\n\n## Cause (read in the code on main 45c59a8f, not run)\nThe message or reminder and its \"seen\" mark live in one field, `set.rem`. `mergeIn` in `oren2/core.html` takes `set` as a whole from the copy with the newer `setT` (`setTake`). A grant from a device that has not yet seen the kid's answer makes its copy newer, so its `set.rem` (no `ok`) replaces the answered one. That is why it happens only sometimes: it depends on whether the parent's device pulled the answer before the grant.\n\n`set.pc`, `set.show`, `set.lq` and `set.rcpt` are already joined after that take; `set.rem` is not. Suggested fix: join `set.rem` the same way: the message with the larger `t` wins; for the same `t`, `ok`, `s` and `f` from either copy are kept.\n\n## Acceptance\n- [ ] After the kid answers a ready or typed message, a grant from a second device that had not seen the answer unlocks play and the message does not come back. Proof: a two-device case in `oren2/tests/family-sync.test.js`.\n- [ ] This holds in both sync orders: the parent's device uploads over a family copy that has the answer, and the kid's device pulls the grant before its answer was uploaded. Proof: one case for each order in the same file.\n- [ ] The answer is kept everywhere: the family copy and the parent's device end with `ok` and the chosen face. Proof: asserts in the same cases.\n- [ ] A timed reminder (toilet, water, eat) that was confirmed with \"OK\" does not come back either. Proof: a reminder case in the same file.\n- [ ] A newer message is never lost or marked as seen by an older copy (also a copy with no message at all): it shows once. Proof: a case in the same file.\n- [ ] The grant and the other parent settings still arrive as before. Proof: the cases above assert the new limit, and `family-sync` and `setsync` stay green.\n- [ ] The new message cases fail on main without the fix. Proof: the Before / After lines in the PR body.\n\n## Out of scope\n- Any change to how the message, the time lock or the parent panel looks or reads.\n- The pause command (`set.pz`) and a general field-by-field merge of all settings.\n- The grant and limit faults of #6565 and #6587.\n- The server code that writes messages (`oren2/cf/tools/mcp_part.js`).\n\n<!-- found-by: tester -->\n\nDue: 2026-12-30 13:15 (orchestrator: main CI green? then merge 6651 6667 6668 6682 with merge.py, after the verdict and test check)\n\n\n\n",

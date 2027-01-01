@@ -22,6 +22,141 @@
 "updated_at": "2026-12-31T04:15:23Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:44Z",
+"event": "labeled",
+"id": 41326906486,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:44Z",
+"event": "labeled",
+"id": 41326906686,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326906880,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326907047,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326907256,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326907437,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326907609,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:45Z",
+"event": "labeled",
+"id": 41326907766,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:51:46Z",
+"event": "labeled",
+"id": 41326907930,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:52:36Z",
+"event": "labeled",
+"id": 41326962527,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:55:35Z",
+"event": "unlabeled",
+"id": 41327153470,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:12:54Z",
+"event": "closed",
+"id": 41328373494,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:15:03Z",
+"event": "reopened",
+"id": 41328515529,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:15:05Z",
+"event": "labeled",
+"id": 41328517127,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:15:05Z",
+"event": "labeled",
+"id": 41328517177,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:15:06Z",
+"event": "unlabeled",
+"id": 41328518714,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:15:24Z",
+"event": "closed",
+"id": 41328539200,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:15:26Z",
+"event": "unlabeled",
+"id": 41328540976,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T04:15:26Z",
+"event": "unlabeled",
+"id": 41328541008,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Batch of rolling-list entries (#5880). Three faults that raise a wrong alarm or lose a closed card.\n\nProblem: alarms ring for tasks that need nothing, and a card closed during the retire pass can show as open again.\nGain: quality: fewer false alarms, so a real one is seen.\nMeasured: watchdog.log, 30 Dec: P0-NO-WORKER rang 3 times in 20 minutes (20:54, 21:04, 21:14) for #4671, which only waited for a dated reading.\nRepeated: 3 times\nTarget: 0 false alarms of these two kinds\nCheck date: 2027-01-06\nWhy not remove: both alarms are wanted; only the already decided or dated case is narrowed.\n\n1. The P0-NO-WORKER alarm (tools/runner/p0_watch.py) rings for a task with `verifying` and a `Due:` line still ahead. Skip that case.\n2. \"LIMIT #N OVERDUE\" (tools/runner/run_cap.py, tools/runner/hold_rules.py) keeps repeating after the hold is decided (seen on #5044: stays held, with a new Due). The rule must read the decision and its date.\n3. tools/runner/owner_todo.py `retire_pass` saves the whole state read at the start of the tick, so a card closed meanwhile loses its dropped and done_fast marks (found by the reviewer of PR #6702).\n\n## Acceptance\n- [ ] A `verifying` task with a `Due:` ahead raises no P0-NO-WORKER; with the date passed it still does. Test.\n- [ ] A decided hold with a date ahead gets no more OVERDUE lines; an undecided one still does. Test.\n- [ ] retire_pass saves only its own field on a freshly read state; a test closes a card during the alarm send.\n\nשם בעברית: שלוש תקלות של התראות שווא וכרטיס שנסגר\n\nNext step: runner: review and merge PR 6779 once its checks are green; this wait ends at that merge.\n",

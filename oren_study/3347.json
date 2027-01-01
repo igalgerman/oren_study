@@ -36,6 +36,57 @@
 "updated_at": "2026-12-31T07:04:25Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:33:53Z",
+"event": "labeled",
+"id": 41194475397,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:33:54Z",
+"event": "unlabeled",
+"id": 41194476731,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T02:38:53Z",
+"event": "labeled",
+"id": 41194857670,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T02:38:53Z",
+"event": "unlabeled",
+"id": 41194857687,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T02:38:53Z",
+"event": "unlabeled",
+"id": 41194857704,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:41:21Z",
+"event": "labeled",
+"id": 41195044710,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:04:26Z",
+"event": "closed",
+"id": 41339962967,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2027-01-01 09:00 (orchestrator: top cause is parked in #5805; accept that as the filing and close, or file it as its own issue)\n\nPart of #3316, epic #3309.\n\n## Problem\nWithout one number nobody can tell whether the send command and the single dispatch rule reduced wrong communication.\n\n## Acceptance\n- The nightly report has one line: messages sent by kind, replies missing, raw sends (from the counter of the msg.py roll-out).\n- Counts only, no message text.\n- After 7 days of data, the top remaining cause is filed as one issue (duplicate check first), or this issue is closed with \"none\".\n- Test with fake journal events.\n\n## Out of scope\n- Counting alarms (#2904 does that).\n\nשם בעברית: שורת הודעות לילית: כמה נשלחו ולכמה אין תשובה\n\nWaits for: its 7-day check on the Due date (orchestrator)\n\nNext step: orchestrator: on 31 Dec 09:00 read the 7th nightly row, then file the top cause or close with none\n",

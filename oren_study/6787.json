@@ -43,6 +43,106 @@
 "updated_at": "2026-12-31T08:18:38Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:08Z",
+"event": "labeled",
+"id": 41338888892,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:08Z",
+"event": "labeled",
+"id": 41338889137,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:08Z",
+"event": "labeled",
+"id": 41338889367,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:08Z",
+"event": "labeled",
+"id": 41338889581,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338889773,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338889961,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890176,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890382,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:09Z",
+"event": "labeled",
+"id": 41338890623,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:53:08Z",
+"event": "labeled",
+"id": 41339165256,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:56:19Z",
+"event": "unlabeled",
+"id": 41339391248,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:56:59Z",
+"event": "labeled",
+"id": 41339436806,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:18:26Z",
+"event": "closed",
+"id": 41345231069,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:18:39Z",
+"event": "unlabeled",
+"id": 41345248722,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Recorded review findings on four game test suites.\nSource: rolling list #5804 (and #5569 for tester notes).\n\n## Members (each keeps its own acceptance)\n- [ ] fp:3c96d307 [low] `learn.test.js` walk checks visibility after each help tap without confirming the clue appeared or changed (PR #6717). Done: the walk fails when help stops opening.\n- [ ] fp:dd3103d6 + fp:f4f572aa [low] the `learn` suite took 148 s of its 160 s budget, another suite 186-199 s under load (PR #6608, #6643; see `oren2/tests/budget.txt`). Done: the suites named there have room under their budget, without weakening checks.\n- [ ] fp:896167a6 [low] the repeated-source test in `nikud.test.js` uses different keys because HTML tags are kept (PR #6710). Done: both inputs reach the same key.\n- [ ] fp:f0686a97 [cosmetic] no test for a stalemate or only-kings position exactly at the move limit (PR #6783). Done: that test is in `chess4.test.js`.\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\nOther entries of the rolling lists, new buttons or settings, redesign.\n\nIf never done: a broken help button or a slow suite can pass or fail by chance and nobody notices.\n\nFiles: oren2/tests/learn.test.js, oren2/tests/budget.txt, oren2/tests/nikud.test.js, oren2/tests/chess4.test.js\n\nשם בעברית: בדיקות המשחק לא יעברו בטעות\n\n\n\nDue: 2026-12-31 12:00 (runner: review and merge PR 6790; the wait ends at that merge)\n",

@@ -29,6 +29,169 @@
 "updated_at": "2026-12-30T22:12:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:37Z",
+"event": "labeled",
+"id": 41295065929,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:38Z",
+"event": "labeled",
+"id": 41295066237,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:38Z",
+"event": "labeled",
+"id": 41295066503,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:38Z",
+"event": "labeled",
+"id": 41295066799,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:38Z",
+"event": "labeled",
+"id": 41295067044,
+"label": "area:3-repos"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:38Z",
+"event": "labeled",
+"id": 41295067628,
+"label": "sub:mirror"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:06:39Z",
+"event": "labeled",
+"id": 41295067915,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:44:54Z",
+"event": "labeled",
+"id": 41298485022,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:48:13Z",
+"event": "unlabeled",
+"id": 41298775994,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:48:13Z",
+"event": "unlabeled",
+"id": 41298776029,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:48:14Z",
+"event": "labeled",
+"id": 41298776180,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:48:14Z",
+"event": "labeled",
+"id": 41298776260,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:48:14Z",
+"event": "labeled",
+"id": 41298776342,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:50:45Z",
+"event": "labeled",
+"id": 41298986727,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:52:36Z",
+"event": "unlabeled",
+"id": 41299142143,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:09:35Z",
+"event": "closed",
+"id": 41300587331,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:11:58Z",
+"event": "reopened",
+"id": 41300789038,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:11:59Z",
+"event": "labeled",
+"id": 41300791040,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:12:00Z",
+"event": "labeled",
+"id": 41300791089,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:12:01Z",
+"event": "unlabeled",
+"id": 41300792919,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T22:12:36Z",
+"event": "closed",
+"id": 41300841434,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T22:12:38Z",
+"event": "unlabeled",
+"id": 41300843720,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T22:12:38Z",
+"event": "unlabeled",
+"id": 41300843768,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: tools/split/personal_paths.txt holds only comments, so the personal-documents rule of the export verify passes every file. The game repo it guards is public.\nGain: quality (privacy): the copy stops a personal document or screenshot by rule, not only by review.\nMeasured: 0 patterns in the list on 30 Dec; found by the full review of the first fresh copy PR, which passed (learn-quest PR 143).\n\nCategory: bug. Decided at intake: keep the rule and fill the list (#790 meant it for documents and screenshots that belong in the data repo). The list is matched against GAME paths of the exported tree.\n\n## Acceptance\n- [ ] `tools/split/personal_paths.txt` has patterns for: office documents and PDF (pdf, doc, docx, odt, rtf, xls, xlsx, ods, ppt, pptx); pictures and video (png, jpg, jpeg, heic, webp, gif, bmp, tif, tiff, mp4, mov, webm); files under any `shots/`, `reports/` or `docs/` folder; names containing `screenshot`. Test: `test_export.py` checks a made-up file of each group is reported.\n- [ ] A line starting with `!` is an exception. The list excepts only the files the export has on purpose today: the two app icons in `oren2/cf/public/` and `oren2/docs/story-mixer.md`, `oren2/docs/voice-map.md`. Test: each excepted file passes, another png or md beside it is reported.\n- [ ] Matching ignores letter case (`X.JPG` is reported) and gives the same result on Linux and Windows. Test in `test_export.py`.\n- [ ] A missing list, or one with no blocking pattern (empty, comments or `!` lines only), makes the verify step fail with a clear line, like the empty names list. No \"written reason\" switch. Test in `test_export.py`.\n- [ ] The test of the real exported tree runs with the REAL list (not `os.devnull` and not `personal=[]`) and passes, so a PR that adds a matching file to the game tree fails in CI before the copy. Proof: `python3 tools/split/test_export.py`.\n- [ ] The other split tests stay green, using a made-up list where they need one: `python3 tools/split/test_mirror.py`, `test_port_pr.py`.\n- [ ] The issue, the PR and the list hold no private file name: patterns, plus the four already-public exception paths above.\n\n## Out of scope\n- Looking inside pictures or documents (OCR, content guessing).\n- Text files outside `docs/`, `reports/`, `shots/` (the name, e-mail and play-log rules already read them).\n- Files committed straight into the game repo: the export verify does not see them.\n- Running the move of #790, or removing files or git history.\n\nIf never done: a personal file added under the game tree reaches a public repo unless a reviewer happens to see it.\n\nFiles: tools/split/personal_paths.txt, tools/split/common.py, tools/split/test_export.py, tools/split/test_mirror.py\n\nשם בעברית: בדיקת ההעתקה: רשימת הקבצים האישיים ריקה\n",

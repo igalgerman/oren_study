@@ -162,6 +162,379 @@
 "updated_at": "2026-12-31T22:03:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:32Z",
+"event": "labeled",
+"id": 41153838728,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:32Z",
+"event": "labeled",
+"id": 41153839087,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:32Z",
+"event": "labeled",
+"id": 41153839442,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:32Z",
+"event": "labeled",
+"id": 41153839764,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:32Z",
+"event": "labeled",
+"id": 41153840094,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:33Z",
+"event": "labeled",
+"id": 41153840423,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:33Z",
+"event": "labeled",
+"id": 41153840765,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:33Z",
+"event": "labeled",
+"id": 41153841098,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:33Z",
+"event": "labeled",
+"id": 41153841423,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:34Z",
+"event": "labeled",
+"id": 41153841791,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:55:34Z",
+"event": "labeled",
+"id": 41153842267,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:57:24Z",
+"event": "labeled",
+"id": 41154027696,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:41:23Z",
+"event": "unlabeled",
+"id": 41158595307,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:42:02Z",
+"event": "labeled",
+"id": 41158665782,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:45:19Z",
+"event": "unlabeled",
+"id": 41159007336,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:46:50Z",
+"event": "labeled",
+"id": 41159165970,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:05:16Z",
+"event": "unlabeled",
+"id": 41161079255,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:07:35Z",
+"event": "labeled",
+"id": 41161311527,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:56:27Z",
+"event": "unlabeled",
+"id": 41166084216,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:41Z",
+"event": "labeled",
+"id": 41166764972,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:41Z",
+"event": "labeled",
+"id": 41166765068,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:42Z",
+"event": "unlabeled",
+"id": 41166767180,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:09:57Z",
+"event": "labeled",
+"id": 41167364844,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:09:58Z",
+"event": "unlabeled",
+"id": 41167366533,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:09:59Z",
+"event": "unlabeled",
+"id": 41167368366,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:10:56Z",
+"event": "labeled",
+"id": 41167461672,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:23:22Z",
+"event": "unlabeled",
+"id": 41168655748,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:33:12Z",
+"event": "labeled",
+"id": 41175075749,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:33:12Z",
+"event": "labeled",
+"id": 41175075830,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:33:13Z",
+"event": "unlabeled",
+"id": 41175077650,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:33:24Z",
+"event": "unlabeled",
+"id": 41175093642,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:33:50Z",
+"event": "labeled",
+"id": 41175133964,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:48Z",
+"event": "labeled",
+"id": 41194926163,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:48Z",
+"event": "unlabeled",
+"id": 41194927219,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:01:09Z",
+"event": "unlabeled",
+"id": 41304981723,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:01:09Z",
+"event": "unlabeled",
+"id": 41304981764,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:01:15Z",
+"event": "labeled",
+"id": 41304991188,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:13:32Z",
+"event": "labeled",
+"id": 41305981422,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:14:04Z",
+"event": "labeled",
+"id": 41306023163,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:14:04Z",
+"event": "labeled",
+"id": 41306023225,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:14:05Z",
+"event": "unlabeled",
+"id": 41306024586,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:14:06Z",
+"event": "unlabeled",
+"id": 41306025785,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:14:33Z",
+"event": "labeled",
+"id": 41306061605,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:14:33Z",
+"event": "unlabeled",
+"id": 41306061609,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:14:33Z",
+"event": "unlabeled",
+"id": 41306061646,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:45:45Z",
+"event": "labeled",
+"id": 41308578541,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:09:34Z",
+"event": "labeled",
+"id": 41310454341,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:09:34Z",
+"event": "labeled",
+"id": 41310454418,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:09:34Z",
+"event": "unlabeled",
+"id": 41310455654,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:09:35Z",
+"event": "unlabeled",
+"id": 41310456713,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:12:19Z",
+"event": "labeled",
+"id": 41310678314,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:12:20Z",
+"event": "unlabeled",
+"id": 41310679685,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:12:22Z",
+"event": "unlabeled",
+"id": 41310682953,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 29 Dec 20:53: the part that sets the number of workers must act by itself, urgent. Part of #6455; this task holds what #6455 leaves out.\n\n## What happened (29 Dec 20:49, read from the status card and the code)\n- The line said: ceiling allows 24, budget pace allows 1, \"budget 0 brake is used up\", today 3.0% of the soft limit 15.0%, week 35%. Ready tasks waited.\n- By the real numbers 1 is right: the owner's page showed 8% on 28 Dec 22:02 and 36% on 29 Dec 20:52, about 1.2 points an hour, and about 0.7 an hour is left until Saturday 17:00. \"3.0% of 15.0%\" looks like much room only because the budget day starts at 17:00, so it was under 4 hours of use.\n- So the fault is not the count. Nobody can see why ready work waits, and three things below are wrong.\n\n## Wrong in the code\n1. `budget_zero.after_brake`: after one budget 0 the count stays at the floor until midnight unless the forecast pays a full worker (share 1.0), while the normal rule uses other lines. Two rules for the same question.\n2. `gov_rules.add_rule` answers \"applied\" to a boost or cap that is not the owner's, but `owner_orders` reads only the owner's rules: it never has an effect.\n3. The lane line never says how many ready tasks are held back, what other use takes, or when a second worker is expected. Notes on #6455: burn by cause and the meter do not agree.\n\n## Acceptance\n- [ ] One rule for the count, also after the brake: every pass recomputes it from the week meter, the hours left and the measured cost, up and down. A second budget 0 on the same day stays impossible. Test: room comes back after the brake, the count rises without waiting for midnight.\n- [ ] Test with the two readings above: the plan sees about 1.2 points an hour, allows 1, and allows 2 once the measured use of everything else falls enough to pay for it.\n- [ ] A cap or boost that cannot take effect is refused with the reason, never \"applied\". Test.\n- [ ] When ready work waits 30 minutes for a lane, the line and the console card say in one sentence: how many wait, points and hours left, what one worker costs, what everything else uses per hour, and what must change for one more. Test.\n- [ ] Burn by cause can never add up to more than the meter moved; what is not known is shown as unknown. Test.\n- [ ] When the week budget is gone, the waiting sentence names the weekly reset as the time the hold ends, never the 30/60-minute brake end; it agrees with the `why` of the same decision. Test with: budget_zero whose until is the weekly reset and since+BRAKE_S already near.\n- [ ] LIVE: one day of readings after the merge: the count, its reason and the meter agree.\n\n## Out of scope\n- The 5-hour limit, the week stop, the budget 0 brake itself, the express lanes, the model and effort: unchanged.\n- Cutting the control sessions: #5674, #4290.\n\nFiles: tools/runner/budget_zero.py, tools/runner/gov_rules.py, tools/runner/runner_gov.py, tools/runner/forecast.py\n\nIf never done: every quiet hour looks like a fault and somebody has to ask why.\n\nשם בעברית: מספר העובדים נקבע לבד, ואומר למה משימות מחכות\n\nOwner order (his words): זה באג דחוף\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\n\n\nNext step: orchestrator: PR 6765 is merged; read one day of count, reason and meter, post the LIVE line and close, or name the point that failed.\nWindow ends: 2027-01-01 03:00\nDue: 2027-01-01 03:00 (orchestrator: one-day reading after PR 6765; LIVE line and close, or name the failed point)\n",

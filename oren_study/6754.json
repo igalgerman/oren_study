@@ -127,6 +127,197 @@
 "updated_at": "2026-12-31T05:03:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:50Z",
+"event": "labeled",
+"id": 41295458564,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:50Z",
+"event": "labeled",
+"id": 41295459346,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:51Z",
+"event": "labeled",
+"id": 41295459612,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:51Z",
+"event": "labeled",
+"id": 41295459863,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:51Z",
+"event": "labeled",
+"id": 41295460160,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:51Z",
+"event": "labeled",
+"id": 41295460646,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:10:51Z",
+"event": "labeled",
+"id": 41295460939,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:44:57Z",
+"event": "labeled",
+"id": 41298488905,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:52:46Z",
+"event": "labeled",
+"id": 41299156047,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:52:46Z",
+"event": "unlabeled",
+"id": 41299156071,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:52:46Z",
+"event": "labeled",
+"id": 41299156123,
+"label": "enhancement"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:52:46Z",
+"event": "labeled",
+"id": 41299156194,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:55:44Z",
+"event": "labeled",
+"id": 41299405615,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:00:47Z",
+"event": "unlabeled",
+"id": 41299831458,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:44:34Z",
+"event": "labeled",
+"id": 41308481991,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T01:54:48Z",
+"event": "labeled",
+"id": 41318623506,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T01:55:19Z",
+"event": "unlabeled",
+"id": 41318663094,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T01:55:20Z",
+"event": "unlabeled",
+"id": 41318665033,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:03:24Z",
+"event": "labeled",
+"id": 41323566798,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:03:24Z",
+"event": "labeled",
+"id": 41323566881,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:03:26Z",
+"event": "unlabeled",
+"id": 41323568716,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:04:21Z",
+"event": "unlabeled",
+"id": 41323638659,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:04:22Z",
+"event": "unlabeled",
+"id": 41323639623,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:04:23Z",
+"event": "labeled",
+"id": 41323640876,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T03:36:24Z",
+"event": "labeled",
+"id": 41325895294,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:03:23Z",
+"event": "closed",
+"id": 41331841562,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:03:36Z",
+"event": "unlabeled",
+"id": 41331857106,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Retro 30 Dec, line 3. The chess hint bubble was fixed one window size at a time (#6619, #6646, #6674, #6675, #6676), each with its own task, review and often a tester.\n\nשם בעברית: בדיקה אחת שבועת העזרה לא מסתירה כלום בשום גודל חלון\n\nProblem: each window size where a help bubble covers something is found by hand, one at a time.\n\nIf never done: more one-size tasks, and the kid may not see the question or reach a button.\n\n## State (re-spec 31 Dec)\nThe suite is built: PR #6770, branch `lane/6754`. The review (VERDICT: FIX at b1827d7) found two gaps. Only these are left. Continue that branch and PR; do not start again and do not redesign the suite.\n\n## Acceptance\n- [ ] The empty answer cells of column sums (`.cb`) are measured as \"answer box\": the selector in `targets()` is `.helpbox,.ans,.cb`. Test: oren2/tests/bubblewalk.test.js.\n- [ ] A screen of this part that is in `bubblewalk-known.json` but has no help button makes the suite fail, and the failure names the screen. Its known faults are not dropped (today `known` is filtered by `have`). A small check inside the suite proves it. Test: same suite.\n- [ ] `bubblewalk-known.json` is regenerated once, after merging main, with `BUBBLEWALK_UPDATE=1` for parts 1 to 6, one at a time. The review saw 4 new faults: level-111 and level-117 at 800x620, level-65 and level-71 at 360x640, all help step 3. The lines this adds are posted as one comment on #6769. Test: same suite, all parts; the PR links the comment.\n- [ ] What the PR already has stays: all 21 sizes, chess light/dark, every help step, the seeded questions, the proof that a pushed bubble is caught, the README lines, the six parts within the time budgets. No game source changes. Test: the PR's `tests` check is green.\n\n## Out of scope\nThe review's level 3 to 5 findings (drawn questions as `svg`, more boards, printing screens without help, the fixed 130 ms wait, the update guard, a walk.js helper); fixing any layout (#6769); other help-screen faults where no bubble covers something (#6709); parent try-out; later questions of a mission other than chess light/dark; arcade games; removing the size checks in friend.test.js; new buttons or settings.\n\n## Notes for the worker\n- Read only the review comment on PR #6770 and `oren2/tests/bubblewalk.test.js`; the rest of the thread is history.\n- While working run only the parts you need; run all six once, at the end, for the list.\n- If main changes a help layout before the merge, the list goes stale: merge main and regenerate again; that is expected, not a new fault to fix here.\n\nFiles: oren2/tests/bubblewalk.test.js, oren2/tests/bubblewalk-known.json, oren2/tests/README.md\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

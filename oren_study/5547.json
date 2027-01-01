@@ -323,6 +323,162 @@
 "updated_at": "2026-12-31T22:03:24Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:00:58Z",
+"event": "labeled",
+"id": 41229681402,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:00:58Z",
+"event": "labeled",
+"id": 41229681480,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:00:59Z",
+"event": "unlabeled",
+"id": 41229683706,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:02:51Z",
+"event": "unlabeled",
+"id": 41229858299,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:02:51Z",
+"event": "unlabeled",
+"id": 41229858345,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:02:51Z",
+"event": "labeled",
+"id": 41229858365,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:03:47Z",
+"event": "labeled",
+"id": 41229947800,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:37:38Z",
+"event": "unlabeled",
+"id": 41233120955,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:39:29Z",
+"event": "labeled",
+"id": 41233283010,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:39:30Z",
+"event": "unlabeled",
+"id": 41233284100,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:52:43Z",
+"event": "labeled",
+"id": 41234457136,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:52:44Z",
+"event": "unlabeled",
+"id": 41234458445,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:54:16Z",
+"event": "labeled",
+"id": 41234602636,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:04:24Z",
+"event": "unlabeled",
+"id": 41235520015,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:04:52Z",
+"event": "labeled",
+"id": 41235562197,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:54:02Z",
+"event": "labeled",
+"id": 41240091106,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:54:02Z",
+"event": "labeled",
+"id": 41240091161,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:54:03Z",
+"event": "unlabeled",
+"id": 41240092711,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:54:04Z",
+"event": "unlabeled",
+"id": 41240094155,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:55:49Z",
+"event": "labeled",
+"id": 41240259719,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:55:50Z",
+"event": "unlabeled",
+"id": 41240261319,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:27Z",
+"event": "unlabeled",
+"id": 41292516081,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F7 (CI duration of the tests workflow on PRs, median 24 h (min)) is red: 18.0833 min, red since 2026-12-24 00:18 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\nשם בעברית: בדיקות בקשות המיזוג לוקחות יותר מדי זמן\n\n## State (2026-12-28, intake)\n- Done and merged (PR 6367): tool tests no longer sit in real retry waits, and the early main sync pushes only when it matters.\n- F7 read about 12 min (yellow) just before that merge. Green needs 10 or less.\n- The first PR run seen with the fix still spent 657 s in the `tools` job (one run, so not a median). Its main Python pass alone was 479 s wall for 805 files.\n\n## Acceptance\n- [x] No real retry waits under test, and no early sync for a PR that main did not touch. Proof: `tools/runner/test_testguard.py`, `tools/runner/test_mechsync.py`.\n- [ ] An F7 reading taken at least 24 h after the last fix merged is green (10 min or less). Proof: the F7 row in the health store. Green at the Due read = close; the points below are then not needed.\n- [ ] If not green: a comment shows, from at least 10 recent PR runs, where the time goes (waiting for a runner, the `tools` steps, game shards), before anything changes.\n- [ ] The `tools` part of a PR run takes 8 min or less (median of at least 10 successful PR runs with the change; parallel jobs count as the slowest one, from the start of the first). Proof: job times listed in the PR or a comment.\n- [ ] No check is lost: every test file and step that ran on a PR before still runs on a PR. Proof: a test under `tools/` comparing the files covered (all parts together) with `run_tool_tests.py`'s list.\n- [ ] The required `tests` check still fails when any test job fails, is cancelled or is wrongly skipped. Proof: a test under `tools/` that reads `.github/workflows/tests.yml`.\n\n## Out of scope\n- Changing F7's thresholds or how it is measured.\n- Removing, skipping or weakening tests, or moving them to the nightly run.\n- Paid or larger runners.\n- Runner queue size and start holds (#2468, #6427).\n- Game shard speed and the runs on pushes to main.\n\n## Notes\n- How to shorten `tools` is the worker's choice (for example parallel jobs; more jobs can also lengthen the queue, so check that in the run times).\n- A workflow change is a Tier R path: the Opus approver decides the merge.\n- If the time left is mostly waiting for a runner, not job time, end `RESULT: STUCK` with the numbers.\n\nNext step: orchestrator: at the Due time read F7; 10 min or less = post a LIVE line and close; still above = list the durations of every PR run that the F7 value counts (failed and re-run ones too), write which of them lift the median, and release for one fix.\n\nDue: 2027-01-02 18:00 (orchestrator: read F7 again; green = post LIVE and close; else check the runs behind the F7 value, which recent successful runs did not explain)\n\n\n",

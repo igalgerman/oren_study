@@ -22,6 +22,162 @@
 "updated_at": "2026-12-30T15:51:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257344176,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257344572,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257344945,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257345285,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257345625,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257345978,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257346320,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:57Z",
+"event": "labeled",
+"id": 41257346666,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:18:23Z",
+"event": "labeled",
+"id": 41260835433,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:18:40Z",
+"event": "unlabeled",
+"id": 41260864476,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:21:09Z",
+"event": "labeled",
+"id": 41261125768,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:21:20Z",
+"event": "unlabeled",
+"id": 41261146044,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:29:12Z",
+"event": "labeled",
+"id": 41261983712,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:32:22Z",
+"event": "unlabeled",
+"id": 41262317148,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:49:52Z",
+"event": "closed",
+"id": 41264173872,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:50:52Z",
+"event": "reopened",
+"id": 41264276643,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:50:54Z",
+"event": "labeled",
+"id": 41264279356,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:50:54Z",
+"event": "labeled",
+"id": 41264279462,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:50:55Z",
+"event": "unlabeled",
+"id": 41264281731,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:51:09Z",
+"event": "closed",
+"id": 41264306035,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:51:11Z",
+"event": "unlabeled",
+"id": 41264309184,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:51:11Z",
+"event": "unlabeled",
+"id": 41264309239,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a held backup can be reported as done, and a lost reply can block a later accept. These are open review findings on the rolling list(s) #5989, which only run on a budget surplus.\nGain: quality: 4 recorded faults in one area are fixed in one PR.\nMeasured: 4 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 4 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @tools/backup/drive.py:219 If Drive takes the mark but the reply is lost, or the process dies before the state is saved, a second `accept` of the same name is refused with that same name, and the next run is measured against the old counts. A restore does take the copy, and accepting the next held copy recovers. Fix: when the newest copy is the named one and already has held=0, finish the state update. (PR #6471) fp:2bcb6331 d:2026-12-29\n2. [3/medium] @tools/backup/drive.py:11 The owner's command is not ready to paste: CHECKOUT is a placeholder (docs/agents/two-machines.md uses `factory/a`), and PowerShell, the owner's shell there, does not support `<` (known rule, not run here). Fix before the owner card: `cmd /c \"ssh factory ... < KEY_FILE\"`. (PR #6471) fp:96b54f75 d:2026-12-29\n3. [3/medium] @tools/move/upgrade_prep.py:73 When the new backup is held as \"much smaller\", `drive.py upload` still exits 0, so the plan says \"backup: done\" and the script exits 0, although a restore skips that copy. Seen with a fake runner. The warning text does appear on the same line of the plan and the snapshot is the main way back, so this does not block. Treat a held copy as NOT READY and test it. (PR #6509) fp:c9a6d871 d:2026-12-29\n4. [3/medium] @tools/move/upgrade_prep.py:41 The plan calls the Drive copy \"the full backup\", but `backup.py` leaves out logins, tokens and play data. The plan should say these are put back by hand after a restore to a new server. (PR #6509) fp:d7abaffa d:2026-12-29\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: tools/backup/drive.py, tools/test_backup_drive.py, tools/move/upgrade_prep.py\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: גיבוי ותוכנית השדרוג מדווחים תוצאה שגויה\n",

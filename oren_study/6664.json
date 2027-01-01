@@ -92,6 +92,197 @@
 "updated_at": "2026-12-30T12:02:47Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:53Z",
+"event": "labeled",
+"id": 41218401336,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:53Z",
+"event": "labeled",
+"id": 41218401764,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218402125,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218402362,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218402583,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218402803,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218403021,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:54Z",
+"event": "labeled",
+"id": 41218403228,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:55Z",
+"event": "labeled",
+"id": 41218403491,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:54:55Z",
+"event": "labeled",
+"id": 41218403755,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:56:13Z",
+"event": "labeled",
+"id": 41218521449,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:00:40Z",
+"event": "unlabeled",
+"id": 41218898839,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:30:18Z",
+"event": "labeled",
+"id": 41221439282,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:20:34Z",
+"event": "unlabeled",
+"id": 41231530166,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:34Z",
+"event": "labeled",
+"id": 41233377677,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:53:48Z",
+"event": "unlabeled",
+"id": 41234558211,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:03:28Z",
+"event": "labeled",
+"id": 41235433764,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:14:30Z",
+"event": "unlabeled",
+"id": 41236431755,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:36:28Z",
+"event": "labeled",
+"id": 41238424963,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:01:55Z",
+"event": "labeled",
+"id": 41240821396,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:01:55Z",
+"event": "labeled",
+"id": 41240821473,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:01:56Z",
+"event": "unlabeled",
+"id": 41240823075,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:01:57Z",
+"event": "unlabeled",
+"id": 41240824761,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:02:33Z",
+"event": "labeled",
+"id": 41240879346,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:02:34Z",
+"event": "unlabeled",
+"id": 41240880740,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:02:49Z",
+"event": "closed",
+"id": 41240904084,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:02:50Z",
+"event": "unlabeled",
+"id": 41240906404,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: משימה שנסגרה במיזוג נפתחת שוב אם לא נבדקה בשידור\n\nProblem: when GitHub closes a task at merge (a `Fixes` line) and the run stops before the live gate, nothing reopens it. The after-merge step (`after_pending` in `tools/runner/runner_after.py`) looks only at open tasks labelled ready-for-agent.\nGain: quality: a task no longer counts as done without its live proof.\nSource: review of PR #6634 (#6628, Acceptance point 4).\nMeasured: 3 tasks reopened by hand since 27 Dec had been closed 1 to 2 seconds after their PR merged (#5847, #6463, #6565; review of PR #6634).\nRepeated: 3 times (the three cases above; their close times fit this cause, not proven case by case)\nTarget: 0\nCheck date: 2027-01-06\n\n## Acceptance\n- [ ] A task closed by GitHub at merge, whose closing gate never ran, gets the gate run by itself: it is reopened when there is no live proof, and stays closed when there is (test).\n- [ ] A task that already passed the gate, or was closed by hand or by the groomer, is not touched (test).\n- [ ] The check is bounded to recently closed tasks and does not read the full closed history on every pass (test).\n- [ ] When GitHub cannot be read, nothing is reopened; the next pass asks again (test).\n\nIf never done: tasks closed at merge can stay unproven.\n\nFiles: tools/runner/runner_after.py\n\nRefs #6628\n\nDue: 2026-12-30 14:20 (orchestrator: main CI green? merge.py 6667 (branch updated 13:56) and 6685; 6681 is merged; then merge.py 6678 if the approver passed head 9c741e3)\n\n\n\n\n",

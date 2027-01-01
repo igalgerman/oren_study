@@ -22,6 +22,15 @@
 "updated_at": "2026-12-31T02:51:06Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:51:07Z",
+"event": "closed",
+"id": 41322663577,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Blocked by: #3316\n\n## Problem\nOwner order, 10 Dec 2026, in chat with the inspector: 11 topics. This is the parent epic; the inbox turns each topic into its own issue(s). Not a lane task by itself.\n\n## Topics (the owner's wishes, tidied; nothing dropped)\n\n### 1. Factory panel and console: full redesign (plan with Fable, then tasks)\n- Panel data must be correct and refresh more often. Old alarms must not stay on screen.\n- Hover on any item says why (why 0 lanes, why CI failed, and so on).\n- Show how many issues can be worked, how many are blocked and so on, with why on hover.\n- Clicking a question opens a dialog in the panel to answer it directly.\n- The console is very bad and not usable: redesign it fully. An easy dashboard with icons and drill-down, not a wall of text.\n- Questions: no automatic popups on the PC (he does not like them). One place showing all questions, in two modes (all at once, or one by one like a wizard), easy to answer, each with recommendation, why, why it needs the owner and was not auto-approved, ask-AI and more. Clean, easy UI.\n- The journal is very hard to read: bad UX, not enough filters. Show an easy timeline; at each point: workers, lanes, issues blocked, issues workable, merged and more, readable at a glance.\n\n### 2. The game (plan with Fable, then tasks)\nFable reads all the logs and makes an improvement plan and a new content plan, to make the game the best it can be. Play data stays private: only conclusions go to GitHub.\n\n### 3. Factory review (Fable, independent deep dive, then a plan)\nReview the journal and all the data; ask the orchestrator, inbox, executor, inspector, governor and Roy's side; investigate independently; plan how to improve the factory.\n\n### 4. Plan when and how we move to 3 repos.\n\n### 5. Plan how to reduce wrong communication between the agents.\n\n### 6. Plan to cut unneeded work from the inspector: it should be free to talk with the owner and ask questions. He thinks it does the wrong work.\n\n### 7. Improve token consumption.\n\n### 8. Fluent factory: less time with zero workers and less waiting (for the owner or anything else).\n\n### 9. Slack infra: he is not sure it is good and thinks it adds overhead. Improve it.\n\n### 10. Dot / Roy: better communication. When Roy asks for something it should be able to do the same as the inspector, with the same permissions; faster, fewer blockers. (Plan first; any permission change reaches the owner as a ready script.)\n\n### 11. Overkill check: find what we do not need and clean it up.\n\n## Acceptance\n- Each of the 11 topics has its own issue linked here, with an Acceptance list; planning topics produce a written plan before any build task. Topics 4-11: no plan files (owner, 16 Dec 2026).\n- Topics 1, 2 and 3 are planned with Fable.\n- No Blocked by between topics: the build issues of each topic are filed as its plan arrives, in any order (owner, 10 Dec).",

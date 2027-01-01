@@ -8,6 +8,15 @@
 "updated_at": "2026-12-29T09:31:55Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:57Z",
+"event": "closed",
+"id": 41095861739,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #6460 (its section \"Fix round\"). Filed as its own task because #6460 cannot run it: its merged PR #6471 makes the runner resume at the merge step.\n\nProblem: the backup leaves about 1,100 factory files out of the archive. They are false matches of the name rule of #6353: a listed name at the start of a hyphenated factory word now counts as the name (counts and bytes: the executor comment of 29 Dec on #6460). Until this is fixed, the newest copy lacks those files.\n\nAlready changed by PR #6482 (#6459), do not redo: in `tools/backup/backup.py`, `names_child(..., run_log=True)` ignores path-like and hyphenated tokens, but only for files named `run.log`. It did not touch `scrub.py`. Every other file (reports, private, claude, the rest of runs) is still affected.\n\nStopper: #6460 (express P1) cannot reach its accept step, and until then a normal restore takes a copy from before 26 Dec.\nGain: quality; the daily backup holds the factory files again, and #6460 can move to its accept step.\nMeasured: 1,115 files left out by the name rule only (executor comment of 29 Dec on #6460).\n\n## Acceptance\n- [ ] A file whose only match is a listed name at the start of a hyphenated factory word is packed, for any file name, not only `run.log`. A test with a dummy name covers it.\n- [ ] The listed name on its own, with a Hebrew prefix or with a possessive still keeps the file out. A test covers it.\n- [ ] The public-text check of #6353 does not get weaker: `scrub.scrub` still replaces a listed name joined to a word by a hyphen, and the tests in `tools/runner/test_scrub.py` pass unchanged.\n- [ ] The run.log cases of #6459 in `tools/test_backup.py` pass unchanged.\n\n## Out of scope\n- `drive.py accept` and any delete (the orchestrator accepts after the merge and a new backup run).\n- The other points of #6460.\n\nFiles: tools/backup/backup.py, tools/test_backup.py\n\nשם בעברית: הגיבוי משאיר בחוץ קבצים של המפעל בגלל זיהוי שגוי של השם\n\nReason: #6460 (express P1) cannot reach its accept step, and until then a normal restore takes a copy from before 26 Dec.",

@@ -57,6 +57,120 @@
 "updated_at": "2026-12-31T06:14:51Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:01Z",
+"event": "labeled",
+"id": 41293887943,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:01Z",
+"event": "labeled",
+"id": 41293888200,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:01Z",
+"event": "labeled",
+"id": 41293888459,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:01Z",
+"event": "labeled",
+"id": 41293888770,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:01Z",
+"event": "labeled",
+"id": 41293889088,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:02Z",
+"event": "labeled",
+"id": 41293889391,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:54:02Z",
+"event": "labeled",
+"id": 41293889655,
+"label": "creator:diagnosis"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:57:12Z",
+"event": "labeled",
+"id": 41294194218,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:57:12Z",
+"event": "labeled",
+"id": 41294194321,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:48:16Z",
+"event": "unlabeled",
+"id": 41326683187,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T03:48:16Z",
+"event": "labeled",
+"id": 41326683207,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T04:33:24Z",
+"event": "labeled",
+"id": 41329768846,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:43:17Z",
+"event": "unlabeled",
+"id": 41334444689,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:53:28Z",
+"event": "labeled",
+"id": 41335090989,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:09:16Z",
+"event": "unlabeled",
+"id": 41336113542,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:12:43Z",
+"event": "closed",
+"id": 41336345552,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'tester (T2): tester refused: head moved' blocked 3 issues in the last 6 h: #6696, #6709, #6676. A failure that repeats is real: find the cause, fix it once.\n\n\nRelated: #6645 (same refusal, its fix was read live on 30 Dec 07:26). This alarm says it still blocks tasks, so check what moved the head in the three named ones.\n\nNext step: orchestrator: find why the head moved on #6696, #6709 and #6676, then release this for a worker or close it with the reason.\n\n## Acceptance\n- [ ] The cause of the refusal on each of #6696, #6709 and #6676 is written here: a head move that #6645 should allow, or a real change of the PR's lines.\n- [ ] If #6645 should allow it: a test reproduces that move and the tester starts. A real change of the PR's lines is still refused (tested).\n- [ ] If every refusal was correct: the task is closed with that reason, or the trend watcher stops counting correct refusals (tested).\n\nשם בעברית: הבודק עדיין מסרב להתחיל כי הענף זז",

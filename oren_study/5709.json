@@ -64,6 +64,50 @@
 "updated_at": "2026-12-30T07:35:48Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:56Z",
+"event": "reopened",
+"id": 41216616703,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:57Z",
+"event": "labeled",
+"id": 41216618725,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:57Z",
+"event": "labeled",
+"id": 41216618775,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:34:32Z",
+"event": "labeled",
+"id": 41216745380,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:34:33Z",
+"event": "unlabeled",
+"id": 41216746581,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:35:50Z",
+"event": "closed",
+"id": 41216850769,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe review found points where the console's owner-only answer path and its chat-connector sign-in are wider than they need to be, plus one unescaped page row and one leftover endpoint. The details (files, lines, the failure case and the fix for each point) are in the private report `reports/code-review-1224.md` in the factory's private data folder, part 'Private findings, P7'. They are kept out of this public issue on purpose. A cloud worker cannot read that file: the orchestrator hands the points to a local worker.\n\nMeasured: 6 verified points (P7-1 to P7-6), 2 of them rated high.\n\n## Acceptance\n- [ ] Each of the 6 points is fixed or answered with a reason in the PR, with a test per fixed point. A point that needs a key changed is listed for the owner as one command.\n- [ ] No route, key name or failure case is described in public text beyond what the code change itself shows.\n- Out of scope: the console's look.\n\nIf never done: the one gate meant to be the owner's alone rests on convention.\n\nשם בעברית: חיזוק קונסולת ההורה\n\n\nDue: 2026-12-29 18:00 (orchestrator: local worker owner-task-5709 started; check it has a PR or progress)\n\nRunning: local hand worker owner-task-5709 (not a lane task)\n\n\n\n",

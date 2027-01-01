@@ -106,6 +106,176 @@
 "updated_at": "2026-12-31T06:47:13Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:13Z",
+"event": "labeled",
+"id": 41283433137,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:13Z",
+"event": "labeled",
+"id": 41283433407,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:13Z",
+"event": "labeled",
+"id": 41283433701,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:13Z",
+"event": "labeled",
+"id": 41283433969,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:14Z",
+"event": "labeled",
+"id": 41283434274,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:14Z",
+"event": "labeled",
+"id": 41283434562,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:02:14Z",
+"event": "labeled",
+"id": 41283434904,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:01:39Z",
+"event": "labeled",
+"id": 41299907498,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:01:39Z",
+"event": "labeled",
+"id": 41299907606,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:01:40Z",
+"event": "unlabeled",
+"id": 41299908983,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:05:49Z",
+"event": "labeled",
+"id": 41300269480,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:05:50Z",
+"event": "unlabeled",
+"id": 41300270634,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:05:51Z",
+"event": "unlabeled",
+"id": 41300271934,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:09:44Z",
+"event": "labeled",
+"id": 41300600363,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:12:25Z",
+"event": "unlabeled",
+"id": 41300825819,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:38:06Z",
+"event": "labeled",
+"id": 41307919572,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:53:09Z",
+"event": "labeled",
+"id": 41309163128,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:53:09Z",
+"event": "labeled",
+"id": 41309163198,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:53:10Z",
+"event": "unlabeled",
+"id": 41309164462,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:53:37Z",
+"event": "unlabeled",
+"id": 41309200308,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:53:38Z",
+"event": "unlabeled",
+"id": 41309201394,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:29:24Z",
+"event": "labeled",
+"id": 41333554718,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:47:14Z",
+"event": "closed",
+"id": 41338759659,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:47:15Z",
+"event": "unlabeled",
+"id": 41338760789,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: השוואת מספרים ואימון שמיעה: ההתחלה עדיין לא מזמינה להישאר\n\n## Problem\nTwo lessons are still left right after they open, although their earlier tasks (#4065, #1078) are closed. The nightly play review of 30 Dec put its conclusions as comments on those closed tasks, where nobody would work on them:\n- Number comparison: https://github.com/igalgerman/oren_study/issues/4065 (last comment). The easy opener is shown only on the learn level (`unit.first` in `oren2/core.html`), so a player who already stands on a later level of the same unit never sees it.\n- Ear training: https://github.com/igalgerman/oren_study/issues/1078 (last comment). The explanation cards come before the first exercise and start again from the first card each time they were not finished.\n\nThe causes come from that review's reading of the code, not from a browser. Check them on main first.\n\n## Acceptance\n- [ ] Number comparison: a later level that was left right after it opened starts next time with the same easy opener as the learn level. Test.\n- [ ] Ear training: at most one short spoken card with an example comes before the first easy sound. Test.\n- [ ] Ear training: a card already heard is not played again from the start when the lesson is opened again. Test.\n- [ ] A player who stays in the lesson sees no change in the later questions. Test.\n- [ ] New spoken lines have correct nikud and are in the voice list for pregen. No new button or setting.\n\nOut of scope: new exercises, changes to stars, other lessons.\nNo play data or details about the player in this issue, PRs, tests or fixtures (#786).\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2026-12-31 09:12 (orchestrator: tester run and merge of PR 6760, or name the blocker)\n\n",

@@ -50,6 +50,204 @@
 "updated_at": "2026-12-30T01:16:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:03Z",
+"event": "labeled",
+"id": 41155407562,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:04Z",
+"event": "labeled",
+"id": 41155407925,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:04Z",
+"event": "labeled",
+"id": 41155408212,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:04Z",
+"event": "labeled",
+"id": 41155408617,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:04Z",
+"event": "labeled",
+"id": 41155408944,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:04Z",
+"event": "labeled",
+"id": 41155409245,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:05Z",
+"event": "labeled",
+"id": 41155409554,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:05Z",
+"event": "labeled",
+"id": 41155409871,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:05Z",
+"event": "labeled",
+"id": 41155410216,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:04Z",
+"event": "labeled",
+"id": 41155619714,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:04Z",
+"event": "labeled",
+"id": 41155619834,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:04Z",
+"event": "labeled",
+"id": 41155619935,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:04Z",
+"event": "labeled",
+"id": 41155620007,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:05Z",
+"event": "unlabeled",
+"id": 41155620562,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:05Z",
+"event": "unlabeled",
+"id": 41155620614,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:05Z",
+"event": "unlabeled",
+"id": 41155620666,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:05Z",
+"event": "unlabeled",
+"id": 41155620719,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:08Z",
+"event": "labeled",
+"id": 41155823890,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:08Z",
+"event": "labeled",
+"id": 41155824022,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:10Z",
+"event": "unlabeled",
+"id": 41155827117,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:49Z",
+"event": "labeled",
+"id": 41163895154,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:50Z",
+"event": "unlabeled",
+"id": 41163896662,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:51Z",
+"event": "unlabeled",
+"id": 41163898134,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:01:11Z",
+"event": "labeled",
+"id": 41172201991,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:03:21Z",
+"event": "unlabeled",
+"id": 41172404358,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:11:02Z",
+"event": "labeled",
+"id": 41183301513,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:03:57Z",
+"event": "unlabeled",
+"id": 41187578468,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:16:20Z",
+"event": "closed",
+"id": 41188568826,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: הורדת הקולות מסמנת הצלחה גם כשחלק לא ירדו\n\n\nProblem: a fault on main, found by the tester while it tested PR #6588: after \"download all voices\", the parent panel shows a success checkmark although some clips failed to download, and nothing says so.\n\nIf never done: the parent believes all voices are on the device when some are not.\n\nRepro: parent panel, voice section, download all voices with 200 clips, cut the network after 2 seconds, 390x844 or 1366x768\nMain commit: 78255bbb\nSeen on main: \"✓ 54 קולות שמורים במכשיר\", nothing says 146 clips failed (#6576 lists failed-clip reporting as out of scope)\nPR: #6588\n\n## Behaviour wanted\nThe service worker already sends `fail` (the clips of the list that could not be fetched) with its final message; the panel ignores it. When `fail` is above 0 the final text has no checkmark, gives both numbers, and the button can be tapped again, for example `54 קולות שמורים במכשיר, 146 לא ירדו`. A new tap fetches only what is still missing.\n\nEvery clip of the list that is not on the device counts, whatever the reason: network cut, server error, or no recording published yet (the server answers 404 to a cache-only request).\n\n## Acceptance\n- [ ] When any clip fails to download, no checkmark appears at any moment, and the final text gives the saved count and the failed count in Hebrew.\n- [ ] A network cut in the middle of a download and a \"not published\" answer (404) are both counted as failed.\n- [ ] After such a result the button can be tapped again; once the clips are available, the next tap fetches the missing ones and ends with the success text.\n- [ ] When some clips did not fit and others failed, the final text gives both counts, with no checkmark.\n- [ ] When nothing fails, the texts stay as after #6576 (success, \"did not fit\", list failure).\n- [ ] `oren2/tests/network.test.js` covers the failed, retried and both-counts cases through the real service worker and panel, recording every text the button shows; the new checks fail without the fix.\n- [ ] `tests` in CI is green, including `oren2/tests/worker.test.js` and the #6559 and #6576 voice checks.\n\n## Out of scope\n- The \"0 saved\" success mark on an empty server list (#6602).\n- Why a clip is missing on the server, and recording it.\n- Automatic retries, a separate reason per failed clip, or any new button, setting or screen.\n- The \"did not fit\" wording and the 1,500-clip limit.\n\nFiles: oren2/talents.js, oren2/tests/network.test.js (edit sources, then `python3 oren2/build_talents.py`).\n\n<!-- found-by: tester -->",

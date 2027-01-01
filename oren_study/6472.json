@@ -15,6 +15,232 @@
 "updated_at": "2026-12-30T12:05:08Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:32:29Z",
+"event": "labeled",
+"id": 41107160791,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:32:30Z",
+"event": "labeled",
+"id": 41107160855,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:32:31Z",
+"event": "unlabeled",
+"id": 41107162334,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:33:24Z",
+"event": "labeled",
+"id": 41107245459,
+"label": "not-a-task"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:36:52Z",
+"event": "labeled",
+"id": 41107569840,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:36:52Z",
+"event": "unlabeled",
+"id": 41107571043,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:36:53Z",
+"event": "unlabeled",
+"id": 41107572445,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:28:22Z",
+"event": "labeled",
+"id": 41118476733,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:28:22Z",
+"event": "labeled",
+"id": 41118476838,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:28:23Z",
+"event": "unlabeled",
+"id": 41118478480,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:50Z",
+"event": "labeled",
+"id": 41123051820,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:50Z",
+"event": "unlabeled",
+"id": 41123053445,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:51Z",
+"event": "unlabeled",
+"id": 41123055051,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:09Z",
+"event": "labeled",
+"id": 41147293651,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:09Z",
+"event": "labeled",
+"id": 41147293725,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:10Z",
+"event": "unlabeled",
+"id": 41147295688,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:54:28Z",
+"event": "labeled",
+"id": 41147542976,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:54:29Z",
+"event": "unlabeled",
+"id": 41147545640,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:54:31Z",
+"event": "unlabeled",
+"id": 41147548069,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:15:22Z",
+"event": "labeled",
+"id": 41197589792,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:15:22Z",
+"event": "labeled",
+"id": 41197589852,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:15:23Z",
+"event": "unlabeled",
+"id": 41197591324,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:57:53Z",
+"event": "labeled",
+"id": 41200745486,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:57:54Z",
+"event": "unlabeled",
+"id": 41200746489,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:57:54Z",
+"event": "unlabeled",
+"id": 41200747511,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:55:23Z",
+"event": "labeled",
+"id": 41234705089,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:55:23Z",
+"event": "labeled",
+"id": 41234705164,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:55:25Z",
+"event": "unlabeled",
+"id": 41234706829,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:56:36Z",
+"event": "labeled",
+"id": 41234814736,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:56:37Z",
+"event": "unlabeled",
+"id": 41234815969,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:56:38Z",
+"event": "unlabeled",
+"id": 41234817257,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:05:07Z",
+"event": "unlabeled",
+"id": 41241121840,
+"label": "ready-for-agent"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the other area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [3/medium] @docs/plans/plan-6443-console-data.md:60 step 1 does not say to add a line starting with `**Measured per table`, which the PR's LIVE-CHECK looks for; the numbers could be filled in and the issue would still stay open (PR #6470) fp:b9df6c86 d:2026-12-28\n- [4/low] @docs/plans/plan-6443-console-data.md:33 the 0.15M console reads leave out the journal reader that stays (cap 75k a day in section 1); with it about 0.2M = 4% (PR #6470) fp:7a3159c8 d:2026-12-28\n- [5/cosmetic] @docs/plans/plan-6443-console-data.md:23 says 14 days without a hit; the comment in `oren2/cf/tools/make_worker.py:947` says 7 (PR #6470) fp:8ddedeec d:2026-12-28\n- [4/low] @docs/plans/plan-6443-console-data.md:90 console writes after the move subtract only `events` and `console_state`; `topics_view` and `console_projects` also move (at most 2,080 rows with `con_gen`), so 56% is up to about 2 points high; say it is an upper figure (PR #6498) fp:94656dec d:2026-12-29\n- [5/cosmetic] @docs/plans/plan-6443-console-data.md:116 the step 1 check still says \"section 1 has no `?` for reads\", but some reads have no reading and stay `?` (PR #6498) fp:00b2ecc6 d:2026-12-29\n- [3/medium] @oren2/ci/deploy_path.py:97 the walk still says PASS when oren2/cf/migrations is missing from the tree (tried on this head), so `deploy-path` would be green for such a game main. Fix: fail when no migration SQL was sent. (PR #6804) fp:5c744b59 d:2026-12-31\n- [4/low] @docs/console/OWN_SITE.md:24 the removal list for #3792 names the marker but not its RENAMED entry in tools/split/common.py or tools/test_game_deploy_path.py, which will fail once the console check is removed. (PR #6804) fp:f3f2d034 d:2026-12-31\n- [5/cosmetic] @docs/agents/flow-ci.md:7 the deploy-path explanation sits in the middle of the flip steps and is hard to follow, a line of its own would be clearer. (PR #6804) fp:3f61e254 d:2026-12-31\n- [5/cosmetic] @tools/split/deploy_flip.py:31 missing space after a comma in WAIT_WORDS. (PR #6804) fp:c41eb37e d:2026-12-31",

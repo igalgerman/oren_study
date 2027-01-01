@@ -29,6 +29,204 @@
 "updated_at": "2026-12-30T07:31:43Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:04Z",
+"event": "labeled",
+"id": 41160225013,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:04Z",
+"event": "labeled",
+"id": 41160225345,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:04Z",
+"event": "labeled",
+"id": 41160225762,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:04Z",
+"event": "labeled",
+"id": 41160226099,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:04Z",
+"event": "labeled",
+"id": 41160226475,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:05Z",
+"event": "labeled",
+"id": 41160226836,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:57:05Z",
+"event": "labeled",
+"id": 41160227128,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:34Z",
+"event": "labeled",
+"id": 41163871673,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:02Z",
+"event": "unlabeled",
+"id": 41166139823,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:02Z",
+"event": "unlabeled",
+"id": 41166139850,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:02Z",
+"event": "unlabeled",
+"id": 41166139888,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:03Z",
+"event": "labeled",
+"id": 41166140033,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:03Z",
+"event": "labeled",
+"id": 41166140106,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:57:03Z",
+"event": "labeled",
+"id": 41166140199,
+"label": "area:panel"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:45Z",
+"event": "labeled",
+"id": 41166772206,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:45Z",
+"event": "labeled",
+"id": 41166772339,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:47Z",
+"event": "unlabeled",
+"id": 41166774763,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:13:51Z",
+"event": "labeled",
+"id": 41167741514,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:13:52Z",
+"event": "unlabeled",
+"id": 41167743041,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:13:53Z",
+"event": "unlabeled",
+"id": 41167744680,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:33:36Z",
+"event": "labeled",
+"id": 41169598357,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:35:08Z",
+"event": "unlabeled",
+"id": 41169742693,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:33:52Z",
+"event": "closed",
+"id": 41175138865,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:05Z",
+"event": "reopened",
+"id": 41216463503,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:07Z",
+"event": "labeled",
+"id": 41216465593,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:07Z",
+"event": "labeled",
+"id": 41216465669,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:08Z",
+"event": "unlabeled",
+"id": 41216467788,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:31:44Z",
+"event": "closed",
+"id": 41216518840,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the board alarm SPLIT MISMATCH counts a factory task as a game task missing its label when its text only names the game folder in a merge rule (6540). No label is wrong, so nothing clears it.\nGain: speed. Fewer repeated alarm lines in the orchestrator's digest.\nMeasured: 276 repeats for 6540 since 14:48 on 29 Dec.\n\nCause: `_split_check` in `tools/herdr/factory-board/board.py` takes any occurrence of the game folder path in the title or body, also the bare folder with no file (6540: \"PRs that touch ... or <game folder> still wait for a green main\").\n\n## Acceptance\nWords used here: \"non-game area label\" = an `area:*` label other than `area:game`; \"game file\" = a path under the game folder that ends in a file name with an extension; \"bare mention\" = the folder path with no file name after it.\n- [ ] An open task with a non-game area label and no `core` / `game` label, whose title and body only have bare mentions, is not in `split_check.mismatch` and raises no SPLIT MISMATCH. Test with the sentence shape of 6540 (the folder in backticks inside a merge rule).\n- [ ] The same task that names a game file is still listed and still raises the alarm. Test (also with both a bare mention and a game file in one body).\n- [ ] A task with no area label, or with `area:game`, and no `core` / `game` label is listed for a bare mention as today. Test.\n- [ ] The existing split tests in `tools/herdr/factory-board/test_board.py` (#2416, #2857) pass unchanged, and the new tests are in that file (CI runs it).\n\n## Out of scope\n- Changing the labels or the text of 6540 or any other task.\n- The rolling-list and \"Health regression:\" skips (#2857), the project counts, and the game-row-below-labelled alarm.\n- How often the watchdog repeats an alarm.\n- Which repo a task is routed to (`repos.route`).\n\n\nFiles: tools/herdr/factory-board/board.py, tools/herdr/factory-board/test_board.py\n\nשם בעברית: התראת שווא בלוח על משימת מפעל שרק מזכירה את תיקיית המשחק",

@@ -22,6 +22,57 @@
 "updated_at": "2026-12-30T07:35:39Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:47Z",
+"event": "reopened",
+"id": 41216605063,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:49Z",
+"event": "labeled",
+"id": 41216607807,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:49Z",
+"event": "labeled",
+"id": 41216607869,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:32:51Z",
+"event": "unlabeled",
+"id": 41216609824,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:34:37Z",
+"event": "labeled",
+"id": 41216752431,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:34:38Z",
+"event": "unlabeled",
+"id": 41216753771,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:35:41Z",
+"event": "closed",
+"id": 41216838799,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a tool test passes today and fails on a later date: it would turn main red with no code change.\nGain: quality; fixed before it holds every merge.\nRun: https://github.com/igalgerman/oren_study/actions/runs/52474492368\n\n- `tools/runner/test_4543_gh_calls_2h.py`: fails with the clock moved +90 days\n- `tools/runner/test_codex_linux.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_dot_do.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_ghcache.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_handoff_auto.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_merge_actions.py`: fails with the clock moved +90 days\n- `tools/runner/test_owner_wait.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_sos.py`: fails with the clock moved +90 days\n- `tools/test_owner_script_4474.py`: fails with the clock moved +90 days\n- `tools/test_setup_linux.py`: fails with the clock moved +90 days\n\ndate-bound-file: tools/runner/test_4543_gh_calls_2h.py\ndate-bound-file: tools/runner/test_codex_linux.py\ndate-bound-file: tools/runner/test_dot_do.py\ndate-bound-file: tools/runner/test_ghcache.py\ndate-bound-file: tools/runner/test_handoff_auto.py\ndate-bound-file: tools/runner/test_merge_actions.py\ndate-bound-file: tools/runner/test_owner_wait.py\ndate-bound-file: tools/runner/test_sos.py\ndate-bound-file: tools/test_owner_script_4474.py\ndate-bound-file: tools/test_setup_linux.py\n\nIf never done: main turns red on a later date with no change to blame.\n\nready-for-agent\npack\nP1\n\n## Acceptance\n- [ ] `tools/runner/test_4543_gh_calls_2h.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/runner/test_codex_linux.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_dot_do.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_ghcache.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_handoff_auto.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_merge_actions.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/runner/test_owner_wait.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_sos.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/test_owner_script_4474.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/test_setup_linux.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n\nWaits for: the running Codex run on this task (started 29 Dec 09:56) and then the review and merge of its PR; if the run ends with no PR, the orchestrator removes the hand label so a lane can take it\nשם בעברית: בדיקות כלים שייכשלו בתאריך עתידי\n",

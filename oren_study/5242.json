@@ -60,6 +60,48 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-29T16:28:36Z",
+"event": "labeled",
+"id": 41138189748,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:26:09Z",
+"event": "unlabeled",
+"id": 41144467716,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:26Z",
+"event": "labeled",
+"id": 41194226659,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:27Z",
+"event": "unlabeled",
+"id": 41194227729,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:29:06Z",
+"event": "labeled",
+"id": 41232354015,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:26Z",
+"event": "unlabeled",
+"id": 41292514068,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-31T13:28:40Z",
 "event": "closed",
 "id": 41369235351,

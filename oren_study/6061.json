@@ -162,6 +162,113 @@
 "updated_at": "2026-12-31T22:03:33Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:11Z",
+"event": "unlabeled",
+"id": 41157365638,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:12Z",
+"event": "unlabeled",
+"id": 41157368619,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:17Z",
+"event": "labeled",
+"id": 41157376063,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:35:44Z",
+"event": "labeled",
+"id": 41221899661,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:56:27Z",
+"event": "unlabeled",
+"id": 41229266251,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:02:29Z",
+"event": "labeled",
+"id": 41229823112,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:03:19Z",
+"event": "unlabeled",
+"id": 41229903617,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:12:39Z",
+"event": "labeled",
+"id": 41230761653,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:49Z",
+"event": "labeled",
+"id": 41242220667,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:50Z",
+"event": "labeled",
+"id": 41242220740,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:50Z",
+"event": "unlabeled",
+"id": 41242222240,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:37Z",
+"event": "labeled",
+"id": 41242291833,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:37Z",
+"event": "unlabeled",
+"id": 41242293140,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:38Z",
+"event": "unlabeled",
+"id": 41242294518,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:37Z",
+"event": "unlabeled",
+"id": 41292532027,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It disarms them today (PR #5467).\n2. It asks only at start.\n3. It has none.\n4. It says computer busy.\n\nFiles: tools/runner/merge.py, tools/runner/lanes.py, tools/runner/watchdog.py\n\n## Acceptance\n- [ ] A hand-run merge sweep on the other machine does not disarm the holder's auto-merges; test\n- [ ] A running lanes poller re-checks placement, not only at its start\n- [ ] A machine that runs only owner tasks has the stuck ladder\n- [ ] The board says held elsewhere, not computer busy, for Codex held on the other machine\n\nOut of scope: anything not listed above.\n\nIf never done: two machines can undo each other's work\n\nשם בעברית: שני מחשבים: לא לבטל זה את עבודת זה\n\nDue: 2027-01-02 18:00 (orchestrator: after the weekly usage reset, take point 1 in the supervised guard session; stop on any refusal)\n\n\n\n\n\nNext step: orchestrator: points 2-4 are merged (PR 6239); at the Due date do point 1 (a hand-run merge sweep on the other machine keeps the auto-merges armed, with a test) in one supervised guard session. Refused again: stop, keep the guard hold and write why.\n",

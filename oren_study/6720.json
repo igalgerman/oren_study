@@ -15,6 +15,15 @@
 "updated_at": "2026-12-30T19:09:40Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:09:38Z",
+"event": "closed",
+"id": 41284144046,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner-run proposal for the command guard.\n\n- #5918 and #6570: a draft REST create-PR request with a typed body file\n  treats that file as Markdown, including references to workflow and merge\n  files. Other API endpoints, request inputs and fields keep their checks.\n  The plain gh pr create --body-file form already passes.\n- #6513: a literal task-branch push already passes, including from main and\n  before the reproduced draft request. No separate push exemption is added.\n  The original refused command was unavailable.\n- #5242: no exception for running a test that publishes. The command alone\n  cannot establish that the test only targets an isolated temporary directory.\n  The original refused command was unavailable.\n- PR #6439 line 280: avoid retrying the display suffix pattern at every\n  space in a run.\n- PR #6439 line 317: leave edit-and-run checks in place. Strings extracted\n  from an edit cannot prove what the resulting Python program does, including\n  code already in the file.\n\nThe temporary-copy regression checks are in tools/test_owner_script_6613.py.\nKeep #6613 open until the owner runs the script and this PR merges with\nhis recorded answer. Undo before merge by closing this PR. After merge,\nrevert the PR.\n\nRefs #6613\n",

@@ -134,6 +134,274 @@
 "updated_at": "2026-12-31T22:03:34Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:28:38Z",
+"event": "labeled",
+"id": 41138193533,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:08:12Z",
+"event": "unlabeled",
+"id": 41142545778,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:11:34Z",
+"event": "labeled",
+"id": 41142906516,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:11:44Z",
+"event": "unlabeled",
+"id": 41142923331,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:23:54Z",
+"event": "labeled",
+"id": 41144220269,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:25:54Z",
+"event": "unlabeled",
+"id": 41144439605,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:25:54Z",
+"event": "labeled",
+"id": 41144439739,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:44:10Z",
+"event": "labeled",
+"id": 41146434410,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:44:11Z",
+"event": "unlabeled",
+"id": 41146436294,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:44:25Z",
+"event": "unlabeled",
+"id": 41146460936,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:08:51Z",
+"event": "labeled",
+"id": 41155193885,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:08:52Z",
+"event": "unlabeled",
+"id": 41155195473,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:09Z",
+"event": "labeled",
+"id": 41157567388,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:09Z",
+"event": "labeled",
+"id": 41157567474,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:10Z",
+"event": "unlabeled",
+"id": 41157569734,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:51:23Z",
+"event": "labeled",
+"id": 41165595679,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:51:24Z",
+"event": "unlabeled",
+"id": 41165597169,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:51:25Z",
+"event": "unlabeled",
+"id": 41165599311,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:30:12Z",
+"event": "labeled",
+"id": 41169287928,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:32:37Z",
+"event": "unlabeled",
+"id": 41169509634,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:42:48Z",
+"event": "labeled",
+"id": 41180946662,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:43:44Z",
+"event": "unlabeled",
+"id": 41181027753,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:47:55Z",
+"event": "labeled",
+"id": 41181390601,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:47:55Z",
+"event": "labeled",
+"id": 41181390725,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:47:56Z",
+"event": "unlabeled",
+"id": 41181392344,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:01:19Z",
+"event": "labeled",
+"id": 41182476593,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:01:20Z",
+"event": "unlabeled",
+"id": 41182478227,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:01:21Z",
+"event": "unlabeled",
+"id": 41182479517,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:05:46Z",
+"event": "labeled",
+"id": 41182837820,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:23:16Z",
+"event": "unlabeled",
+"id": 41184303521,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:52:02Z",
+"event": "closed",
+"id": 41186630829,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:16Z",
+"event": "reopened",
+"id": 41209348282,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:17Z",
+"event": "labeled",
+"id": 41209350081,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:17Z",
+"event": "labeled",
+"id": 41209350139,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:18Z",
+"event": "unlabeled",
+"id": 41209351858,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:06Z",
+"event": "labeled",
+"id": 41216631050,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:07Z",
+"event": "unlabeled",
+"id": 41216632307,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:38Z",
+"event": "unlabeled",
+"id": 41292533796,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the hold on new starts while the CI queue is long also stops P0, main-red and showstopper starts, so the fix for a broken main can be held by the queue it would clear.\nGain: speed, urgent fixes start at once and a broken main is not left waiting.\nMeasured: 1 review finding on PR #6400 head c637086 (VERDICT: PASS-NOTES), 2026-12-28; no incident yet.\nStopper: the fix for a broken main can be blocked.\n\n## What to build\nAn urgent task is one with a label in `prio_ladder.STOPPERS` (P0, main-red, showstopper): reuse that set, no new label and no new setting. The CI queue hold (#5915) skips urgent tasks at every place it holds: the new start, main into their PR, and the conflict resolve run. A start without the rest would still leave the fix unable to reach main.\n\n## Acceptance\n- [ ] With the queue over the limit, a P0, a main-red and a showstopper task each start, in the runner pass and in `start_waits`; an ordinary task is held. Test: `tools/runner/test_ci_queue.py`.\n- [ ] With the queue over the limit and an urgent task ready, the watchdog starts a pass and the stall count shows that task as ready, not refused as CI-QUEUE; with only ordinary tasks ready the refusal stays CI-QUEUE. Test: `test_ci_queue.py`.\n- [ ] With the queue over the limit, the PR of an urgent task gets main merged in (also the release of a head held behind main) and goes on to merge; it is still never merged while behind main; an ordinary PR is held. Test: `test_ci_queue.py`.\n- [ ] With the queue over the limit, a conflicting PR of an urgent task gets its resolve run; an ordinary one does not. Test: `test_ci_queue.py`.\n- [ ] If the task's labels cannot be read, it is held as today; every other gate (blockers, start guard, PR waits, lane limits) applies to urgent tasks unchanged. Test: `test_ci_queue.py`.\n- [ ] `scenarios_5523/ci_queue_full.py` covers one urgent and one ordinary task and passes (CI runs it through `test_5523_scenarios.py`); `docs/agents/flow-ci.md` states the exception.\n\n## Out of scope\n- Changing the queue limit (`ci_queue_limit`) or adding a setting.\n- Moving urgent tasks ahead in GitHub's own CI queue, or cancelling other runs.\n- The other two review notes on PR #6400 (the `ci_gate.py` docstring, the list order in `test_switch.py`).\n\nFiles: tools/runner/runner_tests_hold.py, tools/runner/merge.py, tools/runner/runner.py, tools/runner/watchdog.py, tools/runner/test_ci_queue.py, docs/agents/flow-ci.md\n\nReason: the fix for a broken main can be blocked.\n\nשם בעברית: תיקון דחוף לא מחכה כשתור הבדיקות ארוך\n\nWaits for: the orchestrator's live check. PR #6632 is merged; one line `LIVE: <what was read, with the date>` showing an urgent task (P0, main-red or showstopper) starting while the CI queue is over the limit, then close. No such case has been read yet.\nDue: 2027-01-02 10:00\n\nNext step: orchestrator: on 2 Jan 10:00 search the runner and watchdog logs for an urgent start while the CI queue was over the limit: found = LIVE line and close; no such case yet = write that and keep it open.",

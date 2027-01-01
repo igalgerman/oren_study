@@ -15,6 +15,85 @@
 "updated_at": "2026-12-30T15:21:23Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:14Z",
+"event": "labeled",
+"id": 41257618426,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:14Z",
+"event": "labeled",
+"id": 41257618781,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:14Z",
+"event": "labeled",
+"id": 41257619109,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257619476,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257619854,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257620216,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257620664,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257621031,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:58:27Z",
+"event": "labeled",
+"id": 41258680821,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:01:25Z",
+"event": "unlabeled",
+"id": 41259017363,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:21:24Z",
+"event": "closed",
+"id": 41261151847,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a changed sound can stay stale on a device, and a retried deploy keeps an old timestamp. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 3 recorded faults in one area are fixed in one PR.\nMeasured: 3 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 3 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [4/low] @oren2/cf/public/sw.js:81 When the cache already holds the maximum number of requested clips, the worker sends two completion messages. The first omits `over`, briefly showing a misleading ✓. Send initial progress only when `left > 0`. (PR #6569) fp:4af8a79e d:2026-12-29\n2. [4/low] @oren2/cf/public/sw.js:58 The sounds are served saved-copy-first under fixed names, so a sound changed later without a change in sw.js stays old on devices that already saved it. One comment line in make_sfx.py saying to change sw.js too is enough. (PR #6042) fp:ebfe639c d:2026-12-25\n3. [4/low] @oren2/ci/deploy_ci.py:439 A successful retry retains the original attempt cache timestamp, so a later full rerun can miss the successful deployment and deploy again. Add a test covering this cache history. (PR #6575) fp:7a9ca3b5 d:2026-12-29\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/cf/public/sw.js, oren2/ci/deploy_ci.py\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: קבצים שמורים וניסיון פריסה חוזר עלולים להגיש או לרשום דבר שגוי\n\n\nNext step: runner: PR #6704 is open; this task ends when it is reviewed and merged (no hold).\n",

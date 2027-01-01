@@ -64,6 +64,267 @@
 "updated_at": "2026-12-30T09:26:41Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:38:34Z",
+"event": "unlabeled",
+"id": 41158321429,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:38:34Z",
+"event": "labeled",
+"id": 41158321463,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:42:21Z",
+"event": "labeled",
+"id": 41158703039,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:42:21Z",
+"event": "labeled",
+"id": 41158703124,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:42:22Z",
+"event": "unlabeled",
+"id": 41158705064,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:39:33Z",
+"event": "labeled",
+"id": 41164449894,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:39:34Z",
+"event": "unlabeled",
+"id": 41164451559,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:39:35Z",
+"event": "unlabeled",
+"id": 41164453183,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:41:16Z",
+"event": "labeled",
+"id": 41164614192,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:41:17Z",
+"event": "labeled",
+"id": 41164614269,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:41:18Z",
+"event": "unlabeled",
+"id": 41164615832,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:31Z",
+"event": "labeled",
+"id": 41165209944,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:32Z",
+"event": "unlabeled",
+"id": 41165211326,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:33Z",
+"event": "unlabeled",
+"id": 41165212813,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:29Z",
+"event": "labeled",
+"id": 41166746334,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:29Z",
+"event": "labeled",
+"id": 41166746450,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:30Z",
+"event": "unlabeled",
+"id": 41166748539,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:47Z",
+"event": "labeled",
+"id": 41166963175,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:48Z",
+"event": "unlabeled",
+"id": 41166964724,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:49Z",
+"event": "unlabeled",
+"id": 41166966070,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:12:10Z",
+"event": "labeled",
+"id": 41167579451,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:12:10Z",
+"event": "labeled",
+"id": 41167579526,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:12:11Z",
+"event": "unlabeled",
+"id": 41167581251,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:14:06Z",
+"event": "labeled",
+"id": 41167766468,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:14:07Z",
+"event": "unlabeled",
+"id": 41167768444,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:14:08Z",
+"event": "unlabeled",
+"id": 41167770005,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:36:02Z",
+"event": "labeled",
+"id": 41169825536,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:47:52Z",
+"event": "unlabeled",
+"id": 41170931953,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:49:44Z",
+"event": "labeled",
+"id": 41200143260,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:01:19Z",
+"event": "unlabeled",
+"id": 41201008206,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:36:29Z",
+"event": "labeled",
+"id": 41221960944,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:09Z",
+"event": "labeled",
+"id": 41225722999,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:09Z",
+"event": "labeled",
+"id": 41225723071,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:10Z",
+"event": "unlabeled",
+"id": 41225724597,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:50Z",
+"event": "unlabeled",
+"id": 41225787870,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:51Z",
+"event": "unlabeled",
+"id": 41225789414,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:23:57Z",
+"event": "closed",
+"id": 41226259690,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the console diary stores one database row per event, and each costs 7 rows written (the row and 6 index entries). Sending them in a batch does not change that (#6164).\nGain: speed and quality - far fewer daily writes from the limit the family saves share.\nMeasured: 7 rows written per event, one by one and in a batch (local D1, 26 Dec; the live meter gave 7.0 on 25 Dec, #5998). At the daily cap of 2,300 events that is 16,100 rows. One row per minute is at most 1,440 a day.\nTarget: 1440\nIf never done: the diary keeps taking about a fifth of the daily writes; on a busy day less is left for the family saves.\nFiles: tools/console/console_part.js, tools/console/migrations, tools/runner/journal_view.py, tools/runner/d1_budget.json\n\nFollow-up of the owner order in #6164 (fewer writes, no payment).\n\n## Acceptance\n- [ ] The events of one push are stored as one row (their list inside), not a row per event (test: tools/console/tests/diary.test.js).\n- [ ] The same push again adds nothing, and a failed push loses no event (test).\n- [ ] Search, the chips, the project, severity and issue filters, paging, the 48 h list and `/api/console/factory` answer the same as before (test).\n- [ ] Rows already stored stay readable until they are 14 days old, without being rewritten (test).\n- [ ] Rows written per push and rows read per search are measured and recorded in `d1_budget.json`, inside the budget (test).\n\n## Out of scope\n- The daily cap numbers and the 14-day keep.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2026-12-31 18:00",

@@ -64,6 +64,246 @@
 "updated_at": "2026-12-30T09:07:51Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:07Z",
+"event": "labeled",
+"id": 41155413298,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:07Z",
+"event": "labeled",
+"id": 41155414034,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:07Z",
+"event": "labeled",
+"id": 41155414581,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:08Z",
+"event": "labeled",
+"id": 41155414921,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:08Z",
+"event": "labeled",
+"id": 41155415252,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:08Z",
+"event": "labeled",
+"id": 41155415591,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:08Z",
+"event": "labeled",
+"id": 41155415907,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:08Z",
+"event": "labeled",
+"id": 41155416290,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:11:09Z",
+"event": "labeled",
+"id": 41155416607,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "unlabeled",
+"id": 41156327907,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "labeled",
+"id": 41156327958,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "unlabeled",
+"id": 41156327966,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "unlabeled",
+"id": 41156328002,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "unlabeled",
+"id": 41156328037,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "labeled",
+"id": 41156328053,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "labeled",
+"id": 41156328144,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:20:04Z",
+"event": "labeled",
+"id": 41156328217,
+"label": "sub:voice"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:23:06Z",
+"event": "labeled",
+"id": 41156663435,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:23:06Z",
+"event": "labeled",
+"id": 41156663522,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:23:07Z",
+"event": "unlabeled",
+"id": 41156666194,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:05Z",
+"event": "labeled",
+"id": 41188773224,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:06Z",
+"event": "unlabeled",
+"id": 41188774274,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:19:07Z",
+"event": "unlabeled",
+"id": 41188775547,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:50:27Z",
+"event": "labeled",
+"id": 41195718333,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:18:42Z",
+"event": "unlabeled",
+"id": 41197840165,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:22:02Z",
+"event": "labeled",
+"id": 41198086667,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:22:03Z",
+"event": "unlabeled",
+"id": 41198087841,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:35:11Z",
+"event": "labeled",
+"id": 41199082483,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:35:11Z",
+"event": "unlabeled",
+"id": 41199083473,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:51:43Z",
+"event": "labeled",
+"id": 41218129759,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:15:08Z",
+"event": "unlabeled",
+"id": 41220147302,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:30:16Z",
+"event": "labeled",
+"id": 41221436242,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:07:39Z",
+"event": "closed",
+"id": 41224718690,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:07:52Z",
+"event": "unlabeled",
+"id": 41224739151,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: הורדת הקולות מסמנת הצלחה כשרשימת הקולות ריקה\n\n\nProblem: a fault on main, found by the tester while it tested PR #6588: when the server's sentence list is empty, \"download all voices\" in the parent panel shows a success checkmark with \"0 saved\", and the button stays disabled.\n\nIf never done: the parent believes the voices were downloaded when nothing was.\n\nRepro: fresh local preview with no published sentence list (/api/tts/list answers 200 with empty urls), parent panel, voice section, download all voices, 390x844 or 1366x768\nMain commit: 78255bbb\nSeen on main: \"✓ 0 קולות שמורים במכשיר\", button disabled\nPR: #6588\n\n## Behaviour wanted\nAn empty list from the server is treated like a list that cannot be loaded (#6576): the panel shows the same failure text, `ההורדה נכשלה, נסו שוב`, with no checkmark, and the button can be tapped again. This also holds when the device already has saved clips from before (read in the code: today it would show a checkmark with their count). No new text.\n\n## Acceptance\n- [ ] In the repro, no checkmark and no \"saved\" count appear at any moment; the button's text is `ההורדה נכשלה, נסו שוב`.\n- [ ] The same result when the device already holds saved clips, and those clips stay saved.\n- [ ] After that result the button can be tapped again; once the list has sentences, the next tap ends with the success text.\n- [ ] With a non-empty list the texts stay as after #6576 and #6601 (success, \"did not fit\", failed clips, list failure).\n- [ ] `oren2/tests/network.test.js` covers the empty list, with an empty cache and with saved clips, and the retry, through the real service worker and panel, recording every text the button shows; the new checks fail without the fix.\n- [ ] `tests` in CI is green, including `oren2/tests/worker.test.js`.\n\n## Out of scope\n- Why a server list is empty, and publishing it.\n- Failed clips of a non-empty list (#6601).\n- A separate \"no voices yet\" message, automatic retries, or any new button, setting or screen.\n\nFiles: oren2/cf/public/sw.js, oren2/tests/network.test.js; oren2/talents.js only if needed (edit sources, then `python3 oren2/build_talents.py`).\n\n<!-- found-by: tester -->",

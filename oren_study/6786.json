@@ -36,6 +36,106 @@
 "updated_at": "2026-12-31T07:30:13Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:05Z",
+"event": "labeled",
+"id": 41338885593,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338885900,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338886115,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338886303,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338886484,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338886678,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:06Z",
+"event": "labeled",
+"id": 41338886907,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:07Z",
+"event": "labeled",
+"id": 41338887158,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:49:07Z",
+"event": "labeled",
+"id": 41338887397,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:50:07Z",
+"event": "labeled",
+"id": 41338956072,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:52:31Z",
+"event": "unlabeled",
+"id": 41339123965,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:55:25Z",
+"event": "labeled",
+"id": 41339327941,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:30:13Z",
+"event": "closed",
+"id": 41341726935,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:30:14Z",
+"event": "unlabeled",
+"id": 41341727757,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Recorded review findings on the voice check tool.\nSource: rolling list #5804 (and #5569 for tester notes).\n\n## Members (each keeps its own acceptance)\n- [ ] fp:e69d9c45 [medium] `voicecheck.js` accepts any lv- id, so a clip replaced without a repair id (a plain uuid) and levelled before the next run counts as the same clip (PR #6767; found by reading the code, not reproduced). Done: a test with that case; the replaced clip is not counted as the same one.\n- [ ] fp:ed5afa37 [low] the site route `/api/tts/respell` in `make_worker.py` has no caller in `voicecheck.js` any more (PR #6638). Done: removed if nothing else calls it, else the caller is named.\n- [ ] fp:3fa9ee78 [cosmetic] in `offered()` of `voicecheck.js` name the three patterns, and take a one-word note that ends with a comma or is in brackets (PR #6747). Done: a test for both cases.\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\nOther entries of the rolling lists, new buttons or settings, redesign.\n\nIf never done: the voice check tool can count a replaced clip as unchanged and keeps dead code.\n\nFiles: oren2/cf/tools/voicecheck.js, oren2/cf/tools/make_worker.py\n\nשם בעברית: בדיקת הקול: שלושה תיקונים קטנים\n\n\n\nDue: 2026-12-31 12:00 (runner: review and merge PR 6789; the wait ends at that merge)\n",

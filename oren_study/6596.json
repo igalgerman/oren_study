@@ -43,6 +43,155 @@
 "updated_at": "2026-12-30T07:31:15Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:44Z",
+"event": "labeled",
+"id": 41154263921,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154264291,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154264649,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154265011,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154265422,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154265770,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:46Z",
+"event": "labeled",
+"id": 41154266344,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:46Z",
+"event": "labeled",
+"id": 41154266665,
+"label": "area:panel"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:46Z",
+"event": "labeled",
+"id": 41154267001,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:36Z",
+"event": "labeled",
+"id": 41154658077,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:36Z",
+"event": "labeled",
+"id": 41154658185,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:37Z",
+"event": "unlabeled",
+"id": 41154660019,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:28:29Z",
+"event": "labeled",
+"id": 41157294275,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:28:30Z",
+"event": "unlabeled",
+"id": 41157296541,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:28:31Z",
+"event": "unlabeled",
+"id": 41157298221,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:30:07Z",
+"event": "labeled",
+"id": 41157462154,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:21Z",
+"event": "unlabeled",
+"id": 41166733608,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:59Z",
+"event": "labeled",
+"id": 41166982895,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:59Z",
+"event": "labeled",
+"id": 41166983048,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:06:01Z",
+"event": "unlabeled",
+"id": 41166986048,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:10:11Z",
+"event": "closed",
+"id": 41167388522,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The board, the console and the topics table show different things under one name. Read on main c7f3869:\n- `board.py` `_work` puts in the part `blocked`, shown as \"מחכות למשימה אחרת\": a real open blocker, a PR in review, a finished run that waits for its merge, a full run cap, and a `blocked` label with no known blocker.\n- The console status card counts the label `blocked` as \"חסומות\" (`console_state.py`), so merged tasks that only wait for a reading are in it.\n- `topics.py` has its own four words.\n\nUse the names of `GLOSSARY.md` \"Names the owner sees (Hebrew)\" (#6595).\n\n## Acceptance\n- [ ] One pure function gives each open task exactly one of the nine states of the glossary, the first line that fits. The board, the console and the topics table all read it. The states add up to the open count. Test with one task per state and one task that fits two.\n- [ ] \"חסומה\" is shown only for a task with an open blocker, with the blocker's number. A merged task that waits for a reading is \"באימות\"; an open PR is \"במיזוג\"; a guard refusal or a due decision is \"תקועה\"; a full limit stays \"מוכנה\" with the limit as the reason. Test for each.\n- [ ] The console status card shows the count of each state that is not zero, instead of the one line \"חסומות\". Test.\n- [ ] Hebrew text sent to the owner says \"מנהל המשמרת\" for the orchestrator, \"מסלול מהיר\" for the express lane and \"מקום לעובד\" for a running lane. A test fails when a Hebrew string in these files uses \"אורקסטרטור\", \"מתזמר\" or a bare \"נתיב\".\n\n- [ ] When #6594 is merged the function reads its labels (`verifying`, `stuck`, `waiting-owner`); before that it reads the lines of the task. This task adds no labels.\n- [ ] The open notes of the review of PR #6597 are settled in `GLOSSARY.md` and on the screens: `later` with merged code is \"באימות\", and is named in that row; a task that fits none of the nine is \"לא מוינה\", so the states add up; the watchdog is \"המשגיח\" (\"השומר\" is only the command guard; change it in `console_page.html` and `board.py` too); the executor is \"המבצע\", added to the roles.\n\n## Out of scope\n- Labels, code names and English texts. The rules for when a wait ends (#6593). What the scheduler picks.\n\nFiles: GLOSSARY.md, tools/console/console_page.html, tools/herdr/factory-board/board.py, tools/herdr/factory-board/board.js, tools/console/console_part.js, tools/runner/console_state.py, tools/runner/console_now.py, tools/runner/topics.py\n\nשם בעברית: שם אחד לכל מצב של משימה בלוח ובקונסולה\n\n\nOwner order (his words): צריך לתת שמות שונים לדברים שונים בוא תיצור glosry תעדכן טת המפעל אוצי לגבי הכל\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: its open PR (auto)",

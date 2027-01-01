@@ -57,6 +57,204 @@
 "updated_at": "2026-12-30T21:07:16Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:05Z",
+"event": "labeled",
+"id": 41291698465,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:05Z",
+"event": "labeled",
+"id": 41291698697,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291699455,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291699695,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291699976,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291700272,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291700593,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:06Z",
+"event": "labeled",
+"id": 41291700906,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:07Z",
+"event": "labeled",
+"id": 41291701188,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:31:07Z",
+"event": "labeled",
+"id": 41291701446,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:33:07Z",
+"event": "labeled",
+"id": 41291887801,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:34:56Z",
+"event": "unlabeled",
+"id": 41292069828,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:36:22Z",
+"event": "labeled",
+"id": 41292210620,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:36:51Z",
+"event": "unlabeled",
+"id": 41292257811,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:17Z",
+"event": "labeled",
+"id": 41292499969,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:39:18Z",
+"event": "unlabeled",
+"id": 41292501393,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:50:59Z",
+"event": "labeled",
+"id": 41293611290,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:51:00Z",
+"event": "unlabeled",
+"id": 41293612782,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:57:20Z",
+"event": "labeled",
+"id": 41294207749,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:42Z",
+"event": "closed",
+"id": 41295074061,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:55Z",
+"event": "reopened",
+"id": 41295093983,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:57Z",
+"event": "labeled",
+"id": 41295097075,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:57Z",
+"event": "labeled",
+"id": 41295097191,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:59Z",
+"event": "unlabeled",
+"id": 41295100132,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:06:59Z",
+"event": "unlabeled",
+"id": 41295101495,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:07:18Z",
+"event": "unlabeled",
+"id": 41295129249,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:07:18Z",
+"event": "unlabeled",
+"id": 41295129289,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:07:19Z",
+"event": "closed",
+"id": 41295131794,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "**Problem.** A long file path in an added line is read as a key. PR #6519 (a write limit for the console diary) got an owner card \"touches secrets, keys, logins or money\" although it touches none.\n\n**Measured.** Run on main, 30 Dec 2026: `approver.needs_owner` for the files of PR #6519 answers `touches secrets, keys, logins or money (tools/runner/test_d1_budget.py)`. The only line that hits is a new test line that opens `console/migrations/0024_events_day.sql`. That path is over 32 characters with letters and a digit, so `_secret_like` (`RE_LONG_TOKEN`) takes it for a key; the test file is scanned because of the word `budget` in its name.\n\n**Repeated.** Yes: #5806 closed another false card for the word `budget` in a file name.\n\n**Target.** 0 owner cards caused only by the path of a file that the same PR adds or changes.\n\n**What to change, and nothing else.** In `needs_owner`, the long-text test (`RE_LONG_TOKEN`) of an added line leaves out the paths of the PR's own files, whole or from a folder on. The known key shapes and `password = ...` forms (`SECRET_TEXT`) are still judged on the full line. The idea exists as `_no_paths` in draft PR #6358; take only that part. Not from that PR: `manager_answer.py`, `_patch_lines`, the audit change or anything else.\n\n**Whose decision.** `approver.py` is a merge-system file, so the Opus approver decides it. The owner's fixed list (`APPROVAL_PATHS`, `RULE_PATHS`, `trust_config`) stays as it is. If the approver finds that this narrows what is the owner's in any other way, it goes to the owner's card as usual.\n\n**Check date:** 2027-01-08: owner cards since the merge that came only from a file path.\n\n**If never done:** more changes that touch no secret and no money wait for the owner.\n\n**Order:** after the fixes for the red health checks. Not part of the pause of factory development: the owner asked for it.\n\nFiles: `tools/runner/approver.py`, `tools/runner/test_approver.py`, `docs/agents/owner-only-areas.md`\n\n## Acceptance\n- [ ] A test with the files and the added lines of PR #6519 gets no owner reason from `needs_owner`; on main it does.\n- [ ] A long key-like text in a money or secret-named file still gives the owner reason: alone, on the same line as such a path, glued to such a path, and as a path that is not one of the PR's own files. Tested.\n- [ ] A known key shape or `password = ...` on a line with such a path still gives the owner reason. Tested.\n- [ ] The answers for the fixed list do not change: `test_5299_no_merge_card.py` and the existing approver tests pass unchanged.\n- [ ] One sentence in `docs/agents/owner-only-areas.md` (item 5) says it.\n\nOwner order (his words): ומבקש ממני אישור מיוחד רק אם באמת\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the orchestrator's decision (auto)",

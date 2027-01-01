@@ -43,6 +43,190 @@
 "updated_at": "2026-12-31T12:23:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:45Z",
+"event": "labeled",
+"id": 41341497767,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:45Z",
+"event": "labeled",
+"id": 41341497979,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:45Z",
+"event": "labeled",
+"id": 41341498187,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:45Z",
+"event": "labeled",
+"id": 41341498394,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341498572,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341498755,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341498956,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341499194,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341499425,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:26:46Z",
+"event": "labeled",
+"id": 41341499637,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:28:35Z",
+"event": "labeled",
+"id": 41341620551,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:07:25Z",
+"event": "unlabeled",
+"id": 41344389295,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:09:34Z",
+"event": "labeled",
+"id": 41344556357,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:09:35Z",
+"event": "unlabeled",
+"id": 41344557561,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:17:21Z",
+"event": "labeled",
+"id": 41345149506,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:17:22Z",
+"event": "unlabeled",
+"id": 41345150615,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:18:38Z",
+"event": "labeled",
+"id": 41345248054,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:34:23Z",
+"event": "labeled",
+"id": 41346410674,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:34:23Z",
+"event": "labeled",
+"id": 41346410742,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:34:24Z",
+"event": "unlabeled",
+"id": 41346411962,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:34:24Z",
+"event": "unlabeled",
+"id": 41346413016,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:36:31Z",
+"event": "labeled",
+"id": 41346566435,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:36:32Z",
+"event": "unlabeled",
+"id": 41346567348,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:07:04Z",
+"event": "labeled",
+"id": 41348894553,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:07:05Z",
+"event": "unlabeled",
+"id": 41348895875,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:07:07Z",
+"event": "unlabeled",
+"id": 41348897845,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: after the 3-repo switch, no PR in the game repo can pass review, fix, tester or approver by itself. The runner starts these cloud sessions in the factory's checkout (`main_checkout`), so they get access to oren_study only, and GitHub answers 403 for the game repo. The worker's first start and the conflict resolver already use `remote.checkout_for(...)`; the other steps do not.\nGain: quality and speed: game tasks keep moving after the switch, with no hand starts and no needless cards to the owner.\nMeasured: the trial #6781, 31 Dec: the approver for learn-quest PR 154 stopped at 09:06 with HTTP 403 \"GitHub access to this repository is not enabled for this session\"; the hand review reviewed an old oren_study PR with the same number.\nRepeated: 2 of the 2 steps after the worker failed in the trial; in the code it is the same for every game-repo PR.\nTarget: 0 hand starts from worker to merge on a game-repo PR.\nCheck date: 2026-12-31 20:00, before the second chance of the switch (21:00).\nIf never done: the switch of #796 cannot be made, or every game task stops at its review after it.\nStopper: #796 (its GO depends on this).\n\nPlaces read on main today (the line numbers can move):\n- review by the lane: `remote_review`, `tools/runner/runner.py:2354` and `:2358`\n- review by hand: `cloud_job`, `runner.py:2308`; its prompt also took the wrong repo, because `project_pr_for` (`tools/runner/runner_projects.py`) remembers the PR's repo only for added projects, not for the game repo\n- fix rounds: `fix_start` in `runner_projects.py` (`pr_project` knows only the added projects, so a game PR falls back to `main_checkout`)\n- tester: `tools/runner/runner_resume.py:399` and `:485`\n- approver: `_approver_ask_locked`, `tools/runner/merge.py:967`\n- watchdog: the review gap start (`watchdog.py`, `review_gap_tick`) and the name redo start (`name_redo_tick`); also check whether these ticks list the game repo's PRs at all\n\nWanted: one helper that gives the checkout of the PR's own repo (`remote.checkout_for(cur_repo())`), used by all of these. A missing checkout = no start and one clear line, as in `resolve_cwd`. Factory PRs behave as today. No permission, guard or access list is changed.\n\n## Acceptance\n- [ ] For a PR in the game repo, review (lane, hand, gap), fix round, tester and approver each start in the game checkout with a prompt that names the game repo; for a factory PR each starts as today.\n- [ ] A test walks every place in `tools/runner/` that starts a cloud session for a PR and fails with the list of those that do not use the PR's own repo.\n- [ ] The same PR number in both repos never mixes: a test with one number in both.\n- [ ] LIVE-CHECK, before the switch: one small PR in the game repo goes from review to approver verdict to merge with no hand start and no 403; if it cannot run while `route_to_game` is off, the hand commands (`--cloud-review`, `--cloud-fix`, tester, approver) are run on the trial PR and each reads the right PR.\n- [ ] The mirror is at lag 0 after that merge.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nNext step: orchestrator: once learn-quest PR 154 (#6781) merges through the runner with no hand start, check no 403 and mirror lag 0, post a LIVE line and close; if it needed a hand start or a 403 returns, write which step failed here and release for a fix.\n\nDue: 2026-12-31 14:00 (orchestrator: after SWITCH A ENDED, read learn-quest PR 154: approver verdict and merge with no hand start and no 403, mirror lag 0; then a LIVE line and close)\n\nBlocked by: #6781\n\n\n\n\n\n\n",

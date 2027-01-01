@@ -113,6 +113,239 @@
 "updated_at": "2026-12-30T22:50:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:04Z",
+"event": "labeled",
+"id": 41264505484,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:04Z",
+"event": "labeled",
+"id": 41264505818,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:04Z",
+"event": "labeled",
+"id": 41264506174,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:04Z",
+"event": "labeled",
+"id": 41264506514,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:05Z",
+"event": "labeled",
+"id": 41264506846,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:05Z",
+"event": "labeled",
+"id": 41264507175,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:05Z",
+"event": "labeled",
+"id": 41264507474,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:05Z",
+"event": "labeled",
+"id": 41264507783,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:53:05Z",
+"event": "labeled",
+"id": 41264508114,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:54:40Z",
+"event": "labeled",
+"id": 41264679962,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:54:40Z",
+"event": "unlabeled",
+"id": 41264680033,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:54:44Z",
+"event": "labeled",
+"id": 41264687230,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:55:38Z",
+"event": "labeled",
+"id": 41264782854,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:55:38Z",
+"event": "labeled",
+"id": 41264782955,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:55:39Z",
+"event": "unlabeled",
+"id": 41264784698,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:00:04Z",
+"event": "labeled",
+"id": 41271356238,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:00:05Z",
+"event": "unlabeled",
+"id": 41271358101,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:00:07Z",
+"event": "unlabeled",
+"id": 41271360008,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:05:09Z",
+"event": "labeled",
+"id": 41277778210,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:11:13Z",
+"event": "labeled",
+"id": 41289876486,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:11:13Z",
+"event": "labeled",
+"id": 41289876573,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:11:14Z",
+"event": "unlabeled",
+"id": 41289878631,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:11:38Z",
+"event": "unlabeled",
+"id": 41289915675,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:11:38Z",
+"event": "unlabeled",
+"id": 41289915719,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:36:49Z",
+"event": "labeled",
+"id": 41292255005,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:50:22Z",
+"event": "unlabeled",
+"id": 41293555436,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:57:21Z",
+"event": "labeled",
+"id": 41294209238,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:20:33Z",
+"event": "unlabeled",
+"id": 41296347469,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:43:29Z",
+"event": "labeled",
+"id": 41298361347,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:04:09Z",
+"event": "unlabeled",
+"id": 41300124175,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:36:34Z",
+"event": "labeled",
+"id": 41302899776,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:50:08Z",
+"event": "closed",
+"id": 41304064325,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:50:09Z",
+"event": "unlabeled",
+"id": 41304065515,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a fault on main, found by the tester while it tested PR #6705: help buttons under the ground at 800x620.\n\nIf never done: the fault stays on main.\n\nRepro: open add-2-2 with 9+2 at 1366x768, tap help once, resize to 800x620\nMain commit: cb113c7\nSeen on main: same as on the PR, hint, help and skip at y 564-620 partly hidden by the ground strip; scrolling 36 px uncovers them\nPR: #6705\n\n> *This was generated by AI during triage.*\n\n## Acceptance\n- [ ] Repro at 800x620 (add-2-2 with 9+2: open at 1366x768, tap help once, resize): the hint, help and skip buttons are fully above the ground strip, visible and clickable, with no scrolling.\n- [ ] The same holds when the mission is opened directly at 800x620 and help is tapped, both after the first and the second help tap.\n- [ ] Every keypad mission passes the same check at 800x620 with the help clue open, and the keypad keys stay visible and clickable too. Test: a walk in `oren2/tests/learn.test.js` (desktop) that fails with the list of missions that break it.\n- [ ] A fixed case for add-2-2 with 9+2 with the resize step in `oren2/tests/learn.test.js` fails on main without the fix and passes with it.\n- [ ] The existing low-window checks (1366 wide, heights 625-850) and the phone checks still pass; all of `learn.test.js` is green in CI within its time budget.\n\n## Out of scope\nOther window sizes and screens without the keypad, a redesign of the lesson screen or of the help clue, the members of #6699, new settings or buttons.\n\n## Notes for the worker\n- Start from main after #6699 (PR #6705) has merged: it changes the same two files.\n- 800x620 gets the side-by-side keypad rule (#6212 in `oren2/learn.css`), but not the corner-bubble move (from 1280 px wide). The cause was not checked in a browser.\n- Edit `oren2/learn.css`, then run `python3 oren2/build_talents.py`.\n\nשם בעברית: כפתורי העזרה מוסתרים מאחורי הקרקע בחלון נמוך\n\n<!-- found-by: tester -->",

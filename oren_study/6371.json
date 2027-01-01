@@ -246,6 +246,29 @@
 "updated_at": "2026-12-30T08:14:26Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:52Z",
+"event": "labeled",
+"id": 41194256534,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:53Z",
+"event": "unlabeled",
+"id": 41194257528,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:14:29Z",
+"event": "closed",
+"id": 41220092642,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Folded finding of the 24 Dec token report, moved out of #4957 into its own task. The day rule and the start cap do not count approver runs; the only brake is at most 2 starts per head (#5279), and the head moves with every fix round, so one PR can get many approver runs. Measured from the runner's start log, 24 Dec 19:30 to 26 Dec 09:15 Israel: 32 task/PR pairs had approver starts; 6 had more than 3 (PR 5819: 12, PR 5742: 10, PR 5944: 7, PR 5774: 6, PR 5812 and PR 5467: 4).\n\nשם בעברית: לכל שינוי לכל היותר 3 בדיקות מאשר, הרביעית עוברת למפקח\n\n## Decisions (triage, reversible)\n- The count is per PR for its whole life: it survives new heads, restarts, day changes and the end of a task's run. Runs from before the merge are not counted.\n- Every approver run that started counts, also the one retry of a silent run (#4672), the re-run after a rules switch (#5487) and a run whose start reported a failure but answered (#4391). A start that created no session does not count. A carried approval or reject starts no run, so it does not count.\n- At the cap the PR stays unmerged and waits for the inspector. No owner card, no merge-gap or \"not started\" alarm, no park of the task.\n- Hand reset is the existing `python3 tools/runner/starts.py reset <issue>`: every PR of that task gets 3 new runs.\n\n## Notes for the builder (read in the code, 28 Dec)\n- `starts.end_run` calls `reset`, which clears the whole start record: the approver count must survive it.\n- Today a refused approver start (`LimitHit`) is recorded as \"refused\", and that state makes an owner card (`CARD_STUCK` in merge.py). The cap must not take that path.\n- `msg.py` refuses status lines to the inspector (#4909): send the line through the script alarm path (alerts.py).\n\n## Acceptance\n- [x] A PR gets at most 3 approver runs, counted as in Decisions; the 4th is not started. Script only, no model call for the cap. Test: 4 approver starts on 4 different heads of one PR, through the real start path: the 4th starts nothing. A second PR of the same task still gets its runs.\n- [x] The inspector gets one line, once per PR, with the PR, the task and the last run's reason (its reject reason, or \"no verdict\"). A line that could not be sent is tried again on the next pass. Test: repeated passes and further new heads send exactly one line.\n- [x] A capped PR is not merged and makes no owner card and no other alarm. Test: run the merge gate and the merge-gap pass on the capped head.\n- [x] Only started runs count. Test: a start that creates no session leaves the count unchanged; the silent-run retry raises it.\n- [x] Only the hand reset gives the runs back: a finished task run keeps the count. After the reset the next pass starts the approver for the current head, and a later cap sends one new line. Test: both cases.\n- [x] LIVE (runner PC, 2 days after the merge): no PR has more than 3 approver starts after the merge, hand resets apart (LIVE line with the numbers).\n\nTests go in `tools/runner/test_6371_approver_cap.py`; `test_5279_pr_steps.py` and `test_approver*.py` stay green.\n\n## Out of scope\n- Any change to worker, fix, review, resolve or tester limits, including the 2-per-head brake (#5279) and the day rule (#4957).\n- Stopping fix rounds on a capped PR.\n- Changing what the approver decides, its model or effort, its prompt (#5718), or which PRs need the owner.\n- The existing owner card for a rejected or silent run below the cap.\n- A new setting for the number 3.\n\nIf never done: a PR the approver keeps rejecting burns repeat Opus runs with no one looking.\nFiles: tools/runner/starts.py, tools/runner/merge.py, tools/runner/runner.py\nPart of #4788.\n\nProblem: one PR gets many Opus approver runs and nothing stops or reports it.\nGain: speed, fewer repeat Opus runs, and a PR the approver keeps rejecting is looked at.\nMeasured: runner start log, 24 Dec 19:30 to 26 Dec 09:15: 6 of 32 task/PR pairs had more than 3 approver starts, worst 12 (PR 5819).\nRepeated: 6 times (the 6 PRs with more than 3 approver starts)\nTarget: 0 PRs with more than 3 approver starts\nCheck date: 2026-12-31\n\n\nDue: 2026-12-30 10:00 (orchestrator: the LIVE point needs 2 days after the merge of PR 6382: count approver starts per PR in the runner start log, post the LIVE line with the numbers, then close)\n\nNext step: orchestrator: on 30 Dec 10:00 count approver starts per PR, post the LIVE line and close\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)\n",

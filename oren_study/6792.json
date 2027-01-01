@@ -122,6 +122,118 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:22Z",
+"event": "labeled",
+"id": 41339394661,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:22Z",
+"event": "labeled",
+"id": 41339394887,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:23Z",
+"event": "labeled",
+"id": 41339395246,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:23Z",
+"event": "labeled",
+"id": 41339395527,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:23Z",
+"event": "labeled",
+"id": 41339395758,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:23Z",
+"event": "labeled",
+"id": 41339395949,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:23Z",
+"event": "labeled",
+"id": 41339396148,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:24Z",
+"event": "labeled",
+"id": 41339396337,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:56:24Z",
+"event": "labeled",
+"id": 41339396581,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:59:12Z",
+"event": "labeled",
+"id": 41343754165,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:58:08Z",
+"event": "labeled",
+"id": 41348164159,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:58:08Z",
+"event": "labeled",
+"id": 41348164214,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T08:58:09Z",
+"event": "unlabeled",
+"id": 41348165282,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:02:15Z",
+"event": "labeled",
+"id": 41348488597,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:02:15Z",
+"event": "unlabeled",
+"id": 41348489726,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T09:02:16Z",
+"event": "unlabeled",
+"id": 41348491015,
+"label": "ready-for-agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-31T12:43:34Z",
 "event": "labeled",

@@ -50,6 +50,155 @@
 "updated_at": "2026-12-30T21:57:51Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:39Z",
+"event": "labeled",
+"id": 41294601511,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:39Z",
+"event": "labeled",
+"id": 41294601827,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:39Z",
+"event": "labeled",
+"id": 41294602342,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:39Z",
+"event": "labeled",
+"id": 41294602680,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:40Z",
+"event": "labeled",
+"id": 41294603117,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:40Z",
+"event": "labeled",
+"id": 41294603415,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:40Z",
+"event": "labeled",
+"id": 41294603707,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:40Z",
+"event": "labeled",
+"id": 41294604001,
+"label": "area:credit"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:40Z",
+"event": "labeled",
+"id": 41294604346,
+"label": "sub:budget"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:01:41Z",
+"event": "labeled",
+"id": 41294604662,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:04:03Z",
+"event": "labeled",
+"id": 41294823053,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:07:42Z",
+"event": "unlabeled",
+"id": 41295168940,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:18:29Z",
+"event": "labeled",
+"id": 41296159983,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:52:41Z",
+"event": "labeled",
+"id": 41299149688,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:52:41Z",
+"event": "labeled",
+"id": 41299149784,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:52:42Z",
+"event": "unlabeled",
+"id": 41299151257,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:52:43Z",
+"event": "unlabeled",
+"id": 41299152609,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:54:31Z",
+"event": "labeled",
+"id": 41299304535,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:54:32Z",
+"event": "unlabeled",
+"id": 41299305955,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T21:57:52Z",
+"event": "closed",
+"id": 41299583611,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:01:41Z",
+"event": "unlabeled",
+"id": 41299910828,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: Two red health checks show \"אין מטפל רשום\" (no handler) on the board, so nobody can see who fixes them, and a red check can stay red without an owner.\n- C5 (usage alarms active) is on the skip list for filing (`LADDER_SKIP` in `health_act.py`, `NO_ISSUE` in `health_regress.py`).\n- S2 (oldest open PR not held for the owner) is on the `OBSERVERS` list: its own mechanism (`review_gap_tick`) should act, and no issue is filed.\n- The board takes the handler only from a fix issue named in the row or from an open incident (`health_who` in `board_day.py`), so both read as nobody's.\n\nGain: speed; a red check gets fixed instead of waiting for nobody, and the pause of development can end.\n\nMeasured: 30 Dec 2026, 22:49-22:55 Israel time: C5 = 2 active alarms, S2 = 7182 minutes (PR #6068, open since 25 Dec). Both red, both without a handler. The other three red checks have one.\n\nRepeated: Yes: S2 has been red for days with the same PR; both checks also hold the pause #6627.\n\nTarget: 0 red checks without a named task on the board.\n\nCheck date: 2027-01-03: read the board's red rows; each names a task.\n\nIf never done: a red check without an owner stays red, and the pause of development (#6627) does not end.\n\nNot part of the pause: this fixes red health checks.\n\nFiles: `tools/herdr/factory-board/board_day.py`, `tools/runner/health_act.py`\n\n## Acceptance\n- [ ] Now, by hand, before the code: written here which 2 usage alarms are active, since when, what ends each one, and who handles it.\n- [ ] Now, by hand: PR #6068 (task #6057) gets main merged in and its tests green, or a written decision to close it with the branch kept; the same decision for PR #6521 and PR #6481 if they are next in S2.\n- [ ] A red row of a check that never gets its own issue names the open task that handles it: for S2 the task of the oldest PR it counts, for C5 this task or the one that fixes the alarm. No second alarm and no new issue per reading. Test with both.\n- [ ] A red row with no open task says so and the orchestrator is told once. Test.\n- [ ] No health limit is loosened.\n\nOwner order (his words): אז מה עושיפ כדי שלא יהיה אדום\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nEarlier date: 2026-12-31 00:15\n\nDue: 2026-12-31 00:15 (orchestrator: release, name a blocker, owner card, or close with the reason; set by script #6722)",

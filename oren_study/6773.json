@@ -43,6 +43,155 @@
 "updated_at": "2026-12-31T07:00:02Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:55Z",
+"event": "labeled",
+"id": 41322503386,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:55Z",
+"event": "labeled",
+"id": 41322503698,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:55Z",
+"event": "labeled",
+"id": 41322504026,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:55Z",
+"event": "labeled",
+"id": 41322504213,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:55Z",
+"event": "labeled",
+"id": 41322504456,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:56Z",
+"event": "labeled",
+"id": 41322504718,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:56Z",
+"event": "labeled",
+"id": 41322504993,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:56Z",
+"event": "labeled",
+"id": 41322505227,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:48:56Z",
+"event": "labeled",
+"id": 41322505446,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:52:27Z",
+"event": "labeled",
+"id": 41322764082,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:55:43Z",
+"event": "unlabeled",
+"id": 41322998234,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:01:34Z",
+"event": "labeled",
+"id": 41335608469,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:21Z",
+"event": "closed",
+"id": 41339602234,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:34Z",
+"event": "reopened",
+"id": 41339618753,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:35Z",
+"event": "labeled",
+"id": 41339620509,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:35Z",
+"event": "labeled",
+"id": 41339620583,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:36Z",
+"event": "unlabeled",
+"id": 41339621822,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:59:37Z",
+"event": "unlabeled",
+"id": 41339622836,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:00:03Z",
+"event": "closed",
+"id": 41339653028,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:00:05Z",
+"event": "unlabeled",
+"id": 41339654799,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T07:00:05Z",
+"event": "unlabeled",
+"id": 41339654828,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: recorded review findings can drop a hold, start a lane from an old commit and show wrong words or numbers. They sit on the rolling lists #6303 and #5989, which only run on a budget surplus.\nGain: quality: 4 recorded faults of the runner tools are fixed in one PR.\nMeasured: 4 open entries (28-29 Dec). The observer line \"removed the older label blocked\" stands 8 times on #5355 (24-27 Dec, blocker #5311 open) and once on #6427, where a worker then started.\nRepeated: 9 times the observer removed the hold from those two tasks (24-29 Dec).\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-07\nIf never done: the lines age out of the rolling lists and the faults stay on main.\nשם בעברית: ארבע תקלות קטנות בכלי ההרצה: החזקה שנמחקת, ענף ישן ונתונים שגויים\n\n## Members (each keeps its own acceptance)\n1. tools/runner/observer.py (label_rules and the fix_labels action): the observer removes `blocked` when a task has both ready-for-agent and blocked, even though the body still has an open `Blocked by` or `Hold` line. This dropped a guard-refusal hold on #6427 (open `Blocked by: #5787`) and a worker started. Never remove `blocked` while such a line is open; add a test. The stuck list that asks for ready-for-agent on such tasks should skip them too. (#6303)\n2. tools/runner/runner_rungs.py ladder_rows still writes `RUNGS[...]`, so the lanes panel shows a plain express task as 'owner order': use prio_ladder.rung_name and update register.test.tsx. In tools/runner/prio_ladder.py a P0 + express task is named 'fast lane' instead of 'show stopper' and leaves that count: apply the express name only at rung 2; add a test. (PR 6585, #6303)\n3. tools/runner/health.py Q5 stores only the reopen times, not the issue numbers, so naming the counted reopens took about 170 pages of issue events (see #2028). Store the number with each time; old saved state still loads. (#6303)\n4. tools/lane.sh: in the merged-head case the lane restarts from the old merged commit, not current main. Recreate the branch from the base there. The fake gh in tools/runner/test_lane_sh.py needs jq. (PR 6437, #5989)\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.",

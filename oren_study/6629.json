@@ -64,6 +64,155 @@
 "updated_at": "2026-12-30T02:12:28Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:26Z",
+"event": "labeled",
+"id": 41168757855,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:26Z",
+"event": "labeled",
+"id": 41168758213,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:27Z",
+"event": "labeled",
+"id": 41168758582,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:27Z",
+"event": "labeled",
+"id": 41168758974,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:27Z",
+"event": "labeled",
+"id": 41168759313,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:27Z",
+"event": "labeled",
+"id": 41168759612,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:27Z",
+"event": "labeled",
+"id": 41168759901,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:28Z",
+"event": "labeled",
+"id": 41168760209,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:24:28Z",
+"event": "labeled",
+"id": 41168760547,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:58:41Z",
+"event": "labeled",
+"id": 41171970681,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:00:28Z",
+"event": "unlabeled",
+"id": 41172133959,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:00:28Z",
+"event": "labeled",
+"id": 41172134036,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:00:28Z",
+"event": "labeled",
+"id": 41172134165,
+"label": "enhancement"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:04:25Z",
+"event": "labeled",
+"id": 41172503454,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:06:28Z",
+"event": "unlabeled",
+"id": 41172701633,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:45:32Z",
+"event": "labeled",
+"id": 41181189134,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:32:18Z",
+"event": "labeled",
+"id": 41189776890,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:32:18Z",
+"event": "labeled",
+"id": 41189776950,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:32:19Z",
+"event": "unlabeled",
+"id": 41189778107,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:32:20Z",
+"event": "unlabeled",
+"id": 41189779112,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T02:12:30Z",
+"event": "closed",
+"id": 41192859433,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the watchdog starts a full 25-case model run after each change of a review prompt, skill, model or effort, and its score does not separate a good reviewer from a bad one.\nGain: speed, the weekly plan lasts longer and goes to real work.\nMeasured: finished run of 29 Dec: 2/17 defects caught, 6/8 false alarms (baseline 3/17 and 6/8); the daily usage lines show reviewer-eval at 11% (28 Dec) and 10% (29 Dec); run starts on 28 Dec 04:44, 28 Dec 23:56, 29 Dec 00:44.\nStopper: the governor (29 Dec 23:23) says the weekly plan may run out before the reset on 2 Jan 17:00, and names this test as a cause.\n\nChange: the watchdog tick no longer starts a run by itself; a run by hand stays. Every reply is kept, so a miss can be explained. Automatic start comes back only in a later task with a score that shows a difference.\n\nKnown at intake (from the code and `.runs/reviewer_eval.log`, no model run):\n- The replies of past runs are gone: the call uses `--no-session-persistence`, and the run keeps only true/false per case.\n- Clean cases got FIX in 4 to 7 of 8 in the finished runs, so a FIX verdict alone says little about a defect.\n- A defect counts as caught only when the VERDICT line holds one of the case's `where` words. The log cannot tell a PASS from a FIX that named something else.\n- The score moves between runs of the same case set (defects 2 to 3 of 17).\n\n## Acceptance\n1. A watchdog tick with a changed, new or missing fingerprint starts no run, also after a paused or unfinished run (test).\n2. The tick still sends a waiting REVIEWER-EVAL alarm once (test).\n3. `run`, `accept` and `check` by hand behave as before: score, baseline, drop alarm, budget pause and resume (test).\n4. `run` keeps each case's full reply, with its case id and fingerprint, in a local file under `.runs/`; nothing is posted (test with a fake reviewer).\n5. The cause of the low score is written in one comment here, from the log, the code, the case file and at most 3 single-case runs by hand (at least one missed defect and one false alarm, inside the usage budget, no full run). It says for each replayed case whether the miss comes from the scoring rule, the case itself or the reviewer, and what stays unknown.\n6. The file's help text and the watchdog comment no longer say a run starts by itself.\n\nTests: `python3 tools/runner/test_reviewer_eval.py` (points 1 to 4, and 6 for the watchdog hook still being called); point 5 is proved by the comment.\n\n## Out of scope\n- Changing the scoring rule, the case set, the review prompt or the review skill.\n- Bringing the automatic start back (a later task, once a score shows a difference).\n- A full 25-case run, a new command or a new setting.\n\nIf never done: each review prompt change spends a full model run for no signal.\n\nשם בעברית: לעצור את ההפעלה האוטומטית של מבחן הבודק\n\n## Files:\ntools/runner/reviewer_eval.py\ntools/runner/test_reviewer_eval.py\ntools/runner/watchdog.py\n\nReason: the governor (29 Dec 23:23) says the weekly plan may run out before the reset on 2 Jan 17:00, and names this test as a cause.\n\n\nNext step: orchestrator: run this on a Claude worker, not Codex (Codex failed on 29 Dec: point 5 needs GitHub access and past commits). The wait ends when a Claude worker starts it.\n\n\nDue: 2026-12-30 04:15 (orchestrator: if journal_events.py status shows a watchdog restart after 03:32 and no reviewer_eval run since, post LIVE: and close; acceptance 5 stays recorded as partly met, no more model runs)\n\n",

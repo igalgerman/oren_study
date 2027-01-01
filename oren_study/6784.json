@@ -22,6 +22,127 @@
 "updated_at": "2026-12-31T06:05:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:00Z",
+"event": "labeled",
+"id": 41334359539,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:00Z",
+"event": "labeled",
+"id": 41334359891,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:00Z",
+"event": "labeled",
+"id": 41334360245,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:01Z",
+"event": "labeled",
+"id": 41334360518,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:01Z",
+"event": "labeled",
+"id": 41334360751,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:01Z",
+"event": "labeled",
+"id": 41334361101,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:01Z",
+"event": "labeled",
+"id": 41334361324,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:01Z",
+"event": "labeled",
+"id": 41334361505,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T05:42:02Z",
+"event": "labeled",
+"id": 41334361704,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:43:44Z",
+"event": "labeled",
+"id": 41334472501,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T05:45:48Z",
+"event": "unlabeled",
+"id": 41334605140,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:03:36Z",
+"event": "closed",
+"id": 41335740165,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:05:22Z",
+"event": "reopened",
+"id": 41335857210,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:05:24Z",
+"event": "labeled",
+"id": 41335859030,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:05:24Z",
+"event": "labeled",
+"id": 41335859116,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T06:05:25Z",
+"event": "unlabeled",
+"id": 41335860823,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T06:05:46Z",
+"event": "closed",
+"id": 41335885265,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Batch of rolling-list entries (#6683): review findings of PR #6756, all in tools/runner/health_act.py (name_handlers / handling_task).\n\nProblem: the alarm for a red health check with no open task gives false or lost answers.\nGain: quality: the orchestrator is told the true handler of a red check, once.\nMeasured: 3 false or wrong answers reproduced by the reviewer of PR #6756; all 4 faults are still in health_act.py on main (31 Dec).\nRepeated: 3 times\nTarget: 0 of these false or lost answers\nCheck date: 2027-01-07\nWhy not remove: the alarm is wanted; only its wrong answers are fixed.\n\n1. The S2 alarm says to open a task with \"(S2)\" in its title, but the S2 branch never reads titles: with such a task open the row still says no task and the alarm still fires.\n2. False alarm after a merge: the colour is from the last health reading, the PR list is the current one. S2 red with its only PR just merged raises HEALTH-NO-TASK.\n3. S2 accepts a task labelled `later`, which the other checks skip: a parked task is shown as the handler and nobody is told.\n4. `told` is set whatever `alarm()` returns: a second red episode with the same text inside the hold is suppressed and never raised again (read alerts.py first).\n\n## Acceptance\n- [ ] With S2 red and an open task titled with \"(S2)\", the row names it and no alarm fires. Test.\n- [ ] S2 red with no counted PR left (s2_ages empty) raises no alarm. Test.\n- [ ] A `later` task is not the S2 handler. Test.\n- [ ] An alarm that was suppressed or not sent does not mark the episode as told; a sent or digested one does. Test.\n\nFiles: tools/runner/health_act.py\n\nשם בעברית: התראת בדיקה אדומה בלי משימה: ארבע תשובות שגויות\n\nNext step: runner: review and merge PR 6785 once its checks are green; this wait ends at that merge.\n",

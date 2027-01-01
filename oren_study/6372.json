@@ -78,6 +78,50 @@
 "updated_at": "2026-12-30T20:29:15Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:05:21Z",
+"event": "reopened",
+"id": 41283732909,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:10:58Z",
+"event": "labeled",
+"id": 41284269800,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:12:22Z",
+"event": "unlabeled",
+"id": 41284403208,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:37:31Z",
+"event": "labeled",
+"id": 41286738133,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:29:16Z",
+"event": "closed",
+"id": 41291534740,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:29:16Z",
+"event": "unlabeled",
+"id": 41291535946,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F3 (PR to merge, median 24 h (min)) is red: 585.025 min, red since 2026-12-28 00:28 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading.",

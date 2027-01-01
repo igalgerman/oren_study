@@ -92,6 +92,267 @@
 "updated_at": "2026-12-30T12:04:31Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:50Z",
+"event": "labeled",
+"id": 41222331491,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:51Z",
+"event": "labeled",
+"id": 41222331778,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:51Z",
+"event": "labeled",
+"id": 41222332081,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:51Z",
+"event": "labeled",
+"id": 41222332321,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:51Z",
+"event": "labeled",
+"id": 41222332542,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:51Z",
+"event": "labeled",
+"id": 41222332780,
+"label": "area:console"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:52Z",
+"event": "labeled",
+"id": 41222332965,
+"label": "sub:console-screens"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:52Z",
+"event": "labeled",
+"id": 41222333213,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:40:52Z",
+"event": "labeled",
+"id": 41222333465,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:41:55Z",
+"event": "labeled",
+"id": 41222422858,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:41:55Z",
+"event": "labeled",
+"id": 41222422949,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:41:56Z",
+"event": "unlabeled",
+"id": 41222424424,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:15:07Z",
+"event": "labeled",
+"id": 41225433481,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:15:08Z",
+"event": "unlabeled",
+"id": 41225435224,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:15:09Z",
+"event": "unlabeled",
+"id": 41225436495,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:16:44Z",
+"event": "labeled",
+"id": 41225589573,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:25Z",
+"event": "unlabeled",
+"id": 41225748679,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:41Z",
+"event": "labeled",
+"id": 41226876743,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:57:23Z",
+"event": "unlabeled",
+"id": 41229357426,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:59:03Z",
+"event": "labeled",
+"id": 41229507316,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:59:04Z",
+"event": "unlabeled",
+"id": 41229508947,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:05:06Z",
+"event": "labeled",
+"id": 41230072460,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:05:06Z",
+"event": "unlabeled",
+"id": 41230073711,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:44Z",
+"event": "labeled",
+"id": 41233392460,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:51:58Z",
+"event": "labeled",
+"id": 41239894956,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:51:58Z",
+"event": "labeled",
+"id": 41239895035,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:51:59Z",
+"event": "unlabeled",
+"id": 41239896713,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:52:26Z",
+"event": "unlabeled",
+"id": 41239939146,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:52:27Z",
+"event": "unlabeled",
+"id": 41239940559,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:54:31Z",
+"event": "labeled",
+"id": 41240137251,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:04:09Z",
+"event": "labeled",
+"id": 41241032347,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:04:09Z",
+"event": "labeled",
+"id": 41241032441,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:04:10Z",
+"event": "unlabeled",
+"id": 41241033950,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:04:11Z",
+"event": "unlabeled",
+"id": 41241035439,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:04:32Z",
+"event": "closed",
+"id": 41241067804,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:04:33Z",
+"event": "unlabeled",
+"id": 41241070194,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T12:04:33Z",
+"event": "unlabeled",
+"id": 41241070240,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the console's silent-PC alarm (conPcWatch in tools/console/console_part.js) scans the whole notices table: about 65 percent of the database reads in the executor's reading.\nGain: speed: the daily database reads stay under the limit, so the console does not slow or stop.\nMeasured: 65 percent of reads from this one query.\nRepeated: 4 times (hours above 50k rows_read in one day)\nTarget: 0 hours above 50k rows_read\nCheck date: 2027-01-03\n\n## Acceptance\n- [ ] A migration adds CREATE INDEX IF NOT EXISTS idx_notices_project ON notices(project,id), and CON_SQL has the same.\n- [ ] LIVE: EXPLAIN on production uses the index (the deploy swallows migration errors).\n\nFiles: tools/console/console_part.js\n\nNext step: orchestrator: no hold (the same-file wait was released 30 Dec 11:15). The local Codex run failed for lack of production access: give the build to a cloud worker when a lane is free. After merge and deploy, run EXPLAIN on production, post the LIVE line and close; an unused index: release for a fix. The Check date 3 Jan is for reading the rows_read target.\n\nDue: 2026-12-30 14:20 (orchestrator: merge.py 6685 if main is green; then after deploy read EXPLAIN on production for idx_notices_project, post LIVE and close 6671)\n",

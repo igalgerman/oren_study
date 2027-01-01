@@ -288,6 +288,176 @@
 "updated_at": "2026-12-30T02:46:47Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:27:36Z",
+"event": "unlabeled",
+"id": 41179675974,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:27:36Z",
+"event": "labeled",
+"id": 41179677267,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:28:57Z",
+"event": "labeled",
+"id": 41179791081,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:31:13Z",
+"event": "unlabeled",
+"id": 41179979902,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:49Z",
+"event": "closed",
+"id": 41181128160,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:50Z",
+"event": "unlabeled",
+"id": 41181129776,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:20:19Z",
+"event": "reopened",
+"id": 41184069784,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:22:48Z",
+"event": "labeled",
+"id": 41184266978,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:43:23Z",
+"event": "unlabeled",
+"id": 41185947170,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:44:35Z",
+"event": "labeled",
+"id": 41186046475,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:44:35Z",
+"event": "labeled",
+"id": 41186046576,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:44:36Z",
+"event": "unlabeled",
+"id": 41186048008,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:51:40Z",
+"event": "labeled",
+"id": 41186601567,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:51:41Z",
+"event": "unlabeled",
+"id": 41186602531,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:51:41Z",
+"event": "unlabeled",
+"id": 41186603716,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:53:21Z",
+"event": "labeled",
+"id": 41186734623,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:04:31Z",
+"event": "unlabeled",
+"id": 41187625035,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:05:12Z",
+"event": "labeled",
+"id": 41187681309,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:05:57Z",
+"event": "unlabeled",
+"id": 41187743290,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:06:37Z",
+"event": "labeled",
+"id": 41187799841,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:25:39Z",
+"event": "unlabeled",
+"id": 41193877639,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:26:14Z",
+"event": "labeled",
+"id": 41193920680,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:46:48Z",
+"event": "closed",
+"id": 41195453399,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:46:49Z",
+"event": "unlabeled",
+"id": 41195454474,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: קריאת שימוש ומגבלות של Antigravity\n\nGain: agy stops by itself at its limit, and its use is visible.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\n\n## Acceptance\n- [ ] `agy usage --json` is read for the weekly and five-hour limits; the field names are taken from a real output (its schema is not published).\n- [ ] A missing, old or unreadable reading refuses a start (test).\n- [ ] Stop and week / five-hour percent lines from config, applied at a start only (test); a running agy task is not cut (a second `agy` at once can lose the login; agy's own quota error ends it). The board shows its row. (orchestrator, 28 Dec)\n- [ ] An alarm when agy is enabled and stays unused, or its reading stays unknown (test).\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\nSmall Google plan (owner, 27 Dec): tests use fakes; real `agy` model calls on the server are as few as the Acceptance needs, one at a time. `[providers.agy]` stays off.\n\n\n\n## First step (orchestrator, 28 Dec, from the executor)\n- agy_launch.run() allows exactly `usage --help` and `usage --json` as non-model calls (test: any other args still refused); output is saved privately, only key paths and value types are printed. Small PR of its own, `Refs` this task; the executor then reads the real field names once.\n\n\nDue: 2026-12-30 10:00 (orchestrator: PR 6436 was unblocked 30 Dec after the owner reset the run cap; merge.py needs main merged into the branch and CI again, the runner does it; check it is merged, the approver may need the new head)",

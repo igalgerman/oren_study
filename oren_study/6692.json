@@ -176,6 +176,309 @@
 "updated_at": "2026-12-31T00:40:14Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:16Z",
+"event": "labeled",
+"id": 41251833659,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:16Z",
+"event": "labeled",
+"id": 41251833953,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:16Z",
+"event": "labeled",
+"id": 41251834261,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251834548,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251834844,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251835127,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251835395,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251835700,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:56:17Z",
+"event": "labeled",
+"id": 41251835980,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:05:52Z",
+"event": "unlabeled",
+"id": 41259493233,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:05:52Z",
+"event": "labeled",
+"id": 41259493246,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T15:05:52Z",
+"event": "labeled",
+"id": 41259493325,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:06:24Z",
+"event": "labeled",
+"id": 41259549240,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:06:24Z",
+"event": "labeled",
+"id": 41259549362,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:06:25Z",
+"event": "unlabeled",
+"id": 41259551237,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:04:46Z",
+"event": "labeled",
+"id": 41271838325,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:04:47Z",
+"event": "unlabeled",
+"id": 41271840029,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:04:48Z",
+"event": "unlabeled",
+"id": 41271841882,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:41:42Z",
+"event": "labeled",
+"id": 41275494086,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:41:42Z",
+"event": "labeled",
+"id": 41275494178,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:41:44Z",
+"event": "unlabeled",
+"id": 41275495957,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:06:31Z",
+"event": "labeled",
+"id": 41277911716,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:06:32Z",
+"event": "unlabeled",
+"id": 41277913405,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:06:34Z",
+"event": "unlabeled",
+"id": 41277915510,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:27:57Z",
+"event": "labeled",
+"id": 41280081057,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:33:05Z",
+"event": "unlabeled",
+"id": 41280618331,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:34:45Z",
+"event": "labeled",
+"id": 41280776358,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:41:05Z",
+"event": "labeled",
+"id": 41292674696,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:41:05Z",
+"event": "labeled",
+"id": 41292674789,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:41:06Z",
+"event": "unlabeled",
+"id": 41292676433,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:41:29Z",
+"event": "unlabeled",
+"id": 41292712759,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:41:29Z",
+"event": "unlabeled",
+"id": 41292712801,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:57:22Z",
+"event": "labeled",
+"id": 41294210975,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:16:38Z",
+"event": "unlabeled",
+"id": 41295990870,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T21:18:26Z",
+"event": "labeled",
+"id": 41296155286,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:22:10Z",
+"event": "labeled",
+"id": 41306649425,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:22:10Z",
+"event": "labeled",
+"id": 41306649521,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:22:11Z",
+"event": "unlabeled",
+"id": 41306650767,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:22:23Z",
+"event": "unlabeled",
+"id": 41306665526,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T23:22:23Z",
+"event": "unlabeled",
+"id": 41306665551,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T23:36:31Z",
+"event": "labeled",
+"id": 41307793290,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:40:15Z",
+"event": "closed",
+"id": 41312771827,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T00:40:16Z",
+"event": "unlabeled",
+"id": 41312773316,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שחמט: נגיעה בתשובה שהעזרה הראתה לא עושה כלום\n\n\nProblem: a fault on main, found by the tester while it tested PR #6690: Answer tap ignored after third chess hint.\n\nIf never done: the kid taps the answer he was just shown and nothing happens.\n\nRepro: at 1366×768 and 390×844, enter parent try-out, finish the chess row exercise, tap Help three times on the next question (light/dark), then tap the highlighted answer before the screen advances\nMain commit: 1ca8aa846473417091f59d143d65ed67d13cfdc7\nSeen on main: the third Help tap reveals the answer and advances the exercise. The subsequent answer tap has no effect.\nPR: #6690\n\nCause (read in the code, not replayed in a browser): the third rung ends the question on purpose (#2464). `choiceTask` in oren2/chess.js sets `lock` in `reveal`, and `done(2,null)` holds the screen about 2.2 s (`D(2200)`) before the next question. A tap in that time returns at the `lock` check. The board tasks lock in the same way (`end()`).\n\nChoice taken (reversible): the help ladder, the timing and the score stay. A tap on the shown answer is only acknowledged (a soft sound and a visible press), and the next screen comes when it would have come anyway. Not chosen: advancing at once on the tap (risk of skipping a question); making him tap the answer to go on (changes the ladder, he could get stuck).\n\n\n## Acceptance\n- [ ] Light/dark question, after the third Help tap: a tap on the highlighted answer button plays a soft sound and shows a visible press on that button. Test: oren2/tests/chess7.test.js.\n- [ ] The same for every chess lesson that the third tap ends: a tap on a shown answer (button or marked square) is acknowledged. An automatic test walks all chess lessons with `oren2/tests/walk.js` and fails with the list of lessons where the tap is silent. Test: oren2/tests/chess7.test.js.\n- [ ] One or several of these taps change nothing else: the next question opens once, at the same time as without a tap, no question is skipped, and gems, stars and the wrong-answer record are the same. Test: oren2/tests/chess7.test.js.\n- [ ] The same when the answer is shown by itself after wrong tries, not only by tapping Help. Test: oren2/tests/chess7.test.js.\n- [ ] Holds at 1366×768 and 390×844, in the kid's lesson and in the parent's try-out. Test: oren2/tests/chess7.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nThe three help steps and their texts; how long the shown answer stays; new buttons or settings; a tap on anything other than the shown answer; the chess games against the computer or a parent; help in maths, reading and other activities; where the friend's bubble stands (#6619, #6675, #6676).\n\n## How to work (worker)\n- Start from main after the blocking task is merged.\n\nFiles: oren2/chess.js, oren2/chess.css, oren2/tests/chess7.test.js\n\n<!-- found-by: tester -->\n\n\n\n",

@@ -127,6 +127,183 @@
 "updated_at": "2026-12-29T23:15:40Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:59:43Z",
+"event": "labeled",
+"id": 41154260800,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:59:43Z",
+"event": "labeled",
+"id": 41154260901,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:59:44Z",
+"event": "unlabeled",
+"id": 41154262601,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:25:09Z",
+"event": "labeled",
+"id": 41156916998,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:25:10Z",
+"event": "unlabeled",
+"id": 41156918962,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:25:11Z",
+"event": "unlabeled",
+"id": 41156920594,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:26:53Z",
+"event": "labeled",
+"id": 41157112995,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:26:53Z",
+"event": "labeled",
+"id": 41157113090,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:26:54Z",
+"event": "unlabeled",
+"id": 41157115968,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:29:07Z",
+"event": "labeled",
+"id": 41157360453,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:29:08Z",
+"event": "unlabeled",
+"id": 41157361900,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:29:09Z",
+"event": "unlabeled",
+"id": 41157363582,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:14Z",
+"event": "labeled",
+"id": 41157575600,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:14Z",
+"event": "labeled",
+"id": 41157575679,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:15Z",
+"event": "unlabeled",
+"id": 41157577891,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:36Z",
+"event": "labeled",
+"id": 41165219011,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:37Z",
+"event": "unlabeled",
+"id": 41165220391,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:47:38Z",
+"event": "unlabeled",
+"id": 41165221750,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:36Z",
+"event": "labeled",
+"id": 41166757374,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:36Z",
+"event": "labeled",
+"id": 41166757491,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:03:37Z",
+"event": "unlabeled",
+"id": 41166760044,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:54Z",
+"event": "labeled",
+"id": 41166974069,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:55Z",
+"event": "unlabeled",
+"id": 41166975769,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:05:56Z",
+"event": "unlabeled",
+"id": 41166977399,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:16:48Z",
+"event": "closed",
+"id": 41173642387,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order, urgent, 28 Dec 2026, 22:03 Israel: put the usage limits right. The governor and the panel must follow the real limits of the present plan, week and 5 hours, and use what is there without running into either.\n\n## Measured\n- The weekly percent fell inside the week: `governor.py status` read week 17% on 27 Dec 19:10 (#5674) and it climbed 10 points in the 24 h to 28 Dec 13:50 (#4290); at the budget day's start on 28 Dec 17:00 it was 2%, at 21:50 it was 7%, and the owner's own usage page showed 8% at 22:02. The weekly reset time did not change (Saturday 17:00).\n- The same page at 22:02: 5-hour window 12% after 32 of its 300 minutes, reset 02:30. Both limits count double until 3 January (holiday usage). The owner moved to a smaller plan (Max) lately.\n\n## Wrong today (read from the code)\n1. **The worker cost comes from before the drop.** `forecast.measure` needs 12 h of samples since the last drop; until then `forecast.rates` carries the old cost for 24 h, then a fixed 0.7 %/h measured on 12-13 Dec. A percent of the old limit is not a percent of the new one, so the lane count rests on a wrong unit after a plan change, a double-usage period or a reset.\n2. **Nothing knows that a limit changed size.** \"PLAN CHANGED\" looks only at which windows exist. The end of the double period is not known either, so a cost learned now will be about half of the true one afterwards.\n3. **The 5-hour window is a cap in the governor (97%) but the factory panel does not show it**: `budgetFold` in `board.js` shows only the week; the console page has it. The lane line does not name it when it is the tighter one.\n4. The standstill check compares the week percent with the even pace from Saturday, so after a drop it says \"far behind\" by mistake.\n\n## Acceptance\n- [ ] The lane count is the smaller of what the week and the 5-hour window can pay, from the same measured cost; the line names which one binds and the numbers of both. Test for each.\n- [ ] After a drop of the weekly percent, a plan change or a change of the double period, old costs are not used as they are: they are re-measured from the new samples as soon as 3 points moved (not 12 h), and until then the line says \"estimate\". Test with the readings above.\n- [ ] A dated setting holds the double period (until 3 January 2027); from its end the plan counts the smaller limit, also for the part of a week that crosses it. Test at the border.\n- [ ] The panel and the lane line show both limits: percent used, even pace since the last drop, reset time, the binding one, and measured or estimated. Test.\n- [ ] Usage is split into factory workers, reviews, control roles and everything else (the owner's own chats and projects), so the factory never counts his chats as worker cost. Unknown is shown as unknown.\n- [ ] The \"far behind pace\" checks count from the drop. Test.\n- [ ] Neither limit is reached by the factory: it slows down before 97% of the 5-hour window and keeps the week for Saturday 17:00. Live: 24 h of readings after the merge, as percentages only.\n\nNot in scope: buying usage, changing the plan, the weekly stop, reviews and checks.\n\nFiles: tools/runner/auto_lanes.py, tools/runner/forecast.py, tools/runner/runner_gov.py, tools/herdr/factory-board/board.js\n\nIf never done: the factory runs too few or too many workers after every change of the plan, and nobody can see why.\n\nשם בעברית: לסדר את מגבלות השימוש: שבוע, 5 שעות והתוכנית הנוכחית\n\nOwner order (his words): שיסדר את השימוש, דחוף\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2026-12-30 00:15 (orchestrator: point 7 - read 24 h of readings since the merge, post percentages only; neither limit reached -> LIVE line and close. Also decide the severity 3/4 review notes left open)",

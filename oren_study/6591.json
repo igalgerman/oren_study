@@ -71,6 +71,253 @@
 "updated_at": "2026-12-30T13:50:49Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:06Z",
+"event": "labeled",
+"id": 41150465945,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:06Z",
+"event": "labeled",
+"id": 41150466676,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:06Z",
+"event": "labeled",
+"id": 41150467236,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:07Z",
+"event": "labeled",
+"id": 41150467588,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:07Z",
+"event": "labeled",
+"id": 41150467937,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:07Z",
+"event": "labeled",
+"id": 41150468337,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:07Z",
+"event": "labeled",
+"id": 41150468676,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:07Z",
+"event": "labeled",
+"id": 41150468980,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:22:08Z",
+"event": "labeled",
+"id": 41150469270,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:26:55Z",
+"event": "labeled",
+"id": 41163234803,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:29:46Z",
+"event": "unlabeled",
+"id": 41163505322,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:53:36Z",
+"event": "labeled",
+"id": 41218283000,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:11:05Z",
+"event": "unlabeled",
+"id": 41225050268,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:12:26Z",
+"event": "labeled",
+"id": 41225179713,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:12:27Z",
+"event": "unlabeled",
+"id": 41225181533,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:52Z",
+"event": "labeled",
+"id": 41225791495,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:18:53Z",
+"event": "unlabeled",
+"id": 41225792883,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:28:47Z",
+"event": "labeled",
+"id": 41226699771,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:28:47Z",
+"event": "labeled",
+"id": 41226699856,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:28:48Z",
+"event": "unlabeled",
+"id": 41226702102,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:16Z",
+"event": "labeled",
+"id": 41226836516,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:30:17Z",
+"event": "unlabeled",
+"id": 41226837939,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:17:06Z",
+"event": "labeled",
+"id": 41236667902,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:17:06Z",
+"event": "unlabeled",
+"id": 41236667972,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:17:06Z",
+"event": "unlabeled",
+"id": 41236668023,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:19:29Z",
+"event": "labeled",
+"id": 41236878938,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:20:00Z",
+"event": "unlabeled",
+"id": 41236925233,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:36:29Z",
+"event": "labeled",
+"id": 41238426232,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:37:52Z",
+"event": "labeled",
+"id": 41238561754,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:37:52Z",
+"event": "labeled",
+"id": 41238561835,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:37:53Z",
+"event": "unlabeled",
+"id": 41238563682,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:37:54Z",
+"event": "unlabeled",
+"id": 41238565291,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:42:33Z",
+"event": "labeled",
+"id": 41239006947,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:42:34Z",
+"event": "unlabeled",
+"id": 41239008216,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:50:50Z",
+"event": "closed",
+"id": 41251290240,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: ה-watchdog כותב יותר מדי שורות \"צעד איטי\"\n\nFollow-up for point 5 only of #5847 (the server overload task). Its other live points are not part of this task.\n\n## Measured (server watchdog.log, 29 Dec 2026, 19:00-19:59 Israel time, read-only)\n- 381 \" took \" lines in the hour; the limit is 150. 331 are step lines (48 different steps), 50 are loop lines. 105 step lines took 7 s or less.\n- Every full hour of 29 Dec had 314-403 lines, before and after the merge of PR #6453 (09:12).\n- Step time 4,172 s: 3,166 s waiting for gh, 1,228 s own code (the parts overlap a little).\n\n| step | lines | total s | median s | median gh calls |\n|---|---|---|---|---|\n| review_gap_tick | 45 | 412 | 8 | 9 |\n| check_lanes | 30 | 502 | 11 | 12 |\n| blockers_tick | 24 | 439 | 17 | 19 |\n| cleanup | 21 | 167 | 7 | 7 |\n| stuck_ladder_tick | 17 | 140 | 7 | 0 |\n| ci_gate_tick | 12 | 170 | 9 | 17 |\n| merge_ok_sweep_tick | 12 | 197 | 16 | 50 |\n| mergegap_tick | 12 | 317 | 24 | 48 |\n\nThe first candidate named on #5847 (`JI.refresh` in `journal_view.py`) is inside the console step, which is no longer among the top steps (inference from the step names).\n\n## Acceptance\n- [ ] For review_gap_tick, check_lanes, blockers_tick, cleanup and stuck_ladder_tick: the PR body names what makes each slow (gh calls by endpoint from the step line, or own code), and the fix removes repeated reads or repeated parsing for each one where that is the cause.\n- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls or parses; a changed item is still read again, and reads right before a merge or a review start stay live.\n- [ ] `STEP_SLOW_S`, the step limits and the slow-step line itself are not changed.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, with the total of \" took \" lines and the top 5 steps quoted here. Limit: at most 150.\n\n## Not to do\nNo more threads, no higher step limits, no profiler or test suite on the live server.\n\nFiles: tools/runner/watchdog.py\n\nProblem: the watchdog steps stay slow, so alarms, reviews and new work are late.\nGain: speed: fewer slow watchdog steps.\nMeasured: 381 slow-step lines in the 19:00 hour of 29 Dec, limit 150.\nIf never done: #5847 cannot close and the watchdog keeps running late.\nRepeated: 7 times (failed readings of this point on 26, 27, 28 and 29 Dec)\nTarget: 150 (at most this many \" took \" lines in one full hour)\nCheck date: 2026-12-31\n\n\n\nBlock dependents: 5847 takes its live reading only after this task is closed.\n\n\n\nDue: 2026-12-30 15:45 (orchestrator: live reading failed, 387 vs 150, and the runner only resumes at the merged PR 6622. File a follow-up fix task with tools/file.py once the filing pause ends, move the 5847 wait to it)\n",

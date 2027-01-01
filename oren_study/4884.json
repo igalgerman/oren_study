@@ -204,6 +204,302 @@
 "updated_at": "2026-12-30T11:21:23Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:56:49Z",
+"event": "labeled",
+"id": 41098199107,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:56:50Z",
+"event": "unlabeled",
+"id": 41098200500,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:56:51Z",
+"event": "unlabeled",
+"id": 41098202011,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:10:43Z",
+"event": "labeled",
+"id": 41099489102,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:10:43Z",
+"event": "labeled",
+"id": 41099489190,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:10:44Z",
+"event": "unlabeled",
+"id": 41099490943,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:06:43Z",
+"event": "labeled",
+"id": 41104732684,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:06:44Z",
+"event": "unlabeled",
+"id": 41104734143,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:06:45Z",
+"event": "unlabeled",
+"id": 41104735563,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:09:24Z",
+"event": "labeled",
+"id": 41104994215,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:09:24Z",
+"event": "labeled",
+"id": 41104994300,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:09:25Z",
+"event": "unlabeled",
+"id": 41104996212,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:12:38Z",
+"event": "labeled",
+"id": 41105314835,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:12:39Z",
+"event": "unlabeled",
+"id": 41105316097,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:12:40Z",
+"event": "unlabeled",
+"id": 41105317319,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:16:06Z",
+"event": "labeled",
+"id": 41105633037,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:02:16Z",
+"event": "labeled",
+"id": 41115818200,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:02:16Z",
+"event": "labeled",
+"id": 41115818343,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:01:47Z",
+"event": "unlabeled",
+"id": 41141845449,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:01:47Z",
+"event": "unlabeled",
+"id": 41141846951,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:01:48Z",
+"event": "unlabeled",
+"id": 41141848399,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:23:48Z",
+"event": "labeled",
+"id": 41144208382,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:33Z",
+"event": "closed",
+"id": 41145723529,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:45Z",
+"event": "reopened",
+"id": 41145745633,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:47Z",
+"event": "labeled",
+"id": 41145748310,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:47Z",
+"event": "labeled",
+"id": 41145748412,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:48Z",
+"event": "unlabeled",
+"id": 41145751384,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:37:49Z",
+"event": "unlabeled",
+"id": 41145752950,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:22Z",
+"event": "labeled",
+"id": 41194222801,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:23Z",
+"event": "unlabeled",
+"id": 41194223796,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:08:17Z",
+"event": "unlabeled",
+"id": 41230371440,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:08:17Z",
+"event": "labeled",
+"id": 41230371443,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:08:17Z",
+"event": "unlabeled",
+"id": 41230371472,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:09:02Z",
+"event": "labeled",
+"id": 41230440745,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:12:32Z",
+"event": "unlabeled",
+"id": 41230752398,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:47Z",
+"event": "labeled",
+"id": 41233397175,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:16:23Z",
+"event": "unlabeled",
+"id": 41236604417,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:18:06Z",
+"event": "labeled",
+"id": 41236757583,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:18:07Z",
+"event": "unlabeled",
+"id": 41236758820,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:20:44Z",
+"event": "labeled",
+"id": 41236991975,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:20:45Z",
+"event": "unlabeled",
+"id": 41236993133,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:21:24Z",
+"event": "closed",
+"id": 41237056545,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The usage alarm ZERO-TOKEN-RUNS fired on 20 Dec: 44 of 215 run lines (20 pct, limit 2 pct) had a model call and no tokens (examples: runs of 4425, 4468, 4493, 4502, worker_done lines). The week-points-per-merge KPI (#4337) is wrong while runs report no tokens, and the cost of those runs is invisible.\n\n## Acceptance\n- [ ] Find which run kinds (worker_done, resolve_done, others) write no TOKENS line and why (session ends before writing it, prompt note missing for a kind, run_tokens.py cannot read the log); list them in the PR body.\n- [ ] Fix each cause so that a run line with a model call carries tokens; a test fails when a run kind with a model call writes no TOKENS line.\n- [ ] After the merge, read usage_monitor: ZERO-TOKEN-RUNS is at or under 2 pct over the next 50 run lines (LIVE line with the numbers).\n\nIf never done: token KPIs and the governor see only part of the real cost and the alarm repeats every day.\nFiles: tools/runner/run_tokens.py, tools/runner/usage_monitor.py\nRelated: 4337 (closed, made the alarm), 4840 (approver tokens).\n\nLIVE check (orchestrator, local): usage_monitor.zero_token_check over stats.jsonl lines since the PR 4892 merge (2026-12-20 07:54 Israel); needs 50 run lines (7 at 08:26), then 0-2 pct = LIVE line + close.",

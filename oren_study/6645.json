@@ -43,6 +43,239 @@
 "updated_at": "2026-12-30T07:35:38Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:03Z",
+"event": "labeled",
+"id": 41183566067,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:03Z",
+"event": "labeled",
+"id": 41183566304,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:04Z",
+"event": "labeled",
+"id": 41183566575,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:04Z",
+"event": "labeled",
+"id": 41183566921,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:04Z",
+"event": "labeled",
+"id": 41183567179,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:04Z",
+"event": "labeled",
+"id": 41183567430,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:04Z",
+"event": "labeled",
+"id": 41183567701,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:05Z",
+"event": "labeled",
+"id": 41183567985,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:05Z",
+"event": "labeled",
+"id": 41183568249,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:05Z",
+"event": "labeled",
+"id": 41183568481,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T00:14:05Z",
+"event": "labeled",
+"id": 41183568747,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:16:48Z",
+"event": "labeled",
+"id": 41183785777,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:16:48Z",
+"event": "labeled",
+"id": 41183785831,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:16:49Z",
+"event": "unlabeled",
+"id": 41183787679,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:32:11Z",
+"event": "labeled",
+"id": 41185048122,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:32:12Z",
+"event": "unlabeled",
+"id": 41185049213,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:32:13Z",
+"event": "unlabeled",
+"id": 41185050306,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:33:52Z",
+"event": "labeled",
+"id": 41185187384,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:36:48Z",
+"event": "unlabeled",
+"id": 41185431530,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:58:41Z",
+"event": "labeled",
+"id": 41187162973,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:18Z",
+"event": "unlabeled",
+"id": 41194669038,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:45Z",
+"event": "labeled",
+"id": 41194922580,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:46Z",
+"event": "unlabeled",
+"id": 41194923793,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:50:18Z",
+"event": "labeled",
+"id": 41195707317,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:50:18Z",
+"event": "unlabeled",
+"id": 41195708306,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:54:21Z",
+"event": "closed",
+"id": 41195993000,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:00Z",
+"event": "reopened",
+"id": 41209328735,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:02Z",
+"event": "labeled",
+"id": 41209331134,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:02Z",
+"event": "labeled",
+"id": 41209331214,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:58:04Z",
+"event": "unlabeled",
+"id": 41209332890,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:11Z",
+"event": "labeled",
+"id": 41216637658,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:12Z",
+"event": "unlabeled",
+"id": 41216638762,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:35:39Z",
+"event": "closed",
+"id": 41216836324,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the tester start is refused with `head moved` when the only change since the review PASS is the runner's own \"merged main + rebuilt\" push; after 2 auto-resumes the task stays blocked.\nGain: speed, a reviewed PR reaches the tester and merges without a hand.\nMeasured: task 6438 / PR 6614 blocked on 30 Dec 01:42 and 02:09 (the merge push was at 02:09:40, the block at 02:09:51); task 6142 / PR 6231 blocked the same way on 29 Dec 22:05.\nStopper: task 6438 is blocked with `needs-orchestrator` and PR 6614 cannot merge by itself.\nReason: reviewed work stands still.\nIf never done: reviewed PRs stay blocked after a merge of main and need a hand each time.\n\n## Behaviour wanted\nA move of the PR head that changes none of the PR's own added or removed lines (a merge of main, the rebuilt built pages) does not refuse or block the tester start: the tester runs on the new head and the review PASS stands. A real code change still refuses as today.\n\n## Pointers\n- `tools/runner/tester.py` `claim()`: `if expected and head != expected: return \"head moved\"`.\n- `tools/runner/runner.py`: both `claimed_tester(... expected=reviewed[\"sha\"])` calls, and `resume_sha_ok()` at a merge resume.\n- Same meaning of \"the PR's own code changed\" as 6364 (closed): the helpers behind `mechsync.pr_diff_unchanged`. 6364 covers one tester per head and a FAIL that stands, not this refusal.\n- 6547 (closed) is about reruns and approver starts using an old commit: read it for the head lookup.\n\n## Acceptance\n- [ ] Head moved only by a merge of main plus the rebuilt pages: the tester starts on the new head, no block (test).\n- [ ] The PR's own lines changed after the PASS: no tester on the old PASS, as today (test).\n- [ ] A move of the first kind uses up none of the 2 auto-resumes (test).\n- [ ] A tester FAIL still stands until the PR's own lines change (existing tests stay green).\n- [ ] After merge, task 6438 (if still blocked) gets its tester and leaves `blocked`.\n\nOut of scope: the merge and approver rules, how often main is merged into a PR.\n\nFiles: tools/runner/tester.py, tools/runner/runner.py, tools/runner/runner_resume.py\n\nשם בעברית: הבודק נתקע כשרק עדכון מהראשי הזיז את הגרסה\n\nWaits for: the orchestrator's live check. PR #6649 is merged; one line `LIVE: <what was read, with the date>` showing a tester starting after a head move made only by a merge of main, then close. Task #6438 is already closed (tester started 30 Dec, merged); the refusal there at 06:44 Israel time followed a real code change, so it is not a failure of this fix.\nDue: 2027-01-02 10:00\n",

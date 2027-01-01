@@ -92,6 +92,78 @@
 "updated_at": "2026-12-30T05:51:24Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:16Z",
+"event": "labeled",
+"id": 41157580366,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:17Z",
+"event": "unlabeled",
+"id": 41157582064,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:31:18Z",
+"event": "unlabeled",
+"id": 41157583813,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:33:01Z",
+"event": "labeled",
+"id": 41157768170,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:33:02Z",
+"event": "labeled",
+"id": 41157768256,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:33:03Z",
+"event": "unlabeled",
+"id": 41157771326,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:33:13Z",
+"event": "unlabeled",
+"id": 41157789623,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:26Z",
+"event": "labeled",
+"id": 41194679015,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:27Z",
+"event": "unlabeled",
+"id": 41194680271,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T05:51:26Z",
+"event": "closed",
+"id": 41208853436,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Files: tools/parent_digest.py, tools/runner/test_parent_digest.py, tools/playlog.py (only if the key lookup is shared)\n\nשם בעברית: הסיכום היומי להורה בשרת לא נכתב כי לא משתמש במפתח ההורה\n\nProblem: play-data-digest.service fails with 'no key'. parent_digest.run asks only for LOG_READ_KEY (playlog.read_token); playlog.py day, game_health_tick.py and data_jobs.has_key also accept the parent key file (diag.key in the private data folder), so the digest is the one job that stops.\nGain: speed; the digest runs with no new key from the owner.\nMeasured: 2 failed runs in a row on the server, 28 and 29 Dec (journalctl -u play-data-digest.service).\nStopper: the parent digest is not written since the server move.\n\n## Acceptance\n- [ ] The digest picks its key in the same order as `playlog.py day`: LOG_READ_KEY (environment, then `.env`), then `diag.key` in the private data folder. Test in `tools/runner/test_parent_digest.py`: with only a `diag.key`, the request is made with that key and the run ends `sent` (fake fetch, no network).\n- [ ] With both keys, LOG_READ_KEY is the one used (test).\n- [ ] With neither, the run still ends `no key` and the reason line is `play-data-reason: no key` (test).\n- [ ] No key text appears in stdout, stderr or the digest file, on success and on a failed read (test with a marker value as the key).\n- [ ] After the merge (orchestrator, not the worker): the server's data jobs run their own copy of the code, which moves only by `data_user.py --update` with full rights (#5980). Add ONE owner to-do with that one command (`sudo python3 /home/factory/factory/a/tools/move/data_user.py --update`, after the checkout holds the merge) and a done check, unless a later update already covered it.\n- [ ] After that update, the next 06:25 (Israel) run passes (`journalctl -u play-data-digest.service`). Then tell the inspector that owner to-do 47a079ea (the read key) is not needed for this job, and note the result on #6441, which waits for the same run.\n\n## Out of scope\n- Adding, moving or changing any key or key file, and closing to-do 47a079ea by itself.\n- Making the server copy update by itself, or any change to `data_user.py`, the timers or permissions.\n- What the digest says, and where it is delivered.\n\n\n\n\n\nDue: 2026-12-30 07:00 (orchestrator: PR 6510 is merged; left are points 5 and 6 of Acceptance: the owner command on to-do card 8526e3b6, then the 06:25 run of 30 Dec, read with journalctl -u play-data-digest.service. Run passed = close and note it on #6441. Run failed because the command was not run = new date with that reason.)\n",
