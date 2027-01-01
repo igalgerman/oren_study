@@ -296,7 +296,8 @@ assert r.checkout_for(I, cfg, exists=lambda p: True) == ("/m/infra", "/m/game", 
 assert "no checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2] and "game_checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2]
 c_, s_, e_ = r.checkout_for(G, cfg, exists=lambda p: False); assert not c_ and "missing" in e_ and "\n" not in e_, e_   # one line, no start
 line = r.sibling_line(G, "/m/infra", "/m/game")
-assert G in line and I in line and "/m/" not in line and "add" in line and r.sibling_line(G, None, "/m/game") == ""
+assert G in line and I in line and "/m/" not in line and "add" not in line and r.sibling_line(G, None, "/m/game") == ""   # #6890: a game session adds no repository
+assert "add it only when you need to read it" in r.sibling_line(I, "/m/game", "/m/infra")
 got = []
 r.CFG, cfg0 = {**r.CFG, **cfg}, r.CFG
 _ex = r.os.path.isdir; r.os.path.isdir = lambda p: True
@@ -332,8 +333,9 @@ print("ok #1122 route switch off -> INFRA, on -> GAME")
 print("ok #793 route table, flip, checkout per route, full command strings")
 # ---- #1376: conflict fixing and the rebuild work in the repo of the PR (a GAME PR is no longer stuck behind the INFRA checkout)
 import runner as RN, inspect, tempfile
+RN.run = lambda *a, **k: (1, "HTTP 404")      # #6890: a game prompt reads the task through run: no real gh
 _p = RN.remote_resolve_prompt(7, ["a.js"], "lane/7", repo=G)
-assert f"repo {G}" in _p and f"issue #7 of {I}" in _p and f"gh issue comment 7 --repo {I}" in _p and "build_talents.py" in _p and "oren2/index.html" in _p, _p
+assert f"repo {G}" in _p and f"issue #7 of {I}" in _p and f"repos/{G}/issues/<PR>/comments" in _p and f"gh issue comment 7 --repo {I}" not in _p and "build_talents.py" in _p and "oren2/index.html" in _p, _p
 assert "git push origin lane/7" in _p or f"git push {RN.REMOTE} lane/7" in _p
 _pc = RN.remote_resolve_prompt(7, ["tests"], "lane/7", ci=True, repo=G)
 assert f"gh run list --repo {G} --branch lane/7" in _pc and f"gh run view --repo {G} <id>" in _pc, _pc

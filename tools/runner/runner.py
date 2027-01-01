@@ -226,12 +226,12 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent")
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} of {REPO}; the PR is in repo {repo}, and you start in its checkout" if project
-             else f"for GitHub issue #{n} in repo {REPO}")
-    return (f"You are an unattended resolve worker {where}. " + ("" if project else "Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). ") +
+             else f"for GitHub issue #{n} in repo {REPO}"); rules, how = resolve_report(n, repo, game)      # #6890
+    return (f"You are an unattended resolve worker {where}. " + rules + ("" if project else "Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). ") +
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if project else ("" if ci else RESOLVE_KEEP) + REBUILD) + remote.EDIT_TOOLS + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
-            f"LAST STEP (mandatory): post `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`) and the printed TOKENS line together with `gh issue comment {n} --repo {REPO} --body-file <file>`.")
+            f"LAST STEP (mandatory): post `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`) and the printed TOKENS line {how}.")
 
 def resolve_cwd(repo):
     """#1376: the checkout a cloud resolve session starts in: the repo of the PR (GAME -> `game_checkout`, else `main_checkout`).
@@ -2136,13 +2136,13 @@ def remote_review_prompt(n, pr, round1="", plan=None):
     diff = plan.get("review_context", f"the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files)")
     scope_note = small_review.scope_note(plan)
     return (pr_prefix(n) + f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}){pr_at()}, running unattended in a cloud session. Change NO files, "
-            f"make no commits, push nothing, open nothing. " + (scope_note + "\n" if scope_note else "") + f"Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
+            f"make no commits, push nothing, open nothing. " + (scope_note + "\n" if scope_note else "") + f"Read CLAUDE.md, FLOW.md, {'the task (the TASK block above)' if game_pr() else review_cut.issue_read(n, 'python3', CFG)} "
             f"and {diff}. Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR "
             f"({severity.post_how(severity.rest_post(cur_repo(), pr))}). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + severity.stuck_how(n, pr, REPO) + TOKEN_NOTE + block
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + (severity.stuck_how(pr, pr, game_pr()) if game_pr() else severity.stuck_how(n, pr, REPO)) + TOKEN_NOTE + block
             + small_review.cloud_delta(plan))
 
 def owner_phone_push(text):

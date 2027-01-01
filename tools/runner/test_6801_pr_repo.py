@@ -38,6 +38,7 @@ def pr_json(repo, n=7, head=H1):
     ref = f"{FACTORY}#{n}"
     return {"number": PR, "headRefName": f"lane/{n}", "body": f"Fixes {ref}", "headRefOid": head, "labels": []}
 R.gh = lambda *a, **k: (1, "")
+R.run = lambda *a, **k: (1, "HTTP 404")      # #6890: a game prompt reads the task through run: no real gh
 R.one_context_block = lambda *a, **k: ""
 R.review_start = lambda *a, **k: ("go", "")
 R.hand_review_plan = lambda pr, view=None, pr_view=None: {"model": "opus", "effort": "medium", "head": H1}
@@ -75,7 +76,7 @@ for repo, check in ((GAME, game_session), (FACTORY, factory_session)):
     assert out.startswith("started"), (repo, out)
     _, task, cwd, _ = last(); check("hand fix --pr", task, cwd)
     if repo == GAME:
-        assert f"gh issue comment 7 --repo {FACTORY}" in task, "a game fix reports on the factory issue"
+        assert f"repos/{GAME}/issues/<PR>/comments" in task and f"gh issue comment 7 --repo {FACTORY}" not in task, "#6890: a game fix reports on its PR"
 # both repos hold a PR of that number that belongs to the issue: nothing starts
 R.repos.set_pr_repo(None); starts.clear()
 out = R.cloud_job(7, "review", start=fake_start, pr=PR, pr_view=lambda pr: {**pr_json(R.cur_repo()), "body": f"Fixes {FACTORY}#7"})
@@ -92,7 +93,7 @@ for repo, check in ((GAME, game_session), (FACTORY, factory_session)):
     _, task, cwd, _ = lane_fix(repo); check("lane fix", task, cwd)
     narrow = R.narrow_brief(7, "VERDICT: FIX x", "lane/7", PR, "")
     assert (GAME in narrow) == (repo == GAME), narrow
-    if repo == GAME: assert f"gh issue comment 7 --repo {FACTORY}" in narrow, narrow
+    if repo == GAME: assert f"repos/{GAME}/issues/<PR>/comments" in narrow and "add_repo" not in narrow, narrow
 
 def lane_review(repo):
     R.repos.set_pr_repo(repo); starts.clear()
