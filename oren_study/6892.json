@@ -10,14 +10,14 @@
 "state": "open",
 "state_reason": null,
 "title": "#6890: cloud game sessions never add the factory repo (no permission card)",
-"updated_at": "2027-01-01T17:33:20Z"
+"updated_at": "2027-01-01T17:53:25Z"
 },
 "number": 6892,
 "pr": {
 "base": "main",
-"draft": true,
+"draft": false,
 "head_ref": "lane/6890",
-"head_sha": "d5f533130956b3d36af22acfbad57e444526387a",
+"head_sha": "b8ab7303a075f4d9c85ed90479a01847e138ba94",
 "merge_sha": null,
 "merged_at": null
 }
