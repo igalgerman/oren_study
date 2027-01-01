@@ -167,6 +167,13 @@
 "created_at": "2027-01-01T02:00:01Z",
 "id": 8270654947,
 "updated_at": "2027-01-01T02:00:01Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Next step added: one fix round after the reset, Due unchanged. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:26Z",
+"id": 8292005960,
+"updated_at": "2027-01-01T22:03:26Z"
 }
 ],
 "events": [
@@ -572,9 +579,9 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Owner approved 24 Dec. Tier 2 (proven gain): number of second reviews after a PASS with only script changes goes down to zero.\n\nA change that already passed is reviewed again although only the runner's own scripts touched it since (main merge, wording or CI-rule script fix). #5578 stops a second start on the same diff; this is about a new head that no model changed.\n\n## Acceptance\n- [ ] First find why the existing keep-the-PASS rule did not cover these cases; the cause is written here.\n- [ ] A head whose only difference from the passed head was made by the runner's scripts keeps the PASS; CI still runs on it. A test covers each script path.\n- [ ] A head with any change written by a model is reviewed as today (test).\n- [ ] The approver gate and its rules are unchanged.\n- [ ] Count of repeat reviews with only script changes, 48 h before and after, is written here.\n- Out of scope: any review removed for model-written changes.\n\nIf never done: reviewer runs keep being spent on changes already passed.\nFiles: tools/runner/runner.py, tools/runner/runner_resume.py, tools/runner/mechsync.py, tools/runner/test_keep_pass.py\n\nשם בעברית: בלי סקירה חוזרת אחרי תיקון של סקריפט בלבד\n\n\nCheck after the merge (orchestrator, by 31 Dec 22:00): after the fix round merges, read script_heads.py count --hours 48 again; it was 1 at 29 Dec 22:00 against a target of 0, before 10\n\n\n\n\nFix round 2026-12-29 22:01: PR 6357 is merged, this is what is left, on a new branch and PR. Point 2: a test of its own for a main merge that the script had to solve, and a test that CI still runs on a kept head. Leftovers: script_heads.keeps must ignore rows with no verdict (they can hide a FIX), with a test, and the two wording points of the review of head bb4ef1e. Point 5: find the cause of the 1 script-only repeat review that is still counted. If the guard refuses a step, stop and write the exact command shape on this task.\n\nDue: 2027-01-02 18:00 (orchestrator: after the budget reset, start a fix round: why PRs 6703 and 6717 were reviewed again after a PASS)\n\n",
+"body": "Owner approved 24 Dec. Tier 2 (proven gain): number of second reviews after a PASS with only script changes goes down to zero.\n\nA change that already passed is reviewed again although only the runner's own scripts touched it since (main merge, wording or CI-rule script fix). #5578 stops a second start on the same diff; this is about a new head that no model changed.\n\n## Acceptance\n- [ ] First find why the existing keep-the-PASS rule did not cover these cases; the cause is written here.\n- [ ] A head whose only difference from the passed head was made by the runner's scripts keeps the PASS; CI still runs on it. A test covers each script path.\n- [ ] A head with any change written by a model is reviewed as today (test).\n- [ ] The approver gate and its rules are unchanged.\n- [ ] Count of repeat reviews with only script changes, 48 h before and after, is written here.\n- Out of scope: any review removed for model-written changes.\n\nIf never done: reviewer runs keep being spent on changes already passed.\nFiles: tools/runner/runner.py, tools/runner/runner_resume.py, tools/runner/mechsync.py, tools/runner/test_keep_pass.py\n\nשם בעברית: בלי סקירה חוזרת אחרי תיקון של סקריפט בלבד\n\n\nCheck after the merge (orchestrator, by 31 Dec 22:00): after the fix round merges, read script_heads.py count --hours 48 again; it was 1 at 29 Dec 22:00 against a target of 0, before 10\n\n\n\n\nFix round 2026-12-29 22:01: PR 6357 is merged, this is what is left, on a new branch and PR. Point 2: a test of its own for a main merge that the script had to solve, and a test that CI still runs on a kept head. Leftovers: script_heads.keeps must ignore rows with no verdict (they can hide a FIX), with a test, and the two wording points of the review of head bb4ef1e. Point 5: find the cause of the 1 script-only repeat review that is still counted. If the guard refuses a step, stop and write the exact command shape on this task.\n\nNext step: orchestrator: after the 2 Jan 17:00 reset release one fix round: why PRs 6703 and 6717 were reviewed again after a PASS.\nDue: 2027-01-02 18:00 (orchestrator: after the budget reset, start a fix round: why PRs 6703 and 6717 were reviewed again after a PASS)\n\n",
 "closed_at": null,
-"comments_total": 24,
+"comments_total": 25,
 "created_at": "2026-12-24T16:29:05Z",
 "is_pr": false,
 "labels": [
@@ -591,7 +598,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Keep the review PASS when only the runner's scripts changed the head",
-"updated_at": "2027-01-01T02:00:01Z"
+"updated_at": "2027-01-01T22:03:26Z"
 },
 "number": 5719
 }

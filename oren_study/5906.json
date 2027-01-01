@@ -83,6 +83,13 @@
 "created_at": "2026-12-31T22:03:30Z",
 "id": 8266513305,
 "updated_at": "2026-12-31T22:03:30Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Two week comparison 8 Jan 09:00. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:40Z",
+"id": 8292010191,
+"updated_at": "2027-01-01T22:03:40Z"
 }
 ],
 "events": [
@@ -259,7 +266,7 @@
 "author": "igalgerman",
 "body": "Problem: The worker sees every check in advance, and the tester can follow the code instead of the request.\n\nFrom the research report of #5834 (sources there).\n\n## Acceptance\n- [ ] The tester prompt says: read only the Acceptance list, write 3-5 scenarios, and only then open the PR.\n- [ ] At least one scenario is a case the Acceptance list does not name.\n- [ ] The scenarios appear in the TEST comment with pass or fail for each.\n- [ ] After 2 weeks: compare tester FAIL rate and escape rate with the 2 weeks before; keep or revert.\n\nשם בעברית: הבודק כותב תרחישים לפני שהוא רואה את הקוד\n\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\nDue: 2027-01-08 09:00\n\nNext step: orchestrator: on 8 Jan 09:00 do the two week comparison (Acceptance point 4)",
 "closed_at": null,
-"comments_total": 12,
+"comments_total": 13,
 "created_at": "2026-12-24T22:30:42Z",
 "is_pr": false,
 "labels": [
@@ -277,7 +284,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "Tester writes its scenarios before it sees the code",
-"updated_at": "2026-12-31T22:03:30Z"
+"updated_at": "2027-01-01T22:03:40Z"
 },
 "number": 5906
 }

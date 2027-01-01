@@ -132,6 +132,13 @@
 "created_at": "2026-12-31T22:03:34Z",
 "id": 8266514568,
 "updated_at": "2026-12-31T22:03:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Logs searched 2 Jan 10:00 for an urgent start with a long CI queue. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:49Z",
+"id": 8292013363,
+"updated_at": "2027-01-01T22:03:49Z"
 }
 ],
 "events": [
@@ -532,7 +539,7 @@
 "author": "igalgerman",
 "body": "Problem: the hold on new starts while the CI queue is long also stops P0, main-red and showstopper starts, so the fix for a broken main can be held by the queue it would clear.\nGain: speed, urgent fixes start at once and a broken main is not left waiting.\nMeasured: 1 review finding on PR #6400 head c637086 (VERDICT: PASS-NOTES), 2026-12-28; no incident yet.\nStopper: the fix for a broken main can be blocked.\n\n## What to build\nAn urgent task is one with a label in `prio_ladder.STOPPERS` (P0, main-red, showstopper): reuse that set, no new label and no new setting. The CI queue hold (#5915) skips urgent tasks at every place it holds: the new start, main into their PR, and the conflict resolve run. A start without the rest would still leave the fix unable to reach main.\n\n## Acceptance\n- [ ] With the queue over the limit, a P0, a main-red and a showstopper task each start, in the runner pass and in `start_waits`; an ordinary task is held. Test: `tools/runner/test_ci_queue.py`.\n- [ ] With the queue over the limit and an urgent task ready, the watchdog starts a pass and the stall count shows that task as ready, not refused as CI-QUEUE; with only ordinary tasks ready the refusal stays CI-QUEUE. Test: `test_ci_queue.py`.\n- [ ] With the queue over the limit, the PR of an urgent task gets main merged in (also the release of a head held behind main) and goes on to merge; it is still never merged while behind main; an ordinary PR is held. Test: `test_ci_queue.py`.\n- [ ] With the queue over the limit, a conflicting PR of an urgent task gets its resolve run; an ordinary one does not. Test: `test_ci_queue.py`.\n- [ ] If the task's labels cannot be read, it is held as today; every other gate (blockers, start guard, PR waits, lane limits) applies to urgent tasks unchanged. Test: `test_ci_queue.py`.\n- [ ] `scenarios_5523/ci_queue_full.py` covers one urgent and one ordinary task and passes (CI runs it through `test_5523_scenarios.py`); `docs/agents/flow-ci.md` states the exception.\n\n## Out of scope\n- Changing the queue limit (`ci_queue_limit`) or adding a setting.\n- Moving urgent tasks ahead in GitHub's own CI queue, or cancelling other runs.\n- The other two review notes on PR #6400 (the `ci_gate.py` docstring, the list order in `test_switch.py`).\n\nFiles: tools/runner/runner_tests_hold.py, tools/runner/merge.py, tools/runner/runner.py, tools/runner/watchdog.py, tools/runner/test_ci_queue.py, docs/agents/flow-ci.md\n\nReason: the fix for a broken main can be blocked.\n\nשם בעברית: תיקון דחוף לא מחכה כשתור הבדיקות ארוך\n\nWaits for: the orchestrator's live check. PR #6632 is merged; one line `LIVE: <what was read, with the date>` showing an urgent task (P0, main-red or showstopper) starting while the CI queue is over the limit, then close. No such case has been read yet.\nDue: 2027-01-02 10:00\n\nNext step: orchestrator: on 2 Jan 10:00 search the runner and watchdog logs for an urgent start while the CI queue was over the limit: found = LIVE line and close; no such case yet = write that and keep it open.",
 "closed_at": null,
-"comments_total": 19,
+"comments_total": 20,
 "created_at": "2026-12-28T15:18:02Z",
 "is_pr": false,
 "labels": [
@@ -550,7 +557,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "CI queue hold must not stop P0, main-red and showstopper starts",
-"updated_at": "2026-12-31T22:03:34Z"
+"updated_at": "2027-01-01T22:03:49Z"
 },
 "number": 6427
 }

@@ -300,6 +300,13 @@
 "created_at": "2026-12-31T22:03:29Z",
 "id": 8266512780,
 "updated_at": "2026-12-31T22:03:29Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. The orchestrator decides 2 Jan 18:00 whether the gain can be proven. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:31Z",
+"id": 8292007501,
+"updated_at": "2027-01-01T22:03:31Z"
 }
 ],
 "events": [
@@ -658,7 +665,7 @@
 "author": "igalgerman",
 "body": "Two places ask GitHub again for data that has not changed. Found by the 24 Dec reports (#5681).\n\n## What\n1. `tools/runner/ghcache.py`: keep the file list and commit list of a PR on disk, keyed by PR, head commit and base; while the key is the same, send no request. Reads that a merge gate needs fresh keep going to GitHub.\n2. `tools/runner/runner_resume.py`: find which reads `auto_resume` repeats for tasks that have not changed, and reuse them (each list once per pass; a task with the same PR head and comments is not read again).\n\n3. `tools/runner/ghcache.py`: the open PR list (both repos) is read by the runner, the watchdog and the remote pass each on its own (about 1520 logged calls in an hour, 19% of all). Keep one shared copy on disk for 20 to 30 s, keyed by the exact request, and answer all three from it. Merge gates and a read right after our own write still ask GitHub. First step: log which list variant is read. If a caller outside this file must change, name it in the PR body.\n\n## Acceptance\n- [ ] A second read of the file or commit list with the same head and base makes no GitHub request; a new head or base reads again. Tests cover both.\n- [ ] A failed or incomplete read is never stored as an empty list; a test covers it.\n- [ ] Merge gates that require a fresh answer still ask GitHub; the PR body names them.\n- [ ] The PR body names the calls of one auto-resume pass before and after, by kind and count.\n- [ ] A task whose PR got a new head, comment or check result is resumed exactly as before; tests cover it.\n- [ ] Two readers of the same open PR list within the copy's lifetime make one GitHub request; a different request, a merge gate and a read right after our own write make their own. Tests cover each.\n- [ ] The log names which open PR list variant is read.\n- [ ] The gain is measured by the app 'remaining' value in gh_rate.log, not by our call log; the PR body says why the call log counts about double what GitHub counts, or what was checked.\n\nMeasured: 24 Dec: about 2,400 'not changed' answers for the two PR reads in 80 minutes (about 10% of all requests); the auto-resume step makes about 98 GitHub calls and takes about 26 s in every pass.\nGain: about 10% fewer GitHub requests and a shorter pass; check date 31 Dec.\nIf never done: every loop and pass keeps paying time and request budget for answers it already has.\nFiles: tools/runner/ghcache.py, tools/runner/runner_resume.py, tools/runner/test_repeat_reads.py\n\nשם בעברית: לא לשאול שוב את GitHub על מה שלא השתנה\n\n\nDue: 2027-01-02 18:00 (orchestrator: compare the app 'remaining' value in gh_rate.log with the PR #5814 numbers; gh_rate.log holds no reading from before the merge, so decide there whether the gain can be proven)\n\nNext step: orchestrator: compare the app 'remaining' value in gh_rate.log with the PR #5814 numbers; gh_rate.log holds no reading from before the merge, so decide there whether the gain can be proven\n\n",
 "closed_at": null,
-"comments_total": 43,
+"comments_total": 44,
 "created_at": "2026-12-24T17:31:30Z",
 "is_pr": false,
 "labels": [
@@ -674,7 +681,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Batch: stop asking GitHub again for unchanged data (PR file and commit lists, auto-resume step)",
-"updated_at": "2026-12-31T22:03:29Z"
+"updated_at": "2027-01-01T22:03:31Z"
 },
 "number": 5777
 }
