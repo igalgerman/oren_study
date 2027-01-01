@@ -147,7 +147,7 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
     on = enf == "1"
     out("The family devices switch is %s; connected parent devices: %d; first switch-on %s." % ("ON" if on else "OFF", devs, "done" if at else "not yet"))
     ms = int((time.time() if now is None else now) * 1000)
-    if forget_all: return forget_unconnected(db, check, home, out)
+    if forget_all: return forget_unconnected(db, check, Path(home or B.HOME), out)
     if forget: return forget_device(db, forget, check, Path(home or B.HOME), out)
     if restore: return restore_device(db, restore, check, out)
     if off:
