@@ -383,8 +383,9 @@ class Side:
         return self.io.recover()
 
     def op_up(self):
-        """The watchdog loop runs (a beat since the start) and every role session lives."""
-        return (self.runs / "watchdog.beat").exists() and "watchdog" in self._locks() and recover.live_roles(self._live()) >= set(recover.CONTROL)
+        """The watchdog loop runs (a beat since the start) and every role session lives (#6835: but one that is off on purpose)."""
+        import inspector_off
+        return (self.runs / "watchdog.beat").exists() and "watchdog" in self._locks() and recover.live_roles(self._live()) >= set(recover.CONTROL) - set(inspector_off.away())
 
 
     def op_view(self):

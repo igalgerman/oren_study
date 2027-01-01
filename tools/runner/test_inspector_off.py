@@ -44,6 +44,7 @@ assert Q.read(RUNS) == []
 for t in ("NEEDS OWNER: a or b?", "needs you: merge ok?", "P0 the site is down"):
     (to, text), = raw("inspector", f"[executor>inspector ASK m4] {t}")
     assert to == "orchestrator" and text.startswith(f"[executor>orchestrator ASK m4] {t}") and "THIS NEEDS THE OWNER" in text, text
+(_, text), = raw("inspector", "[watchdog>inspector] " + alerts.stamped("NEEDS YOU: x")); assert " IL NEEDS YOU" in text and "THIS NEEDS THE OWNER" in text, text
 # the owner's own words still count as his; an automatic alarm in his head still does not
 (to, text), = raw("inspector", "[owner>inspector] why is it slow?")
 assert to == "orchestrator" and "the owner's own words" in text and handoff.OWNER_RE.match(text) and not handoff.ALARM_OWNER_RE.match(text)
@@ -51,7 +52,7 @@ assert to == "orchestrator" and "the owner's own words" in text and handoff.OWNE
 # no loop: the orchestrator's own message and the copy of its own alarm wake nobody, and stay readable
 assert raw("inspector", "[orchestrator>inspector ASK m5] NEEDS OWNER: x") == [] and raw("inspector", alerts.COPY_NOTE + "y") == []
 assert IO.COPY == alerts.COPY_NOTE.strip()
-assert [r["sent"] for r in log()] == [True] * 7 + [False] * 2 and log()[0]["text"] == ALARM
+assert [r["sent"] for r in log()] == [True] * 8 + [False] * 2 and log()[0]["text"] == ALARM
 # every other receiver, and a slash command, pass unchanged
 assert raw("inbox", "[executor>inbox TASK m6] z") == [("inbox", "[executor>inbox TASK m6] z")]
 assert IO.route("inspector", "/clear", RUNS) == ("inspector", "/clear")
@@ -70,6 +71,11 @@ IO.on = lambda: False; q = M.send("inspector", "orchestrator", "ASK", "old", run
 got = M.send("orchestrator", "inspector", "ANSWER", "done", re=q["id"], runs=RUNS, hc=hc, now=2100.0)
 assert got["rc"] == 0 and got["kept"] and sent == [] and q["id"] not in M.load(RUNS)["open"]
 assert M.send("orchestrator", "inspector", "ASK", "NEEDS OWNER: x", runs=RUNS, hc=hc, now=2200.0)["kept"] and not M.load(RUNS)["open"] and sent == []
+# a result for the inspector without --re closes the inspector's open task, never the orchestrator's own
+IO.on = lambda: False; a, b = (M.send(x, "executor", "TASK", "t", runs=RUNS, hc=hc, now=2300.0)["id"] for x in ("inspector", "orchestrator")); IO.on = lambda: True
+got = M.send("executor", "inspector", "RESULT", "done", runs=RUNS, hc=hc, now=2400.0)
+assert got["closed"] == [a] and set(M.load(RUNS)["open"]) == {b} and sent[-1][1] == "orchestrator", got
+M.send("executor", "orchestrator", "RESULT", "done", runs=RUNS, hc=hc, now=2500.0); assert not M.load(RUNS)["open"]
 import contextlib, io
 err = io.StringIO()
 with contextlib.redirect_stderr(err): rc = M.main(["send", "inspector", "ASK", "NEEDS OWNER: x", "--from", "orchestrator"])
@@ -102,4 +108,17 @@ lines = []
 base = dict(spaces=lambda: {}, control_space="c", worker_space="w", no_spaces=True, terminals=lambda: others, start=lambda n, s: started.append(n) or 0, clear=lambda a: True)
 recover.start_tabs({**base, "off": lambda: ("inspector",)}, lines); assert started == []
 recover.start_tabs(base, lines); assert started == ["inspector"]
+
+# the stuck-item check reads no window of a role that is off; a machine move does not wait for it
+import stuck_wire as SW
+idle = [{**T(r), "status": "idle"} for r in recover.CONTROL]; SW.terminals = lambda R: [dict(t) for t in idle]; SW._tail = lambda R, addr: "Shall I go on?"; SW.pr_rows = lambda *a, **k: []; SW.label_state = lambda *a, **k: None
+def asked():
+    mem = {}; SW.sources(W, 50000, mem); return sorted(r["name"] for r in SW.sources(W, 50000 + 86400, mem)["roles"])
+IO.on = lambda: False; assert asked() == sorted(recover.CONTROL), asked()
+IO.on = lambda: True; assert asked() == sorted(set(recover.CONTROL) - {"inspector"}), asked()
+sys.path.insert(0, str(HERE.parent / "move")); import switch, types
+(RUNS / "watchdog.beat").write_text("x")
+up = lambda ts: switch.Side.op_up(types.SimpleNamespace(runs=RUNS, _locks=lambda: {"watchdog"}, _live=lambda: ts))
+assert up(others) and not up(others[1:])
+IO.on = lambda: False; assert not up(others) and up(others + [T("inspector")])
 print("ok #6835 inspector off")

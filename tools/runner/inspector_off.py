@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 LOG = "inspector_off.jsonl"
 COPY = "[copy of an orchestrator alarm, not your task]"      # alerts.COPY_NOTE
 HEAD = re.compile(r"\s*\[([^\]>]+)>inspector([^\]]*)\] ?")
-OWNER_NEED = re.compile(r"\W*(NEEDS OWNER|NEEDS YOU|P0)\b", re.I)      # msg.INSPECTOR_OK
+OWNER_NEED = re.compile(r"\W*(\d{4}-\d\d-\d\d \d\d:\d\d IL\W*)?(NEEDS OWNER|NEEDS YOU|P0)\b", re.I)      # msg.INSPECTOR_OK, also after the time of alerts.stamped
 
 def on():
     """Read fresh from the main checkout's settings (a worker's git worktree has no config.local.toml). Any error = off, as before this change."""

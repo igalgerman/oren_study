@@ -89,10 +89,10 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     if not all(NAME_RE.fullmatch(str(x)) for x in (frm, to, re) if x is not None): raise ValueError("bad role name or message id")
     now = time.time() if now is None else now
     import inspector_off as IO
-    off = to == "inspector" and IO.on(); kept = off and frm == "orchestrator"; tail = ""      # #6835: a trial without the inspector
+    off = to == "inspector" and IO.on(); kept = off and frm == "orchestrator"; tail = ""; asker = to      # #6835: a trial without the inspector
     if off and not kept: to, tail = "orchestrator", IO.note(frm, str(text))      # before the bookkeeping: the open ask names the role that answers
     away = "" if origin or (hc is None and os.environ.get("OREN_TEST") == "1") else _away(to, frm, re, runs, cfg)
-    pair = _pair(load(runs)["open"], frm, to) if away and kind in CLOSES and not re else []
+    pair = _pair(load(runs)["open"], frm, asker) if away and kind in CLOSES and not re else []
     if len(pair) == 1: re = pair[0]      # the id travels along, so the ask closes on the asker's machine too
     mid = mid or (new_id() if not away else "m" + secrets.token_hex(6)); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}      # longer: unique over all machines
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
@@ -120,7 +120,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
             if str(text).lstrip().upper().startswith(OWNER_WAIT): o[mid]["waits_owner"] = True      # #4549: only the flag is kept, never the text
         if rc == 0 and kind in CLOSES and re and re in o: o.pop(re); ch = True
         elif rc == 0 and kind in CLOSES and not re:      # #4679: a reply without --re closes the ONE open ask/task of the pair (receiver -> sender); two open: none, the ids go back to the caller
-            pair = _pair(o, frm, to)
+            pair = _pair(o, frm, asker)      # the role it was written to, also when #6835 sent it to the orchestrator
             if len(pair) == 1: o.pop(pair[0]); ch = True; out["closed"] = pair
             elif len(pair) > 1: out["open"] = pair
         if ch: save(st, runs)

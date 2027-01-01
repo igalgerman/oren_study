@@ -169,10 +169,11 @@ def sources(W, now, mem, workers_only=False):
     roles = None
     wait = SL.limit_s("question", SL.rules_of(R.CFG))      # None = the rule is off: no tab is read
     if terms is not None and not workers_only:
-        roles = []
+        import inspector_off
+        roles = []; away = inspector_off.away()      # #6835: a role that is silent on purpose asks nothing
         for t in terms if wait is not None else ():
             role = recover.control_role(t) if t.get("state") == "live" else None
-            if role and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= wait)):
+            if role and role not in away and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= wait)):
                 tail = _tail(R, t.get("address") or role)
                 if tail is not None: roles.append({"name": role, "status": t.get("status"), "idle_s": t.get("idle_s", 0), "tail": tail, "addr": t.get("address") or role})
     prs = pr_rows(W, gh, now, mem, terms) if gh and not workers_only else []
