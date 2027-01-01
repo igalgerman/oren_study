@@ -94,7 +94,7 @@ gov_cost = A.lane_cost.measure(wk, wk_now, span)["cost"]
 assert gov_cost is not None
 assert A.lane_cost.burn_per_agent_h(wk, wk_now, span) == gov_cost and UR.burn_per_agent_h(wk, wk_now, span) == gov_cost, gov_cost
 # a week with idle gaps and stage runs: the report line number is that same cost (one definition), not points over busy hours of every pair
-assert UR.measures(wk, [], wk_now + 10, wk_now + 1)["pts_per_busy_h"] == UR.burn_per_agent_h(wk, wk_now + 10, 86400)
+assert UR.measures(wk, [], wk_now + 10)["pts_per_busy_h"] == UR.burn_per_agent_h(wk, wk_now + 10, 86400)
 # (2) the end-of-week reserve: config key auto_week_reserve with a default; target = goal - reserve; lanes shrink as it is approached
 assert A.RESERVE_DEFAULT == 3.0 and A.target_of({"target": 99}) == 96.0 and A.target_of({"target": 99, "reserve": 10}) == 89.0
 t = START + 5 * D + 2 * H; h5 = [S(START + 5 * D - 60, 80.0)]

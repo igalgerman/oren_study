@@ -33,7 +33,6 @@ global.Date = class extends RealDate {
   static now() { now += 10; return now; }
 };
 global.setTimeout = (cb, ms) => { now += ms; cb(); };
-let staged = false;
 global.fetch = async (url, opts) => {
   const route = new URL(url).pathname;
   const body = opts.body && JSON.parse(opts.body);
@@ -52,7 +51,8 @@ global.fetch = async (url, opts) => {
     return json({ ok: true, candidate: 'fixture-candidate', changed });
   }
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
-  if (route === '/api/tts/respell') return json({ ok: true, res: JSON.parse(process.env.FIXTURE_RESPELL || 'null') });
+  // #6806 the site refuses these while Gemini is paused; the checker must not even ask
+  if (['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell'].includes(route)) return json({ ok: false, why: 'gemini paused' }, 503);
   if (route === '/api/tts/candidate' && process.env.FIXTURE_LIVE) return new Response(null, { status: 404, headers: { 'x-voice-live': process.env.FIXTURE_LIVE } });
   if (route === '/api/tts/candidate') {
     const text = new URL(url).searchParams.get('t');
@@ -62,17 +62,7 @@ global.fetch = async (url, opts) => {
       ? { status: 404, headers: { 'x-voice-live': candidate } }
       : { headers: { 'x-voice-candidate': candidate } });
   }
-  if (route === '/api/tts/candidate' && process.env.FIXTURE_WAITING && new URL(url).searchParams.get('t') === 'a blue cat' && !staged) return json({}, 404);
-  if (route === '/api/tts/candidate') return new URL(url).searchParams.get('v').startsWith('en-')
-    ? new Response(null, { headers: { 'x-voice-candidate': 'english-candidate' } })
-    : json({}, 404);
-  if (route === '/api/tts/verify' && process.env.FIXTURE_WAITING && body.t === 'a blue cat' && !body.candidate) {
-    staged = true; return json({why:'audio 409'}, 409);
-  }
-  if (route === '/api/tts/verify') return json({ res: { heard: body.t } });
-  if (route === '/api/tts/nikud') return process.env.FIXTURE_NIKUD_BUSY
-    ? json({ status: 503 }, 503)
-    : json({}, 400);
+  if (route === '/api/tts/candidate') return json({}, 404);
   return json({ ok: true });
 };
 `);
@@ -100,7 +90,37 @@ global.fetch = async (url, opts) => {
 
 const fixes = result => result.calls.filter(x => x.route === '/api/tts/fix' && x.body).map(x => x.body);
 
+const gemini = result => result.calls.filter(x => ['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell'].includes(x.route));
+const unheard = result => Object.values(result.state.items || {}).filter(x => x.st === 'ok');
+
 const cases = {
+  // #6806 Gemini is paused: no request to its routes in any mode, with marks and a "none is right" note; the choices still work
+  paused() {
+    const said = ['ספר על שלום', 'ספר על חתול', 'כלב גדול', english];
+    const choices = {
+      choose: [{ id: 'שלום', w: 'שלום', s: said[0], want: 'שָׁלוֹם', vars: ['שלום'], global: true }],
+      votes: { שלום: { v: '', note: 'צריך שלוום', at: 1 }, חתול: { v: 'חאתול', at: 2 } },
+      marks: [{ t: said[2], ok: false, w: ['גדול'], note: 'fixture note' }],
+    };
+    const run = fixture(said);
+    for (const [day, args, env] of [['2026-12-01', []], ['2026-12-02', ['--pages']], ['2026-12-03', ['--again']], ['2026-12-04', [], { FIXTURE_APPROVED: '1', MAX_MIN: '40' }]]) {
+      const result = run(day, { choices, args, env });
+      assert.deepEqual(gemini(result), [], day + ' ' + args.join());
+      assert.deepEqual(unheard(result), [], 'no sentence is marked checked without being heard');
+      assert.ok(result.calls.some(x => x.route === '/api/tts/listen/q'), 'the listening page is updated');
+      assert.ok(result.calls.some(x => x.route === '/api/tts/review'), 'the review page is updated');
+      if (!args.includes('--pages')) assert.match(result.output, /Gemini check is paused/);
+      assert.doesNotMatch(result.log, /waiting…|gemini busy|sweep stopped/);
+      if (day === '2026-12-01') {
+        assert.deepEqual(fixes(result).map(x => [x.t, x.words]), [[said[1], { חתול: 'חאתול' }]]);
+        const page = result.calls.find(x => x.route === '/api/tts/listen/q').body;
+        assert.equal(page.choose.find(c => c.id === 'שלום#100').vars[0], 'שלוום', 'a note still gets new variants');
+        assert.ok(page.choose.some(c => c.w === 'גדול' && c.vars.length > 1), 'a marked word is offered');
+      }
+      if (env?.FIXTURE_APPROVED) assert.match(result.output, /1 words applied/);
+    }
+  },
+
   choices() {
     const first = 'ספר על שלום', second = 'שָׁלוֹם בסוף', other = 'ספר על חתול', unrelated = 'יש 3 כלבים';
     const run = fixture([first, second, other, unrelated], { [unrelated]: 1 }, null);
@@ -165,13 +185,11 @@ const cases = {
       choose: [{ id: 'שלום', w: 'שלום', s: t, want: 'שָׁלוֹם', vars: tried, global: true }],
       votes: { שלום: { v: '', half: ['שאלום'], note: 'שלב ראשון נשמע טוב, צריך שלוום', at: 1 } },
     };
-    const result = fixture([t])('2026-12-01', { choices, args: ['--pages'],
-      env: { FIXTURE_RESPELL: JSON.stringify(['שָׁלוֹם', 'שלום', 'שא-לום']) } });
-    const asked = result.calls.find(x => x.route === '/api/tts/respell').body;
-    assert.deepEqual([asked.w, asked.tried, asked.note], ['שלום', tried, choices.votes.שלום.note]);
+    const result = fixture([t])('2026-12-01', { choices, args: ['--pages'] });
     const followUp = result.calls.find(x => x.route === '/api/tts/listen/q').body.choose.find(c => c.id === 'שלום#100');
     // His own spelling first, then the half-right one, then new ones; never a rejected one.
-    assert.deepEqual(followUp.vars.slice(0, 3), ['שלוום', 'שאלום', 'שא-לום']);
+    assert.deepEqual(followUp.vars.slice(0, 2), ['שלוום', 'שאלום']);
+    assert.ok(followUp.vars.every(v => !tried.includes(v) || v === 'שאלום'));
     assert.ok(!followUp.vars.includes('שלום') && !followUp.vars.includes('שָׁלוֹם'));
     assert.ok(!followUp.vars.includes('שלב'), 'an ordinary word of the note is not a spelling');
   },
@@ -185,28 +203,13 @@ const cases = {
         votes: { שלום: { v: '', note, at: 1 } },
       };
       const result = fixture([t])('2026-12-01', { choices, args: ['--pages'] });
-      assert.equal(result.calls.find(x => x.route === '/api/tts/respell').body.note, note);
       const next = result.calls.find(x => x.route === '/api/tts/listen/q').body.choose.find(c => c.id === 'שלום#100');
       return next ? next.vars : [];
     };
     // 'שלם' differs from 'שלום' only in a vowel letter, but here it is just a word of the explanation.
     for (const note of ['זה לא נשמע שלם, צריך לבדוק', 'לא צריך, שלם']) assert.ok(!followUp(note).includes('שלם'), note);
     for (const note of ['צריך שלוום', 'צריך להיות שלוום', 'לכתוב שלוום', 'תכתוב: שלוום', 'צריך לכתוב שלוום',
-      'שלוום', ' שלוום. ', 'אולי "שלוום" יותר טוב', 'כמו ״שלוום״', "כמו 'שלוום'"]) assert.equal(followUp(note)[0], 'שלוום', note);
-  },
-
-  // #6715 a clip that fails for its own reason is tried once a run, also when the sweep applies the choices again
-  brokenOncePerRun() {
-    const said = Array.from({ length: 21 }, (_, i) => 'שלום ' + (i + 1));
-    const choices = { votes: { שלום: 'שאלום' } };
-    const run = fixture(said);
-    const env = { FIXTURE_BROKEN_TEXT: said[0] };
-    const first = run('2026-12-01', { choices, env });
-    assert.ok(first.calls.filter(x => x.route === '/api/tts/listen/data').length >= 2, 'the sweep applied the choices again');
-    const tries = result => fixes(result).filter(x => x.t === said[0]).length;
-    assert.equal(tries(first), 4, 'one recording call with its retries');
-    assert.equal(new Set(fixes(first).map(x => x.t)).size, said.length);
-    assert.equal(tries(run('2026-12-02', { choices, env })), 4, 'the next run tries it again');
+      'שלוום', ' שלוום. ', 'שלוום,', '(שלוום)', '[שלוום]', 'אולי "שלוום" יותר טוב', 'כמו ״שלוום״', "כמו 'שלוום'"]) assert.equal(followUp(note)[0], 'שלוום', note);
   },
 
   // #6715 the plain spelling of a clip that never had another one needs no new recording
@@ -256,12 +259,25 @@ const cases = {
     assert.match(changed.output, /0 words applied/);
   },
 
+  cachedPlainReplacedThenLevelled() {
+    const run = fixture(['שלום אחד']);
+    const choices = { votes: { שלום: 'שלום' } };
+    const initial = run('2026-12-01', { choices, args: ['--pages'] });
+    assert.match(initial.output, /1 words applied/);
+    const levelled = 'lv-22222222-3333-4444-8555-666666666666';
+    const replacement = '11111111-2222-4333-8444-555555555555';
+    for (const [day, clip] of [['2026-12-02', levelled + '~' + replacement], ['2026-12-03', levelled]]) {
+      const changed = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
+      assert.match(changed.output, /0 words applied/);
+    }
+  },
+
   plainAfterLevelling() {
     const run = fixture(['שלום על חתול']);
     run('2026-12-01', { choices: { votes: { שלום: 'שלום' } }, args: ['--pages'] });
     const choices = { votes: { שלום: 'שלום', חתול: 'חתול' } };
     // Levelling renames the live clip, and may do so again after the choice is cached.
-    for (const [day, clip] of [['2026-12-02', 'lv-1'], ['2026-12-03', 'lv-2']]) {
+    for (const [day, clip] of [['2026-12-02', 'lv-1~'], ['2026-12-03', 'lv-2~']]) {
       const result = run(day, { choices, args: ['--pages'], env: { FIXTURE_LIVE: clip } });
       assert.deepEqual(fixes(result), []);
       assert.match(result.output, /2 words applied/);
@@ -350,53 +366,18 @@ const cases = {
     // Compare the write count with the same sweep without the English clip.
     const withoutEnglish = fixture(clips)('2026-12-01', { choices: { votes: { שלום: 'שאלום' } } });
     assert.equal(result.state.writes, withoutEnglish.state.writes);
-    assert.ok(result.calls.some(x => x.route === '/api/tts/verify' && x.body.v === english.v && x.body.candidate === 'english-candidate'));
-    assert.ok(result.calls.some(x => x.route === '/api/tts/publish' && x.body.candidate === 'english-candidate' && x.body.verdict === 'pass'));
   },
-  waiting() {
-    const result = fixture([english])('2026-12-01', { env: { FIXTURE_WAITING: '1' } });
-    const checked = result.calls.filter(x => x.route === '/api/tts/verify').map(x => [x.body.t, x.body.candidate]);
-    assert.deepEqual(checked, [['a blue cat', undefined], ['a blue cat', 'english-candidate']]);
-    assert.ok(result.calls.some(x => x.route === '/api/tts/publish' && x.body.t === 'a blue cat'));
-  },
-  nikud() {
-    const run = fixture(['שלום חבר']);
-    const first = run('2026-12-01');
-    assert.match(first.output, /0 checked · 1 to check/);
-    assert.ok(!first.calls.some(x => x.route === '/api/tts/verify'));
-    const next = run('2026-12-02');
-    assert.match(next.output, /0 checked · 1 to check/);
-    assert.ok(next.calls.some(x => x.route === '/api/tts/nikud'));
+  // #6806 a sentence nobody listened to stays unchecked, also one an old run called ok without the intended reading
+  unchecked() {
     const t = 'שלום חבר';
-    const old = fixture([t], {}, {
+    const result = fixture([t, english], {}, {
       items: {
         [narrator + '|0.90|' + t]: { t, v: narrator, r: 0.9, st: 'ok', note: 'לא נבדק מול ניקוד' },
       },
     })('2026-12-01');
-    assert.match(old.output, /0 checked · 1 to check/);
-    assert.ok(old.calls.some(x => x.route === '/api/tts/nikud'));
-    assert.deepEqual(old.calls.filter(x => x.route === '/api/tts/review').at(-1).body.filter(row => row.t), []);
-  },
-  stop() {
-    const full = fixture([])('2026-12-01');
-    assert.match(full.output, /sweep complete/);
-    assert.doesNotMatch(full.output, /reserve kept/);
-    const time = fixture([english])('2026-12-01', { env: { MAX_MIN: '0.00001' } });
-    assert.match(time.output, /time box of .* min used up/);
-    assert.doesNotMatch(time.output, /reserve kept/);
-    const reserve = fixture([english])('2026-12-01', { env: { DAILY: '5' } });
-    assert.match(reserve.output, /reserve kept: 5 calls per model/);
-    assert.doesNotMatch(reserve.output, /sweep complete/);
-  },
-  retryDeadline() {
-    const result = fixture(['שלום חבר'])('2026-12-01', {
-      env: { MAX_MIN: '1', FIXTURE_NIKUD_BUSY: '1' },
-    });
-    assert.match(result.output, /sweep stopped: time box of 1 min used up/);
-    assert.match(result.log, /^20:01:00 sweep stopped:/m);
-    const attempts = result.calls.filter(x => x.route === '/api/tts/nikud');
-    assert.equal(attempts.length, 3);
-    assert.match(result.output, /0 checked · 1 to check/);
+    assert.deepEqual(gemini(result), []);
+    assert.match(result.output, /0 checked · 2 to check/);
+    assert.deepEqual(result.calls.filter(x => x.route === '/api/tts/review').at(-1).body.filter(row => row.t), []);
   },
 };
 

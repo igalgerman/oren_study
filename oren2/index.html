@@ -632,7 +632,10 @@ function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(
 const END='\uE7FF';/* after a number that no noun belongs to (the hour, a decimal), removed at the end */
 const OPS={'+':'וְעוֹד','−':'פָּחוֹת','-':'פָּחוֹת','×':'כָּפוּל','x':'כָּפוּל','*':'כָּפוּל',':':'חֶלְקֵי','÷':'חֶלְקֵי','=':'שָׁוֶה'};for(const k in OPS)OPS[k]=OPS[k].normalize('NFC');
 /* every number of a text in words. nk = with nikud; spell = the full spelling of a noun with nikud (the page's fullSpell), to find it in ng */
-function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
+function text(t,nk,spell){t=String(t);
+ /* #6791 an arrow is a screen sign: the voice pauses there (a comma, or nothing after another mark or at an end) */
+ if(/[←→]/.test(t))t=t.replace(/\s*[←→]\s*/g,'\uE7FE').replace(/^\uE7FE|\uE7FE$/g,'').replace(/([.,:;!?])\uE7FE/g,'$1 ').replace(/\uE7FE/g,', ');
+ if(!/[\d=]/.test(t))return t;
  const out=s=>nk?s:plain(s),and=s=>nk?pre('ו',s):'ו'+plain(s);
  /* #6564 "=" between two Hebrew words is a definition: זֶה. A missing divisor: 36 : ? = 4 → חֶלְקֵי כַּמָּה שָׁוֶה */
  t=t.replace(/([א-ת][֑-ׇ\x22\x27׳״]*)\s*=\s*(?=[א-ת])/g,(x,w)=>w+' '+out('זֶה')+' ');
@@ -1229,7 +1232,7 @@ const WORLDS=[
   {id:'num-pv2',lbl:'47',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'כָּל מִסְפָּר דּוּ-סִפְרָתִי בָּנוּי מֵעֲשָׂרוֹת וַאֲחָדוֹת: 47 הוּא 4 עֲשָׂרוֹת וְ-7 אֲחָדוֹת.',gen:GN.pv2},
   {id:'num-pv3',lbl:'538',name:'מֵאוֹת, עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'בַּמִּסְפָּר ‎538 יֵשׁ 5 מֵאוֹת, 3 עֲשָׂרוֹת וּ-8 אֲחָדוֹת.',gen:GN.pv3},
   {id:'num-exp',lbl:'500+30+8',name:'פֵּרוּק מִסְפָּרִים',lesson:'מְפָרְקִים מִסְפָּר לְפִי הַסְּפָרוֹת: ‎538 = 500 + 30 + 8.',gen:GN.exp},
-  {id:'num-eo',lbl:'2 4 6',name:'זוּגִי וְאִי-זוּגִי',lesson:'זוּגִי = אֶפְשָׁר לְסַדֵּר בְּזוּגוֹת בְּלִי שְׁאֵרִית. מִסְפָּר שֶׁנִּגְמָר בְּ-0, 2, 4, 6, 8 הוּא זוּגִי.',gen:GN.eo},
+  {id:'num-eo',lbl:'2 4 6',name:'זוּגִי וְאִי-זוּגִי',lesson:'מִסְפָּר זוּגִי אֶפְשָׁר לְסַדֵּר בְּזוּגוֹת בְּלִי שְׁאֵרִית. מִסְפָּר שֶׁנִּגְמָר בְּ-0, 2, 4, 6, 8 הוּא זוּגִי.',gen:GN.eo},
   {id:'num-cmp1',lbl:'47 > 38',name:'מַשְׁוִים עַד 100',lesson:'מַשְׁוִים קֹדֶם אֶת הָעֲשָׂרוֹת. אִם הֵן שָׁווֹת, מַשְׁוִים אֶת הָאֲחָדוֹת. הַפֶּה שֶׁל הַסִּימָן פָּתוּחַ לַגָּדוֹל.',gen:GN.cmp(100),first:GN.cmpFirst,firstAll:GN.cmpFirstAll},
   {id:'num-cmp2',lbl:'347 < 374',name:'מַשְׁוִים עַד 1000',lesson:'קֹדֶם מֵאוֹת, אַחַר כָּךְ עֲשָׂרוֹת, וּבַסּוֹף אֲחָדוֹת.',gen:GN.cmp(1000)},
   {id:'num-seq1',lbl:'5,10,?',name:'סְדָרוֹת',lesson:'בְּסִדְרָה כָּל פַּעַם מוֹסִיפִים אוֹתוֹ מִסְפָּר. מוֹצְאִים אֶת הַקְּפִיצָה!',gen:GN.seq(false)},
@@ -1473,11 +1476,13 @@ const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',
   s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union'/* less the removed ones (rqMerge) */,rqx:'max'/* #6161 the removal stamps of the review list, the newest 120 */,days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'ft',mem:'ft'/* #6725 difficulty and streak move together, including decreases */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rstBy:'newer'/* #5772 the stamp of the device whose own save it was */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */czl:'local',/* #6724 a chess run open on this device after its third help step (chess.js flushLeft) */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'ft',mem:'ft'/* #6725 difficulty and streak move together, including decreases */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rstBy:'newer'/* #5772 the stamp of the device whose own save it was */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
-function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
+function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */ids.n={};/* #6724 n: how many slots of it are done (the larger of the two copies) */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){const c={};d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);c[x]=(c[x]|0)+1;ids.n[x]=Math.max(ids.n[x]|0,c[x]);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
-  if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
+  if(i>=0&&fin.has(x)&&ids.n&&d.t.filter((y,k)=>y===x&&d.done[k]).length>=ids.n[x]);/* #6724 every finish is already marked here: an open slot of the same mission is a second round (the small chess step after a weak finish) and stays open */
+  else if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
+  else if(i>=0&&window.CHESS&&CHESS.holds&&CHESS.holds(x));/* #6724 the small chess step still waits (played weakly from the map): its slot stays, like the marked stone */
   else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
     const T=window.TAL;if(T&&T.pathPool&&T.fitPick){const alt=T.pathPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a)&&!ids.has(a));/* #5446 nor one the other copy still brings */if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
   if(!d.q.includes(x))d.q.push(x);});}
@@ -3229,7 +3234,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={ambLocked,/* #6132 a time-up lock or a pause is over the screen */musDemo,sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={ambLocked,/* #6132 a time-up lock or a pause is over the screen */musDemo,plain,/* #6787 nikud.test.js builds its key with the game's strip rules */sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=+save.rst||0;save=blank();save.snd=snd;save.rst=Math.max(Date.now(),rst+1);/* #5828 even the first full reset must replace the family save and keep the previous version in history */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,LOOP,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
@@ -5573,6 +5578,7 @@ svg.tl{width:60px;height:60px;display:block}
 .hlp-v{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer}
 .hlp-svg{display:block;width:100%;max-width:460px;height:auto;max-height:34vh}
 .hlp-clock{max-width:240px}
+@media (max-width:440px){:is(#bText,.frb) .hlp-bt{max-height:min(150px,28vh)}}/* #6791 the narrower phone picture does not grow tall and push the keys away */
 .hlp-frac{max-width:200px}
 .hlp-svg [data-t]{transition:transform .6s cubic-bezier(.3,1.3,.5,1),opacity .45s,stroke-dashoffset .55s ease-out}
 .hlp-svg .hlp-rot{transition-property:transform;transition-timing-function:ease-in-out}
@@ -7670,7 +7676,7 @@ const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
    grow. A parent's step (rw:, tog:, ask:; real-world, together, break) is never offered against another mission (ACT has no entry for it). Math is a kind like the others for the quick-back rule (#3127), but its step is not in ACT either, so twoNext does not swap it. false = no choice, the caller goes on as before. */
 function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* no ACT entry (math, rw:, tog:, ask:) = no swap */
   const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
-  let c=T.pathPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
+  let c=T.pathPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&!(window.CHESS&&CHESS.lead&&CHESS.lead(x)!==x)/* #6724 never a lesson that waits for its small step */&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
   const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;
   if(!c.length)return false;const B=pick(c);
   twoPick([{...mOpt(A),key:'nx:'+A,fn:()=>runStep(k)},{...mOpt(B),key:'nx:'+B,fn:()=>{const dd=T.dailyEnsure();if(dd.t[k]===A&&!dd.done[k]){dd.t[k]=B;O.persist();}runStep(k);}}],O.showMap);return true;}
@@ -7691,7 +7697,10 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
 /* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
 let pathGo=null;function pathLeft(){const g=pathGo;pathGo=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
-function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id,chosen)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id,chosen);}
+/* #6724 an open chess step on today's path is an offer of the game too: it follows the chess rule (CHESS.lead: the small step before a hard lesson).
+   The small step open earlier in the path: the lesson waits in its slot; open later: the two swap; not open (also finished weakly today): it takes the slot. A slot is never skipped */
+function chessLead(d){const C=window.CHESS;if(!d||!C||!C.lead)return;let ch=false;for(let i=0;i<d.t.length;i++){if(d.done[i])continue;const x=d.t[i],l=C.lead(x);if(l===x)continue;const j=d.t.findIndex((y,n)=>y===l&&!d.done[n]);if(j>=0&&j<i)continue;if(j>i)d.t[j]=x;d.t[i]=l;ch=true;}if(ch)O.persist();}
+function runStep(i,chosen){const d=T.dailyEnsure();if(!chosen)chessLead(d);const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id,chosen)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id,chosen);}
 function runBody(i,id,chosen){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
@@ -7710,7 +7719,7 @@ window.TAL_step=runStep;
 let scrN=0;O.on('screen',()=>{scrN++;});
 function nextStep(choice){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
   if(T.S().set.noDaily||d.done.every(Boolean)||(left&&left.min<=0)){O.showMap();return;}
-  const go0=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else if(!(choice&&twoNext(k)))runStep(k);};/* #678 after a mission: two to choose from */
+  const go0=()=>{chessLead(T.dailyEnsure());const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else if(!(choice&&twoNext(k)))runStep(k);};/* #678 after a mission: two to choose from */
   const go=()=>{if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(go0);else go0();};/* #1729 the friend invites him to type, up to 3 times a day, between missions */
   const H=T.health;if(!H||!H.check){go();return;}if(H.endNow)H.endNow();H.check();if(!H.blocking()){go();return;}
   const s0=scrN;let calm=0;const iv=setInterval(()=>{if(scrN!==s0){clearInterval(iv);return;}if(H.blocking()){calm=0;return;}if(++calm>=3){clearInterval(iv);go();}},250);}
@@ -7800,7 +7809,7 @@ const FIRST_HINT='לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּ�
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
   O.setScreen('sHome','meadow',null);O.hud(`<div class="starcount">${SPR.star}<span>${O.totalStars()}</span></div>`);const s=$('#sHome');s.innerHTML='';
-  const pr=S0.prof||{};const st=S0.set;const d=st.noDaily?null:T.dailyEnsure();const q=quest();const nx=d?d.done.findIndex(x=>!x):-1;
+  const pr=S0.prof||{};const st=S0.set;const d=st.noDaily?null:T.dailyEnsure();chessLead(d);const q=quest();const nx=d?d.done.findIndex(x=>!x):-1;
   /* #634 no end of the day: once the path and its story ending are done, the next path's choice comes at once (new missions, never the same ones today) */
   if(d&&nx<0&&d.claimed&&d.ch){d.bs=d.t.length;d.ch=null;O.persist();}
   const pickDay=d&&nx<0&&!d.ch;
@@ -9615,17 +9624,23 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
     const hm=document.getElementById('sHome');
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
        The big play button that was in view stays whole, also at the very top: with a long greeting home moves up by the few pixels it needs, until the strip goes.
-       #6716 'again' / 'something else' whose middle was in view keep it in view the same way */
-    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge');let up=0;
-      /* how far the button (at its biggest: it breathes, +5%) ends below the scrolling part when home is scrolled to the top */
-      const under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+go.offsetHeight*.53+sc.scrollTop-sc.clientHeight;};
+       #6716 'again' / 'something else' whose middle was in view keep it in view the same way
+       #6794 the greeting is never cut: home moves up only by the room above it, the rest comes from the picture row, which gets smaller */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),row=hm.querySelector('.hstage .hrow');let up=0;
+      /* where a point of the page is when home is scrolled to the top, measured from the top of the scrolling part */
+      const atTop=y=>(y-sc.getBoundingClientRect().top)/__uz+sc.scrollTop;
+      /* how far the middle of a button is below the scrolling part */
+      const low=x=>{const r=x.getBoundingClientRect();return atTop((r.top+r.bottom)/2)-sc.clientHeight;};
+      /* the same for the end of the big button (at its biggest: it breathes, +5%) */
+      const under=()=>go?low(go)+go.offsetHeight*.53:0;
       const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
-      /* how far the middle of a small button (+2px, so a tap lands on it) is below the scrolling part when home is scrolled to the top */
-      const low=x=>{const r=x.getBoundingClientRect();return ((r.top+r.bottom)/2-sc.getBoundingClientRect().top)/__uz+2+sc.scrollTop-sc.clientHeight;};
-      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)<=0);$('#app').insertBefore(el,$('.ground'));
-      const move=d=>{up+=d;hm.style.marginTop=up?-up+'px':'';},keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(low)));if(d>0)move(d);};
+      const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)+2<=0);/* +2px, so a tap lands on it */
+      const high=row?row.getBoundingClientRect().height/__uz:0;$('#app').insertBefore(el,$('.ground'));
+      const move=d=>{up+=d;const g=hm.querySelector('.hbub2'),room=g?Math.max(0,Math.floor(atTop(g.getBoundingClientRect().top)+(parseFloat(hm.style.marginTop)?-parseFloat(hm.style.marginTop):0))-4):up,lift=Math.min(up,room);/* 4px: the greeting's frame */
+        hm.style.marginTop=lift?-lift+'px':'';if(row)row.style.zoom=up>lift&&high?Math.max(.35,1-(up-lift)/high):'';};
+      const keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(x=>low(x)+2)));if(d>0)move(d);};
       if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
-        el._undo=left=>{ro.disconnect();if(up){const d=up;move(-d);if(!left)sc.scrollTop+=d;}};}}
+        el._undo=left=>{ro.disconnect();if(up){const a=go||small[0],y=a.getBoundingClientRect().top;up=0;hm.style.marginTop='';if(row)row.style.zoom='';if(!left)sc.scrollTop+=(a.getBoundingClientRect().top-y)/__uz;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
@@ -12701,10 +12716,11 @@ function safeHint(p,rung,mode='bot'){if(rung===1)return {rung,sqs:threatened(p,p
 /* #2463 the map moves on after a few honest tries: FAIL_MAX weak finishes (under 2 stars) of one lesson put it aside for that day (profile pf.fl = tries, pf.sk = the day), the map offers the next lesson, and on a later day the lesson is back with fresh tries */
 const FAIL_MAX=3;
 const easedOn=(pf,id,day)=>!!(pf.sk&&pf.sk[id]===day);
-function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={});if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
-  if(st>=2){fl[id]=0;return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
-/* #3128 two weak finishes of the rook mate lead to the small step before it */
-const leadsTo=pf=>((pf.fl||{})['chess-rmate']|0)>=2?'chess-rstep':null;
+function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={}),R=id==='chess-rmate';if(R&&leadsTo(pf))pf.rms=1;/* #6724 earned is kept before the counts reset */
+  if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
+  if(st>=2){fl[id]=0;return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(R&&leadsTo(pf))pf.rms=1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
+/* #3128 two weak finishes of the rook mate lead to the small step before it; #6724 once earned it stays, also when the rook mate itself is passed, until the small step is finished (pf.rms, not pf.rs: that is the saved friend game; pf.sk = a profile already put aside) */
+const leadsTo=pf=>pf.rms||((pf.fl||{})['chess-rmate']|0)>=2||(pf.sk||{})['chess-rmate']?'chess-rstep':null;
 const ENG={FAIL_MAX,easedOn,tryNote,leadsTo,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,RESCUE,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,duoLead,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
@@ -12783,14 +12799,16 @@ function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let
   T.stay(el,step,D(600));}
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
-let CUR=null;
-function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson';EVM.ls=id;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);if(opts.coach)coach(opts.coach);
+let CUR=null,LIVE=null;
+/* #6724 a rook-mate run left after the third help step is one weak try: the step is noted in the save (czl = the day; a field of this device only: a family sync neither drops it nor lets another device count it), and counted once that run is gone (another screen, another run, a reload) */
+function flushLeft(){const s=T.S(),sc=$('#sTal');if(!s.czl||(LIVE&&LIVE.isConnected&&sc&&!sc.hidden))return;tryNote(ST(),'chess-rmate',1,s.czl);delete s.czl;LIVE=null;O.persist();}
+function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson';EVM.ls=id;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';flushLeft();const wrap=h('div','tq cz');s.appendChild(wrap);LIVE=id==='chess-rmate'?wrap:null;if(opts.coach)coach(opts.coach);
   const show=()=>{T.hudT(title,T.progressBar(i,tasks.length));wrap.innerHTML='';EVM.po='';EVM.t0=Date.now();CUR=tasks[i](wrap,done);};
   function done(e,el){err+=e;if(e>0)ev('cwrong',{q:i,n:e});const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     const result=i===tasks.length-1?settle():null;
     T.stay(wrap,()=>{i++;if(result){CUR=null;result();}else show();},D(e>=2?2200:1400));}
   function settle(){const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
-    const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long))tryNote(ST(),id,st,O.today());
+    const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id==='chess-rmate')delete T.S().czl;if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long)){tryNote(ST(),id,st,O.today());O.persist();}
     if(!was&&STICK[id]&&fin0(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     return ()=>T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
@@ -12815,7 +12833,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
+const chessStep=(n,auto)=>{if(n===3&&EVM.ls==='chess-rmate'&&LIVE&&LIVE.isConnected){T.S().czl=O.today();O.persist();}ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});};
 const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
@@ -12943,7 +12961,7 @@ function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶא
 
 /* ---------- move input shared by check / mate / game: tap a piece, then a square ---------- */
 /* #2268 play events (ids and numbers only, never kid text): cshow = a position shown (po), cmove = a tap that makes (or tries) a move: ok legal or not, by k kid / a adult / f friend, pc piece, fr/to squares, po position;
-   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = draw reason st|fp|ml, mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
+   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = end reason st|fp|ml (a draw, or a win on points at the move limit), mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
 const EVM={md:'lesson',ls:'',po:'',t0:0};
 const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d));}catch(e){}};
 const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
@@ -13331,15 +13349,15 @@ function runDaily(back){const it=dailyPick();if(!it){back();return;}EVM.md='less
 const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַלְּבָנִים, וְאַבָּא אוֹ אִמָּא הַשְּׁחֹרִים. רוֹצֶה רֶמֶז? לְחַץ עַל ״רֶמֶז״.';
 /* a shorter game: after 30 moves each it ends (children gave up on long games); #6726 then a clear lead wins on points (duoLead), and the card says why, aloud */
 const DUO_MAX_PLY=60;
-const DUO_END={w:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְךָ יֵשׁ יוֹתֵר כֵּלִים.',b:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְאַבָּא אוֹ אִמָּא יֵשׁ יוֹתֵר כֵּלִים.','':'הַמַּהֲלָכִים נִגְמְרוּ, וְהַכֵּלִים שָׁוִים בְּעֵרֶךְ.'};
+const DUO_END={w:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְךָ יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.',b:'הַמַּהֲלָכִים נִגְמְרוּ, וּלְאַבָּא אוֹ אִמָּא יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.','':'הַמַּהֲלָכִים נִגְמְרוּ, וְהַכֵּלִים שָׁוִים בְּעֵרֶךְ.'};
 function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
   coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',of:'w',ch:'w'});
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
   const end=(res,why)=>{if(over)return;over=true;const lim=why==='ml';ev('cgame',Object.assign({a:'end',res},gd(),why?{dr:why}:{}));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
-    const mate=lim?'':'מָט! ';
-    T.stay(wrap,()=>{CUR=null;T.result({title:res==='w'?mate+'נִצַּחְתָּ!':res==='b'?mate+'הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:lim?DUO_END[res==='draw'?'':res]:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});
-      if(lim){const t=DUO_END[res==='draw'?'':res];O.sayNow=T.spk(t);O.say(T.spk(t));}},D(900));};
+    const mate=lim?'':'מָט! ',line=lim?DUO_END[res==='draw'?'':res]:'';   /* the move-limit line, '' for any other end */
+    T.stay(wrap,()=>{CUR=null;T.result({title:res==='w'?mate+'נִצַּחְתָּ!':res==='b'?mate+'הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:line||'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});
+      if(line){O.sayNow=T.spk(line);O.say(T.spk(line));}},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
     if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
     if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||onlyKings(p.b))return end('draw',st==='stale'?'st':'fp');if((p.ply|0)>=DUO_MAX_PLY)return end(duoLead(p.b)||'draw','ml');turn();}});
@@ -13477,14 +13495,17 @@ function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
 function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin0(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
-function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?lead(a.id):null;}
+function dayStep(){flushLeft();const a=ACTS.find(x=>!x.long&&(!fin(x.id)||lead(x.id)!==x.id)&&(!x.avail||x.avail()));return a?lead(a.id):null;}/* #6724 the earned small step holds its place also on the day the rook mate is put aside */
 /* #3128 the rook mate step is offered first after two weak runs of the rook mate */
-function lead(id){const l=id==='chess-rmate'?leadsTo(ST()):null;return l&&!fin0(l)&&isOpen(l)?l:id;}
+const stepWaits=()=>{const l=leadsTo(ST());return l&&!fin0(l)&&isOpen(l)?l:null;};
+function lead(id){if(id!=='chess-rmate')return id;flushLeft();return stepWaits()||id;}
+/* #6724 is this path slot the waiting small step (or the rook mate it stands before)? Only reads: the family merge asks it (core dailyApply) */
+const holds=id=>{const l=stepWaits();return !!l&&(id===l||id==='chess-rmate');};
 /* #1750 the day's chess steps: the next course lesson (while the course is not finished) and the daily puzzle (once a chapter with puzzles is done, until solved today) */
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList,speakList:()=>[START_TXT,...Object.values(DUO_END)],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList,speakList:()=>[START_TXT,...Object.values(DUO_END)],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,lead,holds,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
@@ -17371,22 +17392,25 @@ function btGroup(n,x0,y0,col,o={}){let s='',x=x0;const rods=[],ones=[];
   const w=Math.max(S9,(ones.length?ox+2*S9+2:x-4)-x0);return {s,w,rods,ones,ox};}
 function btWidth(n){return btGroup(n,0,0,'#000').w;}
 /* tens with tens, ones with ones (glow in two steps) */
-function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(300,wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
+/* #6791 on a phone the block pictures drop their empty sides (min width 200): those made the rods too thin in a bubble. Wider windows keep
+   the old shape, a taller picture there made the bubble cover the answers */
+const btMin=wide=>innerWidth<=440?200:wide;
+function vTensOnes(l,r,op){const g=34,wl=btWidth(l),wr=btWidth(r),W=Math.max(btMin(300),wl+wr+g+40),x0=(W-(wl+wr+g))/2,y0=14;
   const hl=(x,y,w,h,t,c)=>`<rect x="${x-3}" y="${y-3}" width="${w+6}" height="${h+6}" rx="4" fill="none" stroke="${c}" stroke-width="3" style="opacity:0"${A(t,{op:1})}/>`;
   const a=btGroup(l,x0,y0,OR),b=btGroup(r,x0+wl+g,y0,BL);let s=a.s+b.s;
   const box=(G,t,c,which)=>{const pts=which==='r'?G.rods:G.ones;if(!pts.length)return '';const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const h=which==='r'?10*S9:Math.max(...ys)+S9-Math.min(...ys);return hl(Math.min(...xs),Math.min(...ys),Math.max(...xs)+S9-Math.min(...xs),h,t,c);};
   s+=box(a,500,'#8e6fd1','r')+box(b,500,'#8e6fd1','r')+box(a,1500,GR,'o')+box(b,1500,GR,'o');
   s+=txt(x0+wl+g/2,y0+52,op,{fs:26})+txt(x0+wl/2,y0+10*S9+22,l)+txt(x0+wl+g+wr/2,y0+10*S9+22,r);
-  return svg(W,y0+10*S9+30,s);}
+  return svg(W,y0+10*S9+30,s,'hlp-bt');}
 /* ones of both numbers gather; ten of them make a new rod */
-function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(320,wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
+function vBundle(l,r){const g=30,wl=btWidth(l),wr=btWidth(r),mW=40,W=Math.max(btMin(320),wl+wr+g*2+mW+10),x0=(W-(wl+wr+g*2+mW))/2,y0=14,mx=x0+wl+wr+g*2;
   const nA=l%10,tot=l%10+r%10;const tgt=i=>[mx+(i/10|0)*(S9+6),y0+10*S9-(i%10+1)*S9];
   const mk=(off,col)=>(i,cx,cy)=>{const [tx,ty]=tgt(off+i);return A(500+(off+i)*160,{to:`translate(${tx-cx}px,${ty-cy}px)`});};
   const a=btGroup(l,x0,y0,OR,{oneA:mk(0,OR)}),b=btGroup(r,x0+wl+g,y0,BL,{oneA:mk(nA,BL)});
   const tEnd=500+tot*160+400;let s=a.s+b.s;
   s+=`<rect x="${mx-3}" y="${y0-3}" width="${S9+6}" height="${10*S9+6}" rx="3" fill="none" stroke="#8e6fd1" stroke-width="3" style="opacity:0"${A(tEnd,{op:1})}/>`+txt(mx+S9/2,y0+10*S9+22,'10',{fs:18,c:'#8e6fd1',t:tEnd});
   s+=txt(x0+wl+g/2,y0+52,'+',{fs:26})+txt(x0+wl/2,y0+10*S9+22,l)+txt(x0+wl+g+wr/2,y0+10*S9+22,r);
-  return svg(W,y0+10*S9+30,s);}
+  return svg(W,y0+10*S9+30,s,'hlp-bt');}
 /* take away: the last blocks fade and get a cross */
 function vTake(l,r){const c=Math.min(32,340/l),W=Math.max(200,l*c+20),x0=(W-l*c)/2;let s='';
   for(let i=0;i<l;i++){const x=x0+i*c+2,gone=i>=l-r,t=600+(l-1-i)*380;

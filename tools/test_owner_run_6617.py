@@ -14,7 +14,14 @@ import owner_todo as OT
 
 class OwnerReminderTests(unittest.TestCase):
     now = R.epoch("2026-12-30T00:00:00Z")
-    pc_only = {"1890", "2456", "3385", "4149", "5665"}
+    pc_only = {"2456", "3385", "4149", "5665"}
+
+    def test_retired_1890_is_offered_nowhere(self):
+        """#6780: task #1890 is closed and its script ran only on the old Windows host: retired, no reminder on any machine."""
+        entry = {e["id"]: e for e in R.load_registry()}["1890"]
+        self.assertEqual(entry["status"], "retired")
+        for machine in ("server", "pc"):
+            self.assertNotIn("1890", self.pending_ids(machine))
 
     def pending_ids(self, machine):
         with patch.object(link, "load_cfg", return_value={"this_machine": machine}):

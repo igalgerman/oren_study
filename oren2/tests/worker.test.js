@@ -62,6 +62,15 @@ const path = require('path');
     await f('/api/diag', { method: 'POST', body: JSON.stringify(D) });
     ok('diag KV fallback keeps only the newest 200', [...kv.keys()].filter(k => k.startsWith('diag:')).length === 200);
     [...kv.keys()].filter(k => k.startsWith('diag:')).forEach(k => kv.delete(k)); }
+  // #6806 Gemini is paused: the four Gemini routes refuse and nothing is sent to Google, also with GEMINI_KEY set and the parent key
+  { const real = globalThis.fetch, sent = [], genv = { ...env, GOOGLE_TTS_KEY: 'k', GEMINI_KEY: 'm' };
+    globalThis.fetch = async u => { sent.push(String(u)); return new Response('{}'); };
+    for (const [method, route, body] of [['POST', 'verify', { t: 'שלום' }], ['POST', 'verify', { blindClip: { k: 'x', n: 0 } }],
+      ['POST', 'nikud', { texts: ['שלום'] }], ['POST', 'respell', { w: 'שלום' }], ['GET', 'gm']]) {
+      const r = await m.default.fetch(new Request('https://oren.test/api/tts/' + route, { method, headers: { 'x-admin-key': 'sekret' }, ...(body ? { body: JSON.stringify(body) } : {}) }), genv), j = await r.json();
+      ok('#6806 gemini paused: ' + method + ' ' + route + (body && body.blindClip ? ' blindClip' : ''), r.status === 503 && j.why === 'gemini paused', r.status + ' ' + JSON.stringify(j)); }
+    ok('#6806 gemini paused: no request left the worker', sent.length === 0, sent.join());
+    globalThis.fetch = real; }
   // Google voice: cache, game voice default, pregen (fake Google)
   env.GOOGLE_TTS_KEY = 'k'; env.TTS_COUNTER = 'kv'; /* #3870: this suite has no D1; the hard block (tts-cap suite) refuses without an atomic counter unless a test opts in */ const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
@@ -77,7 +86,7 @@ const path = require('path');
   ok('pregen skips cached and creates new', pg.status === 200 && pj.res.join() === 'hit,staged,staged,empty' && calls.length === 4, JSON.stringify(pj));
   ok('pregen: two KV writes per staged sentence, month and day counters once', writes() - n0 === 4 && +kv.get('ttsuse:' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
   const a3 = await f('/api/tts?t=' + encodeURIComponent('שְׁתַּיִם') + '&v=he-IL-Chirp3-HD-Kore&r=0.9');
-  ok('pregen sentence is staged with the client key', a3.status === 409 && calls.length === 4);
+  ok('pregen sentence is staged with the client key, and its waiting recording plays (#6806)', a3.status === 200 && a3.headers.get('cache-control') === 'no-store' && calls.length === 4);
   ok('pregen rejects >15 texts / GET / bad json', (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: Array(16).fill('a') }) })).status === 400 && (await f('/api/tts/pregen')).status === 405 && (await f('/api/tts/pregen', { method: 'POST', body: 'x' })).status === 400);
   // English voices (Chirp3-HD en-US) and the "download all voices" cache-only fetch
   const ae = await f('/api/tts?t=cat&v=en-US-Chirp3-HD-Kore&r=0.85');
@@ -99,7 +108,7 @@ const path = require('path');
   const pe = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [EN, { t: 'x', v: 'evil' }] }) })).json();
   ok('pregen makes an English item in its voice', pe.res.join() === 'staged,bad voice' && calls.at(-1).voice.name === EN.v && calls.at(-1).voice.languageCode === 'en-US' && calls.at(-1).audioConfig.speakingRate === 0.85, JSON.stringify(pe));
   const enUrl = '/api/tts?t=' + encodeURIComponent('A. apple') + '&v=en-US-Chirp3-HD-Despina&r=0.85'; const enK = enUrl + '&k=1';
-  const ce = calls.length; ok('English pregen sentence stays staged with the client URL', (await f(enUrl)).status === 409 && calls.length === ce);
+  const ce = calls.length, en = await f(enUrl); ok('English pregen sentence stays staged with the client URL', en.status === 200 && en.headers.get('cache-control') === 'no-store' && calls.length === ce);
   await f('/api/tts/list', { method: 'POST', body: JSON.stringify(['שָׁלוֹם', EN, EN]) });
   ok('list keeps English items with their voice', JSON.stringify((await (await f('/api/tts/list')).json()).urls) === JSON.stringify([lu[0], enK]));
   // automatic pregen queue: processed in the background of ordinary requests, budget, gap, dedupe, few KV writes
@@ -211,7 +220,7 @@ const path = require('path');
   kv.set(DK, '600');
   const nb = await f('/api/tts?t=' + encodeURIComponent('משפט חדש לגמרי') + '&r=0.9'); const nbj = await nb.json().catch(() => null);
   ok('single new sentence: 429 with a clear message, no Google call', nb.status === 429 && nbj && /daily voice budget used, retry tomorrow/.test(nbj.error) && calls.length - cb === 2, nb.status + ' ' + JSON.stringify(nbj));
-  ok('cached sentence still served over the budget', (await f('/api/tts?t=' + encodeURIComponent('בּוּדְגֶט 1') + '&r=0.9')).status === 409 && calls.length - cb === 2);
+  ok('cached sentence still served over the budget', (await f('/api/tts?t=' + encodeURIComponent('בּוּדְגֶט 1') + '&r=0.9')).status === 200 && calls.length - cb === 2);
   const sv = await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, gems: 9 }) });
   ok('family save is never blocked by the voice budget', sv.status === 200 && JSON.parse(kv.get(id)).gems === 9);
   const fx2 = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'עוד משפט', words: {} }) });

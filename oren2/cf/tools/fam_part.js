@@ -19,14 +19,15 @@ async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
  await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
   const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}return m[1];}
 /* #6257 which devices use the family save (switch off): a game page names itself in x-game-dev (<random id>.<kind>, the server copy: server); a page from before
-   that is noted by its browser, on an upload only (a bare read is a tool, not the game). ok=1 = a connected device whose upload is stored (what it held is up;
+   that is noted on upload by its paired device ID or, when anonymous, by browser. An anonymous browser note can represent another device, so keep it when a device
+   connects. ok=1 = a connected device whose upload is stored (what it held is up;
    the server copy only reads, so its connected read counts). Written only when it changes, else once an hour; a refused note never fails the request. */
-async function famUse(req,env,on){if(!env.DB)return;try{await famInit(env);const m=/^([a-z0-9]{4,24})(?:\.(phone|tablet|desktop))?$/.exec(req.headers.get('x-game-dev')||''),put=req.method==='PUT';
- if(on&&!put&&!(m&&m[1]==='server'))return;if(!m&&!put)return;
+async function famUse(req,env,dev){if(!env.DB)return;try{await famInit(env);const m=/^([a-z0-9]{4,24})(?:\.(phone|tablet|desktop))?$/.exec(req.headers.get('x-game-dev')||''),put=req.method==='PUT';
+ if(!put&&(!m||(dev&&m[1]!=='server')))return;
  const ua=(await sha(req.headers.get('user-agent')||'')).slice(0,12);
- if(on)await env.DB.prepare('DELETE FROM famuse WHERE dev=?').bind('ua:'+ua).run();if(!m&&on)return;
+ const key=m?m[1]:dev?'paired:'+dev:'ua:'+ua;
  await env.DB.prepare('INSERT INTO famuse(dev,kind,ua,ok,seen) VALUES(?,?,?,?,?) ON CONFLICT(dev) DO UPDATE SET kind=excluded.kind,ok=excluded.ok,seen=excluded.seen WHERE famuse.ok<>excluded.ok OR famuse.seen<excluded.seen-3600000')
-  .bind(m?m[1]:'ua:'+ua,m&&m[2]||'',ua,on?1:0,Date.now()).run();}catch(e){}}
+  .bind(key,m&&m[2]||'',ua,dev?1:0,Date.now()).run();}catch(e){}}
 /* #6120 the switch cannot be read: throws, so nothing is served (503), and no device is told that it is not connected */
 async function famEnforced(env){if(!env.DB)return false;await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce').first();return !!r&&r.v==='1';}
 async function famEver(env){const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce_at').first();return !!(r&&r.v);}
@@ -83,13 +84,13 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
  const enf=await famEnforced(env),dev=await famDev(req,env);
  if(id===MCP_FAM){if(enf&&!dev)return J({error:'device'},401);
   const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
-  if(req.method==='GET'){const v=await famRead(env,enf);if(!enf)await famUse(req,env,!!dev);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
+  if(req.method==='GET'){const v=await famRead(env,enf);if(!enf)await famUse(req,env,dev);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    let t=await req.text();const o=famBody(t),now=Date.now();if(o instanceof Response)return o;
    if(+o.upT>now){o.upT=now;t=JSON.stringify(o);}/* #6121 the upload time of a device clock set ahead: server time, like the failure time (sfPut) it is compared with */
    try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(cur!=null&&(+o.rst||0)>famRst(cur))return famRaise();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
-   if(!enf)await famUse(req,env,!!dev);
+   if(!enf)await famUse(req,env,dev);
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
   return J({error:'method'},405);}

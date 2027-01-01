@@ -83,10 +83,10 @@ def _raises(issues, cards):
         r = UP.raises(issues, cards if cards is not None else ()) if UP.on() else {}; return r if isinstance(r, dict) else {}
     except Exception: return {}
 
-def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=True, live=None, since=None, raises=None):
+def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=True, live=None, since=None, raises=None, claimed=()):
     """The whole tree, pure. open_issues = the FULL open list (complete=False: unknown); closed = numbers known closed; cards = the issue numbers with an open owner card or question (None = not known: no manual /
     dead-root claim about cards); open_prs = open PR dicts; live = {number: 'CLOSED' | 'OPEN' | 'MISSING'} the caller confirmed by a live read; since = label_rules' {(n, label): epoch}; raises = the priority rule's answer
-    (None = ask unblock_priority). -> {unknown, why, total, counts: {class: n}, class_of, faults: {fault: [{n, why, labels, title, ...}]}, outside, unconfirmed: {n: [blockers]}, tree: {roots, standalone}, prio}."""
+    (None = ask unblock_priority); claimed = tasks Codex holds with a live claim (never ready-unpickable, #6798). ->{unknown, why, total, counts: {class: n}, class_of, faults: {fault: [{n, why, labels, title, ...}]}, outside, unconfirmed: {n: [blockers]}, tree: {roots, standalone}, prio}."""
     if not complete or not isinstance(open_issues, list): return {"unknown": True, "why": "the open list is not complete" if isinstance(open_issues, list) else "the open list could not be read"}
     now = time.time() if now is None else now
     by = {i["number"]: i for i in open_issues if isinstance(i, dict) and isinstance(i.get("number"), int) and str(i.get("state", "OPEN")).upper() == "OPEN"}
@@ -125,7 +125,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         l, i = L[n], by[n]
         mark_on = sorted(l & {NL.LIST, NL.NOT_TASK} if NL.NOT_TASK_TITLE.match(_title(i)) else l & {NL.LIST})      # a promoted list that kept its mark
         if "ready-for-agent" in l and mark_on: add("ready-unpickable", n, f"ready-for-agent together with the list mark {', '.join(mark_on)}: it counts as no task")
-        if "ready-for-agent" in l and cls[n] not in ("system", "running"):
+        if "ready-for-agent" in l and cls[n] not in ("system", "running") and n not in claimed:
             hold = sorted(l & (NL.HELD | {"later", NL.OWNER_STEP, NL.HAND}))
             if hold: add("ready-unpickable", n, f"ready-for-agent together with {', '.join(hold)}: no lane starts it")
             elif cls[n] == "ready":
@@ -245,7 +245,7 @@ def _live_memo(runs, now):
     except (OSError, ValueError, AttributeError): return {}
     return {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 2 and v[0] in ("CLOSED", "OPEN", "MISSING") and isinstance(v[1], (int, float)) and now - v[1] < LIVE_S}
 
-def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda t: None, raises=None):
+def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda t: None, raises=None, claimed=()):
     """One watchdog pass (called by blockers_tick, no step of its own). gh = the shared cache dict (None / not complete = unknown); read_state(n) -> 'CLOSED' | 'OPEN' | 'MISSING' | None (None = the read failed: nothing is concluded).
     A blocker number that is neither open nor known closed is read live (READS_MAX per pass, remembered for an hour) before it can be called closed or missing. Writes the state file. -> the check result."""
     gh = gh if isinstance(gh, dict) else {}
@@ -254,7 +254,7 @@ def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda
     prs = open_prs if open_prs is not None else [p for p in gh.get("prs") or [] if isinstance(p, dict) and p.get("state") == "OPEN"]
     memo = _live_memo(runs, now)
     if raises is None and full: raises = _raises(gh["open"], cards)      # asked once, not once per check
-    kw = dict(closed=shut, cards=cards, open_prs=prs, now=now, complete=full, since=since, raises=raises)
+    kw = dict(closed=shut, cards=cards, open_prs=prs, now=now, complete=full, since=since, raises=raises, claimed=claimed)
     r = check(gh.get("open"), live={int(k): v[0] for k, v in memo.items()}, **kw)
     if not r.get("unknown"):
         todo = sorted({b for bs in r["unconfirmed"].values() for b in bs} - {int(k) for k in memo})[:READS_MAX]

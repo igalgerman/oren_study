@@ -1,6 +1,7 @@
 """A task whose PR is merged and whose `Due:` time is still ahead waits for a dated live check: nothing to build, so no new worker until that time (#5455).
 To build more earlier, remove or change the `Due:` line. A `Due:` line with no merged PR is a plain reminder and holds nothing; an open PR resumes.
-With no `Due:` ahead, due_hold asks runner.after_hold (#5562, runner_after.py): a merged PR whose closing step did not run holds the start too.
+With no `Due:` ahead, due_hold asks runner.after_hold (#5562, runner_after.py): a merged PR whose closing step did not run holds the start too, and
+so does an own merged PR with only a live reading left (#6780).
 New code beside runner.py (#4912), which re-exports every name here (`from runner_due import *`); runner's names are read through _R() at call time."""
 import contextlib, json, sys, threading
 from time import time as _clock
@@ -48,9 +49,9 @@ def due_hold(n, body, now=None):
     now = _clock() if now is None else now
     ahead = bool(d) and d[1] > now
     saved = getattr(_SAVED, "v", None)
-    if saved is not None:      # no GitHub read: a Due hold counts only while its time is ahead, an after-merge hold (#5562) without one
+    if saved is not None:      # no GitHub read: a Due hold counts only while its time is ahead, an after-merge hold (#5562, #6780) without one
         why = saved.get(str(n), "")
-        return why if ahead or "(#5562)" in why else ""
+        return why if ahead or "(#5562)" in why or "(#6780)" in why else ""
     ask = (lambda: _hold(n, d, now)) if ahead else (lambda: _R().after_hold(n, now, body))      # #5562: no Due ahead: a merged PR whose closing step did not run
     once = _ONCE[0]
     if once is None: return ask()

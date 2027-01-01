@@ -85,5 +85,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // every lesson introduction: no raw math sign reaches the voice
  const raw=await p.evaluate(()=>{window.__fast=true;return window.OREN.ALLLV.filter(l=>l.type==='learn').map(l=>[l.u.id,window.__fullSpell(l.u.lesson)]).filter(([,s])=>/[=÷]|\s:(\s|$)/.test(s)).map(([id,s])=>id+': '+s);});
  ok('#6564 no lesson introduction sends a raw : ÷ = to the voice',!raw.length,raw.join(' | '));
+ /* #6791 an arrow is screen-only: the voice gets a pause instead, in every lesson line and on the real div-10 screen */
+ const arrows=await p.evaluate(()=>window.OREN.ALLLV.filter(l=>l.type==='learn').map(l=>[l.u.id,window.__fullSpell(l.u.lesson)]).filter(([,s])=>/[←→]/.test(s)).map(([id,s])=>id+': '+s));
+ ok('#6791 no lesson introduction sends an arrow to the voice',!arrows.length,arrows.join(' | '));
+ ok('#6791 the div-10 lesson clip has no arrow',!/[←→]/.test(first+again)&&first.includes('ארבע, מחפשים'),first);
+ ok('#6791 an arrow becomes one pause, never two marks',NUM.text('כַּמָּה? → עוֹד',true)==='כַּמָּה? עוֹד'&&NUM.text('← עוֹד',true)==='עוֹד',NUM.text('כַּמָּה? → עוֹד',true));
+ /* #6791 num-eo: a whole sentence, no "=" read as a word */
+ const eo=await p.evaluate(()=>window.__fullSpell(window.OREN.ALLLV.find(l=>l.type==='learn'&&l.u.id==='num-eo').u.lesson));
+ ok('#6791 the num-eo lesson says a natural sentence',eo.startsWith('מספר זוגי אפשר לסדר בזוגות בלי שארית.')&&!/=| זה /.test(eo),eo);
  ok('no page errors',errs.length===0,errs.join('|'));
  await b.close();L.finish('voice-numbers',res);})();

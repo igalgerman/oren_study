@@ -332,10 +332,15 @@ def q4(c):
     if c.get("main_commits") is None: return None
     return float(sum(1 for m in c["main_commits"] if c["now"] - 7 * DAY < m.get("ts", 0) <= c["now"] and (m.get("subject") or "").startswith("Revert")))
 
+def _reopen_time(entry):
+    """Old state stored bare timestamps."""
+    return entry["ts"] if isinstance(entry, dict) else entry
+
+
 @metric("Q5", "QUALITY", "reopened issues, 7 days", th=(1, 3), incl=True, unit="")
 def q5(c):
     if c.get("reopened") is None: return None
-    return float(sum(1 for t in c["reopened"] if c["now"] - 7 * DAY < t <= c["now"]))
+    return float(sum(1 for t in map(_reopen_time, c["reopened"]) if c["now"] - 7 * DAY < t <= c["now"]))
 
 @metric("Q6", "QUALITY", "flaky: commits whose tests passed only on a re-run, 7 days", th=(0, 2), incl=True, unit="")
 def q6(c):
@@ -853,12 +858,13 @@ def track(st, ctx, now):
     ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
-        reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
+        reop = [entry if isinstance(entry, dict) else {"ts": entry, "issue": None}
+                for entry in st.get("reopened") or [] if now - _reopen_time(entry) <= 7 * DAY]
         marks = {e.get("issue"): e.get("ts", 0) for e in ctx.get("events") or [] if e.get("event") == "reopen"}   # #4213: the runner's own reopens (stats.mark_reopen): back in the flow, not a regression
         for i in ca.get("open") or []:
             if i["number"] in closed:
                 since = closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not (i["number"] in marks and marks[i["number"]] >= since - HOUR): reop.append(now)   # #1865: by-design reopens are not regressions; an HOUR of slack: a stale cache shows "closed" after the reopen
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not (i["number"] in marks and marks[i["number"]] >= since - HOUR): reop.append({"ts": now, "issue": i["number"]})   # #1865: by-design reopens are not regressions; an HOUR of slack: a stale cache shows "closed" after the reopen
         for i in ca.get("closed") or []:
             closed.setdefault(i["number"], now)
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop

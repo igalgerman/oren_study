@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* Pronunciation check of every game sentence in its recorded voice and rate. Run after pregen.js.
+   #6806 PAUSED: nothing is sent to Gemini (steps 1, 2 and the Gemini variants of 3 do not run, no sentence is heard); steps 4 and 5 still run.
    Lessons so far: Gemini that is told the intended text "hears" what it expects (it passed אחדות read as אַחְדוּת),
    and Chirp mostly ignores nikud — respellings work (אחדות → אחאדות). So:
    1. Gemini vocalizes every sentence by its meaning (text only, /api/tts/nikud, 25 a call) = the intended reading.
@@ -119,7 +120,9 @@ const sweepNote = (why, n) => {
 };
 let SWEEP = false;
 const AUDIO_PENDING = Symbol('audio pending');
+const PAUSED = 'Gemini check is paused (#6806)';
 async function gemini(p, body, timeLeft) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
+  throw new Stop(PAUSED);   // #6806 no request leaves: the terms bar Gemini on a child's site (oren2/docs/gemini-terms.md); the code below stays
   const wait = ms => sleep(Math.min(ms, timeLeft ? timeLeft() : Infinity));
   timeLeft?.();
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
@@ -219,10 +222,14 @@ function voteScope(k, vo, queue, risky, votes) {
    צריך להיות, לכתוב or תכתוב. Every other word of the note is explanation. */
 function offered(note) {
   const Q = `["'“”‘’״׳]`, W = `[\\u0591-\\u05C7א-ת'\\-]+`;
+  const wholeWord = new RegExp(`^${Q}*(${W})${Q}*$`);
+  const quotedWord = new RegExp(`(?:["“”״]|(?<![א-ת])['‘’׳])(${W}?)(?:["“”״]|['‘’׳](?![א-ת]))`, 'g');
+  const afterCue = new RegExp(`(?<![א-ת])(?=(?:צריך להיות|צריך|לכתוב|תכתוב)[\\s:\\-–]+${Q}*(${W}))`, 'g');
+  const single = note.trim().replace(/[,.!?]+$/, '').replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2').trim();
   const found = [
-    note.trim().match(new RegExp(`^${Q}*(${W}?)${Q}*[.!?]*$`))?.[1],
-    ...[...note.matchAll(new RegExp(`(?:["“”״]|(?<![א-ת])['‘’׳])(${W}?)(?:["“”״]|['‘’׳](?![א-ת]))`, 'g'))].map(m => m[1]),
-    ...[...note.matchAll(new RegExp(`(?<![א-ת])(?=(?:צריך להיות|צריך|לכתוב|תכתוב)[\\s:\\-–]+${Q}*(${W}))`, 'g'))].map(m => m[1]),
+    single.match(wholeWord)?.[1],
+    ...Array.from(note.matchAll(quotedWord), m => m[1]),
+    ...Array.from(note.matchAll(afterCue), m => m[1]),
   ];
   return found.filter(Boolean).flatMap(tokens).map(plain);
 }
@@ -235,8 +242,12 @@ const { text: speakNumbers } = require('../../numbers.js');
 const speechWords = text => new Set(tokens(speakNumbers(text)).map(plain));
 let choicePlan = new Map(), chosenWords = [], clipsMadeAgain = 0;
 const failedClips = new Set();   // #6715 their recording failed in this run: the next run tries again
-// An lv- ID without a repair prefix is the same clip, only levelled.
-const samePlainClip = (live, known) => live === (known ?? null) || !!live?.startsWith('lv-');
+// Levelling preserves the source after ~. Old levelled IDs without a source are opaque.
+function plainClipSource(clip) {
+  const source = clip?.startsWith('lv-') ? clip.split('~')[1] : undefined;
+  return source === '' ? null : source ?? clip ?? null;
+}
+const samePlainClip = (live, known) => plainClipSource(live) === plainClipSource(known);
 // Return the live clip ID (null for the original) when a plain choice needs no recording.
 async function plainRecording(key, plan) {
   const spellings = Object.entries({ ...plan.words, ...plan.only });
@@ -684,6 +695,7 @@ else (async () => {
   let { marks, votes } = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT;
   await choiceStatus(); await pages(votes, marks);
   if (arg('--pages')) { choiceSummary(note, marks); return review(); }
+  note(`${PAUSED}: no sentence is listened to; the parent's choices and pages are still updated`); choiceSummary(note, marks); await review(); return rep();   // #6806 the sweep below is off
   if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); choiceSummary(note, marks); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
   let stopReason = sweepNote('complete');

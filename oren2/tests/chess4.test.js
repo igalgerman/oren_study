@@ -31,6 +31,11 @@ ok('an old save (level 0 or missing) starts at level 1', LA({}, 'draw').gl === 1
   ok('two players at the limit: a rook ahead wins for either side', w('4k3/8/8/8/8/8/8/K6R w - -') === 'w' && w('4k2r/8/8/8/8/8/8/K7 w - -') === 'b');
   ok('two players at the limit: even, or less than a rook ahead (4), is a draw', w('4k2r/8/8/8/8/8/8/K6R w - -') === '' && w('4k3/8/8/8/8/8/PPPP4/K7 w - -') === '' && w('4k3/pppp4/8/8/8/8/8/K7 w - -') === ''); }
 
+// ---- A1c. #6796 the game-end code says what it does ----
+{ const src = fs.readFileSync(path.join(__dirname, '../chess.js'), 'utf8');
+  ok('#6796 the event comment says dr is the end reason (also a win on points)', src.includes('dr = end reason st|fp|ml') && !src.includes('draw reason'));
+  ok('#6796 the move-limit line is looked up once', src.split('DUO_END[').length === 2); }
+
 // ---- A2. the bot at every level: legal moves only; the stronger levels mate in one, take a free queen, never hang the queen ----
 { let bad = 0, n = 0; const t0 = Date.now();
   for (let lvl = 1; lvl <= 6; lvl++) for (let g = 0; g < (lvl >= 5 ? 1 : 3); g++) { let p = E.fromFEN(E.START);
@@ -222,10 +227,16 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('#6726 at the limit with white ahead the kid wins, the card says the moves are over and he has more pieces', lw.res === 'w' && lw.dr === 'ml' && lw.title.includes('נִצַּחְתָּ') && !lw.title.includes('מָט') && lw.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && lw.sub.includes('לְךָ') && lw.spoken && lw.listed, JSON.stringify(lw));
   const lb = await atLimit('4k2r/8/8/8/8/8/8/K7 w - -', 59, 'a1', 'b1');
   ok('#6726 at the limit with black ahead Dad or Mom wins, and the card says they have more pieces', lb.res === 'b' && lb.dr === 'ml' && lb.title.includes('נִצְּחוּ') && !lb.title.includes('מָט') && lb.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && lb.sub.includes('אַבָּא אוֹ אִמָּא') && lb.spoken && lb.listed, JSON.stringify(lb));
+  const lq = await atLimit('4k3/pppp4/8/8/8/8/8/K6Q w - -', 59, 'a1', 'b1');   // a queen against four pawns: fewer pieces, stronger ones
+  ok('#6796 a win on points says stronger pieces, not more pieces', lq.res === 'w' && lq.sub === 'הַמַּהֲלָכִים נִגְמְרוּ, וּלְךָ יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.' && lq.spoken && lq.listed && lb.sub === 'הַמַּהֲלָכִים נִגְמְרוּ, וּלְאַבָּא אוֹ אִמָּא יֵשׁ כֵּלִים חֲזָקִים יוֹתֵר.', JSON.stringify([lq, lb]));
   const le = await atLimit('4k2r/8/8/8/8/8/8/K6R w - -', 59, 'a1', 'b1');
   ok('#6726 at the limit with even pieces it is a draw, and the card says the moves are over and it is even', le.res === 'draw' && le.dr === 'ml' && le.title.includes('תֵּיקוּ') && le.sub.includes('הַמַּהֲלָכִים נִגְמְרוּ') && le.sub.includes('שָׁוִים') && le.spoken && le.listed, JSON.stringify(le));
   const lm = await atLimit('6k1/5ppp/8/8/8/8/8/R5K1 w - -', 10, 'a1', 'a8');
   ok('#6726 a mate before the limit stays a mate: no limit line, no dr', lm.res === 'w' && lm.dr === undefined && lm.title.includes('מָט') && !lm.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(lm));
+  const stale = await atLimit('7k/5K2/8/6Q1/8/8/8/8 w - -', 59, 'g5', 'g6');
+  ok('two players: stalemate on ply 60 takes precedence over a win on points', stale.res === 'draw' && stale.dr === 'st' && stale.title.includes('תֵּיקוּ') && !stale.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(stale));
+  const kings = await atLimit('4k3/8/8/8/8/8/8/Kr6 w - -', 59, 'a1', 'b1');
+  ok('two players: capturing the last piece on ply 60 draws because only kings remain', kings.res === 'draw' && kings.dr === 'fp' && kings.title.includes('תֵּיקוּ') && !kings.sub.includes('הַמַּהֲלָכִים'), JSON.stringify(kings));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const O = window.OREN; O.say = O.__say0; delete O.__say0; });
 
   // ---- B4. the game vs the friend: level up after 2 wins, down after 2 losses, the review after the game ----

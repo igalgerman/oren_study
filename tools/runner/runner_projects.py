@@ -4,7 +4,7 @@ import contextlib, sys, tempfile
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['mech_root', 'project_worker_prompt', 'project_start_where', 'pr_project', 'fix_start', 'project_fix_prompt', 'project_pr_for', 'resume_where', 'live_tree']
+__all__ = ['mech_root', 'project_worker_prompt', 'project_start_where', 'pr_project', 'pr_checkout', 'pr_start', 'pr_at', 'pr_prefix', 'named_pr', 'project_fix_prompt', 'project_pr_for','resume_where', 'live_tree']
 
 def mech_root():
     """#1376: the checkout a PR's mechanical update runs in: the GAME checkout (`game_checkout`) for a GAME PR (its branch and its main are
@@ -48,20 +48,59 @@ def pr_project():
     R = _R(); repo = R.cur_repo()
     return repo if repo in R.repos.extras() else ""
 
-def fix_start(start):
-    """-> (start, cwd) of a cloud fix session: in the checkout of the PR's project, else the main checkout as before. A missing project checkout =
-    a start that is refused with that reason."""
-    R = _R(); repo = pr_project()
-    if not repo: return start, R.CFG.get("main_checkout", ".")
+def _other_repo(repo=None):
+    """The repo of the PR (default: this thread's) when it is not the factory's (the game, an added project), else ''."""
+    R = _R(); repo = repo or R.cur_repo()
+    return repo if repo in R.repos.extras() or (repo == R.repos.GAME and repo != R.REPO) else ""
+
+def pr_checkout(repo=None):
+    """#6801: -> (cwd, error): the checkout a cloud session for a PR starts in, of the PR's OWN repo (default: this thread's). A factory PR: the main
+    checkout. A missing checkout: error = one line, and the caller starts nothing."""
+    R = _R(); repo = _other_repo(repo)
+    if not repo: return R.CFG.get("main_checkout", "."), ""
     cwd, _, err = R.remote.checkout_for(repo)
+    return cwd, err
+
+def pr_start(start):
+    """-> (start, cwd) of a cloud session for this thread's PR; a missing checkout = a start that is refused with that reason."""
+    cwd, err = pr_checkout()
     return (lambda *a, **k: {"ok": False, "error": err}) if err else start, cwd
 
+def pr_at():
+    """#6801: how a prompt names where the PR is, after '(issue #n)'."""
+    R = _R(); repo = _other_repo()
+    return f" of {R.REPO}; the PR is in repo {repo}" if repo else f" in {R.REPO}"
+
+def pr_prefix(n):
+    """#6801: the first lines of a prompt whose session starts in another repo's checkout; '' for a factory PR."""
+    R = _R(); repo = _other_repo()
+    if not repo: return ""
+    return (f"The PR is in repo {repo}, and you start in its checkout. " + _factory() + f"The issue #{n} is in {R.REPO}: every `gh issue` command "
+            f"names it (`gh issue comment {n} --repo {R.REPO}`); every `gh pr` command names `--repo {repo}`.\n")
+
 def project_pr_for(n):
-    """remote.pr_for for a start by hand: it also remembers the PR's repo for this thread when that is an added project's."""
+    """remote.pr_for for a start by hand: it also remembers the PR's repo for this thread (#6801: the game repo too)."""
     R = _R()
     num, br, repo = R.remote.pr_where(n, run=R.run)
-    if num and repo in R.repos.extras(): R.repos.set_pr_repo(repo)
+    if num: R.repos.set_pr_repo(repo)
     return (num, br) if num else (None, None)
+
+def named_pr(n, pr, view):
+    """#6801: the PR number the caller named, looked up in every repo a PR may live in (the same number exists in more than one). -> (view, '') of the
+    one that belongs to issue n, with this thread's PR repo set to its repo; else (None, one refusal line)."""
+    R = _R(); hits, unread, read = [], 0, 0
+    for repo in R.repos.both(R.REPO):
+        with R.in_repo(repo): v = view(pr)
+        if not v: unread += 1; continue
+        read += 1
+        if R.remote.belongs(n, v.get("headRefName"), v.get("body"), repo): hits.append((repo, v))
+    if len(hits) == 1:
+        R.repos.set_pr_repo(hits[0][0])
+        return hits[0][1], ""
+    if hits: return None, f"refused: PR #{pr} belongs to #{n} in more than one repo ({', '.join(r for r, _ in hits)}): review it by hand"
+    if not read: return None, f"refused: PR #{pr} could not be read from GitHub now; try again"      # #5857: a refused read is not 'not yours'
+    return None, (f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"
+                  + ("; a repo could not be read, try again" if unread else ""))
 
 def project_fix_prompt(n, points, br, pr=None):
     """The fix round of an added project's PR: its repo is named, no factory sheet and no game rebuild; the report goes to the backlog issue."""

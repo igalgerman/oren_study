@@ -18,6 +18,16 @@ def playdata_flag(text):
         if PLAY_RE.search(l): return i
     return 0
 
+TEACH_RE = re.compile(r"(?:\b(?:use|using|with|via|by|run)[ \t]+[`'\"]*(?:\w+=\w+[ \t]+)?hc[ \t]+send\b(?![`'\"]*[ \t]+-)"      # "send with hc send"
+                      r"|\bhc[ \t]+send[ \t]+(?:to[ \t]+)?(?:[<\"'$]|(?:orchestrator|inbox|inspector|executor|worker)\b|[a-z]+[-:]\d))", re.I)      # "hc send <target>"
+
+def raw_send_line(text):
+    """#6831: -> the first line number that tells the role to send with a raw `hc send`, else 0. A mere mention or a "do not use it" line is fine."""
+    for i, l in enumerate(text.splitlines(), 1):
+        for m in TEACH_RE.finditer(l):
+            if not re.search(r"(?:\bnot|\bnever|n't|\binstead of)\b[^.;,:]{0,20}$", l[:m.start()], re.I): return i
+    return 0
+
 def _log(runs, msg):
     try:
         runs = Path(runs); runs.mkdir(parents=True, exist_ok=True)
@@ -82,6 +92,8 @@ def save(role, d, piped=""):
     except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
     n = playdata_flag(text)
     if n: return 2, f"handoff save refused: line {n} looks like play data (#786)"
+    n = raw_send_line(text)
+    if n: return 2, f'handoff save refused: line {n} tells the role to use a raw `hc send`; write `python3 tools/runner/msg.py send <to> <ASK|ANSWER|TASK|RESULT|ALARM> "<text>"` there instead (#6831)'
     h = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest(); hp = p.with_name(f"{role}-saved.sha")      # #4909 (4788 B): same content as the last save = nothing to do
     try: same = hp.read_text(encoding="utf-8").strip() == h
     except OSError: same = False
