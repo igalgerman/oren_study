@@ -1,6 +1,6 @@
 # Unit test for the deploy workflow helper (#192): python3 oren2/ci/test_deploy_ci.py
 import shutil
-import subprocess, json, os, sys, tempfile, threading
+import subprocess, json, os, re, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,8 +16,8 @@ assert d.parse("")["ok"] is False
 assert d.parse("ok None")["ok"] is False                      # success without a deployment url is not a deploy
 print("ok parse")
 
-# summary text: ok/fail, url, D1 yes/no
-s = d.summary(ok); assert "ok" in s and "https://ab12.oren-game.pages.dev" in s and "D1 bound: yes" in s, s
+# summary text: ok/fail, D1 yes/no
+s = d.summary(ok); assert "ok" in s and "pages.dev" not in s and "D1 bound: yes" in s, s
 s = d.summary(bad); assert "FAILED" in s and "D1 bound: no" in s, s
 print("ok summary")
 
@@ -102,7 +102,7 @@ print("ok smoke reasons")
 tmp = tempfile.mkdtemp(); log = os.path.join(tmp, "deploy.log"); summ = os.path.join(tmp, "summary.md"); outp = os.path.join(tmp, "out")
 os.environ["GITHUB_STEP_SUMMARY"], os.environ["GITHUB_OUTPUT"], os.environ["SMOKE_TRIES"] = summ, outp, "1"
 open(log, "w").write("ok " + URL + NL)
-assert d.main(["report", log]) == 0 and "ok=true" in open(outp).read() and "url=" + URL in open(outp).read() and "D1 bound: yes" in open(summ).read()
+assert d.main(["report", log]) == 0 and "ok=true" in open(outp).read() and URL not in open(outp).read() + open(summ).read() and "D1 bound: yes" in open(summ).read()
 open(outp, "w").close(); open(summ, "w").close()
 assert d.main(["smoke", URL, URL + "/"]) == 0 and "save round trip" in open(summ).read() and "smoke=true" in open(outp).read()
 assert open(summ).read().count("D1 bound") == 2               # both the deployment URL and production are checked
@@ -149,7 +149,15 @@ assert d.main(["smoke", URL]) == 1 and open(summ).read().count("recovery redeplo
 os.environ.pop("RECOVER_CMD"); H.broken = set()
 print("ok smoke recovery (#4122)")
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
-assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"
+LAST = "\"$(awk 'END{print $NF}' \"$RUNNER_TEMP/deploy.log\")\" https://oren-game.pages.dev"
+assert "deploy_ci.py smoke " + LAST in wf and "deploy_ci.py compare " + LAST in wf, "smoke must check the deployment URL and production"
+# public logs, summaries and deployments carry no deployment address: the main one only, and deploy.sh's output always passes the filter
+assert "outputs.url" not in wf and "      url: https://oren-game.pages.dev " in wf
+FILT = re.findall(r"cf/tools/deploy\.sh 2>&1 \| tee \S+ \| sed -uE '([^']+)'", wf); assert len(FILT) == 2 == wf.count('deploy.sh 2>&1 | tee'), FILT
+for f in FILT:
+    got = subprocess.run(["sed", "-uE", f], input="see https://ab12.oren-game.pages.dev/x\nok https://ab12.oren-game.pages.dev\nlive https://oren-game.pages.dev\n", capture_output=True, text=True).stdout
+    assert got == "see (deployment address)/x\nok (deployment address)\nlive https://oren-game.pages.dev\n", got
+assert d.hide("a https://ab12.oren-game.pages.dev b ab12.x.pages.dev c https://oren-game.pages.dev") == "a (deployment address) b (deployment address) c https://oren-game.pages.dev"
 assert "RECOVER_CMD" in wf.split("Live smoke check")[1].split("# #618")[0], "the smoke step must carry the one-redeploy recovery (#4122)"
 # #815: the workflow writes no issue: no issues: write, no gh issue, no tools/runner checkout; the result goes out as commit statuses
 assert "issues: write" not in wf and "gh issue" not in wf and "tools/runner" not in wf and "tour-issue" not in wf, "deploy.yml must not write issues (#815)"
