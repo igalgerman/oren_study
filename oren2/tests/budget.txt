@@ -103,7 +103,7 @@ chess7-phone 180          # same file on the phone viewport ; #6841 21 -> 35 s i
 restoreui 60               # #6841 16 -> 30 s is right: #5772 (in #5791) added a backup import, a full reset and lost answers over two devices (~19 s), each waiting for a real sync; #5828 and #6419 ~1 s
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
 chess8-phone 40            # same file on the phone viewport
-chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
+chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first) + #6768 taps on the shown square (kid and try-out, two sizes): ~26 s
 chess9-phone 60            # same file on the phone viewport
 backgammon-desktop 90      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s; #6135 the voice checks wait in real time (2.5 s and 6 s lines): ~53 s
 backgammon-phone 60        # same file on the phone viewport
