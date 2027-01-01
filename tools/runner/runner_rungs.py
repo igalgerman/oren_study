@@ -253,7 +253,7 @@ def reviewer_model(labels):
 
 # #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
 # review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
-RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
+RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md", "MANAGER.md")
 RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
 
 def diff_files(diff):

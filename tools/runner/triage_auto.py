@@ -22,8 +22,8 @@ GAME = _game_paths()
 TOOLING = ("tools/", "docs/", ".github/", ".claude/")
 LOCKS = re.compile(r"^(governor|core_limit|fixlock|lanes|auto_lanes|merge\w*|automerge\w*|mergegap)\.py$")   # the file IS the lock/merge/governor logic
 BIG = {"runner.py", "watchdog.py", "recover.py", "handoff.py"}   # many kinds of change live here: lock logic or not is a judgment
-RULES = {"FLOW.md", "ORCHESTRATOR.md", "CLAUDE.md"}              # a rule change, not a plain doc
-PATH_RE = re.compile(r"(?<![\w/.-])((?:oren2?|tools|docs|\.github|\.claude)/[\w./-]*\w\.\w+|(?:ORCHESTRATOR|FLOW|HOWTO|GLOSSARY)\.md)")
+RULES = {"FLOW.md", "ORCHESTRATOR.md", "CLAUDE.md", "MANAGER.md"}              # a rule change, not a plain doc
+PATH_RE = re.compile(r"(?<![\w/.-])((?:oren2?|tools|docs|\.github|\.claude)/[\w./-]*\w\.\w+|(?:ORCHESTRATOR|MANAGER|FLOW|HOWTO|GLOSSARY)\.md)")
 
 SAFETY = ["effort:medium", "model:sonnet"]   # what file.py adds when nobody picked (sorted)
 
