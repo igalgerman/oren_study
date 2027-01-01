@@ -34,7 +34,11 @@ def scenario():
     got = R.process_locked(dict(issue), "remote")
     assert got.startswith("WAITING:") and "blocked" in got and not blocked, (got, blocked)
     assert not {"blocked", "stuck", "needs-orchestrator"} & set(issue_labels), issue_labels
-    assert not R._resume_file(701, "resumes").exists() and R.open_pr_resumes.__name__ and R.held_pr(701)
+    assert not R._resume_file(701, "resumes").exists() and R.held_pr(701)
+
+    R.set_resume(701, "fix", "VERDICT: FIX\n- a point", H)      # a stored fix step: held before the fix round
+    got = R.process_locked(dict(issue), "remote")
+    assert got.startswith("WAITING:") and "blocked" in got and not blocked, (got, blocked)
 
     labels.clear()
     f = R._resume_file(701, "pr_hold"); f.write_text(json.dumps({**json.loads(f.read_text()), "checked": 0}))

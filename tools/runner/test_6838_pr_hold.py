@@ -113,4 +113,45 @@ assert R.precheck_text(7, 5) is None, "the label is off: the review starts"
 # ---- 5. the other waits see the hold file too ----
 PR = PR_; PR["labels"] = HELD; R.pr_held_wait(7, "pack", held, None)
 assert R._held_file(7) and R.cache_fresh(7) is False
+
+# ---- 6. a held PR with a red check at the merge step: a wait, no CI fix round and no merge try ----
+RED = [{"name": "tools", "workflowName": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}]
+PR = {**good, "labels": HELD, "statusCheckRollup": RED}
+R.not_here = lambda: ""
+tried = []
+def red_step(): return R.red_integrate(7, 5, None, "h" * 40, {}, lambda: tried.append(1) or (0, ""))      # prfake's REST head
+GH.clear()
+try: got = red_step(); raise AssertionError(f"held, got {got}")
+except R.PrHeld: pass
+assert not tried and any("--disable-auto" in c for c in GH)
+PR["labels"] = []
+assert red_step()[0] == 6, "the other half: without the label the red head goes to the fix round"
+
+# ---- 7. a held head with no review PASS: a wait, not rc 9 (a re-review) ----
+PR = {**good, "labels": HELD}
+for sha in ("", "b" * 40):
+    try: got = R._ci_integrate(7, "wt", None, None, sha, 5, "lane/7"); raise AssertionError(f"held, got {got}")
+    except R.PrHeld: pass
+PR["labels"] = []
+assert R._ci_integrate(7, "wt", None, None, "b" * 40, 5, "lane/7")[0] == 9
+
+# ---- 8. a held PR whose head has a FIX verdict, no hold file yet: no fix round starts, no auto-resume counted ----
+hold.unlink(missing_ok=True); R._resume_file(7, "resume").unlink(missing_ok=True); R._resume_file(7, "resumes").unlink(missing_ok=True)
+assert R.pr_resume_info({**good, "number": 5})["held"] and "held" not in R.pr_resume_info({**good, "number": 5, "labels": []})
+fixinfo = lambda n: {**INFO, "verdict": "VERDICT: FIX", "held": True}
+assert R.open_pr_resumes(C, fixinfo) == [] and R.pr_waits(7, lookup=fixinfo) is True and not R._resume_file(7, "resume").exists()
+blocked_task = [{"number": 7, "labels": ["blocked"]}]
+said = []
+assert R.auto_resume(blocked_task, fixinfo, R.set_labels, lambda n, t: said.append(t), said.append) == []
+assert not said and not R._resume_file(7, "resumes").exists()
+
+# ---- 9. the label coming off ends the 30 min throttle at once: it is part of the wait fingerprint's gate ----
+saved = R.resume_lookup, R.MERGE_OK, R.APPROVER_STUCK, R._approved_for
+R.MERGE_OK = R.APPROVER_STUCK = lambda *a, **k: ""
+R._approved_for = lambda *a, **k: False
+def gate_of(info):
+    R.resume_lookup = lambda n: info
+    return json.loads(R.wait_fp(7))["gate"]
+assert gate_of({**INFO, "held": True}) != gate_of(INFO)
+R.resume_lookup, R.MERGE_OK, R.APPROVER_STUCK, R._approved_for = saved
 print("ok #6838")

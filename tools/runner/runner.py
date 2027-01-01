@@ -1054,7 +1054,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
         info = lookup(n)
         if info and info.get("pr"):
             step, red = resume_of(info)
-            if not step: continue
+            if not step or info.get("held"): continue                    # #6838: no step starts on a held PR
             set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out
@@ -1076,7 +1076,7 @@ def pr_waits(n, lookup=None, gate=None):
     if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
-    return bool(info and info.get("pr") and (not resume_of(info)[0] or base_why(info)))      # #5222: base_why: only the merge is left and the base is not main
+    return bool(info and info.get("pr") and (info.get("held") or not resume_of(info)[0] or base_why(info)))      # #6838; #5222: base_why: only the merge is left and the base is not main
 
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
@@ -3460,7 +3460,7 @@ def wait_fp(n):
         at = (info["pr"], info.get("sha"), hold.get("issues") or [n])
         gate = MERGE_OK(*at) if at[1] else ""
         approver = ("approved" if _approved_for(*at) else APPROVER_STUCK(*at)) if at[1] else ""      # MERGE_OK is the owner's gate only
-        return json.dumps({"gate": [str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), approver, pending_answer(n)],
+        return json.dumps({"gate": [str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), approver, pending_answer(n), bool(info.get("held"))],
                            "rest": [info.get("sha"), info.get("ci_open"), info.get("talk")]}, default=str)
     except Exception: return ""
 
@@ -3574,9 +3574,9 @@ def process_locked(issue, where="local"):
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
         polish0 = ""
         if step == "fix":                                # #1467: the PR may hold a newer PASS / PASS-NOTES for its head; never an empty fix round
-            try: _fi = pr_resume_info(json.loads(gh("pr", "view", str(resume_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
+            try: _fi = pr_resume_info(json.loads(gh("pr", "view", str(resume_pr), "--json", "number,mergeable,headRefOid,commits,comments,labels")[1]))
             except Exception: _fi = {}
-            step, red0, polish0 = fix_resume(red0, _fi, resume_pr)      # #6217: a pre-check bounce -> review
+            step, red0, polish0 = hold_pr(resume_pr, log) if _fi.get("held") else fix_resume(red0, _fi, resume_pr)      # #6838: no fix round on a held PR; #6217: a pre-check bounce -> review
             if step == "merge": sha0 = _fi.get("sha", "")   # #1467: the PASS was read from this exact head; the stored sha0 is the head before the fix commit
         if step == "merge": red_resume_gate(n, resume_pr, step, red0, sha0, log)      # #6763
         answer = take_answer(n) if where == "remote" and not step else None

@@ -11,7 +11,7 @@ def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
            'ci_queue_why', 'ci_urgent', 'urgent_kw', 'queue_holds', 'queue_refuse', 'queue_start_wait', 'queue_holds_update', 'queue_merge_hold',
-           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'pr_held_wait', 'held_pr', 'test_held', '_held_file', 'wait_for_cf_tests']
+           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'hold_pr', 'hold_if_refused', 'hold_if_labelled', 'pr_held_wait','held_pr', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
@@ -175,6 +175,24 @@ def held_tester(n, info):
         f.unlink(missing_ok=True); return False
     tester_told(n, h.get("pr"), why)
     return True
+
+def hold_pr(pr, log=None):
+    """#6838: PR `pr` carries the `blocked` label: disarm an auto-merge set by hand and end the step as a wait."""
+    _R().disable_auto(pr, log)
+    raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
+
+def hold_if_refused(why, pr, log=None):
+    """#6838: the merge guard's refusal of a hold (merge.merge_refusal) is a wait, never rc 7."""
+    if why.startswith("PR has label blocked"): hold_pr(pr, log)
+
+def hold_if_labelled(pr, log=None):
+    """#6838: for a step that ends before the merge guard. Unreadable = go on; the guard still refuses the label."""
+    try:
+        rc, out = _R().gh("pr", "view", str(pr), "--json", "labels", log=log)
+        d = json.loads(out) if not rc else None
+    except Exception as e:
+        _R().log_to(log, f"[runner] #6838: labels of PR #{pr} not read: {type(e).__name__}: {e}"); d = None
+    if isinstance(d, dict) and _R().precheck.held(d): hold_pr(pr, log)
 
 def pr_held_wait(n, lane, e, log):
     """#6838: a run that ends on PrHeld (the PR's `blocked` label) holds the issue and releases the lane."""

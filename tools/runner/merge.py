@@ -1303,7 +1303,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
-    if precheck.held(d): raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)   # #6838: before any card, approver or main merge
+    if precheck.held(d): _R().hold_pr(pr, log)                  # #6838: before any card, approver or main merge
     d["labels"], bad = _R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     issues = _R().pr_issues(d.get("body"))
@@ -1588,14 +1588,19 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
         return _ci_integrate(n, wt, log, over, sha, pr, br)      # #1610: the whole merge path (merge-OK, guard, head, checks, state) is never held by slow mode
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
-    if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
-    sha = _R().carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
+    if not sha:
+        _R().hold_if_labelled(pr, log)                           # #6838: no re-review of a held PR
+        return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
+    sha =_R().carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
+    covered = True
     try:
         import review_log
-        if not review_log.head_covered(pr, sha, _R().RUNS):            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
-            _R().log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
-            return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
+        covered = review_log.head_covered(pr, sha, _R().RUNS)
     except Exception as e: _R().log_to(log, f"[runner] #4127: review gate skipped: {type(e).__name__}: {e}")
+    if not covered:            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
+        _R().hold_if_labelled(pr, log)                           # #6838: not while it is held
+        _R().log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
+        return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
     try:
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = _R().held_red(pr, log)
@@ -1611,12 +1616,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         if not red: raise
         _R().disable_auto(pr, log); _R().log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
         return 6, "CI RED\n" + "\n".join(red)
-    except _R().PrHeld:
-        _R().disable_auto(pr, log); raise                        # #6838: a held PR is never merged, also not by an auto-merge armed by hand
     why = _R().merge_block(pr, log, sha=sha)
-    if why.startswith("PR has label blocked"):                   # #6838: the guard's refusal of a hold is a wait, never rc 7
-        _R().disable_auto(pr, log); raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
-    if why == APPROVER_CAP: _wait_for_approver_cap(pr, sha, [n])
+    _R().hold_if_refused(why, pr, log)                           # #6838
+    if why ==APPROVER_CAP: _wait_for_approver_cap(pr, sha, [n])
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         _R().log_to(log, guard_wait_line(pr, why, _R().ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
@@ -1651,8 +1653,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def refused():
         w = _R().merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
-        if w.startswith("PR has label blocked"):                 # #6838: held while CI ran: a wait, not 'gh pr merge failed'
-            _R().disable_auto(pr, log); raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
+        _R().hold_if_refused(w, pr, log)                         # #6838: held while CI ran: a wait, not 'gh pr merge failed'
         if w and MODEL_GATE_REFUSAL in w:                        # #2943: the gate wants an Opus review / approver on this head: start the approver (waits, never BLOCKED) instead of 'gh pr merge failed'
             _R().merge_ok_wait(pr, sha, log)                          # raises MergeOkWaiting when the approver is asked / running / an owner card
             w = _R().merge_block(pr, log, sha=sha)
