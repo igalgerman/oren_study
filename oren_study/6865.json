@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 1 Jan 20:10, answer to the manager order (20270101151534-order-6865-6c1744, take exit 0): done in part. Raised from P2 to P1. Limit: this is not literally first place. The start order has no manual position; the labels above P1 mean either an owner order, which a manager order is not, or express and show stopper, which would start it during the weekly usage stop (week at 94% or more). So it starts after the stop lifts, behind show stoppers, owner orders and project tasks.",
+"created_at": "2027-01-01T18:04:23Z",
+"id": 8287456147,
+"updated_at": "2027-01-01T18:04:23Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -55,17 +64,31 @@
 "event": "labeled",
 "id": 41457424596,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T18:04:21Z",
+"event": "unlabeled",
+"id": 41480480798,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T18:04:22Z",
+"event": "labeled",
+"id": 41480481745,
+"label": "P1"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the factory runs as one central design. Nobody has weighed which parts would be better as separate small services or on a separate server. Source: the manager's request of 1 Jan 2027 (not a quote of the owner).\n\nGain: quality and speed: a written choice of what to split, move or keep, before anything is rebuilt.\n\nMeasured: 1 request (1 Jan 2027). No fault or number behind it yet; the study says where it finds one.\n\nRepeated: 1 time.\n\nTarget: one recommendation document that answers every point below.\n\nCheck date: 2027-01-15\n\nIf never done: the design stays central without the question having been weighed.\n\nmanager-request: 178\n\n## Acceptance\n- [ ] A document under `docs/plans/` lists the factory's parts (runner, watchdog, message queue, console, boards, stores) and for each says: split, move to a separate server, or keep, with the reason.\n- [ ] It says for which moved parts fewer restrictions would help, which restriction, and what new risk that brings.\n- [ ] It gives the cost (money, work, upkeep) and an order of steps, and says which choices only the owner can make (money, permissions, logins).\n- [ ] It reads the related decisions first and does not reopen them without a reason: #6443, #6444, #5833, `docs/plans/plan-4912-runner-split.md`, `docs/plans/plan-6504-server-upgrades.md`.\n\n## Out of scope\n- Building or moving anything, and changing any permission, guard or setting. The repo split (#796) is a different thing.\n\nשם בעברית: מחקר: לפצל את המפעל לחלקים נפרדים?",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-01T12:16:30Z",
 "is_pr": false,
 "labels": [
-"P2",
+"P1",
 "area:factory",
 "creator:agent",
 "effort:medium",
@@ -77,7 +100,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Study: which factory parts to split into separate services or move to another server",
-"updated_at": "2027-01-01T12:16:30Z"
+"updated_at": "2027-01-01T18:04:23Z"
 },
 "number": 6865
 }

@@ -6,6 +6,13 @@
 "created_at": "2027-01-01T16:48:06Z",
 "id": 8285948026,
 "updated_at": "2027-01-01T16:48:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 1 Jan 20:00: cutover_watch.py: infra-canary ok, flow ok since the start. Stays open only for the quiet-wait fix: 2 Jan 18:00.",
+"created_at": "2027-01-01T18:01:36Z",
+"id": 8287402896,
+"updated_at": "2027-01-01T18:01:36Z"
 }
 ],
 "events": [
@@ -61,9 +68,9 @@
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nDue: 2027-01-01 20:00 (orchestrator: run cutover_watch.py; infra-canary must no longer FAIL after the late canary merged. If it still fails, fix now. The fix for the quiet wait stays held to 2 Jan 18:00, after the usage reset)\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)",
+"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)\n\nDue: 2027-01-02 18:00 (orchestrator: fix the quiet wait before merge, after the usage reset; infra-canary read ok at 1 Jan 20:00)\n\n\nNext step: orchestrator: on 2 Jan after the 17:00 usage reset, release this to a worker to let a run with review PASS and green CI merge without the 10 min quiet wait (or have the canary worker post its RESULT line at once).\n",
 "closed_at": null,
-"comments_total": 1,
+"comments_total": 2,
 "created_at": "2027-01-01T16:47:06Z",
 "is_pr": false,
 "labels": [
@@ -76,7 +83,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Canary: step 'merge' of the flow is broken",
-"updated_at": "2027-01-01T16:51:16Z"
+"updated_at": "2027-01-01T18:03:08Z"
 },
 "number": 6889
 }
