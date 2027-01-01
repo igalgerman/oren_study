@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T18:19:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:36:00Z",
+"event": "closed",
+"id": 40612155964,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Fixes #5758\nRefs #5756\n\nAfter the usage reset on 24 Dec the governor allowed 15 lanes but few tasks could start: 20 ready tasks named `tools/runner/runner.py`, 11 `watchdog.py`, 7 the owner-script registry, 7 one docs page, and one task per file may run.\n\n- **Same-file rule** (`doublework.overlap_why`): docs pages, `registry.json`, `config.toml` and `tests.yml` no longer make a task wait. `runner.py` and `watchdog.py` take 3 tasks at once. Every other file: one task, as before. A ready owner order still keeps its files alone.\n- **One reading for all counters**: a run that only waits for review/merge holds no files (#5670). The start rule knew it; `ready_hold`, `gap_check` and the two spent-budget checks did not, so the governor counted too few startable tasks and allowed too few lanes.\n- **`remote_lanes` 12 -> 24** (= `governor_ceiling`): a boost of 24 stopped at 12 cloud slots. The governor still sets the real count.\n- **`smart_until`**: until Sat 26 Dec 17:00 Israel every worker starts at least on Opus (owner order in the issue). It ends by itself; then the labels and the label lint decide again.\n- **Fix rounds** (`wait_fix_lane`): a waiting round reads the governor at every poll; a stop that was lifted held four rounds. No readable file = it goes at once, as before.\n- **GitHub budget guard** (`budget.py`): its 40% / 20% limits shrink with the time left to the hourly reset. On 24 Dec the app had 27% left with 15 min to go; the guard let the runner read once per 15 s, every pass failed and 9 of 20 lanes worked with 12 tasks ready. While slow the runner now reads once per 3 s. Reset unknown = the full limits, as before.\n\nTrade-off: more tasks on one big file at once means more merge conflicts for the resolve step. Undo: revert this PR; for the Opus part alone, `smart_until = \"\"`.\n\nNot in this PR: more ready tasks (inbox files them) and the alarms, which exist already (`week_fill`, usage alarms).\n\nTests: `test_5758_full_week.py` and `test_5758_gh_pace.py` (new). `test_5670_waiting_files.py` and `test_5597.py` used `watchdog.py`, `runner.py` and a docs page as their example of a one-task file; they now use other files, the checks are unchanged. Run locally: these, `test_runner.py`, `test_runner_split.py` and the other same-file, governor and gap-check tests; the full suite is left to CI.\n\nLIVE-CHECK: grep -n \"MIN_SHARE\" tools/runner/budget.py\n\nThis only shows that the change is on main. The live proof (lanes filled late in an hour, workers on Opus) is measured by the owner worker after the merge and written on the issue.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",

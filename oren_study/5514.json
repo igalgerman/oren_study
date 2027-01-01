@@ -92,6 +92,127 @@
 "updated_at": "2026-12-24T06:15:06Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:07:32Z",
+"event": "labeled",
+"id": 40515686141,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:15:56Z",
+"event": "labeled",
+"id": 40516436902,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:15:56Z",
+"event": "labeled",
+"id": 40516436981,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:15:58Z",
+"event": "unlabeled",
+"id": 40516439569,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:19:23Z",
+"event": "unlabeled",
+"id": 40516734722,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:54:23Z",
+"event": "labeled",
+"id": 40519782513,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:54:26Z",
+"event": "unlabeled",
+"id": 40519787241,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:54:29Z",
+"event": "unlabeled",
+"id": 40519791191,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:44:17Z",
+"event": "labeled",
+"id": 40529142550,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:19:38Z",
+"event": "unlabeled",
+"id": 40532418719,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:04Z",
+"event": "labeled",
+"id": 40533312258,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:04Z",
+"event": "labeled",
+"id": 40533312327,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:53:49Z",
+"event": "labeled",
+"id": 40535699667,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:58:20Z",
+"event": "unlabeled",
+"id": 40536101779,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:11:25Z",
+"event": "labeled",
+"id": 40537303162,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:15:07Z",
+"event": "closed",
+"id": 40537650595,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:15:09Z",
+"event": "unlabeled",
+"id": 40537653330,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Found by the Linux audit of 23 Dec 2026 (code on main).\n\nWhat: the role sessions start with no permission mode of their own (tools/runner/recover.py, control_argv: --settings holds only env and hooks), so they take it from the user's Claude settings. On the PC that file holds the mode, the allow/deny rules and the phone-push setting, and a user-level instructions file holds owner rules. On a new server tools/setup/setup.sh writes none of this (PR #5508 adds the plugins only) and tools/move/switch.py does not copy it. The roles there would likely stop at permission prompts and send no phone push.\n\n## Acceptance\n- [ ] The setup and move dry runs name each of these as MISSING until present: permission mode and rules, phone-push setting, user-level instructions. No private rule text is printed or committed. Test.\n- [ ] One owner command applies them on the server (backup, --check, undo). Agents do not write settings themselves.\n- [ ] The first start of each role on a fresh machine waits at no dialog (folder trust, login, remote control), or the dry run names the dialog and the one step.\n- [ ] The first-day list in docs/agents/two-machines.md checks that a role runs a command with no prompt and that one phone push arrives.\n\nFiles: tools/setup/setup.sh, tools/move/switch.py, docs/agents/two-machines.md\nMeasured: on 23 Dec, setup.sh on main writes no user settings file and the copy list of switch.py has none.\nIf never done: after a move the factory sits at prompts and the owner gets no push.\n\nשם בעברית: בשרת חסרות ההרשאות וההתראות לטלפון",

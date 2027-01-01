@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T05:26:51Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:30:58Z",
+"event": "closed",
+"id": 40533481406,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Replaces #5426 (from #5420), part 2 of 2.\n\n## What to build\n`nightly.dirty_split` must stop counting a conflicting PR with an owner label as held on purpose for ever. With a skips file, such a PR is held only while its skip reason is one of the two that #5430 adds (waiting out the 3 hours, or the owner answered \"no\" / \"not now\"), or the issue is parked. The fallback with no skips file counts it as a symptom.\n\n## Decided by rule (reversible)\n- The nightly retro runs in a cloud session with no skips file, so there a labelled PR that is waiting out the 3 hours, or that the owner answered \"no\", counts as a symptom. Accepted: a false alarm is better than a stuck PR reported as held. The two held reasons show only where the skips file exists.\n- #5299 no longer blocks this: its PR changes neither file this ticket edits in code, and this ticket reads only the #5430 reasons.\n\n## Acceptance\n- [ ] A PR whose skip reason is the 3 hour wait or the owner's \"no / not now\" is listed as held on purpose with that reason (`tools/runner/test_nightly_dirty.py`).\n- [ ] A labelled PR with any other skip reason, or none, counts as a symptom (`test_nightly_dirty.py`).\n- [ ] With no skips file a labelled PR counts as a symptom, unless its issue is parked (`test_nightly_dirty.py`).\n- [ ] Parked issues stay held as today, per repo (`test_nightly_dirty.py`).\n- [ ] The #4817 sentence in `docs/agents/cloud-tasks.md` states the new rule: an owner label alone no longer holds a PR (`test_nightly_dirty.py` reads that sentence).\n- [ ] Tools CI green.\n\n## Out of scope\n- When a resolve run starts (#5430).\n- Which PRs need an owner OK (#5299).\n- Other retro lines.\n\n\nFiles: tools/runner/nightly.py, tools/runner/test_nightly_dirty.py, docs/agents/cloud-tasks.md\nIf never done: the nightly retro reports a stuck PR as held on purpose, or a waiting one as stuck.\n\nשם בעברית: הדוח הלילי לא סופר נכון PR עם התנגשות\n",

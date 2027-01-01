@@ -43,6 +43,85 @@
 "updated_at": "2026-12-24T06:02:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:22Z",
+"event": "labeled",
+"id": 40511484612,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:22Z",
+"event": "labeled",
+"id": 40511484985,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:23Z",
+"event": "labeled",
+"id": 40511485237,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:23Z",
+"event": "labeled",
+"id": 40511485500,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:23Z",
+"event": "labeled",
+"id": 40511485788,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:20:23Z",
+"event": "labeled",
+"id": 40511485997,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:32:14Z",
+"event": "labeled",
+"id": 40512534699,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:34:36Z",
+"event": "labeled",
+"id": 40512759926,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:47:11Z",
+"event": "labeled",
+"id": 40513893426,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:38:04Z",
+"event": "closed",
+"id": 40518354563,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:39:17Z",
+"event": "unlabeled",
+"id": 40518461750,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The health check Q6 is red for more than 24 h and could not file its own task (daily cap of 3 new health issues).\n\nFind which tests failed and then passed on a re-run of the same commit in the last 7 days (GitHub Actions run attempts), and fix the causes. The timing assert in tools/test_backup.py is already fixed (#5550).\n\n## Acceptance\n- [ ] The issue lists each test that passed only on a re-run, with its count.\n- [ ] Each one is fixed so it no longer depends on timing or runner load, or has its own task with the reason.\n- [ ] No test is skipped or removed to make it pass.\n\nIf never done: unrelated changes keep failing checks and wait for re-runs.\n\nFiles: tools/run_tool_tests.py\nMeasured: health Q6 = 11 commits in 7 days (alarm digest, 24 Dec).",

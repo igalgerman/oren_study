@@ -158,6 +158,111 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598512461,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598512826,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:59Z",
+"event": "labeled",
+"id": 40598513220,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:59Z",
+"event": "labeled",
+"id": 40598513542,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:59Z",
+"event": "labeled",
+"id": 40598513889,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:59Z",
+"event": "labeled",
+"id": 40598514181,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:59Z",
+"event": "labeled",
+"id": 40598514456,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:19Z",
+"event": "unlabeled",
+"id": 40599232273,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:19Z",
+"event": "labeled",
+"id": 40599232416,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:19Z",
+"event": "labeled",
+"id": 40599232544,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:34:10Z",
+"event": "labeled",
+"id": 40606370134,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:46:40Z",
+"event": "labeled",
+"id": 40607597987,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:46:40Z",
+"event": "labeled",
+"id": 40607598067,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:46:41Z",
+"event": "unlabeled",
+"id": 40607599865,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:26:43Z",
+"event": "unlabeled",
+"id": 40611337229,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-24T19:41:54Z",
 "event": "unlabeled",
 "id": 40617977705,

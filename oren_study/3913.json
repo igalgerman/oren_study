@@ -172,6 +172,48 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:24:31Z",
+"event": "labeled",
+"id": 40549937176,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:31:44Z",
+"event": "unlabeled",
+"id": 40550662742,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:50:40Z",
+"event": "labeled",
+"id": 40596266848,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:23:51Z",
+"event": "unlabeled",
+"id": 40599582968,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:05:10Z",
+"event": "labeled",
+"id": 40609330390,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:05:37Z",
+"event": "unlabeled",
+"id": 40609372719,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T18:39:24Z",
 "event": "labeled",
 "id": 40612454040,

@@ -15,6 +15,29 @@
 "updated_at": "2026-12-24T04:11:36Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:04:24Z",
+"event": "labeled",
+"id": 40525752685,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:20:35Z",
+"event": "unlabeled",
+"id": 40527109379,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:11:02Z",
+"event": "closed",
+"id": 40531587236,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The live check of the day rule and wait throttle (the LIVE comment on 4957, 21-22 Dec) found one case over the target of at most 2 entries of a waiting task per hour: task 5254 on 22 Dec, 17:00-18:00, was entered 4 times (17:10, 17:21, 17:36, 17:57). The first three used 0 model tokens and ended waiting again.\n\nWhy (inferred from PR history and the runner log): the 30 minute throttle ends as soon as the state fingerprint changes (head, verdict, red checks, pending checks, comments, gate). A head moved by a main merge, finishing CI and new comments reopen the task each time, and nothing limits entries per hour.\n\nChange: a per-task hourly limit next to the throttle. After 2 runs in 60 minutes that ended WAITING or RETRY with no model call, do not enter the task again in that window unless the review verdict, the set of red checks or the owner / approver gate changed. No park, no label, no model call.\n\n## Acceptance\n- [ ] A third no-model entry within 60 minutes is skipped when only the head, pending-check count or comments changed.\n- [ ] A changed verdict, a new red check or a changed owner / approver gate still enters at once.\n- [ ] Runs with any model call do not count toward the limit; after 60 minutes the task is entered again.\n- [ ] CI test (extend tools/runner/test_4957_day_rule.py): replays the 17:00-18:00 pattern above and shows at most 2 no-model entries.\n\nFiles: tools/runner/starts.py, tools/runner/runner.py\n\nIf never done: a waiting task can be entered several times an hour (runner passes, no model tokens) and 4957 cannot close.\n\n## Out of scope\nParking or labelling a waiting task; any new model call.\n\n## After merge (orchestrator, not the worker)\nFor 2 days on the runner PC: no waiting task entered more than twice an hour; post the numbers here and on #4957.\n\nשם בעברית: משימה ממתינה לא נבדקת שוב ושוב באותה שעה\n",

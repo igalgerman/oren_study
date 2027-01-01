@@ -36,6 +36,99 @@
 "updated_at": "2026-12-24T18:19:12Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607409882,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607410153,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607410489,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607410849,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607411140,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:41Z",
+"event": "labeled",
+"id": 40607411442,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:42Z",
+"event": "labeled",
+"id": 40607411734,
+"label": "creator:alarm"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:44:53Z",
+"event": "labeled",
+"id": 40607430330,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:51:21Z",
+"event": "labeled",
+"id": 40608039668,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:51:51Z",
+"event": "unlabeled",
+"id": 40608086440,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:17:23Z",
+"event": "labeled",
+"id": 40610486135,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:18:07Z",
+"event": "closed",
+"id": 40610553309,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:21:15Z",
+"event": "unlabeled",
+"id": 40610841238,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The live game database is close to the per-database size limit of the free plan, about two days of room at the recent growth. Cached voice audio is almost all of it. When it is full, writes fail, family saves included.\n\n## Acceptance\n1. A first stopgap lands within hours: the audio cache stops growing before the limit (family saves keep writing), and playback still works.\n2. A lasting home for the audio with room to grow, on the free plan.\n3. An alarm fires at 80 percent of the limit (test).\n4. No family save or other non-regenerable data is removed. Removing cached audio, a paid service or any new cost: ask the owner first (send inspector a NEEDS OWNER message).\n5. No bulk pre-generation (#4076) until item 1 is live.\n\nIf never done: the database fills up and the game can no longer save.\nFiles: oren2/cf/functions, oren2/cf/tools/pregen.js\nMeasured: database size and per-table totals read on 24 Dec.\nRelated: #5764 (smaller audio format).\nDue: 2026-12-24 22:00",

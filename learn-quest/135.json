@@ -1,4 +1,20 @@
 {
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:19:20Z",
+"event": "labeled",
+"id": 40516731205,
+"label": "mirror"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:37:28Z",
+"event": "closed",
+"id": 40518301096,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Mirror of INFRA commits c9580f69302d..794ba844d63d (4 commits, 3 files changed).\n\nSynced-From: 794ba844d63deaa5ee0f5788dc83c01b12875c67",

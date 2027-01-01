@@ -43,6 +43,36 @@
 "updated_at": "2026-12-24T07:45:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:51:47Z",
+"event": "labeled",
+"id": 40535484922,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:40:18Z",
+"event": "labeled",
+"id": 40545518169,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:12Z",
+"event": "closed",
+"id": 40545989069,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:14Z",
+"event": "unlabeled",
+"id": 40545991562,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found on #1614: a game issue whose last PR was merged outside a runner run (by hand with merge.py, PR body says Refs) never gets its `LIVE:` line. The line is written only at the end of the runner's own run (`finish_issue` with `live_proof_retry` in tools/runner/runner.py). The deploy tour writes only the `deploy-tour` commit status and a tester checks PR previews, so nothing will ever write it and the issue stays open for good (#1343 closing rule).\n\n## Acceptance\n- [ ] One command with no model run takes an issue number, runs the existing closing gate (live check, `LIVE:` line, close) for a game issue that has a merged PR and no open PR; it refuses otherwise and says why (test).\n- [ ] It keeps the existing gates: a failed or unrun check never closes, `CAUSES:` and `main-red` rules unchanged (test).\n- [ ] The command is named in the orchestrator's doc where the closing rule is described.\n- [ ] After merge, the orchestrator runs it for #1614 (its only open point is Acceptance 2).\n\nOut of scope: any automatic sweep over open issues.\n\nIf never done: #1614 and any later game issue merged by hand stays open until someone posts the proof line by hand.\n",

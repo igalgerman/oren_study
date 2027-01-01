@@ -64,6 +64,57 @@
 "updated_at": "2026-12-24T04:25:25Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:31:49Z",
+"event": "labeled",
+"id": 40512498849,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:55:07Z",
+"event": "unlabeled",
+"id": 40514583929,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:30:12Z",
+"event": "labeled",
+"id": 40522878552,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:52:54Z",
+"event": "unlabeled",
+"id": 40524808062,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:11:56Z",
+"event": "labeled",
+"id": 40526392861,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:25:26Z",
+"event": "closed",
+"id": 40527499947,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:25:27Z",
+"event": "unlabeled",
+"id": 40527502451,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Owner, 23 Dec 2026 (his words): \"for me it will be same herder that open session automaticly? the users like orcha you will send message by herder.. make sure all like now\" and \"not good.. herdr has option for remote machines.. codex and other should be also there..\".\r\n\r\nToday docs/agents/two-machines.md gives only a read-only board after the move, and untested sounds. Use herdr's own remote machines (hc machine add, hc exec --on).\r\n\r\n## Acceptance\r\n- [ ] The switch (and setup) registers the server in the PC herdr with hc machine add; a dry run says what is missing. Test with a fake hc.\r\n- [ ] From the PC herdr the owner sees the server's live sessions (orchestrator, inbox, inspector, executor, workers) and can type into them; the read-only board is not the only view.\r\n- [ ] After the switch, and after a server restart, those sessions start by themselves. Test with fakes.\r\n- [ ] msg.py works between the roles on the server, and between a PC session and a server role. Test.\r\n- [ ] Blocked and done sounds of server sessions reach the PC; if herdr cannot do it, the PR says so with what was tried and builds a relay.\r\n- [ ] docs/agents/two-machines.md matches, and its first-day list checks each point above on the real server.\r\n- [ ] PC off (owner, 23 Dec: \"i want the pc only by gateay.. if pc offline it should work\"). After the move the runner, watchdog, all role sessions, workers, timers and the backup run on the server and keep working with the PC switched off; a test or first-day step switches the PC off and checks it. The PC is only the window. Anything that still needs the PC is listed, with what happens while it is off.\r\n- [ ] Owner, 23 Dec: \"i want to choose which session opened and which in background\". A setting lists which sessions show in his herdr (PC and phone); the rest run in the background and can be opened on demand. Default: only the inspector shows. Test.\r\n\r\nIf never done: after a move the owner can only look at a board and cannot work with the factory as today.\r\nFiles: tools/move/switch.py, tools/setup/setup.sh, tools/herdr/factory-board/away_view.py, docs/agents/two-machines.md\r\nMeasured: two-machines.md of 23 Dec lists a read-only view and untested sounds.",

@@ -1,4 +1,13 @@
 {
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:50:35Z",
+"event": "closed",
+"id": 40508821626,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בתשאול של באג לא פותחים אותו מחדש כמשימה חדשה\n\nFiles: tools/runner/watchdog.py, tools/runner/test_intake.py\nMeasured: 23 Dec, intake sessions filed 6 new tickets for 4 bugs: #5416 -> #5425; #5423 -> #5428; #5424 -> #5429; #5420 -> #5426 -> #5430 + #5431.\n\n## What happens\nThe prompt that `check_intake` (tools/runner/watchdog.py) gives an intake window says: grill, then /to-tickets, then close #n with links to the new tickets. So a bug that only needs an Acceptance list is filed again under a new number and the original is closed. (`check_intake` files nothing itself.)\n\n## What to build\nChange that prompt: the result of intake is written into #n.\n- One piece of work: #n's body gets the Acceptance and 'Out of scope', #n stays open and becomes ready-for-agent. No new ticket.\n- Really separate parts: #n keeps the first part; only the further parts are new tickets that name #n. #n is not closed for the split.\n- #n repeats a bug that already has an open issue: a comment there, close #n as a duplicate, file nothing.\n\n## Acceptance\n- [ ] The intake prompt says to write the result into #n and keep it open; the old 'close #n with links to the new tickets' wording is gone. Test: tools/runner/test_intake.py.\n- [ ] The prompt allows new tickets only for further separate parts, never a one-for-one replacement of #n. Test: test_intake.py.\n- [ ] A repeat of a bug that already has an open issue adds a comment there and files nothing: the prompt says so. Test: test_intake.py.\n- [ ] A different bug found during intake is still filed: the prompt keeps the duplicate check and the triage steps for every new ticket. Test: test_intake.py.\n- [ ] The existing test_intake.py checks (one window at a time, '## Acceptance', `#n`) still pass.\n\n## Out of scope\n- The creator spam pause counting all role sessions as one creator (groom_events.py).\n- Leftover findings going to rolling lists instead of single issues.\n- A new same-cause check in tools/file.py.\n- The /idea command (it has no original issue).\n",

@@ -134,6 +134,113 @@
 "updated_at": "2026-12-24T13:13:03Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:31:48Z",
+"event": "labeled",
+"id": 40512496603,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:52:53Z",
+"event": "unlabeled",
+"id": 40519649789,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:25:02Z",
+"event": "labeled",
+"id": 40527467747,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:41:40Z",
+"event": "unlabeled",
+"id": 40528907242,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:29:10Z",
+"event": "closed",
+"id": 40533321032,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:34:32Z",
+"event": "labeled",
+"id": 40533814159,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:21:02Z",
+"event": "reopened",
+"id": 40549576700,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:38:48Z",
+"event": "labeled",
+"id": 40576085298,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:40:16Z",
+"event": "unlabeled",
+"id": 40576223270,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:02:16Z",
+"event": "labeled",
+"id": 40578366290,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:02:16Z",
+"event": "labeled",
+"id": 40578366397,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:02:17Z",
+"event": "unlabeled",
+"id": 40578368564,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:02:18Z",
+"event": "unlabeled",
+"id": 40578370507,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:02:25Z",
+"event": "labeled",
+"id": 40578382231,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:22:04Z",
+"event": "closed",
+"id": 40580389190,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner report 23 Dec 2026 (about 22:55 Israel time): \"only one worker online, the runner often does not fill workers\". He adds: the start checks may be too complicated, do the same more simply; and add logs so we do not guess. Express.\n\nFix by simplifying, not only by raising time limits. If the work is split, **logging goes first**.\n\nFiles: tools/runner/runner.py, tools/runner/runner_spent.py, tools/runner/runner_fill.py, tools/runner/watchdog.py\n\n## Measured (runner.log, watchdog.log, alerts.json; 24 h to 23:00 on 23 Dec)\n- 14 passes were ended at the 10 minute limit, 5 of them between 21:31 and 22:50.\n- No pass finished between 21:51 and 23:04. The 23:04 pass started 13, so the lanes were full again (12 of 12 at 23:07).\n- 143 passes finished; 39 started nothing, 6 of those on the start-check time limit.\n- The start-check 150 s limit was hit 84 times.\n- PC at 23:03: CPU 94%, 833 MB free RAM of 7.5 GB, 4.8 GB free disk. One `gh api` call took 7.7 s, one `git ls-remote` 1.8 s.\n- GitHub quota is not the cause (81 to 88% left).\n- Not measured: how long each step of a pass takes. No log records it.\n\n## What a pass does before a start (from the code; times are not known)\n| step | network or git | proposed place |\n|---|---|---|\n| list open issues | 1 gh call | filler, once |\n| trusted author, Acceptance present | none | filler (safety) |\n| lane count, governor, disk, cloud pause | local files | filler (safety) |\n| issue lock, run cap, 3-failures stop, same file, open blocker | local / the list | filler (safety) |\n| move ready-for-human issues, ask inbox, queue file, core limit rule | some gh | housekeeping job |\n| hygiene ticks, Acceptance quality gate, its live re-read | some gh | housekeeping, or at issue filing |\n| red/conflicting PR look-up for blocked issues (up to 8 calls, 30 s) | gh per issue | housekeeping, cached |\n| per pick: owner merge-OK hold | gh when its 10 min cache is old | prepared list |\n| per pick: PR resume look-up (find PR, PR view, issue view) | 3 or more gh calls per issue | prepared list, cached by PR head |\n| per pick: fresh-work check (PR look-up again, branches, live session comments) | git and gh per issue | one live check per started pick (safety) |\n| after picking: closed check, PR look-up again, fresh-work again | git and gh, repeats the two rows above | drop the repeats |\n| auto-resume of blocked issues (own 150 s) | gh per issue | housekeeping job |\n| duplicate PR cleanup, stuck sweep, snapshot | gh | housekeeping job |\n| start: label write, queue, window | gh write per pick | filler |\n\n## Recommended design (simplest)\nTwo separate jobs with separate locks.\n1. **Filler**: short and frequent. Reads a prepared ready list, runs only the local safety checks, then for each free lane: one live check of that one issue, start it at once, next lane. No batch that waits for all checks.\n2. **Housekeeping**: everything else. It writes the ready list (with a hold reason per held issue) from the GitHub cache that is already refreshed. A slow or killed run of it never stops the filler.\n\n## What logging already exists\n- runner.log: refused picks with a reason, the time-limit line, one result line per finished pass. No pass start line, no durations.\n- watchdog.log: duration, gh call count and slowest call for watchdog steps only, not for pass steps.\n- gh_calls.log: time and path of each API call, no duration. pass.json: last pass only. idle_lanes.jsonl, governor.log: lane history.\n\n## Alarms\n\"lanes idle\" (STARVE), IDLE-FREE, lanes-below-allowed and PASS-LOCK exist. PASS-LOCK fired tonight (repeats suppressed). The three underfill alarms did not: last fired 04:42, 12:27 and 03:42. Why is not proven (idle clock kept in memory and reset by reloads is one candidate, see #5263).\n\n## Acceptance\nLogging (first):\n- [ ] Every pass writes one line when it starts and one line as each step finishes (not at the end), so a killed pass shows where it was. Each has duration and gh/git call count and time.\n- [ ] Each held or refused issue is logged with its reason; each pass logs free and filled lanes, and PC free memory, CPU and disk at start.\n- [ ] One short command prints where the time went in the last passes, killed ones included.\n- [ ] These logs stay on the PC (no secrets or play data, nothing posted to GitHub).\n\nFilling lanes:\n- [ ] Filling lanes is separate from housekeeping: with every housekeeping step hung or slow, free lanes are still filled (test).\n- [ ] A pick is started right after its own check, before the next pick is checked.\n- [ ] No issue fact is read twice in one filler run (test counts the calls).\n- [ ] With slow fake git and gh calls, all free lanes are filled within the limit (test).\n- [ ] Safety checks stay: trusted author, Acceptance, one worker per issue, closed/merged, owner merge-OK hold, run cap, usage and disk stop, blockers, same file (tests).\n\nAlarm:\n- [ ] Running below allowed with startable work for 10 minutes raises an alarm that names the cause, by a deterministic check that keeps its clock on disk (survives reload and restart); a test replays a slow pass.\n\nRelated: #5263 (idle alarm accuracy), #5498 (0 lanes, no alarm), #4587 (slow watchdog loop).\n\n\nDue: 2026-12-24 18:00\n\nDo at Due: PR 5620 (#5578) got a review fix at 13:51 and waits for the owner merge-OK: check it is green, reviewed and merged; after the merge start by hand (runner.py 5527 --remote).\n\n",

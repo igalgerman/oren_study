@@ -15,6 +15,64 @@
 "updated_at": "2026-12-24T17:54:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:25Z",
+"event": "labeled",
+"id": 40606097618,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606097833,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606098100,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606098473,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606098787,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606099237,
+"label": "sub:cleanup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:26Z",
+"event": "labeled",
+"id": 40606099527,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:54:46Z",
+"event": "closed",
+"id": 40608360270,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Commands and project skills send agents to files, commands and steps that do not work on this machine. Prompt audit of 24 Dec, findings 2, 3, 4, 5, 15, 16 (finding 1 is handled apart).\n\n## What\n- `go.md`, `bug.md`, `task.md`: use `tools/runner/run.sh` (Windows: `run.cmd`), give no issue number (it starts a local worker), and drop the fixed lane and core numbers.\n- `bug.md`: `core` = a file listed in FLOW.md 'Lanes' (`index.html` is a build output).\n- `mp-triage`, `mp-tdd`, `mp-diagnosing-bugs`: remove the links to the five files that do not exist and say the step in a sentence.\n- `bug.md`, `idea.md`, `task.md`, `mp-triage`, `mp-tdd`: name the project skills (`mp-triage`, `mp-code-review`), not the plugin ones.\n- `mp-tdd`: an unattended worker lists its test seams in the PR instead of waiting for a person to confirm them.\n- `mp-diagnosing-bugs`: replace the 'be aggressive' line with what to do (try the next kind of loop on the list).\n\n## Acceptance\n- [ ] Each point above is done; a search of the edited files finds no link to a missing file and no plugin skill name.\n- [ ] `test_skill_usage.py`, `test_role_skills.py` and `test_machine_paths.py` pass.\n- [ ] Wording-only instruction edits: an Opus review and a backup (self-managed).\n\nMeasured: 5 links to files that do not exist, in 3 skills; `run.cmd` is Windows-only while the factory runs on Linux.\nIf never done: agents following these files hit dead ends and wait for confirmations nobody gives.\nCannot split: short text edits to instruction files.\nFiles: .claude/commands/go.md, .claude/commands/bug.md, .claude/commands/task.md, .claude/commands/idea.md, .claude/skills/mp-triage/SKILL.md, .claude/skills/mp-tdd/SKILL.md, .claude/skills/mp-diagnosing-bugs/SKILL.md\n\nשם בעברית: לתקן הוראות שמפנות לקבצים ופקודות שלא עובדים",

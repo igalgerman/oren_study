@@ -29,6 +29,15 @@
 "updated_at": "2026-12-24T12:24:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:34:11Z",
+"event": "closed",
+"id": 40594634254,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Live proof of #4046 on 14 Dec, after PR #4038 was merged: watchdog loops still take 150-298 s (limit 120 s), and sos_tick takes 157-240 s against a 120 s budget.\n\n## Acceptance\n- [ ] The cause of the slow sos_tick is named in a comment, from the 'step X took N s' log lines.\n- [ ] sos_tick stays under its budget for one hour on the PC.\n- [ ] An automatic test covers the fixed cause.\n\nשם בעברית: בדיקת החירום של השומר עדיין איטית מדי\n\n\n## Note for the worker\n- The log is on the PC only (tools/runner/.runs/watchdog.log). Seen 14 Dec 21:09 UTC+2: \"loop took 150 s (limit 120 s) ... not in the loop: sos_tick 240 s, usage_tick 107 s, deploy_go_tick 90 s\". sos_tick runs outside the loop.\n- Find the slow calls in the sos_tick code and prove the fix with a test; the one-hour live reading is the runner's step after the merge.\n\n\nBlocked by: #4587\n\nDue: 2026-12-25 12:30 (read after the #4587 step timing result, due 25th 12:00)\n\n\n\n\n\n\n\n",

@@ -29,6 +29,141 @@
 "updated_at": "2026-12-24T01:38:01Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:31Z",
+"event": "labeled",
+"id": 40509269723,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:31Z",
+"event": "labeled",
+"id": 40509270119,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:31Z",
+"event": "labeled",
+"id": 40509270369,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:31Z",
+"event": "labeled",
+"id": 40509270584,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:32Z",
+"event": "labeled",
+"id": 40509270836,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:32Z",
+"event": "labeled",
+"id": 40509271055,
+"label": "followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:32Z",
+"event": "labeled",
+"id": 40509271272,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:32Z",
+"event": "labeled",
+"id": 40509271472,
+"label": "sub:leftovers"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:55:32Z",
+"event": "labeled",
+"id": 40509271680,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:16:50Z",
+"event": "labeled",
+"id": 40511180307,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:36:21Z",
+"event": "closed",
+"id": 40512921463,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:37:12Z",
+"event": "reopened",
+"id": 40512999711,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:37:16Z",
+"event": "labeled",
+"id": 40513005092,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:37:16Z",
+"event": "labeled",
+"id": 40513005154,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:37:18Z",
+"event": "unlabeled",
+"id": 40513008042,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:37:19Z",
+"event": "unlabeled",
+"id": 40513010035,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:38:04Z",
+"event": "closed",
+"id": 40513075205,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:38:06Z",
+"event": "unlabeled",
+"id": 40513078486,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:38:06Z",
+"event": "unlabeled",
+"id": 40513078538,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the other area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [5/cosmetic] @docs/agents/skills/to-tickets.md:53 \"Ask the user:\" and its three questions still stand above \"Do not wait for approval\"; change it to \"Check yourself:\" (PR #5496) fp:831bb15d d:2026-12-24",

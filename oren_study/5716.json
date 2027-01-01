@@ -64,6 +64,106 @@
 "updated_at": "2026-12-24T18:34:24Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:01Z",
+"event": "labeled",
+"id": 40599800981,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599801277,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599801545,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599801817,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599802102,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599802438,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:02Z",
+"event": "labeled",
+"id": 40599802697,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:30:23Z",
+"event": "labeled",
+"id": 40600223967,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:30:26Z",
+"event": "labeled",
+"id": 40600228721,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:30:26Z",
+"event": "labeled",
+"id": 40600228825,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:37:13Z",
+"event": "labeled",
+"id": 40600891942,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:38:48Z",
+"event": "unlabeled",
+"id": 40601052572,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:31:30Z",
+"event": "closed",
+"id": 40611756929,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:34:25Z",
+"event": "unlabeled",
+"id": 40612018247,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "A task opened by an agent about the factory must show its value before it enters the queue; no value shown = parked or dropped.\n\n## Acceptance\n- Each agent-opened factory task states the problem it solves, the expected gain (quality or speed) and a measured sign (log, count, incident).\n- A second check places it in a tier: stopper, proven gain, nice to have. Nice to have does not start on its own.\n- Added complexity (new alarm, step, setting) is weighed; removing is preferred.\n- Owner orders and game tasks are not gated.\n- A weekly number shows how many were accepted, parked, dropped.\n\nOwner order (his words): about 1 so need a better gateway if factory open task, need to make it have value",

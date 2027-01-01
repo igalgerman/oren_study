@@ -50,6 +50,15 @@
 "updated_at": "2026-12-24T13:55:01Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:58:22Z",
+"event": "closed",
+"id": 40584184660,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From #5102. The config uses the aliases sonnet and opus. The CLI decides which version they mean, so a new CLI moves every start with no notice, and there is no one-line way back.\n\nDo: one table in tools/runner/config.toml (alias -> model id, empty = the alias) used by every Claude start: control roles (recover.py), worker/reviewer/tester (runner.py, remote.py), headless runs (groom.py, gov_agent.py, nightly.py, ai_observer.py and the others listed on #5102), and the sub-agent setting. Setting ANTHROPIC_DEFAULT_SONNET_MODEL / ANTHROPIC_DEFAULT_OPUS_MODEL in the child environment is the simplest way (documented by Claude Code). Check if a cloud start honours it; if not, pass the full id there. Also record the full model id in the stats, so 5.5 and 5.6 runs can be told apart.\n\n## Acceptance\n- [ ] One config line per alias pins or unpins the version for all local starts, with a test.\n- [ ] It is stated and checked whether cloud starts obey the pin.\n- [ ] Stats or the review log keep the full model id of a run.\n- [ ] Short names (sonnet, opus) still work for labels, floors, weights and the merge gate.\n\n\nIf never done: a new CLI moves every start with no notice and no one-line way back.\n\nMeasured: #5102 (2 cloud starts at 19:58Z on 21 Dec ran Opus 5.6 by alias; only fable has a pinned id, runner_rungs.py:44).\n\nDue: 2026-12-24 18:00\n\n",

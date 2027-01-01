@@ -36,6 +36,43 @@
 "updated_at": "2026-12-24T08:12:29Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:08:43Z",
+"event": "labeled",
+"id": 40548349911,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:08:43Z",
+"event": "unlabeled",
+"id": 40548349913,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:08:43Z",
+"event": "unlabeled",
+"id": 40548349947,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:18Z",
+"event": "closed",
+"id": 40548607742,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:22Z",
+"event": "unlabeled",
+"id": 40548614400,
+"label": "ready-for-agent"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "\nPR #4498 (issue #4324) merged with the switch 'loop-gate' in shadow mode. Turning it on was left to a separate later issue.\n\n## Acceptance\n- [ ] Fix first: after a loop-gate FINISH or last fix an owner card can still be posted. Today merge_ok.py (log_verdict, about line 435) ignores gate rows and the PR comment says FIX, so post_refusal says not PASS and an approver reject or owner-only area waits forever. A test proves it.\n- [ ] Read the shadow log of 7 days: no wrong FINISH. Then turn 'loop-gate' on, or close this with the reason.\n- [ ] The Acceptance quality gate stays shadow (its own later decision).\n\nNot before the Due date.\n\nשם בעברית: להפעיל את עצירת לולאת הבדיקות אחרי שבוע ניסיון\n\n\n",

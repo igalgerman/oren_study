@@ -43,6 +43,78 @@
 "updated_at": "2026-12-24T10:32:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:28Z",
+"event": "labeled",
+"id": 40554481029,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:28Z",
+"event": "labeled",
+"id": 40554481118,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:28Z",
+"event": "unlabeled",
+"id": 40554481129,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:29Z",
+"event": "unlabeled",
+"id": 40554481181,
+"label": "rolling-list"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:29Z",
+"event": "labeled",
+"id": 40554481216,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:29Z",
+"event": "unlabeled",
+"id": 40554481229,
+"label": "not-a-task"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:08:29Z",
+"event": "labeled",
+"id": 40554481297,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:26:09Z",
+"event": "labeled",
+"id": 40556308296,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:31:29Z",
+"event": "closed",
+"id": 40562991198,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:32:28Z",
+"event": "unlabeled",
+"id": 40563094800,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of BLUE review notes (polish only), first batch.\r\n\r\n## Notes for this PR\r\n- drop the duplicate d.q push in the swap branch (PR #2722)\r\n- comment on #1856 that the family-sync reload step was taken out of batch #2708 (PR #2722)\r\n- 0.5 s read limit can drop (not refuse) text from a slow piped writer, rare edge (PR #2723)\r\n- not verified on real Windows (daemon thread blocked on stdin at exit), check one save there after merge (PR #2723)\r\n- live_idle_data is now a thin wrapper of live_idle_full (fine, keeps 5 callers unchanged) (PR #2726)\r\n- ok4 checks watchdog.py source text for live_idle_full, could instead stub usage_alarms.tick and assert it receives a 4-tuple (PR #2726)\r\n- IDLE-HELD is marked info-only in evaluate but tick sends it as a full alarm (pass info for it too) (PR #2726)\r\n- held_since resets when GitHub is unreadable, unlike stopped_since (PR #2726)\r\n\r\n## Acceptance\r\n- Exactly the 8 notes under 'Notes for this PR' are done, in ONE PR. Ignore the comments of this issue: the later notes live in the next polish list.\r\n- All suites green.\r\nOut of scope: every other note.\r\n",

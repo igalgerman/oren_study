@@ -22,6 +22,92 @@
 "updated_at": "2026-12-24T03:22:42Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:11Z",
+"event": "labeled",
+"id": 40516008992,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:11Z",
+"event": "labeled",
+"id": 40516009315,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:11Z",
+"event": "labeled",
+"id": 40516009692,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:11Z",
+"event": "labeled",
+"id": 40516010028,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:12Z",
+"event": "labeled",
+"id": 40516010358,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:12Z",
+"event": "labeled",
+"id": 40516010633,
+"label": "followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:12Z",
+"event": "labeled",
+"id": 40516010871,
+"label": "area:game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:12Z",
+"event": "labeled",
+"id": 40516011182,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:11:12Z",
+"event": "labeled",
+"id": 40516011445,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:50:20Z",
+"event": "labeled",
+"id": 40519429071,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:22:14Z",
+"event": "closed",
+"id": 40522204457,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:22:43Z",
+"event": "unlabeled",
+"id": 40522245976,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the game area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [5/cosmetic] @oren2/trio.js:69 the tail sits 4 px right of the speaker's centre, because `left` counts from inside the 4 px border; subtracting `b.clientLeft` would make it exact (it was so before too, not visible to the kid) (PR #5573) fp:f533d463 d:2026-12-24\n- [5/cosmetic] @oren2/docs/shots/5512/desktop-1366x768.png screenshots are committed, while FLOW.md worker step 3 puts them in the shots folder outside the repo (other issues have some here too) (PR #5573) fp:8b02daa4 d:2026-12-24\n- [3/medium] @tools/runner/health.py:224 Acceptance 2 can only be read after the merge, and this head's run took 12.3 min (green is 10 or less). Read F7 a day after the merge and reopen #5547 if it is not green. (PR #5554) fp:48daa014 d:2026-12-24\n- [4/low] @oren2/tests/flow.test.js:1 flow-desktop failed once under load on this head and passed alone; not caused by this PR. Add it to #5567. (PR #5554) fp:03a1e273 d:2026-12-24\n- [4/low] @oren2/tests/routes.test.js:1 routes-desktop failed under load on this head and on cc5ad096, and passed alone; not caused by this PR. Add it to #5567. (PR #5554) fp:a1acf8ed d:2026-12-24\n- [4/low] @oren2/tests/day-path.test.js:1 The fixedClock lines in day-path and jump are redundant since #5558; remove them in a later cleanup. (PR #5554) fp:8ac419c2 d:2026-12-24",

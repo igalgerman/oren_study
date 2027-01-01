@@ -43,6 +43,43 @@
 "updated_at": "2026-12-24T01:21:24Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:15:43Z",
+"event": "labeled",
+"id": 40505663145,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:34:55Z",
+"event": "unlabeled",
+"id": 40507408140,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:01:36Z",
+"event": "labeled",
+"id": 40509804537,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:20:18Z",
+"event": "closed",
+"id": 40511477911,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:21:26Z",
+"event": "unlabeled",
+"id": 40511576464,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## Problem\nPasses reach the 150 s start-check limit and leave about 26-30 ready tasks unread, so fewer lanes run than the governor allows. This still happens after #5417 (merged, running code confirmed).\n\nProven in code: pass_choice recomputes {n for n in lane_count.working(issues) if off(n)} on every selection round; off reaches procs.alive, which starts tasklist (0.65-1.4 s each, timed). This explains the 4-6 s between refusal lines.\nGuess, not profiled: the 150 s itself is mostly live PR, branch and session reads in each pick check (about 6 s each).\n\n## Acceptance\n- [ ] pass_choice asks off(n) at most once per issue per call (test counts the calls)\n- [ ] The pass log says where the start-check time went (seconds per kind of read)\n- [ ] With 30 ready picks on fakes that model the measured read times, one pass reads all of them or fills all allowed lanes\n\nIf never done: allowed lanes stay empty while ready work waits, and weekly usage is left unused.\nFiles: tools/runner/runner.py, tools/runner/procs.py\nMeasured: 3 lanes working of 6 allowed, 59 ready (2026-12-23 20:55-21:02); pass limit hit at 20:50 and 20:57",

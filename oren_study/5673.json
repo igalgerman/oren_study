@@ -22,6 +22,15 @@
 "updated_at": "2026-12-24T15:43:25Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:42:25Z",
+"event": "closed",
+"id": 40595453479,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5665\n\n## Summary\n\n```diff\n factory board (herdr dock)\n+  SERVER            # up/down, uptime, load, memory, disk, services + timers,\n+                    # watchdog, lanes runner, backup, login watch\n+                    #   every entry: last seen + how old; red when stale\n+    owner tasks     # the owner tasks running now\n```\n\n```text\nserver_status.py  reads the server and writes it into the board view\nboard.py/.js      draw the section and the heartbeats\nmain.js           fold/unfold the section\ntools/owner_scripts/5665_pc_board.py  updates the installed PC panel once (--check, --undo)\n```\n\n## Evidence\n\n- **Before:** the board has no server section.\n  **After:** `test_board.py` and `test_board.mjs` (89 tests) pass, including \"stale, down or never seen = red\" and \"a server that does not answer turns the whole section red\". `test_owner_run.py` and `test_console_panel_parity.py` pass. The reader read every entry on the real server.\n- Not yet seen on the PC screen: that needs the owner's one command after merge.\n\n## Merge Danger\n\n**Door:** two-way (revert; the script backs up the installed panel and has `--undo`)\n\n**Blast Radius:** the factory board panel only.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

@@ -85,6 +85,71 @@
 "updated_at": "2026-12-24T11:25:54Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:34:43Z",
+"event": "labeled",
+"id": 40512769575,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:52:19Z",
+"event": "labeled",
+"id": 40529884562,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:56:07Z",
+"event": "unlabeled",
+"id": 40530218553,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:34:30Z",
+"event": "labeled",
+"id": 40533810995,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:28:36Z",
+"event": "labeled",
+"id": 40538851309,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:04:35Z",
+"event": "unlabeled",
+"id": 40542144380,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:06:25Z",
+"event": "labeled",
+"id": 40566605572,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:28:12Z",
+"event": "unlabeled",
+"id": 40568865370,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:05:52Z",
+"event": "closed",
+"id": 40572721093,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner report 23 Dec: 0 workers, and no alarm said why.\n\nWhat happened (23 Dec, about 20:09 to 20:25 Israel time, around a PC sleep): the usage file counted as stale. The stale path of the governor does not mark the decision as automatic lanes, so the pace brake (which automatic mode ignores) applied and took 1 lane to 0. The stale hold then kept the 0. With 0 lanes no runner pass recomputed it, so the old decision stayed after a fresh reading arrived. One manual runner pass gave a fresh decision: 1 lane allowed.\n\n## Acceptance\n- [ ] A stale or missing reading never gives 0 lanes while work is ready (the week stop is the only exception).\n- [ ] The pace brake is not applied to a stale decision when automatic lanes are on.\n- [ ] A decision of 0 lanes is recomputed within a few minutes of a fresh reading or a PC wake, with no lane running and no manual step.\n- [ ] 0 lanes with ready work raises an alarm to the orchestrator within 10 minutes, naming the reason (a test covers it).\n\nIf never done: the factory can stand idle after a sleep or a reader gap and nobody is told.\nFiles: tools/runner/runner.py, tools/runner/pace.py, tools/runner/watchdog.py\nMeasured: governor.log 23 Dec 20:09 (allowed 1 -> 0), status at 20:24 still 0 with a 3 min old reading, 20:27 after one pass 1 allowed. Today the only related alarms are GOV-WORKERS-OFF (after 24 h) and USAGE-READ-STUCK (after 30 min of no reading).",

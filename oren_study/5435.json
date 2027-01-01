@@ -1,4 +1,13 @@
 {
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:50:35Z",
+"event": "closed",
+"id": 40508821003,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Seen 23 Dec: #5216 was a member of open batch #5302 and was added again to new batch #5427 (auto-batch). The watchdog raised STUCK batch-duplicate; the orchestrator removed it from #5302 by hand.\n\n## Cause (traced 23 Dec, times in Israel)\n1. 07:35 batch #5302 was labelled blocked (its worker ended STUCK).\n2. 09:33 the stuck check gave #5216 ready-for-agent back (stuck.py auto-ready, #4826): a member counts as live only while its batch is ready or running (parked.batch_safe), so a blocked batch leaves its members looking forgotten.\n3. 10:40 auto-batch picked #5216 up again: batch_plan.plan does not look at the member lists of open batches.\n\n## What to build\nA task listed by an open batch stays with that batch: it is never batched again, never given ready-for-agent back by the stuck check, and while the batch is blocked it counts as waiting with it.\n\n## Acceptance\n- [ ] `batch_plan.plan` never picks a task listed by any open Batch issue (title or list line, `batch_lists.members`), whatever the member's and the batch's labels. Test in `tools/runner/test_batch_plan.py` that fails without the change.\n- [ ] The stuck check never adds ready-for-agent to a member of an open batch. Test in `tools/runner/test_stuck.py` with the case above (member fully triaged, batch blocked) that fails without the change.\n- [ ] A member of an open batch that is blocked (label, or an open blocker) reads as `batch #N`, so it raises no STUCK note and is not counted as not triaged. Test in `tools/runner/test_parked.py`.\n- [ ] A member of a closed batch still gets ready-for-agent back, and can be batched again when no open batch lists it. Tests in `test_parked.py` and `test_batch_plan.py`.\n\n## Out of scope\n- Changing which tasks are small enough to batch, or the batch sizes.\n- Unblocking or restarting blocked batches, and the guard false match that blocked #5302 (#5175).\n- Automatic repair of an existing duplicate (the batch-duplicate alarm stays as it is).\n\nMeasured: 1 case, 23 Dec 11:19 (#5216 in #5302 and #5427).\n\nIf never done: one task can be done twice and someone has to fix the batch by hand.\n\nFiles: tools/runner/batch_plan.py, tools/runner/parked.py, tools/runner/stuck.py, tools/runner/test_batch_plan.py, tools/runner/test_parked.py, tools/runner/test_stuck.py\n\nשם בעברית: משימה לא תיכנס לשתי אצוות במקביל\n",

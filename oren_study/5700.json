@@ -36,6 +36,134 @@
 "updated_at": "2026-12-24T18:33:12Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:57Z",
+"event": "labeled",
+"id": 40598510157,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:57Z",
+"event": "labeled",
+"id": 40598510445,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:57Z",
+"event": "labeled",
+"id": 40598510807,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598511205,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598511571,
+"label": "area:credit"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598511982,
+"label": "sub:tokens"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:58Z",
+"event": "labeled",
+"id": 40598512444,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:14Z",
+"event": "labeled",
+"id": 40599224915,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:29:33Z",
+"event": "labeled",
+"id": 40605922157,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:29:57Z",
+"event": "closed",
+"id": 40611621801,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:31:57Z",
+"event": "reopened",
+"id": 40611798004,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:32:04Z",
+"event": "labeled",
+"id": 40611807544,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:32:04Z",
+"event": "labeled",
+"id": 40611807626,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:32:06Z",
+"event": "unlabeled",
+"id": 40611810235,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:32:07Z",
+"event": "unlabeled",
+"id": 40611812417,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:14Z",
+"event": "closed",
+"id": 40611911419,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:15Z",
+"event": "unlabeled",
+"id": 40611914230,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:15Z",
+"event": "unlabeled",
+"id": 40611914266,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. `gov_agent.h_usage_alarm` calls an alarm new when it was not in the set active at the last look. PACE, IDLE and STOPPED go off and on, so they count as new each time and the agent sits at its daily limit of 8 Opus runs. While an owner rule overrides the pace it cannot act on PACE or PROJECTION anyway.\n2. The AI groomer's applied actions are almost all IMPORTANCE marks, and no tool outside `groom*.py` reads 'importance'. Its closes and merges, the part that would shrink the backlog, wait behind a gate of 30 checked closes (`CHECKED_MIN`) that has not moved; the gate's one alarm went out on 21 Dec.\n\nMeasured: governor agent, 7 days to 24 Dec: 51 runs, 23 triggered by 'new usage alarm' (PACE 10, STOPPED 6, IDLE 6), 18 of those 23 applied nothing, 34 of the 51 changed nothing. Groomer since 17 Dec (its own run log): intake 53 model runs, 4.82 M tokens, 122 proposals, 19 applied; nightly 4 runs, 1.87 M tokens, 1 applied; applied actions IMPORTANCE 16, PRIORITY 2, REWRITE 1; checked closes 1 of 30 after six days; 141 of 230 runs skipped for a tight week budget.\n\n## Acceptance\n- [ ] A usage alarm counts as new for the governor agent only when it was not active in the last 24 h, and the hook is skipped for alarms an owner rule already overrides. Tests cover both.\n- [ ] Until the groomer's close gate has passed, its intake stage runs in log mode (the nightly check keeps running so checked closes can add up), or IMPORTANCE is dropped from its actions; the daily groomer summary line shows 'checked closes n/30'.\n- Out of scope: the groomer's close rules; the agent's other triggers.\n\nIf never done: about 20 Opus runs a week that decide nothing, and a steady token bill for labels nobody reads while the groomer's real purpose stays switched off.\nFiles: tools/runner/gov_agent.py, tools/runner/groom.py\n\nשם בעברית: הפעלות מודל שלא משנות כלום\n",

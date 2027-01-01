@@ -15,6 +15,29 @@
 "updated_at": "2026-12-24T00:32:22Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:30:17Z",
+"event": "unlabeled",
+"id": 40506994717,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:30:44Z",
+"event": "closed",
+"id": 40507033212,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:32:24Z",
+"event": "unlabeled",
+"id": 40507181982,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Owner, 23 Dec 2026 (his words): \"codex and other should be also there..\". Codex itself is #5324.\n\n## Acceptance\n- [ ] Each provider row in config.toml (claude, agy, opencode) and the API credit lane runs on Linux, or the PR names the one that cannot, with the reason. A provider switched off today stays switched off.\n- [ ] tools/setup/setup.sh checks each one's program and login and names what is missing, printing no secret.\n- [ ] Windows behaviour is unchanged. Tests fake every system command.\n\nIf never done: part of the capacity stays on the PC after the move.\nFiles: tools/runner/providers.py, tools/runner/provider_run.py, tools/runner/credit_lane.py, tools/setup/setup.sh\nMeasured: config.toml of 23 Dec has four provider rows; none was tried on Linux.",

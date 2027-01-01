@@ -36,6 +36,85 @@
 "updated_at": "2026-12-24T13:54:50Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:12Z",
+"event": "labeled",
+"id": 40565003538,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:12Z",
+"event": "labeled",
+"id": 40565003790,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:12Z",
+"event": "labeled",
+"id": 40565004044,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:13Z",
+"event": "labeled",
+"id": 40565004331,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:13Z",
+"event": "labeled",
+"id": 40565004545,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:13Z",
+"event": "labeled",
+"id": 40565004809,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:36Z",
+"event": "labeled",
+"id": 40565047746,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:51:37Z",
+"event": "labeled",
+"id": 40565047827,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:45:03Z",
+"event": "labeled",
+"id": 40570601243,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:20:48Z",
+"event": "unlabeled",
+"id": 40574280113,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:57:29Z",
+"event": "closed",
+"id": 40584080076,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: לראות לאן הולך הזמן בכל צעד של השומר\n\nA watchdog step's log line gives only total seconds, gh call count and the one slowest call, so most slow steps cannot be explained (live read on #4587, 24 Dec 12:46). This is the added timing that #4587 Acceptance 1 needs; no speed fix here.\n\nEvery command already passes through ghcache.waiting() (called from runner.run): sum there and print from ghcache.slow_text().\n\n## Acceptance\n- [ ] A step line that is printed today (slow or abandoned) also gives seconds and count for: gh, git fetch, other git, hc, http, lock waits, and the rest as own code. Proof: a test in tools/runner.\n- [ ] A step abandoned mid-call counts the still-running call in its kind. Proof: a test.\n- [ ] Calls made from a step's own threads are counted in that step, never in another one. Proof: a test.\n- [ ] No step limit, order or behaviour changes.\n\nTests run in CI only, never on the owner PC.\n\nIf never done: #4587 stays unexplained and alarms keep arriving late.\n\nFiles: tools/runner/ghcache.py, tools/runner/watchdog.py\n\nMeasured: #4587 (32 passes 09:42-12:42, 1 at or under 120 s, median 210 s)",

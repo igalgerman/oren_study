@@ -15,6 +15,64 @@
 "updated_at": "2026-12-24T17:54:48Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:29Z",
+"event": "labeled",
+"id": 40606104212,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:29Z",
+"event": "labeled",
+"id": 40606104513,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:30Z",
+"event": "labeled",
+"id": 40606104814,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:30Z",
+"event": "labeled",
+"id": 40606105139,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:30Z",
+"event": "labeled",
+"id": 40606105415,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:30Z",
+"event": "labeled",
+"id": 40606105685,
+"label": "sub:cleanup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:31:30Z",
+"event": "labeled",
+"id": 40606105933,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:54:49Z",
+"event": "closed",
+"id": 40608365724,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Instruction files state outdated facts or contradict each other. Prompt audit of 24 Dec, findings 6-11, 13, 14, 17, 18, 19.\n\n## What\n- `CLAUDE.md`: the build command is `python3 oren2/build_talents.py` (6); 'Talk to the user in English' gets the exception that question cards are in Hebrew (7); give a sub-agent only an independent, sizeable part (13); remove the ETA formula in prose, `eta.py` does it (14).\n- `batch`: batch size is 3-8, as `batch_plan.py` uses (8).\n- `owner-task`: the restart size is `handoff_owner_task_tokens` (9).\n- `three-repos`: inbox and workers read it only when an issue touches the move (10); drop the history notes (18).\n- `play-review`: point to the section 'Play data never goes to GitHub' (11).\n- `mp-code-review`, `status.md`: replace the word and line caps with 'report every finding briefly' / 'one screen' (17).\n- `flow-upkeep`, `flow-inspector`, `flow-tester`, `owner-round`: drop the history notes (19).\n\n## Acceptance\n- [ ] Each point above is done and no rule's meaning changes beyond what it names; `CLAUDE.md` stays under its size cap.\n- [ ] `test_three_repos.py`, `test_play_review_skill.py`, `test_role_skills.py` and `test_5108_model_named.py` pass.\n- [ ] Wording-only instruction edits: an Opus review and a backup (self-managed). If the merge gate keeps `CLAUDE.md` as the owner's card, move that file's edits to their own PR so the rest is not held.\n\nMeasured: 6 stated facts that do not match the code or files (findings 6, 8, 9, 10, 11 and the language rule against the card checker).\nIf never done: agents run a command that fails and follow outdated limits.\nCannot split: one-line text edits.\nFiles: CLAUDE.md, .claude/skills/batch/SKILL.md, .claude/skills/owner-task/SKILL.md, .claude/skills/three-repos/SKILL.md, .claude/skills/play-review/SKILL.md, .claude/skills/mp-code-review/SKILL.md, .claude/commands/status.md, .claude/skills/flow-upkeep/SKILL.md, .claude/skills/flow-inspector/SKILL.md, .claude/skills/flow-tester/SKILL.md, .claude/skills/owner-round/SKILL.md\n\nשם בעברית: לעדכן עובדות ישנות בקובצי ההוראות",

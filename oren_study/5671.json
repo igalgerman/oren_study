@@ -22,6 +22,15 @@
 "updated_at": "2026-12-24T16:21:17Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:21:17Z",
+"event": "closed",
+"id": 40599329013,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400: the same five false stops, without the two holes its review found.\n\nTest: `tools/runner/test_guard.py` (CI). Undo: close this PR, or revert it after the merge.\n\nFixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5311\nRefs #5449\n",

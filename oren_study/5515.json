@@ -36,6 +36,29 @@
 "updated_at": "2026-12-24T03:21:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:58:54Z",
+"event": "labeled",
+"id": 40520176366,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:20:48Z",
+"event": "closed",
+"id": 40522082271,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:21:30Z",
+"event": "unlabeled",
+"id": 40522142653,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Found by the Linux audit of 23 Dec 2026 (code on main). Four small restart and upkeep gaps, one batch.\n\n1. tools/runner/recover.py boot_time() reads only the Windows clock and gives 0 on Linux, so stale_locks never drops a lock taken before this boot. A reused process id keeps an issue or watchdog lock held, and beatcheck.py would then stop that unrelated process.\n2. tools/runner/watchdog.py restart_self() starts the new watchdog without start_new_session (slack_io.spawn_detached and health_act.py pass it). The old watchdog is the program of its terminal, so on Linux the hang-up signal at its exit probably ends the new one too. Read from the code, not tried with the real terminal tool.\n3. tools/runner/linux_units.py takes PATH from the shell that installs the units. switch.py installs over ssh, which has a short PATH (tools/move/alive.py already works around that), so programs in the user's own folders may not be found.\n4. tools/setup/setup.sh installs Claude Code with sudo npm; tools/runner/tool_update.py updates it with npm install -g as the factory user, which fails without root.\n\n## Acceptance\n- [ ] On Linux boot_time() gives the real boot time and a lock older than the boot is removed even when its process id is in use. Test in the Linux job.\n- [ ] A test runs the watchdog self-restart from a process that owns a pseudo terminal: the new one survives the old one's exit.\n- [ ] Units written from a short PATH still find claude, gh and hc. Test.\n- [ ] The Claude update works as the factory user on Linux (or the install is one that user owns). Test with fakes.\n- [ ] Windows behaviour is unchanged.\n\nFiles: tools/runner/recover.py, tools/runner/watchdog.py, tools/runner/linux_units.py, tools/runner/tool_update.py, tools/setup/setup.sh\nMeasured: on 23 Dec no test covers a reboot or a watchdog self-restart on Linux.\nIf never done: after a reboot or a code update the server factory can stay stuck.\n\nשם בעברית: בלינוקס הפעלה מחדש יכולה להיתקע",

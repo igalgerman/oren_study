@@ -346,6 +346,104 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:47Z",
+"event": "labeled",
+"id": 40598492302,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:47Z",
+"event": "labeled",
+"id": 40598492584,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:47Z",
+"event": "labeled",
+"id": 40598492828,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:47Z",
+"event": "labeled",
+"id": 40598493071,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:47Z",
+"event": "labeled",
+"id": 40598493303,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:48Z",
+"event": "labeled",
+"id": 40598493554,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:48Z",
+"event": "labeled",
+"id": 40598493818,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:13:43Z",
+"event": "labeled",
+"id": 40598589886,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:52Z",
+"event": "unlabeled",
+"id": 40599189753,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:52Z",
+"event": "unlabeled",
+"id": 40599189791,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:52Z",
+"event": "labeled",
+"id": 40599189808,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:52Z",
+"event": "labeled",
+"id": 40599189880,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:24:26Z",
+"event": "labeled",
+"id": 40605443517,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:58:36Z",
+"event": "unlabeled",
+"id": 40608719047,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T20:22:36Z",
 "event": "labeled",

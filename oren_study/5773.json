@@ -22,6 +22,15 @@
 "updated_at": "2026-12-24T18:01:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:01:45Z",
+"event": "closed",
+"id": 40609009689,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Refs #5755. Refs #5676.\n\nWork of owner worker 5755, commit c0cb71e3: a root owner setup script for Linux Codex (--check / --undo) and one alarm when Codex is enabled but not set up.\n\nBranch sent with one plain, non-forced push after the owner's yes (recorded on #5755). Normal review and merge gates apply.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYQe72XVZmtcDQUg7hs\n\nFor the reviewer:\n- Root runs the setup script from a checkout the factory user can write to.\n- Built and tested with fakes only; no real Codex install or login was run.\n- No open PC-side Codex PR needs the records.\n- test_owner_run_ready and test_owner_todo (line 815) fail on the server also without this change.\n- PR 5746 also edits registry.json, owner_todo_seed.json and watchdog.py.\n",

@@ -183,6 +183,155 @@
 "updated_at": "2026-12-24T14:08:45Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:13:29Z",
+"event": "labeled",
+"id": 40505454654,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:13:29Z",
+"event": "labeled",
+"id": 40505454752,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:13:32Z",
+"event": "unlabeled",
+"id": 40505458578,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T00:15:30Z",
+"event": "unlabeled",
+"id": 40505643141,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T00:15:31Z",
+"event": "unlabeled",
+"id": 40505645092,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:23:24Z",
+"event": "labeled",
+"id": 40506365089,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:30:49Z",
+"event": "unlabeled",
+"id": 40507040172,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:47:04Z",
+"event": "labeled",
+"id": 40513883672,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:13:17Z",
+"event": "unlabeled",
+"id": 40516199658,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:38:17Z",
+"event": "labeled",
+"id": 40534183722,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:49:10Z",
+"event": "unlabeled",
+"id": 40535227437,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:00:43Z",
+"event": "labeled",
+"id": 40541784366,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:21:37Z",
+"event": "unlabeled",
+"id": 40543763332,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:25:48Z",
+"event": "labeled",
+"id": 40574776558,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:42:25Z",
+"event": "unlabeled",
+"id": 40576435299,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:03:03Z",
+"event": "labeled",
+"id": 40584733865,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:05:57Z",
+"event": "labeled",
+"id": 40585087001,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:05:57Z",
+"event": "labeled",
+"id": 40585087090,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:05:59Z",
+"event": "unlabeled",
+"id": 40585090670,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:06:01Z",
+"event": "unlabeled",
+"id": 40585095198,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T14:08:27Z",
+"event": "closed",
+"id": 40585393405,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner report 23 Dec (repeated). He wants the factory to run itself. On 23 Dec he was asked to answer several cards and to run or do many steps (backup key, Drive setup, server order, two owner scripts, guard command, merge cards).\n\n## Acceptance\n- [ ] A list of every kind of thing that reached the owner in the last 7 days, with the rule that sent it to him.\n- [ ] For each kind: automate it now, or name the one reason only he can do it (money, his account login, keys, privacy, irreversible delete). A rule change he must approve is put to him as ONE proposal, not many asks.\n- [ ] A daily count of owner asks and owner steps is measured, with an alarm when it rises above a set limit.\n- [ ] Target: at most one owner round a day.\n\nOwner order (his words): i am asking over and over to do all automation and every day i have 1000 stuff to run or answer.. the idea is sw factory self managed",

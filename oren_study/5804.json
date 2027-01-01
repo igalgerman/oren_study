@@ -312,6 +312,69 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:34Z",
+"event": "labeled",
+"id": 40611676255,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:35Z",
+"event": "labeled",
+"id": 40611676527,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:35Z",
+"event": "labeled",
+"id": 40611676777,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:35Z",
+"event": "labeled",
+"id": 40611677058,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:35Z",
+"event": "labeled",
+"id": 40611677279,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:35Z",
+"event": "labeled",
+"id": 40611677501,
+"label": "followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:36Z",
+"event": "labeled",
+"id": 40611677743,
+"label": "area:game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:36Z",
+"event": "labeled",
+"id": 40611677964,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:30:36Z",
+"event": "labeled",
+"id": 40611678200,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T21:35:52Z",
 "event": "labeled",
 "id": 40627496848,

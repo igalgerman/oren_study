@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T05:27:23Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:31:51Z",
+"event": "closed",
+"id": 40533561362,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## Summary\n\nThe console rebuilt to the approved mockup, keeping every existing screen and the project switcher (#3734). Needs-you counts only what the owner can act on now; the rest is a separate waiting group with what and when.\n\n| היום | בקונסולה החדשה |\n|---|---|\n| \"דורש אותך\" כולל דברים שאי אפשר לעשות עכשיו | סופר רק מה שאפשר עכשיו; השאר ב\"מחכים\", עם למה ומתי |\n| מסכים לפי העיצוב הישן | מסכים לפי ה-mockup שאושר, בלי להוריד יכולת |\n\nPart of #3954. Contains #3962 (sub-project tags), so it waits for that one.\n\n**Not ready to merge:** an independent side-by-side review against the mockup is still running, and merging deploys the live console by itself.\n\n## Evidence\n\n- On the PC: the console Python tests and `waits.test.js` pass.\n  Not run yet, CI only: `api.test.js`, `login.test.js`, `console.test.js`. Screenshots hold private data and are not posted.\n\nDifferences from the mockup: system font instead of a Google font (no-network rule); controls at least 44 px; the project switcher row is kept; values nothing records are shown as unknown.\n\n## Merge Danger\n\n**Door:** two-way (redeploy the previous worker; the new D1 table is only added)\n\n**Blast Radius:** console\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",

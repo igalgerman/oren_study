@@ -232,6 +232,190 @@
 "updated_at": "2026-12-24T16:41:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:22:31Z",
+"event": "unlabeled",
+"id": 40506284817,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:38:28Z",
+"event": "labeled",
+"id": 40507734847,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:56:29Z",
+"event": "labeled",
+"id": 40509357927,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:56:29Z",
+"event": "labeled",
+"id": 40509358004,
+"label": "ready-for-human"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:56:31Z",
+"event": "unlabeled",
+"id": 40509361692,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:40:07Z",
+"event": "unlabeled",
+"id": 40534365165,
+"label": "ready-for-human"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:40:07Z",
+"event": "unlabeled",
+"id": 40534365201,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:14:24Z",
+"event": "labeled",
+"id": 40537582136,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:22:19Z",
+"event": "unlabeled",
+"id": 40538291063,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:45:31Z",
+"event": "labeled",
+"id": 40540397881,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:17:42Z",
+"event": "unlabeled",
+"id": 40543392387,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:55:32Z",
+"event": "labeled",
+"id": 40547019249,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:03:55Z",
+"event": "unlabeled",
+"id": 40547861237,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:32:46Z",
+"event": "labeled",
+"id": 40556983605,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:38:33Z",
+"event": "unlabeled",
+"id": 40557572561,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:23:17Z",
+"event": "labeled",
+"id": 40574525638,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:42:14Z",
+"event": "unlabeled",
+"id": 40576418145,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:25:46Z",
+"event": "labeled",
+"id": 40580760627,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:30:32Z",
+"event": "unlabeled",
+"id": 40581218247,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:37:55Z",
+"event": "labeled",
+"id": 40588771731,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:58:28Z",
+"event": "unlabeled",
+"id": 40590911950,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:18:53Z",
+"event": "labeled",
+"id": 40593080997,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:20:01Z",
+"event": "unlabeled",
+"id": 40593192386,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:29:50Z",
+"event": "labeled",
+"id": 40594196776,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:33:15Z",
+"event": "unlabeled",
+"id": 40594539116,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:41:57Z",
+"event": "closed",
+"id": 40601357205,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Members (each keeps its own acceptance; read every member issue with --comments):\r\r\n- [ ] #5182  Groom task is blocked although its list of ready issues is commented\r\r\n- [ ] #5251  Wire the stale wt- folder cleaner (tools/wt_clean.py) so it runs\r\r\n- [ ] #5349  Pre-check rewrites a closing word to Refs by itself\r\r\n## Acceptance\r\r\nEvery member's acceptance is met; all suites green; ONE PR with one 'Fixes' line per member. Review stays the normal one (Opus medium or higher).\r\r\n## How to work (worker)\r\r\n- Members that touch DIFFERENT files are independent: you may hand each to a sub-agent with the member issue, the files it may touch and 'do not commit'. Members on the same files: do them yourself, one after the other.\r\r\n- You integrate: review every sub-agent diff, run the tests once for all, commit, push, open the ONE PR.\r\r\n- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put ready-for-agent back on it, and say so in the PR.\r\r\n\n\n## Owner decision (24 Dec, owner-q:97f5d4078e75)\nNo daily delete. The daily step only lists the stale work folders in the log. This replaces any deleting point of #5251.\n",

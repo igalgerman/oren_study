@@ -22,6 +22,92 @@
 "updated_at": "2026-12-24T10:26:31Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:34Z",
+"event": "labeled",
+"id": 40558616029,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:35Z",
+"event": "labeled",
+"id": 40558616481,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:35Z",
+"event": "labeled",
+"id": 40558616944,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:35Z",
+"event": "labeled",
+"id": 40558617207,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:35Z",
+"event": "labeled",
+"id": 40558617482,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:36Z",
+"event": "labeled",
+"id": 40558617771,
+"label": "followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:36Z",
+"event": "labeled",
+"id": 40558618034,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:36Z",
+"event": "labeled",
+"id": 40558618343,
+"label": "sub:leftovers"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:48:36Z",
+"event": "labeled",
+"id": 40558618574,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:14:04Z",
+"event": "labeled",
+"id": 40561235952,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:25:41Z",
+"event": "closed",
+"id": 40562412302,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:26:32Z",
+"event": "unlabeled",
+"id": 40562497575,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the other area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [3/medium] @docs/agents/two-machines.md:82 server_backup.py must run again after the switch (docs/setup.md, day one, row 5): before it the role handoff file is not there, so the backup does not list it. \"After step 11\" only points to the list below, which does not name this either. Fix: add the command to that line. (PR #5627) fp:537a7dcd d:2026-12-24\n- [4/low] @docs/agents/two-machines.md:63 The good result of step 4 is checked in root's shell. An install into root's own folder passes it, but the factory user would not find hc. The later setup check does catch it. Fix: check with `ssh factory command -v hc` or ask for /usr/local/bin/hc. (PR #5627) fp:8fbcade4 d:2026-12-24\n- [4/low] @docs/agents/two-machines.md:74 Trying step 15 leaves the factory on the PC. Fix: say that step 11 is run again after a trial. (PR #5627) fp:0e35f654 d:2026-12-24",

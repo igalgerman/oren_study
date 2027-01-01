@@ -8,6 +8,15 @@
 "updated_at": "2026-12-24T16:21:15Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:21:15Z",
+"event": "closed",
+"id": 40599326011,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Five false positives of the command guard, applied in one change because they all touch the same patterns. The owner confirmed it in the orchestrator chat on 23 Dec (\"apply the guard fixes 5076, 5118, 5135, 5311 and 5175\").\n\nFixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5311 (the guard part; the two assertions on the other branch are still open)\n\n## What is let through now\n- A quoted heredoc that is only data: written to a .md or .txt file, used as the body or title of a PR, issue or commit, or a Python script that imports only pathlib, re and json and names nothing that could run a command. Only when what follows it is harmless.\n- A lane push followed by a later `gh` or read-only git command: that command's `-f` or branch name is not read as part of the push.\n- The owner gate message text `{pr} (merge-OK)`.\n\n## What a reviewer should attack\n- `drop_data_heredoc` and `inert_python`: a way to get a command run through text that is left out. A data-only Python script can now write a shell file containing a refused command; running it in the same command line is still refused, running it in a later call was never read by the guard.\n- The later-command exception in the push patterns.\n\nTests: `tools/runner/test_guard.py`. On the Windows PC it fails on main too, at the two checks that pass a temp file path (backslashes); with forward slashes it passes.\n",

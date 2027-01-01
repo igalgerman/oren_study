@@ -85,6 +85,141 @@
 "updated_at": "2026-12-24T10:11:06Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:28Z",
+"event": "labeled",
+"id": 40533255904,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:28Z",
+"event": "labeled",
+"id": 40533256199,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:29Z",
+"event": "labeled",
+"id": 40533256468,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:29Z",
+"event": "labeled",
+"id": 40533256725,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:29Z",
+"event": "labeled",
+"id": 40533257003,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:29Z",
+"event": "labeled",
+"id": 40533257274,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:28:29Z",
+"event": "labeled",
+"id": 40533257575,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:35:18Z",
+"event": "labeled",
+"id": 40533880450,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:12Z",
+"event": "labeled",
+"id": 40539380125,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:23:19Z",
+"event": "labeled",
+"id": 40543925395,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:35:54Z",
+"event": "labeled",
+"id": 40545104103,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:13:13Z",
+"event": "unlabeled",
+"id": 40548796791,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:32:52Z",
+"event": "labeled",
+"id": 40550780105,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:50:55Z",
+"event": "unlabeled",
+"id": 40552635928,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:02:31Z",
+"event": "labeled",
+"id": 40553847338,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:19:31Z",
+"event": "unlabeled",
+"id": 40555632617,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:57:59Z",
+"event": "labeled",
+"id": 40559587800,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:10:27Z",
+"event": "closed",
+"id": 40560863349,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:07Z",
+"event": "unlabeled",
+"id": 40560932562,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Night of 23-24 Dec: many changes merged, but the server move tasks #5514, #5516 and #5449 stayed open past the times given to the owner, with no alarm and no message to him. runner.log: move tasks were refused again and again because another move task names the same file (docs/agents/two-machines.md, tools/runner/watchdog.py); #5449 waits on a Due time of 24 Dec 18:00; PR 5595 waits for an owner decision.\n\n## Acceptance\n- [ ] Owner-ordered tasks are picked before others, also in same-file order.\n- [ ] An owner-ordered task past the ETA given to the owner raises an alarm to the orchestrator and a note to the owner.\n- [ ] A test covers both.\n\nOwner order (his words): samething broken very much why all the night you didnt finsihed what i asked?",

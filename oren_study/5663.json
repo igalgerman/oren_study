@@ -8,6 +8,50 @@
 "updated_at": "2026-12-24T16:06:35Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:30:37Z",
+"event": "labeled",
+"id": 40594279531,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:30:37Z",
+"event": "labeled",
+"id": 40594279806,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:30:38Z",
+"event": "labeled",
+"id": 40594280107,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:30:38Z",
+"event": "labeled",
+"id": 40594280432,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:30:38Z",
+"event": "labeled",
+"id": 40594280781,
+"label": "creator:canary"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:06:36Z",
+"event": "closed",
+"id": 40597864373,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Opened by the canary (#330): canary #653, step 'start': missed its 10 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",

@@ -64,6 +64,120 @@
 "updated_at": "2026-12-24T09:04:33Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:43Z",
+"event": "labeled",
+"id": 40539428037,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:43Z",
+"event": "labeled",
+"id": 40539428406,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:44Z",
+"event": "labeled",
+"id": 40539428793,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:44Z",
+"event": "labeled",
+"id": 40539429038,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:44Z",
+"event": "labeled",
+"id": 40539429255,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:44Z",
+"event": "labeled",
+"id": 40539429493,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:35:04Z",
+"event": "labeled",
+"id": 40539459548,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:35:04Z",
+"event": "labeled",
+"id": 40539459656,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:37:17Z",
+"event": "labeled",
+"id": 40539656997,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:23:33Z",
+"event": "labeled",
+"id": 40543946584,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:46:40Z",
+"event": "labeled",
+"id": 40546132792,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:09:37Z",
+"event": "unlabeled",
+"id": 40548438943,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:36:05Z",
+"event": "unlabeled",
+"id": 40551117463,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:50:58Z",
+"event": "labeled",
+"id": 40552641161,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:03:40Z",
+"event": "closed",
+"id": 40553970907,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:04:35Z",
+"event": "unlabeled",
+"id": 40554065784,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Found by the first-day check of the server move (24 Dec): three steps of the first day have no script, and one alarm does not reach the owner.\n\n## Acceptance\n- [ ] One script with `--check` creates the server users and installs the base programs (today a hand paste); unknown flags exit 2.\n- [ ] One script with `--check` writes the backup settings on the server with server paths.\n- [ ] One script with `--check` writes the machine settings (`[machines.server]`, `this_machine`) on both sides, backs up first and changes nothing if something looks wrong.\n- [ ] When everything runs on the server, the strange-login alarm of `tools/move/harden.py` reaches the owner while the PC is off, or the check names the exact missing step.\n- [ ] A test covers each, and docs/setup.md names the scripts instead of the hand lines.\n\nIf never done: the first day needs hand-typed commands and a login alarm can be lost.\nFiles: tools/setup/setup.sh, tools/move/harden.py, docs/setup.md\nMeasured: 3 of the first-day steps of #5303 have no script and 1 alarm does not reach the owner (#5303).",

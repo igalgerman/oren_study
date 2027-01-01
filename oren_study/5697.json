@@ -22,6 +22,85 @@
 "updated_at": "2026-12-24T17:17:23Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:53Z",
+"event": "labeled",
+"id": 40598503831,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:54Z",
+"event": "labeled",
+"id": 40598504250,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:54Z",
+"event": "labeled",
+"id": 40598504726,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:54Z",
+"event": "labeled",
+"id": 40598505104,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:54Z",
+"event": "labeled",
+"id": 40598505477,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:55Z",
+"event": "labeled",
+"id": 40598505856,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:55Z",
+"event": "labeled",
+"id": 40598506199,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:08Z",
+"event": "labeled",
+"id": 40599215019,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:38:49Z",
+"event": "labeled",
+"id": 40601054243,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:15:58Z",
+"event": "closed",
+"id": 40604639037,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:17:25Z",
+"event": "unlabeled",
+"id": 40604780383,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe daily run throws away the report of what was left out (`upload` redirects the output of `backup.make` to nothing). A file that cannot be read is only added to that list, and `make` refuses only when zero files remain. The read-back proves that the bytes on Drive equal the bytes sent, not that the content is whole. So after a changed path, a rights change or a names-list change a much smaller archive is marked checked each day, and the 14-day pruning then removes every full copy. Nothing compares the size or file count with the day before, and no automatic run ever opens an archive (the private key is off the machine by design).\n\nMeasured: the state file keeps 1 time stamp and 0 counts; the size appears only in a log line; pruning keeps 14 days.\n\n## Acceptance\n- [ ] `backup.make` returns the file count, the bytes and the left-out count per reason; the daily run stores them in its state file. A test covers it.\n- [ ] When files or bytes fall by more than 30 % against the last checked run, nothing is pruned and the BACKUP alarm goes out with the counts (no file names). A test covers the hold and the alarm.\n- Out of scope: where the key is kept; a restore drill.\n\nIf never done: on the day a restore is needed, all 14 copies may miss a whole folder.\nFiles: tools/backup/drive.py, tools/backup/backup.py\n\nשם בעברית: גיבוי שמתכווץ לא מזוהה\n",

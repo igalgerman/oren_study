@@ -29,6 +29,127 @@
 "updated_at": "2026-12-24T18:34:57Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:23Z",
+"event": "labeled",
+"id": 40600908857,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:23Z",
+"event": "labeled",
+"id": 40600909232,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:23Z",
+"event": "labeled",
+"id": 40600909554,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:23Z",
+"event": "labeled",
+"id": 40600909854,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:23Z",
+"event": "labeled",
+"id": 40600910145,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:24Z",
+"event": "labeled",
+"id": 40600910434,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:24Z",
+"event": "labeled",
+"id": 40600910719,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:24Z",
+"event": "labeled",
+"id": 40600911118,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:24Z",
+"event": "labeled",
+"id": 40600911453,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:41:03Z",
+"event": "unlabeled",
+"id": 40601271767,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:42:27Z",
+"event": "labeled",
+"id": 40601404173,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:26:58Z",
+"event": "labeled",
+"id": 40611357932,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:26:58Z",
+"event": "labeled",
+"id": 40611358001,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:26:59Z",
+"event": "unlabeled",
+"id": 40611359637,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:31:09Z",
+"event": "closed",
+"id": 40611725900,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:34:56Z",
+"event": "unlabeled",
+"id": 40612061963,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:34:56Z",
+"event": "unlabeled",
+"id": 40612061996,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: כמה ימים נשארו לכל התחברות\n\nAn expired login is noticed only after it expires (#5336 built that alarm and stays closed). The owner should learn about it ahead of time, in the daily round.\n\n## Acceptance\n- [ ] For each tool login (Claude, GitHub, Drive) one line shows the days left, or says the expiry cannot be read. No token or secret value is printed or stored. Test with fakes.\n- [ ] A login with 7 days or less left is one item in the daily owner round, once, with no push before that. Test.\n- [ ] The expired-login alarm keeps working.\n\n## Value gate (#5716)\nGain: no surprise login request that stops work.\nMeasured sign: number of login expiries first noticed by the expired alarm: target zero. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\nRelated: #5520 (server health, open PR) is not changed by this task.\nFiles: tools/runner/login_watch.py, tools/runner/owner_round.py, tools/move/alive.py\n",

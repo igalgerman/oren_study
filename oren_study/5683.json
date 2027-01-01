@@ -29,6 +29,92 @@
 "updated_at": "2026-12-24T15:58:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595844476,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595844836,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595845189,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595845487,
+"label": "area:credit"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595845802,
+"label": "sub:budget"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:23Z",
+"event": "labeled",
+"id": 40595846122,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:27Z",
+"event": "labeled",
+"id": 40595853125,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:46:27Z",
+"event": "labeled",
+"id": 40595853223,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:46:58Z",
+"event": "labeled",
+"id": 40595905253,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:47:52Z",
+"event": "labeled",
+"id": 40595994158,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:58:24Z",
+"event": "closed",
+"id": 40597035906,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:58:37Z",
+"event": "unlabeled",
+"id": 40597057119,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner 24 Dec: use the remaining week budget now; he resets by hand later (before 25 Dec 09:59). No alert at 95% exists, and new runs stop at the weekly stop (97).\n\n## Acceptance\n- [ ] When the week meter reaches 95%, one message goes to the inspector (NEEDS OWNER: time to reset, with the percent and the stop value), once per week window.\n- [ ] A reset (the meter drops) arms it again. No change to any stop or limit.\n- [ ] Test on fakes.\n\nIf never done: the factory stops at the weekly stop while the owner does not know it is time to reset.\nFiles: tools/runner/usage_alarms.py, tools/runner/test_usage_alarms.py\nMeasured: week 83% on 24 Dec 17:45, projected 124%.",

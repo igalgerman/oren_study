@@ -29,6 +29,36 @@
 "updated_at": "2026-12-24T00:52:19Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:14:29Z",
+"event": "unlabeled",
+"id": 40505547756,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:29:36Z",
+"event": "labeled",
+"id": 40506933869,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:50:33Z",
+"event": "closed",
+"id": 40508817708,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:52:21Z",
+"event": "unlabeled",
+"id": 40508977823,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Members (each keeps its own acceptance; read every member issue with --comments):\r\n- [ ] #5339  Instruction files name settings, not the paths of one PC\r\n- [ ] #5435  Auto-batch puts a task into a second batch while it is still listed in an open one\r\n- [ ] #5438  Intake: a repeat of the same bug goes into the original issue, not a new one\r\n## Acceptance\r\nEvery member's acceptance is met; all suites green; ONE PR with one 'Fixes' line per member. Review stays the normal one (Opus medium or higher).\r\n## How to work (worker)\r\n- Members that touch DIFFERENT files are independent: you may hand each to a sub-agent with the member issue, the files it may touch and 'do not commit'. Members on the same files: do them yourself, one after the other.\r\n- You integrate: review every sub-agent diff, run the tests once for all, commit, push, open the ONE PR.\r\n- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put ready-for-agent back on it, and say so in the PR.\r\n",

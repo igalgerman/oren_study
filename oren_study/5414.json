@@ -106,6 +106,78 @@
 "updated_at": "2026-12-24T12:38:35Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "unlabeled",
+"id": 40561002152,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "unlabeled",
+"id": 40561002188,
+"label": "rolling-list"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "labeled",
+"id": 40561002195,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "unlabeled",
+"id": 40561002237,
+"label": "not-a-task"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "labeled",
+"id": 40561002297,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "labeled",
+"id": 40561002397,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:11:47Z",
+"event": "labeled",
+"id": 40561002490,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:52:14Z",
+"event": "labeled",
+"id": 40565111239,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:32:34Z",
+"event": "closed",
+"id": 40575436570,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:38:43Z",
+"event": "unlabeled",
+"id": 40576078076,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of BLUE review notes (polish only), first batch.\r\n\r\n## Notes for this PR\r\n- needs-info is in different groups on the dashboard and the board (dashboard.py:37) (PR #5348)\r\n- PR text: undoing a wrong mark also needs the not-a-task label removed (no_lane.py:25) (PR #5348)\r\n- When a voice clip is missing (seen on a PR preview, which has no TTS key), the big continue button on the home map gets the pale yellow 'voice missing' background but keeps its white text, so the word is hard to read (desktop and phone). Style `.vmiss` in oren2/core.html. Not from PR #5360.\r\n- the merges are resolved correctly (PR #5168)\r\n- a new one-place import conflict with main in remote.py needs a resolve run (PR #5168)\r\n- the four earlier non-blocking notes are still open (PR #5168)\r\n- the PR body still describes the msg.py change, already on main through #5405 (this PR is test-only) (PR #5413)\r\n- the burn ratio is noise-prone on a whole-point week meter (PR #5168)\r\n\r\n## Acceptance\r\n- Exactly the 8 notes under 'Notes for this PR' are done, in ONE PR. Ignore the comments of this issue: the later notes live in the next polish list.\r\n- All suites green.\r\nOut of scope: every other note.\r\n",

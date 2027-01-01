@@ -15,6 +15,15 @@
 "updated_at": "2026-12-24T03:58:37Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T03:58:39Z",
+"event": "closed",
+"id": 40525280283,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner report (14 Dec): \"if worker 4087 running now why i don't see it in the panel\".\r\n\r\n**Checked 14 Dec 19:18:** the board data lists `owner-task-4087` as running (local), but \"working now\" shows only the lane (#4032) and \"1 of 1\". The console has the same gap.\r\n\r\n## Cause\r\n- `tools/herdr/factory-board/board.py:1226-1231` puts owner workers in `board.json` under `owner_workers`; `running` holds lanes only.\r\n- No view reads `owner_workers`: the panel rows come from `b.running` only (`board.js` `workersSec`; line 280 in the preview, PR #4056 head), and the console push does the same (`tools/runner/console_now.py:73`), so `console_page.html` never gets them.\r\n- The panel rows were dropped on purpose by the #3404 redesign (commit e1d7059b, PR #3548; the factory-board `README.md` says \"the panel shows none of them now\"). That undid acceptance 3 of #2654.\r\n\r\n## Where to work\r\nThe panel the owner sees now is the preview on branch `lane/3954` (held PR #3984). The console half is on main. The panel half shares `board.js` with #4104: run one after the other. The owner rows have no title yet: add it where they are built (`tools/runner/owner_task.py:157-159`); they pass through the board data unchanged, so the board builder needs no edit.\r\n\r\n## Acceptance\r\n- [ ] A running owner worker is a row in \"working now\" on the panel and on the console, marked as an owner task, with its number and title. Closed and merged ones are not shown; one waiting for the owner is marked as waiting.\r\n- [ ] The \"N of M recommended\" lane count does not change, and the card says owner tasks are outside that count.\r\n- [ ] An automatic test: a board with one running owner worker shows it in both views.\r\n- [ ] The factory-board `README.md` line about owner workers is corrected.\n\nDue: 2026-12-24 12:00 (orchestrator: live proof missing; if an owner worker is running, have the executor read panel + console and close, else move this Due one day)\n",

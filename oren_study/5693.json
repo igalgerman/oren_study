@@ -53,6 +53,83 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T16:12:50Z",
+"event": "labeled",
+"id": 40598497653,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:50Z",
+"event": "labeled",
+"id": 40598497992,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:50Z",
+"event": "labeled",
+"id": 40598498281,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:50Z",
+"event": "labeled",
+"id": 40598498578,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:51Z",
+"event": "labeled",
+"id": 40598498899,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:51Z",
+"event": "labeled",
+"id": 40598499282,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:51Z",
+"event": "labeled",
+"id": 40598499683,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:58Z",
+"event": "labeled",
+"id": 40599200222,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:12Z",
+"event": "unlabeled",
+"id": 40599819092,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:12Z",
+"event": "labeled",
+"id": 40599819172,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:26:12Z",
+"event": "labeled",
+"id": 40599819262,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-24T20:19:07Z",
 "event": "unlabeled",
 "id": 40621108843,

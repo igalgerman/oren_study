@@ -25,6 +25,125 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T16:13:05Z",
+"event": "labeled",
+"id": 40598524631,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:06Z",
+"event": "labeled",
+"id": 40598525061,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:06Z",
+"event": "labeled",
+"id": 40598525553,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:06Z",
+"event": "labeled",
+"id": 40598525843,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:06Z",
+"event": "labeled",
+"id": 40598526080,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:06Z",
+"event": "labeled",
+"id": 40598526406,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:07Z",
+"event": "labeled",
+"id": 40598526705,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:07Z",
+"event": "labeled",
+"id": 40598527000,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:32Z",
+"event": "unlabeled",
+"id": 40599254295,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:32Z",
+"event": "labeled",
+"id": 40599254339,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:32Z",
+"event": "unlabeled",
+"id": 40599254362,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:32Z",
+"event": "labeled",
+"id": 40599254462,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:19:33Z",
+"event": "labeled",
+"id": 40604989760,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:19:33Z",
+"event": "unlabeled",
+"id": 40604989786,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:19:33Z",
+"event": "labeled",
+"id": 40604989812,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:29:39Z",
+"event": "labeled",
+"id": 40605931749,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T17:29:39Z",
+"event": "unlabeled",
+"id": 40605931771,
+"label": "express"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-24T20:19:16Z",
 "event": "labeled",
 "id": 40621122986,

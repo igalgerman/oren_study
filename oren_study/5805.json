@@ -1704,6 +1704,34 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:04Z",
+"event": "labeled",
+"id": 40611897490,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:05Z",
+"event": "labeled",
+"id": 40611897714,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:05Z",
+"event": "labeled",
+"id": 40611897953,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T18:33:05Z",
+"event": "labeled",
+"id": 40611898334,
+"label": "rolling-list"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T18:37:08Z",
 "event": "labeled",

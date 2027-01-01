@@ -262,6 +262,104 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:27Z",
+"event": "labeled",
+"id": 40600916333,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:27Z",
+"event": "labeled",
+"id": 40600916608,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600916926,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600917285,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600917605,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600917910,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600918234,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:28Z",
+"event": "labeled",
+"id": 40600918540,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:37:29Z",
+"event": "labeled",
+"id": 40600918879,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:41:09Z",
+"event": "unlabeled",
+"id": 40601281606,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:24:45Z",
+"event": "labeled",
+"id": 40605474258,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:58:51Z",
+"event": "unlabeled",
+"id": 40608741978,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:05:09Z",
+"event": "labeled",
+"id": 40609328014,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:25:32Z",
+"event": "unlabeled",
+"id": 40611232975,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T18:49:27Z",
 "event": "labeled",

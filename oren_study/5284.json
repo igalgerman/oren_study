@@ -43,6 +43,64 @@
 "updated_at": "2026-12-24T08:11:02Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:05:03Z",
+"event": "labeled",
+"id": 40547975653,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:10:20Z",
+"event": "labeled",
+"id": 40548510908,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:10:20Z",
+"event": "labeled",
+"id": 40548510995,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:10:24Z",
+"event": "unlabeled",
+"id": 40548518165,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:04Z",
+"event": "closed",
+"id": 40548584032,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:08Z",
+"event": "unlabeled",
+"id": 40548590068,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:08Z",
+"event": "unlabeled",
+"id": 40548590114,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:11:08Z",
+"event": "unlabeled",
+"id": 40548590161,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 22 Dec: one run of `startup.py state` took 62.5 s, with 69 child programs (44 s). Eight `git fetch` calls took 27 s and fetched only four different commits. The median over 7 days is 22 s, in 311 runs. In the watchdog log, `git fetch` is the slowest call of 400 slow steps, about 4 s each.\n\nCause: _head_carries in runner_resume.py (issue 5149) runs a fetch of main and the PR head each time it is asked. It keeps only a yes; a no is worked out again, with a new fetch, at every call. The state command seems to reach it through the count of startable tasks (read from the code, not traced).\n\nRelated, not the same: issue 4587 (watchdog loop) and issue 5036 (shared reads of two watchdog steps).\n\n## Acceptance\n- [ ] In one process, main is fetched at most once per 60 s and a commit that is already here is never fetched again. A test counts the fetches.\n- [ ] `startup.py state` reads the startable count from the snapshot the watchdog already writes, with its age, and starts no git fetch.\n- [ ] A merge decision still sees a fresh main: the merge step itself fetches as today, and a test shows it.\n- [ ] LIVE: `startup.py state` under 5 s in 5 runs in a row, and the count of watchdog steps whose slowest call is `git fetch` in one day, before and after, are posted here.\n\nIf never done: every role start and status question costs 20 to 60 s, and the PC does the same network work again and again.\n\n\n\n\n",

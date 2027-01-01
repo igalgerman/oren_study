@@ -297,6 +297,111 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:07Z",
+"event": "labeled",
+"id": 40533317027,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:16:57Z",
+"event": "labeled",
+"id": 40537815054,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:37:06Z",
+"event": "unlabeled",
+"id": 40539640640,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:38:26Z",
+"event": "labeled",
+"id": 40539761665,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:40:17Z",
+"event": "unlabeled",
+"id": 40539925623,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:06:31Z",
+"event": "labeled",
+"id": 40585151446,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:34:01Z",
+"event": "unlabeled",
+"id": 40588373101,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:40:26Z",
+"event": "labeled",
+"id": 40589029885,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:52:07Z",
+"event": "unlabeled",
+"id": 40590247672,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:40:14Z",
+"event": "unlabeled",
+"id": 40595242161,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:43:36Z",
+"event": "labeled",
+"id": 40595568954,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:36:57Z",
+"event": "labeled",
+"id": 40600863570,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:38:35Z",
+"event": "unlabeled",
+"id": 40601031450,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:39:57Z",
+"event": "unlabeled",
+"id": 40601166060,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:39:57Z",
+"event": "labeled",
+"id": 40601166065,
+"label": "effort:high"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T20:28:17Z",
 "event": "closed",

@@ -50,6 +50,99 @@
 "updated_at": "2026-12-24T08:07:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:53Z",
+"event": "labeled",
+"id": 40539350432,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:53Z",
+"event": "labeled",
+"id": 40539350690,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:53Z",
+"event": "labeled",
+"id": 40539350958,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:53Z",
+"event": "labeled",
+"id": 40539351299,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:53Z",
+"event": "labeled",
+"id": 40539351610,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:33:54Z",
+"event": "labeled",
+"id": 40539351899,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:46Z",
+"event": "labeled",
+"id": 40539432672,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:46Z",
+"event": "labeled",
+"id": 40539432754,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:37:21Z",
+"event": "labeled",
+"id": 40539663391,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:44:35Z",
+"event": "labeled",
+"id": 40540313473,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:46:20Z",
+"event": "unlabeled",
+"id": 40540471494,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:06:37Z",
+"event": "closed",
+"id": 40548139008,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T08:07:13Z",
+"event": "unlabeled",
+"id": 40548199429,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Found by the first-day check of the server move (24 Dec): read-only runs on the PC.\r\n\r\n## Acceptance\r\n- [ ] `tools/move/switch.py to NAME --check` does not crash when a file under `.runs/` disappears while it is read; a test shows it.\r\n- [ ] `switch.py ... --check` does not end with `ready` when `hc machine ls` fails or its output cannot be read (review note of PR #5602); a test shows it.\r\n- [ ] `tools/backup/backup.py size` finishes on the real checkout within a few minutes, or says where it is and why it is slow.\r\n- [ ] Owner decided (24 Dec, chat with the inspector): working files that the name check wrongly marks may be copied to HIS OWN server. In `tools/move/switch.py` only, a named list of exact keys skips ONLY the name check, both ways (`to` and `back`): the work-folder `executor_queue.md`; `.runs/owner_todo.json`; the checkout memory notes `no-remotetrigger.md` and `recover-open-duplicates-inspector.md`; the work-folder memory notes `MEMORY.md`, `dot-channels-factory-prefix.md`, `executor-sonnet-default.md`, `infra-no-redesign.md`, `inspector-delegates.md`, `inspector-no-timers.md`, `one-pr-path.md`, `plan-table-replies.md`, `quality-over-usage.md`, `talk-in-english.md`. The secret check, the path rule, the not-text and event-shape checks still apply to them. No folder or pattern entries. Reports stay out. The decision covers nothing else (nothing goes to GitHub). Tests: each direction carries a listed file with a dummy name; a listed file with a secret shape stays out; an unlisted file with the name stays out.\r\n- [ ] Owner decided (24 Dec 09:00, chat with the inspector): the encrypted Drive backup includes these files too. `tools/backup/backup.py` uses the SAME one named list (one definition, shared with `switch.py`) to skip ONLY the name check; secret and other checks stay. The executor queue gets its own `executor_queue` entry in `backup.toml` handling and `backup.example.toml` (it is in no pack entry today). Health and game reports stay as they are. Tests: the backup packs a listed file with a dummy name; a listed file with a secret shape stays out; an unlisted file with the name stays out.\r\n\r\nIf never done: move day stops on a crash or a wrong ready, or the server roles start without their notes.\r\nFiles: tools/move/switch.py, tools/backup/backup.py\r\nMeasured: first dry run crashed on a vanished job-queue file; `backup.py size` did not finish in 720 s; machine list failure still reads ready.\r\n",

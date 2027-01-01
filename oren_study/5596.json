@@ -179,6 +179,111 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T05:16:37Z",
+"event": "labeled",
+"id": 40532123871,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:16:37Z",
+"event": "labeled",
+"id": 40532124504,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:16:38Z",
+"event": "labeled",
+"id": 40532125117,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:16:38Z",
+"event": "labeled",
+"id": 40532125427,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:16:38Z",
+"event": "labeled",
+"id": 40532125725,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:16:38Z",
+"event": "labeled",
+"id": 40532126024,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:17:36Z",
+"event": "labeled",
+"id": 40532223908,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T08:07:57Z",
+"event": "labeled",
+"id": 40548273582,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:40:39Z",
+"event": "labeled",
+"id": 40557791559,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:10:28Z",
+"event": "unlabeled",
+"id": 40560865866,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:51:25Z",
+"event": "labeled",
+"id": 40571244899,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:11:37Z",
+"event": "unlabeled",
+"id": 40573331596,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:55:43Z",
+"event": "labeled",
+"id": 40590622419,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:38:38Z",
+"event": "closed",
+"id": 40595082838,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:39:08Z",
+"event": "unlabeled",
+"id": 40595131536,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-25T19:04:40Z",
 "event": "reopened",
 "id": 40722312582,

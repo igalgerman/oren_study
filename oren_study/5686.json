@@ -43,6 +43,113 @@
 "updated_at": "2026-12-24T18:15:48Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:42Z",
+"event": "labeled",
+"id": 40598484529,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:42Z",
+"event": "labeled",
+"id": 40598484930,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:43Z",
+"event": "labeled",
+"id": 40598485249,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:43Z",
+"event": "labeled",
+"id": 40598485607,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:43Z",
+"event": "labeled",
+"id": 40598485950,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:43Z",
+"event": "labeled",
+"id": 40598486302,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:12:43Z",
+"event": "labeled",
+"id": 40598486671,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:13:32Z",
+"event": "labeled",
+"id": 40598570171,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:43Z",
+"event": "labeled",
+"id": 40599175350,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:19:43Z",
+"event": "unlabeled",
+"id": 40599175451,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:20:39Z",
+"event": "labeled",
+"id": 40599265666,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:37:22Z",
+"event": "labeled",
+"id": 40600907865,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:38:37Z",
+"event": "unlabeled",
+"id": 40601033881,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:15:28Z",
+"event": "closed",
+"id": 40610305569,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:15:48Z",
+"event": "unlabeled",
+"id": 40610338097,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe whole `hc run` line is capped at 8191 chars (`MAX_CMD_CHARS` in tools/runner/remote.py, the cmd.exe limit of #2570). `cap_prompt` keeps the first quarter and the last half of the prompt and drops the middle. On the Linux server that limit does not exist, but the cap still applies, so the middle of every long prompt never reaches the session. For a worker the dropped part is the Acceptance proof list, the LIVE-CHECK rule, 'Out of scope' and the hot-files note; for a reviewer it is part of the verdict rules or of the diff.\n\nMeasured: 12 of the 15 cloud starts recorded on the server on 24 Dec carry the marker 'chars left out of the middle' (2,936 to 18,678 chars each; the 4 worker prompts lost 6,069 to 6,959 chars). The server's argument limit is 2,097,152 bytes. `cloud_prompt_max` is set in no config file.\n\n## Acceptance\n- [ ] Off Windows the default prompt limit is large enough that the standing worker and reviewer prompts are never cut (Windows keeps 8191). A test covers both platforms.\n- [ ] One real long cloud start on the server is shown to work before the default changes (the PR names the run).\n- [ ] The tests that pin 8191 are updated; `cap_prompt` still protects a truly oversized prompt.\n- Out of scope: changing what the prompts say.\n\nIf never done: every worker builds without the Acceptance and LIVE-CHECK rules in its prompt and reviewers judge with part of their rules missing, which feeds fix rounds and start-limit parks.\nFiles: tools/runner/remote.py, tools/runner/test_cloud_contract.py, tools/runner/test_remote.py\n\nשם בעברית: לתקן חיתוך של הוראות לעובדים בענן\n\nReason: owner order #5681: every cloud prompt is cut today, marked urgent by the orchestrator.\n\n\nDue: 2026-12-24 21:00 (cloud_prompt_max = 60000 set by the owner 18:28: check the first cloud session started after that has no \"#2570: chars left out\" line; the code fix still stands)\n",

@@ -29,6 +29,43 @@
 "updated_at": "2026-12-24T13:14:04Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:10:20Z",
+"event": "labeled",
+"id": 40579200870,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:13:33Z",
+"event": "labeled",
+"id": 40579524999,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:13:33Z",
+"event": "labeled",
+"id": 40579525099,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:13:34Z",
+"event": "unlabeled",
+"id": 40579527653,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:14:05Z",
+"event": "closed",
+"id": 40579582606,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Keep earlier versions of saves, tidy one parent-facing page, and add a simple way to connect family devices. Tier R: Opus review and owner merge OK. Status 7 Dec: PRs 1616 (version history) and 1810 (connect family devices) are merged; what is left is the live proof and the family switch step below.\n\n## Acceptance\n- (1) Automatic tests pass; saves keep working on every device during the change (done in the merged PRs).\n- (2) A deploy tour or tester writes a LIVE line for the 1810 head (no LIVE line yet; this is the closing proof, #1343).\n- (3) DECLINED by the owner on 11 Dec: the family switch is not wanted. No script run, no to-do item.\n- (4) DECLINED by the owner on 11 Dec.\n",

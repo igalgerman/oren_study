@@ -141,6 +141,162 @@
 "updated_at": "2026-12-24T14:17:01Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:42:15Z",
+"event": "reopened",
+"id": 40564079615,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:46:45Z",
+"event": "labeled",
+"id": 40564542583,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:16:35Z",
+"event": "unlabeled",
+"id": 40567693841,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:44:32Z",
+"event": "labeled",
+"id": 40570547875,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:52:31Z",
+"event": "unlabeled",
+"id": 40571354641,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:07:26Z",
+"event": "labeled",
+"id": 40572885069,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:20:19Z",
+"event": "unlabeled",
+"id": 40574231338,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:42:42Z",
+"event": "labeled",
+"id": 40576463299,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:54:58Z",
+"event": "closed",
+"id": 40577659542,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:56:02Z",
+"event": "reopened",
+"id": 40577763336,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:56:05Z",
+"event": "labeled",
+"id": 40577768313,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:56:05Z",
+"event": "labeled",
+"id": 40577768392,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:56:07Z",
+"event": "unlabeled",
+"id": 40577770362,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T12:56:08Z",
+"event": "unlabeled",
+"id": 40577772008,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T12:56:51Z",
+"event": "unlabeled",
+"id": 40577840010,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T12:56:52Z",
+"event": "unlabeled",
+"id": 40577842512,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T12:56:54Z",
+"event": "labeled",
+"id": 40577845356,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:00:20Z",
+"event": "labeled",
+"id": 40578171009,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:33:54Z",
+"event": "unlabeled",
+"id": 40581555097,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:55:11Z",
+"event": "labeled",
+"id": 40583803645,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:16:17Z",
+"event": "closed",
+"id": 40586368777,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:17:02Z",
+"event": "unlabeled",
+"id": 40586458693,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "\nAlarm 12 Dec ~00:05: 'owner_q state file owner_q.json is unreadable (PermissionError); left untouched; saves blocked'. The file `tools/runner/.runs/owner_q.json` was readable a minute later (last write 23:57), so it was a transient Windows lock (two writers, antivirus or sync). The owner's questions cannot be saved while it lasts.\n\nFiles: `tools/runner/owner_q.py` (and its test). Issue 3379 changes atomic state writes: reuse its helper if merged.\n\n## Acceptance\n- [ ] Load and save retry on PermissionError: 5 tries, 0.2-1 s backoff between them.\n- [ ] Save is atomic: write a temp file, then `os.replace` with the same retry.\n- [ ] One alarm event only if it still fails after all retries (not one per try).\n- [ ] The rule stays: an unreadable file is never overwritten.\n- [ ] An automatic test with a held lock: the load succeeds when the lock is released within the retries, and fails with one alarm and an untouched file when it is not.\n",

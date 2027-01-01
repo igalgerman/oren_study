@@ -22,6 +22,99 @@
 "updated_at": "2026-12-24T06:13:05Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:26Z",
+"event": "labeled",
+"id": 40536559392,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:26Z",
+"event": "labeled",
+"id": 40536559693,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:26Z",
+"event": "labeled",
+"id": 40536559950,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:26Z",
+"event": "labeled",
+"id": 40536560205,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:26Z",
+"event": "labeled",
+"id": 40536560472,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:27Z",
+"event": "labeled",
+"id": 40536560717,
+"label": "area:panel"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:03:27Z",
+"event": "labeled",
+"id": 40536560975,
+"label": "creator:diagnosis"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:04:58Z",
+"event": "labeled",
+"id": 40536706468,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:04:58Z",
+"event": "labeled",
+"id": 40536706538,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:06:24Z",
+"event": "labeled",
+"id": 40536837739,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:13:01Z",
+"event": "unlabeled",
+"id": 40537452521,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:17:23Z",
+"event": "unlabeled",
+"id": 40537853724,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:23:04Z",
+"event": "closed",
+"id": 40538358052,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Blocks the server switch (#5303, window step #5510).\n\n`tools/move/window.py` calls herdr commands that the installed herdr 0.1.23 rejects:\n- `hc machine list` (the command is `hc machine ls`; its output is JSON when captured, so the parsing changes too)\n- `hc machine add ... --label` (the flag is `--name`)\n- `hc notification show` in the sound relay (rejected; not blocking by itself)\n\nFrom reading the code (not from a run with a server): `switch.py to server` then always stops with \"not ready\".\n\n## Acceptance\n- [ ] window.py uses the commands and flags herdr 0.1.23 accepts, including the JSON output of `hc machine ls`\n- [ ] a test feeds that JSON output and fails on a rejected command or flag name\n- [ ] the sound relay works or says plainly that this herdr has no notification command",

@@ -94,6 +94,111 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:03Z",
+"event": "labeled",
+"id": 40598520016,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:03Z",
+"event": "labeled",
+"id": 40598520338,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:03Z",
+"event": "labeled",
+"id": 40598520643,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:03Z",
+"event": "labeled",
+"id": 40598520997,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:03Z",
+"event": "labeled",
+"id": 40598521336,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:04Z",
+"event": "labeled",
+"id": 40598521670,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:04Z",
+"event": "labeled",
+"id": 40598521996,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:14:48Z",
+"event": "labeled",
+"id": 40598698811,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:26Z",
+"event": "unlabeled",
+"id": 40599243872,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:26Z",
+"event": "unlabeled",
+"id": 40599243914,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:26Z",
+"event": "labeled",
+"id": 40599244080,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:20:26Z",
+"event": "labeled",
+"id": 40599244176,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:39:54Z",
+"event": "labeled",
+"id": 40601160960,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T17:44:48Z",
+"event": "unlabeled",
+"id": 40607422691,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:23:59Z",
+"event": "labeled",
+"id": 40611091187,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T19:30:30Z",
 "event": "labeled",

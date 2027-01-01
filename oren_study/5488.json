@@ -50,6 +50,29 @@
 "updated_at": "2026-12-24T05:32:04Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:29:34Z",
+"event": "labeled",
+"id": 40506930503,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:57:43Z",
+"event": "unlabeled",
+"id": 40509466581,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:29:38Z",
+"event": "closed",
+"id": 40533363831,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order 23 Dec 2026: the factory is moving to a server, so nothing may live only on one PC. The owner added a section \"Self-managed (owner, 23 Dec 2026)\" to their user-level instructions. Cloud and server sessions never see it. Put it into the repo instructions and fix every repo rule that contradicts it.\n\nThe section, word for word:\n\n## Self-managed (owner, 23 Dec 2026)\nThis replaces any older rule that says otherwise, in any file.\n- Ask the owner only about: money or paid limits; his logins, keys and secrets; the kid's privacy; deletes that cannot be undone; settings and permissions.\n- Everything else: decide by the recommended option, do it, and report it in one line. This includes reversible design choices, merges of reviewed and tested changes, and wording changes to instruction files (after an independent Opus review, with a backup).\n- Anything not urgent waits for one short round a day, at most.\n- Never give him a step an agent can do. If only he can do it, give one command.\n\nDecided: wording only. Code and gate changes stay in #5487. Reviewed by Opus and merged without asking the owner (their order). If a gate refuses the merge, report it, do not work around it.\n\n## Acceptance\n- [ ] CLAUDE.md holds the section; \"Owner load\" agrees with it.\n- [ ] Contradicting lines in CLAUDE.md, FLOW.md, ORCHESTRATOR.md, docs/roles/ and docs/agents/ are fixed; the PR lists each one.\n- [ ] No name, e-mail or PC path is added.\n\nIf never done: cloud and server sessions keep asking the owner for things the agents may decide.\nFiles: CLAUDE.md, FLOW.md, ORCHESTRATOR.md, docs/roles/, docs/agents/\nMeasured: repo CLAUDE.md has no \"Self-managed\" section on 23 Dec.",

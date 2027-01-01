@@ -178,6 +178,104 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:21Z",
+"event": "labeled",
+"id": 40559829534,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:21Z",
+"event": "labeled",
+"id": 40559829822,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:22Z",
+"event": "labeled",
+"id": 40559830415,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:22Z",
+"event": "labeled",
+"id": 40559830795,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:22Z",
+"event": "labeled",
+"id": 40559831084,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:00:22Z",
+"event": "labeled",
+"id": 40559831397,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:12:53Z",
+"event": "labeled",
+"id": 40561113613,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T10:28:32Z",
+"event": "labeled",
+"id": 40562697779,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:53:48Z",
+"event": "labeled",
+"id": 40565275214,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T11:27:02Z",
+"event": "unlabeled",
+"id": 40568744947,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T13:56:40Z",
+"event": "labeled",
+"id": 40583986518,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:04:41Z",
+"event": "unlabeled",
+"id": 40584932130,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:51:05Z",
+"event": "labeled",
+"id": 40596307035,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:14:55Z",
+"event": "unlabeled",
+"id": 40598711248,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T19:17:29Z",
 "event": "labeled",

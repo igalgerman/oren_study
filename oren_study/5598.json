@@ -36,6 +36,162 @@
 "updated_at": "2026-12-24T09:52:09Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:33Z",
+"event": "labeled",
+"id": 40534987729,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:33Z",
+"event": "labeled",
+"id": 40534988034,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:33Z",
+"event": "labeled",
+"id": 40534988279,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:34Z",
+"event": "labeled",
+"id": 40534988617,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:34Z",
+"event": "labeled",
+"id": 40534988970,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:34Z",
+"event": "labeled",
+"id": 40534989246,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:41Z",
+"event": "labeled",
+"id": 40534999013,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:46:41Z",
+"event": "labeled",
+"id": 40534999120,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:50:45Z",
+"event": "unlabeled",
+"id": 40535384064,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:00:37Z",
+"event": "labeled",
+"id": 40536294469,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T06:34:17Z",
+"event": "labeled",
+"id": 40539388216,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:23:25Z",
+"event": "labeled",
+"id": 40543934036,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:35:09Z",
+"event": "labeled",
+"id": 40557227953,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:50:58Z",
+"event": "closed",
+"id": 40558858193,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:51:16Z",
+"event": "reopened",
+"id": 40558888441,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:51:20Z",
+"event": "labeled",
+"id": 40558895496,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:51:20Z",
+"event": "labeled",
+"id": 40558895585,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:51:22Z",
+"event": "unlabeled",
+"id": 40558898309,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:51:23Z",
+"event": "unlabeled",
+"id": 40558900860,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T09:52:11Z",
+"event": "closed",
+"id": 40558980039,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T09:52:13Z",
+"event": "unlabeled",
+"id": 40558984087,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T09:52:13Z",
+"event": "unlabeled",
+"id": 40558984151,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. docs/agents/two-machines.md has a first-day test checklist and docs/setup.md has the setup and switch commands, but no single ordered list of what the owner does, from buying the server to the way back.\n\n## Acceptance\n- [ ] One short section at the top of the first-day part lists the owner's steps in order (create the server, user and checkout, setup dry run and install, the logins and key files, switch check, switch, checks, way back), each with its one command and what a good result looks like.\n- [ ] A step the factory can do itself is not given to the owner.\n- [ ] Every command named exists with those flags (checked by a test).\n\nIf never done: on move day the owner has to assemble the order from two documents.\nFiles: docs/agents/two-machines.md, docs/setup.md\nMeasured: no ordered owner list in either document (read 24 Dec).",

@@ -25,6 +25,13 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:27:12Z",
+"event": "labeled",
+"id": 40506716137,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-25T00:37:08Z",
 "event": "closed",
 "id": 40641505814,

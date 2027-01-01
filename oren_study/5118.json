@@ -101,6 +101,20 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:18:32Z",
+"event": "labeled",
+"id": 40599061758,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:18:32Z",
+"event": "unlabeled",
+"id": 40599061822,
+"label": "manual"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-24T21:19:31Z",
 "event": "labeled",

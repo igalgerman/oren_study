@@ -43,6 +43,50 @@
 "updated_at": "2026-12-24T02:58:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T01:34:44Z",
+"event": "labeled",
+"id": 40512770734,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:47:05Z",
+"event": "labeled",
+"id": 40513885554,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:21:25Z",
+"event": "unlabeled",
+"id": 40516911811,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:37:01Z",
+"event": "labeled",
+"id": 40518263064,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:57:49Z",
+"event": "closed",
+"id": 40520085405,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:58:37Z",
+"event": "unlabeled",
+"id": 40520152651,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner report 23 Dec. At 18:34 Israel time 2 workers ran of 3 allowed with 19 startable tasks; today's usage was 1.0 of 11.4 percent. At 18:51 3 of 3 ran.\n\n## Acceptance\n- [ ] The cause of the empty slot is found from the watchdog/runner log and written here.\n- [ ] A test: with a free allowed lane and startable tasks, the lane is filled on the next pass, or the reason is recorded and alarmed within 10 minutes.\n- [ ] Usage far below the day's share with ready work raises the lane count within the configured bounds, or alarms.\n\nOwner order (his words): we have a lot of ussage i want to push stuff now, all two slow, i said many time and i dont understand why we allow 3 worker but have only 2",

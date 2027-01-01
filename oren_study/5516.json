@@ -148,6 +148,169 @@
 "updated_at": "2026-12-24T10:52:58Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:05:36Z",
+"event": "labeled",
+"id": 40504709730,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:19:48Z",
+"event": "unlabeled",
+"id": 40511435772,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:28:50Z",
+"event": "labeled",
+"id": 40533289794,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:01Z",
+"event": "labeled",
+"id": 40533307636,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:01Z",
+"event": "unlabeled",
+"id": 40533307637,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:01Z",
+"event": "labeled",
+"id": 40533307729,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:29:01Z",
+"event": "labeled",
+"id": 40533307800,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:43:11Z",
+"event": "unlabeled",
+"id": 40534652330,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:49:37Z",
+"event": "labeled",
+"id": 40535272000,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:49:37Z",
+"event": "labeled",
+"id": 40535272116,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:49:39Z",
+"event": "unlabeled",
+"id": 40535275049,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:50:49Z",
+"event": "unlabeled",
+"id": 40535390738,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:50:51Z",
+"event": "unlabeled",
+"id": 40535393649,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T05:50:53Z",
+"event": "labeled",
+"id": 40535397672,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T05:54:58Z",
+"event": "labeled",
+"id": 40535810280,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:04:25Z",
+"event": "unlabeled",
+"id": 40536654200,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T06:49:57Z",
+"event": "labeled",
+"id": 40540792436,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:00:54Z",
+"event": "unlabeled",
+"id": 40541801153,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:24:07Z",
+"event": "labeled",
+"id": 40556097496,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T09:27:23Z",
+"event": "unlabeled",
+"id": 40556436765,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:39:32Z",
+"event": "labeled",
+"id": 40563811569,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:52:24Z",
+"event": "closed",
+"id": 40565128567,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T10:52:59Z",
+"event": "unlabeled",
+"id": 40565189524,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Found by the Linux audit of 23 Dec 2026 (code on main).\r\n\r\n1. Owner decision, 23 Dec (his words): \"yes it good in the server\", \"it should be spert from the sw factory\". The play log and its review jobs move to the server, so they run with the PC off. It is the game project's private data: its own server user and folder, its own read key and timers; factory roles and workers cannot read it; only the play review job reads it; nothing private goes to GitHub. Today only the PC watchdog starts those jobs.\r\n2. The factory's watchdog on the server must not run those steps or hold the read key.\r\n3. The PC checkout is not updated while away, and switch.py back run from that old checkout checks the server's files against its old copy list (op_write refuses unknown names), so the way back may refuse once the server's code has moved on.\r\n4. Owner commands: tools/owner_run.py says to paste in PowerShell and copies with the local clipboard; on the server nothing reaches the PC clipboard. Scripts that change a Windows task cannot run there.\r\n\r\n## Acceptance\r\n- [ ] The move plan says the play log moves to the server: docs/agents/two-machines.md (What stays on the PC) and docs/setup.md are updated (owner 23 Dec).\r\n- [ ] On the server the daily archive, review, health check and parent digest run by their own timers under a separate user, with the PC off. Test with fakes.\r\n- [ ] The factory users, roles and workers cannot read the play-log folder or its key; only the play review job reads them. Test the permissions setup.\r\n- [ ] Nothing private goes to GitHub or to factory logs. Test.\r\n- [ ] The factory watchdog skips those steps with one log line and no alarm. Test.\r\n- [ ] back works from a PC checkout older than the server's (it updates first, or keeps the safety checks and accepts the newer list). Test with two different copy lists.\r\n- [ ] An owner command printed on the server says in plain words where to paste it; a PC-only script says it runs on the PC. Test.\r\n\r\nFiles: tools/runner/beatcheck.py, tools/runner/watchdog.py, tools/move/switch.py, tools/owner_run.py, docs/agents/two-machines.md\r\nMeasured: two-machines.md of 23 Dec lists these jobs as not running after a move.\r\nIf never done: a move silently drops the private-data jobs and the way back can fail.\r\n\r\nשם בעברית: אחרי מעבר, עבודות שחייבות להישאר במחשב נעצרות\r\n",

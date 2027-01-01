@@ -221,6 +221,118 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-24T16:25:16Z",
+"event": "labeled",
+"id": 40599725284,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:25:16Z",
+"event": "labeled",
+"id": 40599725814,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:25:16Z",
+"event": "labeled",
+"id": 40599726245,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:25:17Z",
+"event": "labeled",
+"id": 40599726613,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:25:17Z",
+"event": "labeled",
+"id": 40599727120,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:25:17Z",
+"event": "labeled",
+"id": 40599727542,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:27:11Z",
+"event": "labeled",
+"id": 40599917636,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:27:11Z",
+"event": "labeled",
+"id": 40599917723,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:27:16Z",
+"event": "labeled",
+"id": 40599924155,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:28:47Z",
+"event": "labeled",
+"id": 40600070672,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:29:43Z",
+"event": "unlabeled",
+"id": 40600159297,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:34:02Z",
+"event": "labeled",
+"id": 40600572979,
+"label": "owner-now"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:36:46Z",
+"event": "labeled",
+"id": 40600844109,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:38:40Z",
+"event": "unlabeled",
+"id": 40601039665,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:34:01Z",
+"event": "closed",
+"id": 40611982101,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T18:34:02Z",
+"event": "unlabeled",
+"id": 40611983880,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-24T18:55:03Z",
 "event": "reopened",
 "id": 40613842281,

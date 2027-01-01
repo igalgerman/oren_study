@@ -50,6 +50,106 @@
 "updated_at": "2026-12-24T16:28:21Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:16Z",
+"event": "labeled",
+"id": 40594945234,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594945491,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594945784,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594946065,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594946301,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594946564,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:37:17Z",
+"event": "labeled",
+"id": 40594946878,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:38:46Z",
+"event": "labeled",
+"id": 40595095141,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T15:38:46Z",
+"event": "labeled",
+"id": 40595095298,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:39:35Z",
+"event": "labeled",
+"id": 40595177397,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:47:21Z",
+"event": "unlabeled",
+"id": 40595945156,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T16:13:43Z",
+"event": "labeled",
+"id": 40598588954,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:27:35Z",
+"event": "closed",
+"id": 40599954692,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T16:28:22Z",
+"event": "unlabeled",
+"id": 40600029540,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Express. Seen 24 Dec: 1 lane coding of 7-9 allowed; 5 finished runs wait on review/merge; 6 ready tasks wait because they name the same file as an unmerged one (5 on runner.py).\n\n## Acceptance\n- [ ] A run that only waits (review, merge, owner, checks) holds no lane; verified on real runs, fixed where it does.\n- [ ] An unmerged change waiting does not stop other tasks on the same file from starting when the overlap is safe to merge later.\n- [ ] A short list of the other utilization limits (review and merge wait, blocked chains, usage) with numbers and a fix for each worth doing.\n- [ ] Before and after numbers: busy lanes, waiting time, merges per hour.\n\nIf never done: paid usage sits idle while ready tasks wait.\n\nOwner order (his words): if samething waiting we can free the lane no? fill it as express and see waht else we can improve there\n\nשם בעברית: עבודה ממתינה לא תחסום נתיבים וקבצים\n",

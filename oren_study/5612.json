@@ -43,6 +43,155 @@
 "updated_at": "2026-12-24T07:46:16Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:15Z",
+"event": "labeled",
+"id": 40543631920,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:15Z",
+"event": "labeled",
+"id": 40543632339,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:16Z",
+"event": "labeled",
+"id": 40543632805,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:16Z",
+"event": "labeled",
+"id": 40543633074,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:16Z",
+"event": "labeled",
+"id": 40543633336,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:16Z",
+"event": "labeled",
+"id": 40543633552,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:27Z",
+"event": "labeled",
+"id": 40543651136,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:27Z",
+"event": "labeled",
+"id": 40543651202,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:20:27Z",
+"event": "labeled",
+"id": 40543651276,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:21:51Z",
+"event": "labeled",
+"id": 40543785628,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:24:05Z",
+"event": "labeled",
+"id": 40543996602,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:29:07Z",
+"event": "unlabeled",
+"id": 40544467826,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:42:38Z",
+"event": "closed",
+"id": 40545737750,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:07Z",
+"event": "reopened",
+"id": 40545980622,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:14Z",
+"event": "labeled",
+"id": 40545991290,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:14Z",
+"event": "labeled",
+"id": 40545991376,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:17Z",
+"event": "unlabeled",
+"id": 40545996397,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T07:45:20Z",
+"event": "unlabeled",
+"id": 40546002153,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:46:20Z",
+"event": "closed",
+"id": 40546100883,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:46:23Z",
+"event": "unlabeled",
+"id": 40546105975,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T07:46:23Z",
+"event": "unlabeled",
+"id": 40546106027,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner asked (24 Dec, chat with the inspector) for full access to manage the server. tools/move/harden.py sets PermitRootLogin no, which would take it away. Must be merged BEFORE harden.py is ever run on the server.\n\n## Acceptance\n- [ ] harden.py writes PermitRootLogin prohibit-password (root by key only); password and keyboard-interactive logins stay off; the effective check accepts what sshd -T prints for it (without-password).\n- [ ] No Match block can turn root or password logins to 'yes'.\n- [ ] If root has no key in authorized_keys the run says so (root access would not exist); nothing is weakened.\n- [ ] A root login with a key root had at the first run is not reported by the login alarm; any other root login still is.\n- [ ] tools/move/test_harden.py covers each point; docs that say root logins are turned off are corrected.\n\nIf never done: running the hardening script removes root access to the new server.\nFiles: tools/move/harden.py, tools/move/test_harden.py\nMeasured: harden.py SSHD and GUARDED set PermitRootLogin no (read from the code).",

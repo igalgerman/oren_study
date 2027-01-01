@@ -141,6 +141,99 @@
 "updated_at": "2026-12-24T15:42:33Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:01:37Z",
+"event": "labeled",
+"id": 40509806644,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T01:13:55Z",
+"event": "unlabeled",
+"id": 40510921425,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:44:18Z",
+"event": "labeled",
+"id": 40529145224,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T04:58:21Z",
+"event": "unlabeled",
+"id": 40530424124,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:05:20Z",
+"event": "labeled",
+"id": 40585011223,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:38:24Z",
+"event": "unlabeled",
+"id": 40588820880,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T14:57:57Z",
+"event": "labeled",
+"id": 40590854619,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:07:39Z",
+"event": "closed",
+"id": 40591903599,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:08:45Z",
+"event": "reopened",
+"id": 40592019609,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:36:51Z",
+"event": "unlabeled",
+"id": 40594903395,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:39:56Z",
+"event": "labeled",
+"id": 40595212100,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:42:34Z",
+"event": "closed",
+"id": 40595467026,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T15:42:35Z",
+"event": "unlabeled",
+"id": 40595468654,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2026-12-24 18:00\n\nFrom #5102. The aliases moved to 5.6. Follow the effort_trial.py pattern: a script compares 48 h before and after the move and says KEEP or PIN BACK. Watch: merges per hour, first-review pass rate, fix rounds, tester fails, week percent per merge. Then check the model weights (runner.py:1577, usage_entities.py:18) against measured burn. Note: the holiday limits issue #5104 and the running effort trial (#4788) disturb the numbers; say so in the verdict.\n\n## Acceptance\n- [ ] One automatic message to the orchestrator and inspector with KEEP or PIN BACK, after 48 h, with a test.\n- [ ] Weights stay unless measured numbers show a clear change; the decision is written.\n- [ ] No model is changed by the script itself.\n\n\nIf never done: nobody knows if 5.6 made the factory better or worse.\n\nMeasured: #5102 (3 of 4 control sessions ran 5.5 and 1 ran 5.6 at 22:00 on 21 Dec; no before/after check exists).\n\n",

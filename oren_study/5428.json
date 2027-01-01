@@ -22,6 +22,64 @@
 "updated_at": "2026-12-24T02:59:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:04:47Z",
+"event": "labeled",
+"id": 40504632615,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:04:47Z",
+"event": "labeled",
+"id": 40504632702,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T00:04:50Z",
+"event": "unlabeled",
+"id": 40504637969,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T00:06:35Z",
+"event": "unlabeled",
+"id": 40504801200,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-24T00:06:36Z",
+"event": "unlabeled",
+"id": 40504803628,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T02:58:53Z",
+"event": "labeled",
+"id": 40520174735,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:02:30Z",
+"event": "unlabeled",
+"id": 40520494902,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-24T03:45:42Z",
+"event": "closed",
+"id": 40524194691,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: PR שלא צריך אישור שלך נשאר חסום בגלל כרטיס ישן\r\n\r\nReplaces #5423.\r\n\r\n## What happens\r\nThe runner retires a merge-OK card (for example: the PR conflicts with main). The card stays a gate of the issue. After the resolve, the new head has no owner label and no Tier R path, so no new card is asked and no approver runs. The merge guard's plain path (`owner_q.merge_state` without `approver_ok`, called from `runner._merge_block`) still counts the retired card as an unanswered question and says CLOSED for good. Only the approver path skips retired cards (#3768). Seen 23 Dec on PRs 5353 and 5352.\r\n\r\n## What to build\r\nWhen the current head needs no owner OK (no owner label among the effective labels), the merge guard does not count a merge-OK card as a gate if all of these hold: the runner retired it, the owner never answered it, and it belongs to a head older than the current one (not carried forward to it).\r\n\r\n## Decided by rule (triage)\r\n- Only old-head cards. A retired card of the current head keeps today's behaviour.\r\n- A retired, unanswered merge-OK card of another PR under the same parent task does not count either (as on the approver path, #4901). An open card of another PR counts as today.\r\n- A recorded owner answer still counts, including one noted locally whose GitHub record is still queued. A latest 'no' / 'not now' keeps the gate closed.\r\n- An Opus approver REJECT of the current head (or the head it was carried from) refuses the merge on this path too. A retired rejection card of an older head does not.\r\n- Any other owner question gated on the issue counts as today.\r\n- Unreadable labels, comments or cards keep the merge refused.\r\n- A retired line counts only from the App bot (`trust.answer_ok`), the rule of #3913. Do not wait for its PR 4627: apply it to this path here.\r\n\r\n## Acceptance\r\n- [ ] Card asked, retired on conflict, resolved head with no owner reason: the merge guard does not refuse for the owner gate. The same walk with an owner reason on the resolved head: still refused, and a new card is asked for that head. Test: tools/runner/test_5423_retired_card.py.\r\n- [ ] An owner 'no' / 'not now' on the old card, on GitHub or only noted locally: still refused. Test: test_5423_retired_card.py.\r\n- [ ] An approver REJECT of the current head, and another unanswered gated question of the issue: each still refused. Test: test_5423_retired_card.py.\r\n- [ ] A retired line not written by the App bot (an untrusted author, or the owner login after `trust_since`) retires nothing, and an unreadable comment read refuses. Test: test_5423_retired_card.py.\r\n- [ ] A retired, unanswered card of a sibling PR under the same parent task: not refused; an open one: still refused. Test: test_5423_retired_card.py.\r\n- [ ] Tools CI green, existing tests of the owner gate and merge cards included (test_owner_q.py, test_merge_ok.py).\r\n\r\n## Out of scope\r\n- Which PRs need an owner OK (#5299).\r\n- Recording a later yes after 'not now' (#5406).\r\n- merge.py and `owner_q.py gate` disagreeing on PR 4627 (#5424).\r\n- When cards are retired or posted.\r\n\r\nIf never done: such PRs stay held until someone adds a label by hand and the owner gets one more card.\r\nMeasured: 2 PRs held on 23 Dec (5353, 5352).\r\nFiles: tools/runner/owner_q.py, tools/runner/merge_ok.py, tools/runner/runner.py, tools/runner/test_5423_retired_card.py",
