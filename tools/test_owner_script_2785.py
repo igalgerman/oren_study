@@ -127,8 +127,13 @@ db.c.execute("UPDATE famsave SET data='{\"later\":1}'"); assert run(db, h2, off=
 rc, o = run(db, h2); assert rc == 0 and db.meta["fam_enforce"] == "1" and db.save("famsave") == '{"later":1}', o
 # no save content is ever read back
 assert not [x for x in db.sql if x[0].startswith("SELECT") and ("save" in x[0].split("FROM")[0] or "data" in x[0])]
+# #6257 an empty or blank value is a mistake, never "no flag": nothing changes, exit not 0
+for kw in ({"forget": ""}, {"forget": "  "}, {"restore": ""}, {"restore": " "}):
+    db = Fake({"fam_enforce": "0"}, devs=1); rc, o = run(db, h2, **kw); assert rc == 2 and not db.sql and db.meta["fam_enforce"] == "0" and "Nothing changed" in o, (kw, o)
 # flags
 env = {**os.environ, "OREN_HOME": tempfile.mkdtemp(), "CLOUDFLARE_API_TOKEN": ""}
+for f in (["--forget", ""], ["--forget="], ["--restore", ""], ["--restore="]):   # #6257 as typed
+    r = subprocess.run([sys.executable, str(SCRIPT), *f], capture_output=True, text=True, env=env); assert r.returncode == 2 and "Nothing changed" in r.stdout, (f, r)
 r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True, text=True, env=env); assert r.returncode == 2, r
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env, cwd=env["OREN_HOME"]); assert r.returncode == 1 and "Nothing changed" in r.stdout and not list(Path(env["OREN_HOME"]).rglob("*")), r
 # registry + seed: retired (#3540), no card asks for it any more
