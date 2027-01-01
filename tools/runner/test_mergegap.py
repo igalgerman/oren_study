@@ -557,6 +557,11 @@ c1, al1, c2, al2 = again(pr(303, labels=["blocked"]), pr(303, labels=["blocked"]
 assert c2 == [] and al2 == [], "the same reason still holds: named once"
 c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
 assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
+# main's own tests still run (or main is red, which has its own alarm): not named, tried again on the same head, and merged once main is green
+for w in ("main CI is pending; waiting for green main (the last green commit was not found)", "main CI is red; waiting for green main"):
+    c1, al1, c2, al2 = again(pr(305), pr(305), merge_first=(1, "REFUSED: PR #305: " + w))
+    assert c1 == ["305"] and al1 == [] and c2 == ["305"] and al2 == [], ("main not green yet", w, c1, al1, c2, al2)
+assert MG.retry_later("REFUSED: PR #1: main CI is pending; waiting for green main") and not MG.retry_later("REFUSED: PR #1: touches a merge-gate path")
 print("ok #5927 merge gap retries after a temporary reason")
 # ---- #5314: the wait mark (`blocked` + `auto-wait`, #5830) of a task that waits for its own open PR is no hold on that PR's merge ----
 MARK = ["blocked", "auto-wait"]

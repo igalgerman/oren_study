@@ -7,7 +7,7 @@ Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones d
   not said TEST: PASS): never merged here, named once per head; #5314: an issue that only carries the wait mark (`auto-wait`) is not held;
 - else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
-  auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.
+  auto-merge; a REFUSED line is the blocker and is named once per head; only 'waiting for green main' is tried again every pass; an auto-merge that is armed and still open is named too.
 #5927: a PR named for a reason that no longer holds (label removed, auto-merge taken off, #5736: TEST: PASS came) is tried again on the same head.
 State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose diff needs the tester)}}; #6801: the game repo's PRs in .runs/mergegap-<repo>.json. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
 import json, re, time
@@ -332,10 +332,14 @@ def budget_cut(line):
     left = R.ghcache.quick_left()
     return bool(re.search(r"quick budget spent|no time left for GitHub|step was abandoned", line or "")) or (left is not None and left < 1)
 
+def main_wait(line):
+    """True when the merge only waits for main's own tests (merge.main_merge_hold: pending, or red, which has its own alarm): nothing is wrong with this PR, the next pass tries the same head again."""
+    return "waiting for green main" in (line or "")
+
 def retry_later(line):
     """#4983: True when the merge did not happen only because a read failed (the guard's 'cannot read ...', e.g. the approver check) or the
-    step's time ran out: no refusal, no alarm; the next pass tries the same head again."""
-    return budget_cut(line) or bool(re.search(r"cannot read (the owner gate|PR|the PR)\b", line or ""))
+    step's time ran out, or main is not green yet (main_wait): no refusal, no alarm; the next pass tries the same head again."""
+    return budget_cut(line) or main_wait(line) or bool(re.search(r"cannot read (the owner gate|PR|the PR)\b", line or ""))
 
 def owner_refusal(line):
     """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or
@@ -394,6 +398,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, g
         if merges >= MERGES_PER_TICK: continue                                    # #3632: the rest waits for the next pass (P0 and the longest wait come first)
         merges += 1
         code, line = merge(str(r["pr"]))
+        if code and main_wait(line): refused[k] = line; continue                  # main's tests still run: listed in the snapshot, not named, tried again every pass
         if code and (budget_cut(line) or told.get("why") == "tester" and retry_later(line)): continue      # #3632: the step's time ran out before the merge (#5736: or, after the tester, a failed read): no refusal, no alarm, the next pass tries again
         if code and HOLD_TEXT["tester"] in line and state.get(k, {}).get("thead") == r["sha"] and r["sha"]:      # #5691: the diff needs the tester (#5736: not a guard refusal after its TEST: PASS)
             r["held"], r["untested"] = "tester", True

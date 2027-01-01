@@ -514,7 +514,7 @@ def _issue_of(p):
     m = re.fullmatch(r"lane/(\d+)(?:-.*)?", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
     return int(m[1]) if m else None
 
-GAME_LABELS = {"core", "game"}         # #1228 split / repos.route: an item is game work only with one of these; everything else is infra (the default project)
+GAME_LABELS = {"core", "game"}         # #1228 split: the board counts an item as game only with one of these; everything else is infra (the default project). repos.route also reads the `area:` tag (#796); here area:game alone stays a mismatch to report (#6610)
 SIDE_LABELS = GAME_LABELS | {"infra"}   # a PR's own label that names a side decides; without one its issue's labels decide
 
 def _projects(gh, r=None, running=None):
