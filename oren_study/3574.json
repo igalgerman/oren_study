@@ -162,6 +162,36 @@
 "updated_at": "2026-12-27T07:53:48Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:19Z",
+"event": "labeled",
+"id": 40857099215,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:20Z",
+"event": "unlabeled",
+"id": 40857100065,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:21Z",
+"event": "unlabeled",
+"id": 40857100855,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:10:41Z",
+"event": "closed",
+"id": 40857228612,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Due: 2026-12-27 09:00 (orchestrator: PR 6069 merged; check Acceptance 6 on a real run - LIVE and CAUSES lines)\n\nSystem health (#1068): metric C1 (lanes busy / allowed (colour = the #1067 IDLE decision)) is red: 2.0 , red since 2026-12-11 20:33 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Evidence, third red (24 Dec 2026, Israel time)\nThe worker may not be able to read the health store or the logs, so the facts are here.\n- C1 red from 19:55. Samples 19:55-20:11: 0.75, 0.5, 0.5, 0.39.\n- The pass that ended 20:07 took 398 s to fill, reported 11 started and 0 free. The watchdog lane line counted 8 working of 18 at 20:07, 7 at 20:11-20:14 and 5 at 20:16.\n- The same tasks were reported \"started\" again and again (#5726 at about 19:51, 19:55 and 20:08).\n- The pass step line at 20:14 said 19 allowed, 17 busy. Its count (`run_pass`, `lane_count.working` with no off-lane or finished filter) is not the count C1 uses (`lane_count.counted`).\n- Slow pick steps and repeated refusals are already filed as #5687.\n- Not established: why the \"started\" runs are not in the working count, and whether the step-line count changes what the fill starts.\n\n## Acceptance\n- [ ] For the 24 Dec evening episode (or a later red one), one comment splits the free-lane time by cause with numbers: started runs that ended or never ran, a pass count that differs from the lane count, slow fill (#5687), ready tasks that could not start, a raised allowed number.\n- [ ] A task the pass reports as started either counts as working in the lane count, or the pass log names why it does not (ended, queued, failed). A test covers it.\n- [ ] The pass (what it starts and what it logs as busy and free) and C1 use the same lane count. A test fails when a finished or waiting run makes them differ.\n- [ ] Lanes free only because no ready task can start (same file, lock, open PR wait) do not turn C1 red; the holder is named instead. A test covers it.\n- [ ] A real red reading stays red: a test with free lanes and startable work past the idle limit shows red.\n- [ ] After the merge, a real run shows C1 not red while startable work is being filled, quoted in one `LIVE:` line, and one `CAUSES: <n> (<cause>; <cause>)` line lists every cause found.\n\n## Out of scope\n- The pick step's speed and repeated refusal lines (#5687).\n- One decider for the allowed lane number and the blocked-task alarm line (#5714).\n- `remote.py cloud` speed (#5785).\n- Changing the idle limit, the red/yellow thresholds, the owner's lane order, or which task is picked.\n\nFiles: tools/runner/runner.py, tools/runner/lane_count.py, tools/runner/health.py\n\nשם בעברית: עובדים פנויים בזמן שיש משימות מוכנות\n\n",

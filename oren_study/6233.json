@@ -36,6 +36,218 @@
 "updated_at": "2026-12-27T09:47:37Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:02Z",
+"event": "labeled",
+"id": 40835445218,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:03Z",
+"event": "unlabeled",
+"id": 40835446220,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:03Z",
+"event": "unlabeled",
+"id": 40835447123,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:37Z",
+"event": "labeled",
+"id": 40841674451,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:37Z",
+"event": "labeled",
+"id": 40841674500,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:38Z",
+"event": "unlabeled",
+"id": 40841675663,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:37Z",
+"event": "labeled",
+"id": 40843434754,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:38Z",
+"event": "unlabeled",
+"id": 40843435578,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:39Z",
+"event": "unlabeled",
+"id": 40843436619,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:07Z",
+"event": "labeled",
+"id": 40843620494,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:07Z",
+"event": "labeled",
+"id": 40843620544,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:13Z",
+"event": "unlabeled",
+"id": 40843625490,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:24:01Z",
+"event": "labeled",
+"id": 40848330231,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:24:02Z",
+"event": "unlabeled",
+"id": 40848331182,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:24:03Z",
+"event": "unlabeled",
+"id": 40848331953,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:39Z",
+"event": "labeled",
+"id": 40850013862,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:39Z",
+"event": "labeled",
+"id": 40850013904,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:40Z",
+"event": "unlabeled",
+"id": 40850015314,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:56Z",
+"event": "labeled",
+"id": 40851832193,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:57Z",
+"event": "unlabeled",
+"id": 40851833297,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:58Z",
+"event": "unlabeled",
+"id": 40851834014,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:23Z",
+"event": "labeled",
+"id": 40860611092,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:23Z",
+"event": "labeled",
+"id": 40860611145,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:25Z",
+"event": "unlabeled",
+"id": 40860612731,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:32:43Z",
+"event": "labeled",
+"id": 40861768951,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:32:44Z",
+"event": "unlabeled",
+"id": 40861770047,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:32:45Z",
+"event": "unlabeled",
+"id": 40861771299,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:50:37Z",
+"event": "labeled",
+"id": 40862793267,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:45:54Z",
+"event": "closed",
+"id": 40866047861,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:47:38Z",
+"event": "unlabeled",
+"id": 40866151960,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Separate part of #6230, found at its intake. Read in the code on main, not reproduced: confirm first.\n\n## What is wrong\nIn the drum round `mus-rhythm` (`rhythm()` in oren2/talents.js) a held Enter on the focused drum adds many taps: the key handler looks only at Space, and the browser clicks a focused button again on every repeated Enter. #6205 covers only a held Space here; #6230 covers Enter only in the tap and copy games (music2.js).\n\nFiles: oren2/talents.js, oren2/tests/activities.test.js\n\n## Acceptance\n- [ ] A held Enter on the focused drum (real keyboard: `keyboard.down('Enter')` several times, then up) counts as one tap; test in `oren2/tests/activities.test.js`\n- [ ] Separate Enter presses still count one tap each; same test file\n- [ ] A held Space still counts as one tap (#6205), and a click or touch on the drum still counts; same test file\n\n## Out of scope\n- The tap and copy games in music2.js (#6230)\n- Scoring, beat speed, texts and other keys\n\n\nIf never done: a held Enter makes a right rhythm count as wrong.\n\nשם בעברית: סבב התופים: Enter מוחזק נספר פעם אחת",

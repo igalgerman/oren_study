@@ -29,6 +29,141 @@
 "updated_at": "2026-12-29T01:43:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:32Z",
+"event": "labeled",
+"id": 41044388788,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044388995,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044389183,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044389370,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044389550,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044389726,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:40:33Z",
+"event": "labeled",
+"id": 41044389912,
+"label": "creator:diagnosis"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:48:33Z",
+"event": "labeled",
+"id": 41049977186,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:48:34Z",
+"event": "unlabeled",
+"id": 41049979368,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:52:09Z",
+"event": "labeled",
+"id": 41050260430,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:23:56Z",
+"event": "labeled",
+"id": 41057359295,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:44:17Z",
+"event": "unlabeled",
+"id": 41058880421,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:44:58Z",
+"event": "labeled",
+"id": 41058932720,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:44:58Z",
+"event": "labeled",
+"id": 41058932780,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:44:59Z",
+"event": "unlabeled",
+"id": 41058934326,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:51:02Z",
+"event": "labeled",
+"id": 41059382740,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:51:03Z",
+"event": "unlabeled",
+"id": 41059383826,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:51:04Z",
+"event": "unlabeled",
+"id": 41059384934,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:57:38Z",
+"event": "closed",
+"id": 41059878965,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'runner error Ended' blocked 5 issues in the last 6 h: #6449, #6256, #6443, #6455, #6460. A failure that repeats is real: find the cause, fix it once.",

@@ -64,6 +64,176 @@
 "updated_at": "2026-12-28T06:19:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:51Z",
+"event": "labeled",
+"id": 40920355199,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920355348,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920355526,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920355700,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920355854,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920356027,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:52Z",
+"event": "labeled",
+"id": 40920356210,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:53Z",
+"event": "labeled",
+"id": 40920356413,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:53Z",
+"event": "labeled",
+"id": 40920356580,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:55Z",
+"event": "labeled",
+"id": 40920359253,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:23:55Z",
+"event": "labeled",
+"id": 40920359307,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:24:01Z",
+"event": "labeled",
+"id": 40920365175,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:24:01Z",
+"event": "unlabeled",
+"id": 40920365236,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:24:01Z",
+"event": "unlabeled",
+"id": 40920365263,
+"label": "owner-order"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:25:41Z",
+"event": "labeled",
+"id": 40920468902,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:44:08Z",
+"event": "closed",
+"id": 40921625170,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T04:12:56Z",
+"event": "reopened",
+"id": 40939824044,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T05:35:19Z",
+"event": "unlabeled",
+"id": 40945606742,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T05:35:32Z",
+"event": "labeled",
+"id": 40945623659,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T05:56:53Z",
+"event": "labeled",
+"id": 40947230936,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:05:19Z",
+"event": "unlabeled",
+"id": 40947872191,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:19:59Z",
+"event": "labeled",
+"id": 40948960960,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:19:59Z",
+"event": "labeled",
+"id": 40948961014,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:27:13Z",
+"event": "closed",
+"id": 40954445766,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: PR #6362 (for #5370) names #5397, #5499, #5494 and #5311 as Refs. Each of them has a stacked_on record pointing at #5370 and PR #6362 itself. stack_refusal (tools/runner/runner_stack.py) reads the records of every issue the PR names, so PR #6362 is refused as stacked on #5370: it waits for itself.\nGain: speed, the root of a chain of 11 waiting issues can merge.\nMeasured: merge.py refused PR #6362 with 'stacked on #5370' on 2026-12-28; 4 records name PR 6362; watchdog alarm m0e004b counts 11 waiting issues.\nStopper: yes, #5370 (P1, owner order) cannot merge even with the owner's merge OK.\nIf never done: the whole chain behind #5370 never starts.\nFiles: tools/runner/runner_stack.py, tools/runner/test_5066_stack_wait.py\n\n## Acceptance\n- A stack record whose parent PR is the PR being merged holds nothing, in the merge guard and in the pure holder reader (stack_holders); a test covers both.\n- A PR that really is stacked on another unmerged PR is still refused.\n- After the merge, merge.py no longer answers 'stacked on #5370' for PR #6362 (its other gates unchanged).\n\nReason: yes, #5370 (P1, owner order) cannot merge even with the owner's merge OK.\n\nWaits for: the orchestrator's decision (auto)",

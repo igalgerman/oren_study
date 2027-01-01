@@ -8,6 +8,15 @@
 "updated_at": "2026-12-27T06:08:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T06:08:32Z",
+"event": "closed",
+"id": 40853897072,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Blocked by: #3382\n\nPart of the owner epic #3309 (topic 11, owner order 10 Dec 2026).\n\nFind tools, alarms, checks, roles and rules that cost more than they give, using the journal (what fired, what was acted on) and the code (what is never called). The plan lists each candidate with the evidence and a remove / keep call; removal tasks are filed as small issues, never done in the plan PR. Related: 875, 2896 (overlapping tools review).\n\n## Acceptance\n- No written plan file (owner, 16 Dec 2026: not needed). The plan conclusions stay in the comments here.\n- The child tasks filed from the plan (listed in the comments) are closed; then this issue is closed.\n",

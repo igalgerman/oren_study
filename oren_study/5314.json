@@ -400,6 +400,29 @@
 "updated_at": "2026-12-28T17:05:41Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:05:43Z",
+"event": "unlabeled",
+"id": 41011667603,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:05:43Z",
+"event": "unlabeled",
+"id": 41011667675,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:05:44Z",
+"event": "closed",
+"id": 41011670321,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Opened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\n## Acceptance\n- [ ] The cause of the missed 20 min merge deadline (canary #653) is named with evidence from the logs.\n- [ ] If a flow step is broken it is fixed with a test; if it was only load or a rule hold, the canary tells that apart and does not open a P0 for it.\n- [ ] The next canary passes the merge step.\n\nIf never done: merges can stall unnoticed, or this alarm keeps opening as a false P0.\n\n\n\n\n\n\n\n\nDue: 2026-12-28 19:00 (orchestrator: the 27 Dec canary run stalled at its start step (#6349), so merge was not tested; after #6349 is fixed and the next canary ran, if .runs/canary.json last_ok is after that run post the LIVE line and close)\n\n\n",

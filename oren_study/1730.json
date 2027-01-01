@@ -36,6 +36,15 @@
 "updated_at": "2026-12-27T02:10:34Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:10:34Z",
+"event": "closed",
+"id": 40841034987,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric T3 (open P0-P2 trend, issues per day over 7 days) is red: 19.46 /d, red since 2026-12-02 12:54 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Remaining cause (orchestrator 27 Dec)\nEarlier causes are fixed (#1779/#1834, #3559, #3926). Still open: tools/runner/health.py (about lines 261-262) checks only the oldest closedAt, so one old outlier lets a truncated closed list pass the 7-day coverage guard (the list is capped in ghcache.py and fetched by update time).\n\n## Acceptance\n- [ ] T3 is computed only from a closed list proven complete for 7 days, with enough fetched to cover it; otherwise it reads unknown (test with one old outlier and holes).\n- [ ] The PR adds a comment on this issue: CAUSES: 4 (filing burst over a low threshold; one burst day skewing the mean; several burst days; truncated closed list passing the coverage guard)\n\nDue: 2026-12-27 05:00 (orchestrator: PR 6282 red on one mypy error, ghcache.py:1173. Cloud fix refused at 03:4x, lane full. If no new head, run --cloud-fix again.)\n",

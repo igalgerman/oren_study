@@ -92,6 +92,449 @@
 "updated_at": "2026-12-27T18:57:29Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:33Z",
+"event": "labeled",
+"id": 40843323080,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:33Z",
+"event": "labeled",
+"id": 40843323123,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:34Z",
+"event": "unlabeled",
+"id": 40843323906,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:15Z",
+"event": "labeled",
+"id": 40843627128,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:16Z",
+"event": "unlabeled",
+"id": 40843628017,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:57:17Z",
+"event": "unlabeled",
+"id": 40843629168,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:22:29Z",
+"event": "labeled",
+"id": 40848247114,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:01:47Z",
+"event": "unlabeled",
+"id": 40850347168,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:04:56Z",
+"event": "labeled",
+"id": 40850530099,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:04:56Z",
+"event": "labeled",
+"id": 40850530131,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:04:57Z",
+"event": "unlabeled",
+"id": 40850531117,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:40:56Z",
+"event": "labeled",
+"id": 40858876656,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:40:57Z",
+"event": "unlabeled",
+"id": 40858877752,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:40:58Z",
+"event": "unlabeled",
+"id": 40858878729,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:06:22Z",
+"event": "labeled",
+"id": 40860275107,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:06:22Z",
+"event": "labeled",
+"id": 40860275183,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:06:23Z",
+"event": "unlabeled",
+"id": 40860276469,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:36Z",
+"event": "labeled",
+"id": 40860623532,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:37Z",
+"event": "unlabeled",
+"id": 40860624398,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:39Z",
+"event": "unlabeled",
+"id": 40860625865,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:18:13Z",
+"event": "labeled",
+"id": 40860939154,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:18:13Z",
+"event": "labeled",
+"id": 40860939199,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:18:18Z",
+"event": "unlabeled",
+"id": 40860944482,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:52Z",
+"event": "labeled",
+"id": 40861263563,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:53Z",
+"event": "unlabeled",
+"id": 40861264604,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:58Z",
+"event": "unlabeled",
+"id": 40861269274,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:00:43Z",
+"event": "labeled",
+"id": 40863364218,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:00:43Z",
+"event": "labeled",
+"id": 40863364273,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:00:45Z",
+"event": "unlabeled",
+"id": 40863365276,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:36:41Z",
+"event": "labeled",
+"id": 40865502445,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:36:42Z",
+"event": "unlabeled",
+"id": 40865503305,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:36:43Z",
+"event": "unlabeled",
+"id": 40865504255,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:15Z",
+"event": "labeled",
+"id": 40865892051,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:15Z",
+"event": "labeled",
+"id": 40865892094,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:16Z",
+"event": "unlabeled",
+"id": 40865893142,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:36:37Z",
+"event": "labeled",
+"id": 40869130093,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:36:38Z",
+"event": "unlabeled",
+"id": 40869131202,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:36:39Z",
+"event": "unlabeled",
+"id": 40869132385,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:43:30Z",
+"event": "labeled",
+"id": 40869541431,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:43:30Z",
+"event": "labeled",
+"id": 40869541477,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:43:31Z",
+"event": "unlabeled",
+"id": 40869542649,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:45:43Z",
+"event": "labeled",
+"id": 40869674644,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:45:44Z",
+"event": "unlabeled",
+"id": 40869675450,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:45:50Z",
+"event": "unlabeled",
+"id": 40869681453,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:54:15Z",
+"event": "labeled",
+"id": 40870190559,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:54:15Z",
+"event": "labeled",
+"id": 40870190615,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:54:17Z",
+"event": "unlabeled",
+"id": 40870191754,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:23Z",
+"event": "labeled",
+"id": 40872084798,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:24Z",
+"event": "unlabeled",
+"id": 40872085987,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:25Z",
+"event": "unlabeled",
+"id": 40872087124,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:13Z",
+"event": "labeled",
+"id": 40889458701,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:14Z",
+"event": "labeled",
+"id": 40889458759,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:15Z",
+"event": "unlabeled",
+"id": 40889459981,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:26:10Z",
+"event": "labeled",
+"id": 40892189521,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:26:11Z",
+"event": "unlabeled",
+"id": 40892190605,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:26:12Z",
+"event": "unlabeled",
+"id": 40892191572,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:09Z",
+"event": "labeled",
+"id": 40892876177,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:09Z",
+"event": "labeled",
+"id": 40892876244,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:11Z",
+"event": "unlabeled",
+"id": 40892877718,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:41:57Z",
+"event": "labeled",
+"id": 40893280563,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:41:58Z",
+"event": "unlabeled",
+"id": 40893281703,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:41:59Z",
+"event": "unlabeled",
+"id": 40893282832,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:17:04Z",
+"event": "closed",
+"id": 40903997575,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From retro #4346 (26 Dec, line 1).\n\nProblem: a Codex fix run that ends FAILED with nothing pushed still counts as a fix round, so a PR returns to the orchestrator as \"still red after 2 fix rounds\" with no fix pushed.\nGain: speed: a PR gets its real fix rounds and stops waiting for a hand.\nMeasured: 26 Dec: 4 PRs lost both rounds this way, 3 more lost one (#6119, #6134, #6232, #6247).\n\nRepeated: 3+ times\nTarget: 0\nCheck date: 2026-12-29\nFiles: tools/runner/codex_task.py, tools/runner/codex_auto.py, tools/runner/test_codex.py, tools/runner/test_codex_auto.py\n\n## What intake found (27 Dec)\n- The round is counted when the fix run starts, not when it pushes (`note_round` in `codex_task.run_task`).\n- The 4 PRs above had 8 failed fix runs, all ending with Codex itself reporting FAILED.\n- In the runs of #6119 and #6134 the CI run of the failed check was still going, so Codex got \"logs will be available when it is complete\" instead of the failure, and both rounds were spent within minutes.\n\n## Behaviour wanted\nA fix run that pushes nothing costs no round and is not repeated by Codex: a Claude worker takes the open PR. Codex does not start a fix before it can read what failed.\n\n## Acceptance\n- [ ] A fix round counts only when the run pushed a new head to the PR branch. Test in `test_codex.py`: a FAILED run, a push-check refusal and a folder that cannot be cleared leave the count unchanged; a pushed fix adds 1. This replaces the #4158 rule that counts the folder refusal.\n- [ ] After a fix run that started and pushed nothing (failed, timed out, question, refused by a push check, stopped at the plan limit, or its process died with no result), the automatic pass starts no further Codex fix on that task, and the next try is a Claude worker on the same open PR, with Claude's normal fix rounds. Test in `test_codex_auto.py`: one failed run, then several passes: no second `run_fix`.\n- [ ] That handoff is real, not only a stop: the issue loses `hand`, is pickable by a lane, and is not sent to the executor as a `hand` task (`provider_run.has_it` and `task_trigger` agree). One fixed-words comment says Claude takes over. Test on the labels and the record.\n- [ ] No Codex fix run starts from a failed check while that CI run is still going: no round, no handoff, and it starts once the log is readable. A review FIX or a conflict does not wait for this. Test in `test_codex_auto.py` or `test_codex.py`.\n- [ ] A refusal before the run starts (plan line, PC busy, user check, another run going) stays as today: no round, no handoff, retried after the wait (#4183). Existing tests stay green.\n- [ ] The public RESULT line names the kind of failure from a fixed list (timed out, tool host missing, Codex ended early, no RESULT line, Codex reported FAILED, question, push check, plan limit), with none of Codex's own words, no usage figure and no local path (#3709). Test: one case per kind.\n\n## Out of scope\n- The number of fix rounds (`FIX_ROUNDS`), and the stop after that many pushed fixes that are still red.\n- The first Codex run of a task (no PR yet).\n- How Claude fix rounds are counted or started.\n- Why those CI checks failed, and letting Codex edit `.github/` or other protected paths (the handoff covers such a task).\n- Re-running the PRs already stalled: they are with the orchestrator.\n- A new setting, alarm or panel row.\n\n\nשם בעברית: ריצת Codex שנכשלה בלי לשלוח תיקון לא מבזבזת סבב תיקון",

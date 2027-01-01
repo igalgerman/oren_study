@@ -533,6 +533,218 @@
 "updated_at": "2026-12-27T16:41:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:55:19Z",
+"event": "labeled",
+"id": 40836713223,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:56:34Z",
+"event": "unlabeled",
+"id": 40836783981,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:59:32Z",
+"event": "labeled",
+"id": 40836954374,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:59:32Z",
+"event": "labeled",
+"id": 40836954411,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:59:33Z",
+"event": "unlabeled",
+"id": 40836955438,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:18:02Z",
+"event": "labeled",
+"id": 40838045692,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:18:03Z",
+"event": "unlabeled",
+"id": 40838046721,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:18:04Z",
+"event": "unlabeled",
+"id": 40838047888,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:20:46Z",
+"event": "labeled",
+"id": 40838214288,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:41:44Z",
+"event": "unlabeled",
+"id": 40839420672,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:44:37Z",
+"event": "labeled",
+"id": 40839582439,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:44:37Z",
+"event": "labeled",
+"id": 40839582467,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:44:38Z",
+"event": "unlabeled",
+"id": 40839583578,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:15Z",
+"event": "labeled",
+"id": 40872076641,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:16Z",
+"event": "unlabeled",
+"id": 40872077643,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:18Z",
+"event": "unlabeled",
+"id": 40872078985,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:16:03Z",
+"event": "labeled",
+"id": 40875257262,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:16:03Z",
+"event": "labeled",
+"id": 40875257307,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:16:04Z",
+"event": "unlabeled",
+"id": 40875258236,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:05:01Z",
+"event": "labeled",
+"id": 40878397021,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:05:02Z",
+"event": "unlabeled",
+"id": 40878398069,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:05:03Z",
+"event": "unlabeled",
+"id": 40878399159,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:27:52Z",
+"event": "labeled",
+"id": 40883954348,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:38:24Z",
+"event": "unlabeled",
+"id": 40884669395,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:12Z",
+"event": "labeled",
+"id": 40884927787,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:12Z",
+"event": "labeled",
+"id": 40884927843,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:13Z",
+"event": "unlabeled",
+"id": 40884928913,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:41:35Z",
+"event": "unlabeled",
+"id": 40893255949,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:41:36Z",
+"event": "labeled",
+"id": 40893256878,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:41:45Z",
+"event": "closed",
+"id": 40893267031,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "OPEN\nThe owner's console listed cards that are optional, outdated or doable by agents (24 Dec: USB backup key, script 5273).\n\n## Acceptance\n- [ ] A card appears only if it is a KEEP item that no agent can do.\n- [ ] Done, obsolete or optional cards are retired automatically.\n- [ ] An automatic test fails for a card that breaks this.\n\nOwner order (his words): also dont show me there stuff that not realy need me\n\n\nDue: 2026-12-28 10:00 (PR 5853 head 0182dc0 passed review and CI and waits for the owner merge-OK card bdcf53a527dc; after the recorded OK: merge.py 5853 FIRST, then PR 5996, keep the 5853 version of the closed-as-duplicate line in owner_todo.py)\n\nWaits for: the merge OK of its open PR (auto)",

@@ -78,6 +78,29 @@
 "updated_at": "2026-12-28T18:11:04Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T18:10:14Z",
+"event": "closed",
+"id": 41018360121,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T18:10:27Z",
+"event": "reopened",
+"id": 41018381504,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T18:11:05Z",
+"event": "closed",
+"id": 41018445560,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric C2 (idle minutes in 24 h, lanes free and work ready) moved the wrong way (drift). Current value 40.0, colour g. Numbers only, no play data.\nLikely cause: PR #2144; the orchestrator's comment says likely the same cause as #2185 (run-pass crash on a budget-guard refusal leaves lanes idle). Evidence: .runs/health/rollup.jsonl (local, never on GitHub). Blocked by: #2185 (check after it, then fix separately only if needed).\n\n## Acceptance\n- [ ] After #2185 is merged, the idle minutes of the next rollups are read: if C2 is back to normal, the issue is closed with one line (numbers only).\n- [ ] If not, the cause is named from the rollup numbers and fixed once, or the line 'expected: <reason>' is written with the rule that makes it so.\n- [ ] A test or check proves the fix (lanes free and work ready leads to a start within a tick), unless the issue is closed as solved by #2185.\n- [ ] tools CI green; no play data.\nOut of scope: changing the governor numbers.\nPriority P2. Lane pack.\n\nDue: 2026-12-29 20:00\n\nWaits for: the health re-check on its Due date (orchestrator)\n\n\n\n\n",

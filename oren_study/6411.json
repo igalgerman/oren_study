@@ -309,6 +309,337 @@
 "updated_at": "2026-12-30T07:32:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:25Z",
+"event": "labeled",
+"id": 40971262399,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:25Z",
+"event": "labeled",
+"id": 40971262715,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:25Z",
+"event": "labeled",
+"id": 40971263008,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:25Z",
+"event": "labeled",
+"id": 40971263279,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:26Z",
+"event": "labeled",
+"id": 40971263544,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:26Z",
+"event": "labeled",
+"id": 40971263847,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:26Z",
+"event": "labeled",
+"id": 40971264116,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T10:30:26Z",
+"event": "labeled",
+"id": 40971264413,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:05:17Z",
+"event": "labeled",
+"id": 40974493314,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T11:08:34Z",
+"event": "labeled",
+"id": 40974829660,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T11:08:34Z",
+"event": "unlabeled",
+"id": 40974829744,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T11:08:34Z",
+"event": "labeled",
+"id": 40974829748,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:10:29Z",
+"event": "labeled",
+"id": 40975024732,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:10:29Z",
+"event": "labeled",
+"id": 40975024807,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:10:30Z",
+"event": "unlabeled",
+"id": 40975026172,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:26:42Z",
+"event": "labeled",
+"id": 40976620415,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:26:43Z",
+"event": "unlabeled",
+"id": 40976622049,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:26:44Z",
+"event": "unlabeled",
+"id": 40976623554,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:28:10Z",
+"event": "labeled",
+"id": 40976760781,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:28:03Z",
+"event": "labeled",
+"id": 40982318867,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:28:03Z",
+"event": "labeled",
+"id": 40982318941,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:28:05Z",
+"event": "unlabeled",
+"id": 40982320486,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:28:44Z",
+"event": "unlabeled",
+"id": 40982382379,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:28:45Z",
+"event": "unlabeled",
+"id": 40982383586,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:30:38Z",
+"event": "labeled",
+"id": 40982562711,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:38:04Z",
+"event": "labeled",
+"id": 40983263639,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:38:04Z",
+"event": "labeled",
+"id": 40983263722,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:38:05Z",
+"event": "unlabeled",
+"id": 40983265398,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:38:44Z",
+"event": "unlabeled",
+"id": 40983326735,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:38:45Z",
+"event": "unlabeled",
+"id": 40983328220,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:54:31Z",
+"event": "labeled",
+"id": 40984824185,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:59:05Z",
+"event": "labeled",
+"id": 40985260945,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:59:05Z",
+"event": "labeled",
+"id": 40985261014,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:59:06Z",
+"event": "unlabeled",
+"id": 40985262768,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:31:34Z",
+"event": "unlabeled",
+"id": 40988742436,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:31:35Z",
+"event": "unlabeled",
+"id": 40988744595,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:31:45Z",
+"event": "labeled",
+"id": 40988762422,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:49:22Z",
+"event": "labeled",
+"id": 40990577122,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:49:22Z",
+"event": "labeled",
+"id": 40990577237,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:49:23Z",
+"event": "unlabeled",
+"id": 40990579700,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:49:24Z",
+"event": "unlabeled",
+"id": 40990581496,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:11:37Z",
+"event": "unlabeled",
+"id": 40993230021,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:11:37Z",
+"event": "labeled",
+"id": 40993230119,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:23:06Z",
+"event": "labeled",
+"id": 41070585051,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:23:07Z",
+"event": "unlabeled",
+"id": 41070586875,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:56:15Z",
+"event": "unlabeled",
+"id": 41092517154,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:27:00Z",
+"event": "closed",
+"id": 41095391749,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the tester of PR #6410 (issue #6405). Not caused by that PR: the same happens on main.\n\nOn a phone (390x844, 390x720, 390x667), open the 5 x 5 mul-0-1 question and tap help once. The friend's clue bubble in the bottom corner covers part of the number pad for a few seconds. The labels of the covered keys cannot be seen (taps still reach the keys). Same kind of problem as #6406 (chess) and #6200 (fractions).\n\n**State at intake:** after this issue was filed, PR #6410 got a fix round (commit bcb50ba) that moves the clue bubble to the top on phones while the keypad is up, with a test. That PR is not merged yet. So first check main after #6405 closes: if every point below already passes, close with that result; otherwise fix what fails.\n\n## Acceptance\n- [ ] At 390x844, 390x720 and 390x667, after one help tap on mul-0-1 without scrolling, the friend's clue bubble is shown and overlaps no key of the number pad, and the keypad is shown (not hidden). Test: oren2/tests/learn.test.js.\n- [ ] In the same state the bubble does not overlap the help or skip button. Test: oren2/tests/learn.test.js.\n- [ ] In the same state the bubble does not overlap the question (`#qa`), so the kid can read the clue and the question together. Test: oren2/tests/learn.test.js.\n- [ ] Desktop layout is unchanged: the #6212 and #6302 checks in oren2/tests/learn.test.js still pass.\n\n## Out of scope\nNew buttons or settings; desktop layout; help texts and the friend's look; chess (#6406) and fractions (#6200).\n\nFiles: oren2/learn.css, oren2/tests/learn.test.js\n\n\nשם בעברית: חשבון בטלפון: בועת העזרה של החבר מסתירה מקשים\n\nIf never done: the kid may not see the number keys while reading a clue.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\n\n\n\n\nDue: 2026-12-29 14:00 (orchestrator: tester started on head 6b3f5bd; on TEST: PASS merge PR 6414, on FAIL send one fix round)\n\nHold: PR 6414 waits for a free worker slot for a fix round. The review of 5d001e3 exists (PASS-NOTES); the tester failed it at 07:02 (in the clue bubble the loose ones are taller than twice a ten rod, add-12-1). No new review of this head.",

@@ -148,6 +148,106 @@
 "updated_at": "2026-12-28T02:01:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:11:19Z",
+"event": "labeled",
+"id": 40841080207,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:11:20Z",
+"event": "unlabeled",
+"id": 40841081100,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:11:21Z",
+"event": "unlabeled",
+"id": 40841081965,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:37:29Z",
+"event": "labeled",
+"id": 40872824064,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:37:45Z",
+"event": "unlabeled",
+"id": 40872840381,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:38:44Z",
+"event": "labeled",
+"id": 40897254728,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:39:21Z",
+"event": "unlabeled",
+"id": 40897295072,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:18:53Z",
+"event": "labeled",
+"id": 40920017557,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:19:11Z",
+"event": "labeled",
+"id": 40920036072,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:19:11Z",
+"event": "labeled",
+"id": 40920036123,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:19:12Z",
+"event": "unlabeled",
+"id": 40920037119,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:19:41Z",
+"event": "unlabeled",
+"id": 40920070366,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:39Z",
+"event": "unlabeled",
+"id": 40920213208,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:01:16Z",
+"event": "closed",
+"id": 40930897034,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Blocked by: #6378\n\nFound by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. `board_tick` writes `board.json` every 60 s with the previous snapshot. `console_now.board_build` ignores that file and builds the board again every ~20 s with no previous snapshot, so rows without a start time get 'OK since' = now on every build; that changes the digest each minute, and 'push on change, else every 5 min' becomes a push every 60 s. The console shows 'OK since <this minute>'.\n2. `console_now.build_model` runs the old `dashboard.gather()` every 10 minutes (issue and PR lists with bodies, about 30 GitHub calls) only for the journal's forecast (`plan`, `rows`); it fails when the GitHub budget is low. The HTML page and browser half of `dashboard.py` has no caller left on the server.\n3. One `board.build()` parses the GitHub cache four times and the stats file three times in separate helpers.\n4. `ghcache._call` runs `_parse_calls()` (the whole 2-hour call log) before `budget.log_line`, which does nothing unless 5 minutes have passed.\n5. `slack_bridge_tick` computes `other_files` (an `ast` walk over the bridge's import graph plus two `git log` calls) before `watch` looks at `configured`. Slack is not set up on the server, and nothing says so: 'not configured' is treated as quiet.\n\nMeasured: (server, 24 Dec) `console_views_tick` slow 29 times in about 40 minutes, median 8.0 s, max 20 s; `board_tick` median 6.0 s; GitHub cache 3.0 MB, stats file 5.3 MB / 34,526 lines; about 4,000 GitHub calls a day for the forecast. Call log 16,959 lines / 958 KB, one parse 14 ms, 192 real calls a minute: about 2.7 s of CPU a minute. The bridge file walk parses 309 files / 73,637 lines in 2.3 s; 28 'step slack_bridge_tick took N s' lines (up to 20 s each) with no Slack configured.\n\n## Acceptance\n- [ ] The console takes `board.json` when its `at` is under 2 minutes old and builds only when it is missing or old; that fallback build is given the old file's health and tiles, so 'OK since' keeps its time. Test (`test_console_now.py`): fresh file = no build; old or missing file = one build; 'OK since' is the same across two calls.\n- [ ] The old model for the forecast is built at most once an hour, and the forecast's 'stale' limit is longer than that interval (90 min). Test (`test_console_now.py`, `test_journal_view.py`): not due at 59 min, due at 60; a 70 min old model is 'ok', a 100 min old one 'stale'.\n- [ ] The HTML page half of `dashboard.py` is deleted; `dashboard.py --text` and `gather()` stay, `ci_voice` stays where it is (two callers), and the line in `HOWTO.md` that offers the page is removed. Test: `test_dashboard.py`, `test_quiet.py` and `test_nothing_opens_by_itself.py` pass with no browser entry for `dashboard.py`.\n- [ ] One board build reads `gh_cache.json` once and `stats.jsonl` once. Test: counts the reads of each during one `board.build()`.\n- [ ] The GitHub call log is parsed only when the 5-minute rate line is due, and that line reports the same numbers as before. Test (ghcache): several calls inside 5 minutes = no parse; the due call = one parse.\n- [ ] With Slack not configured, the Slack step returns before any file walk or `git log`, and `health.py --text` has one line saying Slack is off on this machine. Test: `other_files` and `git log` are not called; the line is there when off and absent when on.\n- [ ] After the merge, one hour of watchdog log on the server shows the console views step under 3 s median and no slow Slack step; a comment here quotes both.\n\n## Out of scope\n- What the console shows.\n- Setting Slack up on the server.\n- Building the forecast from the shared GitHub cache, or replacing the old model.\n\nIf never done: the console keeps saying 'OK since now', and a steady share of every watchdog loop is spent on work nobody reads, growing with the stats file and the call volume.\nFiles: tools/runner/console_now.py, tools/runner/dashboard.py, tools/herdr/factory-board/board.py, tools/runner/journal_view.py, tools/runner/ghcache.py, tools/runner/watchdog.py, tools/runner/slack_bridge.py, tools/runner/health.py, HOWTO.md\n\nשם בעברית: עבודה מיותרת בכל סבב של השומר",

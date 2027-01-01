@@ -120,6 +120,281 @@
 "updated_at": "2026-12-28T15:35:13Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:00:51Z",
+"event": "reopened",
+"id": 40882119420,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:04:55Z",
+"event": "labeled",
+"id": 40882395906,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:04:55Z",
+"event": "labeled",
+"id": 40882395954,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:04:56Z",
+"event": "unlabeled",
+"id": 40882397490,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:31:17Z",
+"event": "labeled",
+"id": 40912956011,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "labeled",
+"id": 40913598305,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "labeled",
+"id": 40913598345,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "unlabeled",
+"id": 40913598371,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "labeled",
+"id": 40913598385,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "unlabeled",
+"id": 40913598395,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "unlabeled",
+"id": 40913598415,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:40:46Z",
+"event": "labeled",
+"id": 40913598423,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:42:20Z",
+"event": "labeled",
+"id": 40913704825,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:42:20Z",
+"event": "labeled",
+"id": 40913704872,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:42:21Z",
+"event": "unlabeled",
+"id": 40913705967,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:30:20Z",
+"event": "labeled",
+"id": 40982534758,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:30:21Z",
+"event": "unlabeled",
+"id": 40982536241,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:30:22Z",
+"event": "unlabeled",
+"id": 40982537718,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:31:29Z",
+"event": "labeled",
+"id": 40982643835,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:30:09Z",
+"event": "labeled",
+"id": 40988599323,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:30:09Z",
+"event": "labeled",
+"id": 40988599440,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:30:10Z",
+"event": "unlabeled",
+"id": 40988601493,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:31:18Z",
+"event": "unlabeled",
+"id": 40988716250,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:31:19Z",
+"event": "unlabeled",
+"id": 40988718303,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:36:33Z",
+"event": "labeled",
+"id": 40989241555,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:36:33Z",
+"event": "labeled",
+"id": 40989241641,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:36:34Z",
+"event": "unlabeled",
+"id": 40989243283,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:07:14Z",
+"event": "labeled",
+"id": 40992752535,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:07:15Z",
+"event": "unlabeled",
+"id": 40992754741,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:07:17Z",
+"event": "unlabeled",
+"id": 40992756713,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:09:14Z",
+"event": "labeled",
+"id": 40992971317,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:09:14Z",
+"event": "labeled",
+"id": 40992971431,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:09:15Z",
+"event": "unlabeled",
+"id": 40992973351,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:14:24Z",
+"event": "labeled",
+"id": 40999949833,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:14:25Z",
+"event": "unlabeled",
+"id": 40999951339,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:14:26Z",
+"event": "unlabeled",
+"id": 40999953077,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:26:37Z",
+"event": "labeled",
+"id": 41001243747,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:40:40Z",
+"event": "closed",
+"id": 41002740302,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:42:11Z",
+"event": "unlabeled",
+"id": 41002896117,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Due: 2026-12-28 17:45 (orchestrator: main merged into PR 6415, head 664e0c8; when CI is green run merge.py 6415; the owner's yes on 701f09b should carry if the PR's own changes are unchanged, never post it again by hand)\n\nSystem health (#1068): metric Q6 (flaky: commits whose tests passed only on a re-run, 7 days) moved the wrong way (drift). It was 14 when this was filed and 12 on 27 Dec (red above 2). Numbers only, no play data.\n\nשם בעברית: בדיקות שעוברות רק בהרצה שנייה\n\n## What is still wrong (first-attempt CI logs of re-run commits, 25-27 Dec UTC)\nStill open:\n- The `changes` job in `.github/workflows/tests.yml` hits its 3-minute limit inside the full checkout (3 commits).\n- `tools/test_owner_script_6183.py`: `FileNotFoundError` on the state file in the stop-at-step loop (1).\n- `oren2/tests/sfx.test.js`, \"and back to quiet and to produced again, one music at a time\" (1).\n- `oren2/tests/sfx.test.js`, \"the sound button is music and sounds, sounds only ..., quiet\": nothing heard in the first listen (1).\n- `oren2/tests/budget.test.sh` step 3b, \"the rerun-alone time broke RUN_BUDGET\": the first pass alone took 12 s against a 10 s budget (1).\n- The metric counts commits that were not flaky: attempt 1 cancelled by a newer request, or a re-run of a green run (2).\n\nAlready fixed on main, do not redo: sfx meadow background (4 commits, #6148), console \"fetch failed\" crash retry (1, #2293 PR 6018), `test_linux_run_5318` under load (1, PR 5981), `test_workers_5325` over 90 s (1, #6258).\n\n## Acceptance\n- [ ] A hung or slow first checkout in the `changes` job no longer fails the run: the first checkout has its own time limit, a second one runs only if the first failed, and the job limit leaves room for both. Test: a workflow test under `tools/` reads `tests.yml` and asserts the two checkout steps, the condition on the second and the limits.\n- [ ] `tools/test_owner_script_6183.py` gives the same result on a slow or loaded machine; the PR names the cause. If the owner script itself can stop without writing its state, the script is fixed, not the check. Test: the cause forced on purpose fails before the fix and passes after.\n- [ ] The two `sfx.test.js` checks above wait for the state they assert instead of relying on a fixed listen time, and assert no less than today. Test: with the sound start delayed on purpose, red before the fix and green after.\n- [ ] `budget.test.sh` step 3b passes when the machine makes the first pass slow, and still fails if the rerun-alone time is counted in `RUN_BUDGET`. Test: `oren2/tests/budget.test.sh`.\n- [ ] Q6 does not count a commit whose first attempt had no failed job and no job over its time limit (green re-run, or cancelled by a newer request). A job that ran over its time limit still counts (GitHub shows it as `cancelled`, with the annotation \"exceeded the maximum execution time\"). A failed API read is retried on a later tick. Test: `tools/runner/test_health.py` with the three cases.\n- [ ] No check is skipped, removed or weakened and no new retry hides a failing assertion; CI is green on the PR, and the PR body lists each open cause with what was done.\n\n## Out of scope\n- Changing the Q6 threshold or the 7-day window. The value falls only as old commits age out, so it may stay red for up to 7 days after the merge.\n- Speeding up other slow tool tests, the CI queue (#5915) and other workflows' checkouts.\n- Game behaviour: the sfx changes are test-only.",

@@ -120,6 +120,211 @@
 "updated_at": "2026-12-29T09:14:10Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:31Z",
+"event": "labeled",
+"id": 41078780911,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:31Z",
+"event": "labeled",
+"id": 41078781164,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:32Z",
+"event": "labeled",
+"id": 41078781455,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:32Z",
+"event": "labeled",
+"id": 41078781709,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:32Z",
+"event": "labeled",
+"id": 41078781977,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:32Z",
+"event": "labeled",
+"id": 41078782234,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:32Z",
+"event": "labeled",
+"id": 41078782448,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:33Z",
+"event": "labeled",
+"id": 41078782694,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:33Z",
+"event": "labeled",
+"id": 41078782928,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T06:14:33Z",
+"event": "labeled",
+"id": 41078783195,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T06:19:59Z",
+"event": "labeled",
+"id": 41079194637,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T06:23:25Z",
+"event": "unlabeled",
+"id": 41079461408,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T06:25:48Z",
+"event": "labeled",
+"id": 41079654063,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:14:49Z",
+"event": "unlabeled",
+"id": 41083561251,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:35:41Z",
+"event": "labeled",
+"id": 41085394420,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:46:05Z",
+"event": "labeled",
+"id": 41086257614,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:46:06Z",
+"event": "labeled",
+"id": 41086257671,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:46:06Z",
+"event": "unlabeled",
+"id": 41086258887,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:46:08Z",
+"event": "unlabeled",
+"id": 41086260493,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:54:49Z",
+"event": "labeled",
+"id": 41087033470,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:54:50Z",
+"event": "unlabeled",
+"id": 41087034788,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:54:51Z",
+"event": "unlabeled",
+"id": 41087035830,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T07:55:32Z",
+"event": "labeled",
+"id": 41087098164,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:15:55Z",
+"event": "unlabeled",
+"id": 41088931079,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:31:47Z",
+"event": "labeled",
+"id": 41090336338,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:45:49Z",
+"event": "unlabeled",
+"id": 41091574346,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:02:42Z",
+"event": "labeled",
+"id": 41093114254,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:14:11Z",
+"event": "closed",
+"id": 41094211643,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:14:12Z",
+"event": "unlabeled",
+"id": 41094213453,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: #6444 was closed with a design in a comment, written by a cloud run that could not reach the server. Two things the owner asked for do not exist: someone who looks after a new system version, and no more pasted commands.\n\nThis task builds what needs no new right, and brings the rest to one question for the owner.\n\n## Acceptance\n- [ ] Read on the server, read only, and written here: do security updates install by themselves, is a restart waiting, which system version is offered. (The commands are in the comment of 28 Dec 23:05 on #6444.)\n- [ ] The design is a page in `docs/plans/`, corrected by those readings, with the ways an agent could misuse the one-tap runner and how each is closed.\n- [ ] The weekly server check alarms the orchestrator when a restart has waited over 48 hours, and once when a new system version is offered (test).\n- [ ] A new system version is prepared by script with a dry run: full backup, a way back, what may break, how long the factory stands. It never starts the upgrade (test).\n- [ ] The one-tap runner is not built. Its question is ready with a recommendation, and the building task is filed held with `Hold: the owner's yes to a new right`.\n\n## Out of scope\n- The upgrade itself, a restart, any new service, key or permission, and any change of the script gate.\n\nIf never done: he keeps pasting commands and nobody watches the system version.\n\nFiles: tools/move/selfcheck.py, docs/plans/\n\nOwner order (his words): למה זה לא אוטומציה\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the Codex run started 29 Dec (local, running) to open its PR; the merge then ends the wait.\nDue: 2026-12-29 14:00 (inbox: check that there is a PR; if the run ended without one, release it for a new start)\n",

@@ -162,6 +162,232 @@
 "updated_at": "2026-12-28T20:55:21Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "unlabeled",
+"id": 40876009494,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "unlabeled",
+"id": 40876009525,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "unlabeled",
+"id": 40876009564,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "unlabeled",
+"id": 40876009595,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "labeled",
+"id": 40876009729,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "labeled",
+"id": 40876009821,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:50Z",
+"event": "labeled",
+"id": 40876009888,
+"label": "effort:high"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:33Z",
+"event": "labeled",
+"id": 40876182511,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:33Z",
+"event": "labeled",
+"id": 40876182573,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:34Z",
+"event": "unlabeled",
+"id": 40876183623,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:49Z",
+"event": "labeled",
+"id": 40894586353,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:49Z",
+"event": "labeled",
+"id": 40894586416,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:51Z",
+"event": "unlabeled",
+"id": 40894588459,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:16:07Z",
+"event": "labeled",
+"id": 40915929087,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:16:08Z",
+"event": "unlabeled",
+"id": 40915930169,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:16:09Z",
+"event": "unlabeled",
+"id": 40915931168,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:18:02Z",
+"event": "labeled",
+"id": 40916056533,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:20:11Z",
+"event": "labeled",
+"id": 40916198170,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:20:11Z",
+"event": "labeled",
+"id": 40916198217,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:20:12Z",
+"event": "unlabeled",
+"id": 40916199583,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:20:55Z",
+"event": "unlabeled",
+"id": 40916245297,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:20:55Z",
+"event": "unlabeled",
+"id": 40916245325,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:17:18Z",
+"event": "unlabeled",
+"id": 41031043132,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:25:54Z",
+"event": "labeled",
+"id": 41031912362,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:32:53Z",
+"event": "labeled",
+"id": 41032577678,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:33:48Z",
+"event": "unlabeled",
+"id": 41032667526,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:51:50Z",
+"event": "labeled",
+"id": 41034386196,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:54:10Z",
+"event": "labeled",
+"id": 41034603999,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:54:11Z",
+"event": "labeled",
+"id": 41034604088,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:54:12Z",
+"event": "unlabeled",
+"id": 41034606046,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:54:13Z",
+"event": "unlabeled",
+"id": 41034608127,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:55:09Z",
+"event": "closed",
+"id": 41034694344,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found while working on #5299. A command that edits a test file through a heredoc is blocked when the text written is only test data naming the PR merge command; nothing would have been merged. The block is final, so two old assertions stay red on PR #5310: tools/runner/test_comment_only.py (around line 87) and tools/runner/test_owner_four_kinds.py (line 35). Both must expect the approver kind 'workflow' instead of 'owner'.\n\nMeasured: PR #5310, full tool test run, 2 of 641 files stay red because of this block.\n\n## Acceptance\n1. The guard lets a file edit through when the command words are only data written into a file, and still blocks a real merge command. A test shows both.\n2. The two assertions above are updated (on lane/5299).\n\n\nDelivery (orchestrator, 27 Dec): no direct guard edit; a cloud run cannot make it. The change comes as an owner script, as in #5888. One script for #5370, #5397, #5499, #5494 and the remaining cases of #5311; #5370 carries it.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

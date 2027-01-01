@@ -22,6 +22,120 @@
 "updated_at": "2026-12-28T18:10:50Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:07Z",
+"event": "labeled",
+"id": 40859651584,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "labeled",
+"id": 40859651820,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "labeled",
+"id": 40859652038,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "labeled",
+"id": 40859652304,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "labeled",
+"id": 40859652494,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "labeled",
+"id": 40859652675,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:09Z",
+"event": "labeled",
+"id": 40859652842,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:03:27Z",
+"event": "labeled",
+"id": 40860104699,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "labeled",
+"id": 40861020174,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "unlabeled",
+"id": 40861020194,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "labeled",
+"id": 40861020221,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "unlabeled",
+"id": 40861020226,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "labeled",
+"id": 40861020260,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:19:39Z",
+"event": "labeled",
+"id": 40861020307,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:21:40Z",
+"event": "labeled",
+"id": 40861134655,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T18:10:51Z",
+"event": "closed",
+"id": 41018422265,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: להפסיק לספור שוב ושוב את ההקלטות שנשארו להעברה\n\nThe count of clips left in /api/tts/move reads every clip row. Counts on 27 Dec show it as the top database reader, which keeps the read target of #4671 unmet. The caller (oren2/ci/deploy_ci.py voicemove) asks at the start and again after every failed call, up to MOVE_COUNTS = 20 a run. Related: #5789 (the move itself), #4671 (the read target).\n\nFix: count at most once at the start and once at the end of a run; a failed call does not trigger a new count (report 'at least N moved'). If the move is already finished (game database has no clips left), say so here and close with no change.\n\nChecked 27 Dec 10:19 Israel: the move is NOT finished (the last completed job says 8718 clips left, daily limit), so the fix is still needed. It matters only until the move ends.\n\n## How (decided at triage)\n- Only `voicemove` in oren2/ci/deploy_ci.py changes. The first call of a run asks for the count (`left=1`).\n- One closing call (`n=1&left=1`) is made only when a call failed or no number is known at the end; never after 'no voice databases'. Anything it moves or rejects is added to the totals.\n- Both counts known after a failure: the total moved comes from their difference. A count missing: 'at least N moved'. No number at all for what is left: '? left'.\n\n## Acceptance\n- [ ] A run with failing calls (spread out, and 5 in a row) sends at most 2 requests with `left=1`; a failed call does not add a count.\n- [ ] A run with no failed call and a known number sends exactly 1 request with `left=1`.\n- [ ] The last line still says how many clips moved, how many are left and how many were not verified: exact when both counts answered, 'at least N moved' when one is missing.\n- [ ] MOVE_COUNTS is gone and the comments about when the count is asked are true; oren2/ci/test_deploy_ci.py covers the three points above and passes in CI (the move still stops before the job timeout).\n- [ ] LIVE: the summary line of one voice-move job after the merge is posted here.\n\n## Out of scope\n- The one count that each extra run makes after the daily limit is used (it moves nothing): it needs a worker change and ends by itself with the move.\n- The worker route /api/tts/move, the daily and batch limits, the job's schedule.\n- The move itself (#5789) and re-measuring the read target (#4671).\n",

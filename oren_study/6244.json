@@ -50,6 +50,15 @@
 "updated_at": "2026-12-26T21:49:52Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:04:35Z",
+"event": "closed",
+"id": 40840693159,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2026-12-27 12:00 (orchestrator; was 2026-12-26 20:30. PR 6255 head 47826f9 passed review with notes; merge is held by two red checks, preview and shard (4). Rerun the failed jobs first; a cloud fix only if they stay red, after #6183, as runner.py 6244 --cloud-fix=\"<points>\" with the = form)\n\nProblem: the server polls the console every 20 seconds with separate reads and spends daily Workers requests.\nGain: the live game and console stop less often at the daily limit.\nMeasured: 26 Dec, the live game and console answered 404 from about 15:25 Israel time (#6240).\n\n## Acceptance\n- [ ] The command pull runs every 60 seconds; a click in the console is still taken up within about a minute (test).\n- [ ] Reads made in the same pass are joined into one request where the server allows it (test).\n\nFiles: tools/runner/watchdog.py, tools/runner/console_now.py\n\nOwner order (his words): ברור (his yes to running the whole Cloudflare plan, relayed from another session 26 Dec 16:17)\n",

@@ -31,6 +31,76 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:12Z",
+"event": "labeled",
+"id": 41095597611,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:12Z",
+"event": "labeled",
+"id": 41095597902,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:13Z",
+"event": "labeled",
+"id": 41095598180,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:13Z",
+"event": "labeled",
+"id": 41095598581,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:13Z",
+"event": "labeled",
+"id": 41095598982,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:13Z",
+"event": "labeled",
+"id": 41095599278,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:14Z",
+"event": "labeled",
+"id": 41095599550,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:14Z",
+"event": "labeled",
+"id": 41095599827,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:14Z",
+"event": "labeled",
+"id": 41095600091,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:29:14Z",
+"event": "labeled",
+"id": 41095600421,
+"label": "provider:claude"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-29T09:32:48Z",
 "event": "labeled",

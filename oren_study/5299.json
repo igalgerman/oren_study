@@ -547,6 +547,505 @@
 "updated_at": "2026-12-29T03:53:28Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:53Z",
+"event": "unlabeled",
+"id": 40876012458,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:53Z",
+"event": "unlabeled",
+"id": 40876013219,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:54Z",
+"event": "labeled",
+"id": 40876013991,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:31:51Z",
+"event": "labeled",
+"id": 40876266223,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:48:36Z",
+"event": "unlabeled",
+"id": 40877344343,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:36:51Z",
+"event": "labeled",
+"id": 40880485028,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:42:08Z",
+"event": "labeled",
+"id": 40880849300,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:42:08Z",
+"event": "labeled",
+"id": 40880849353,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:42:09Z",
+"event": "unlabeled",
+"id": 40880850855,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T13:42:28Z",
+"event": "unlabeled",
+"id": 40880874588,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:47:13Z",
+"event": "unlabeled",
+"id": 40881202439,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:20:50Z",
+"event": "labeled",
+"id": 40900162435,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:39:56Z",
+"event": "unlabeled",
+"id": 40901464720,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:39:57Z",
+"event": "unlabeled",
+"id": 40901465545,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:39:57Z",
+"event": "labeled",
+"id": 40901466363,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:41:01Z",
+"event": "labeled",
+"id": 40901537289,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:00:08Z",
+"event": "labeled",
+"id": 40902826433,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:00:08Z",
+"event": "labeled",
+"id": 40902826496,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:00:09Z",
+"event": "unlabeled",
+"id": 40902827643,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:02:11Z",
+"event": "unlabeled",
+"id": 40902966849,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:57:22Z",
+"event": "labeled",
+"id": 40906681464,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:57:23Z",
+"event": "unlabeled",
+"id": 40906682302,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:57:23Z",
+"event": "unlabeled",
+"id": 40906683079,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:02:42Z",
+"event": "labeled",
+"id": 40911038608,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:09:08Z",
+"event": "labeled",
+"id": 40911483795,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:09:08Z",
+"event": "labeled",
+"id": 40911483845,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:09:09Z",
+"event": "unlabeled",
+"id": 40911485112,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:09:10Z",
+"event": "unlabeled",
+"id": 40911486253,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:11:42Z",
+"event": "labeled",
+"id": 40911656744,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:56:24Z",
+"event": "unlabeled",
+"id": 40991436214,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:56:25Z",
+"event": "unlabeled",
+"id": 40991438626,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:56:25Z",
+"event": "unlabeled",
+"id": 40991440329,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:56:26Z",
+"event": "labeled",
+"id": 40991441818,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:59:07Z",
+"event": "labeled",
+"id": 40991777727,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:59:49Z",
+"event": "unlabeled",
+"id": 40991865028,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:02:46Z",
+"event": "labeled",
+"id": 40992227952,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:10:20Z",
+"event": "labeled",
+"id": 40993092053,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:03:03Z",
+"event": "labeled",
+"id": 40998698140,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:03:03Z",
+"event": "labeled",
+"id": 40998698243,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:03:04Z",
+"event": "unlabeled",
+"id": 40998700204,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:04:05Z",
+"event": "unlabeled",
+"id": 40998808607,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:04:06Z",
+"event": "unlabeled",
+"id": 40998810289,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:39:47Z",
+"event": "labeled",
+"id": 41027285766,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:00:40Z",
+"event": "labeled",
+"id": 41029346822,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:16:39Z",
+"event": "labeled",
+"id": 41030973777,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:16:40Z",
+"event": "unlabeled",
+"id": 41030975671,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:17:25Z",
+"event": "unlabeled",
+"id": 41031055131,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:17:29Z",
+"event": "unlabeled",
+"id": 41031062811,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:17:35Z",
+"event": "labeled",
+"id": 41031072763,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:17:36Z",
+"event": "unlabeled",
+"id": 41031075328,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:46:46Z",
+"event": "labeled",
+"id": 41033898478,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:04Z",
+"event": "unlabeled",
+"id": 41036330342,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:04Z",
+"event": "unlabeled",
+"id": 41036330416,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:51:29Z",
+"event": "labeled",
+"id": 41040022913,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:59:27Z",
+"event": "labeled",
+"id": 41040745386,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:59:29Z",
+"event": "unlabeled",
+"id": 41040747418,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:59:45Z",
+"event": "labeled",
+"id": 41040771578,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:30:04Z",
+"event": "labeled",
+"id": 41043497568,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:30:04Z",
+"event": "labeled",
+"id": 41043497661,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:30:05Z",
+"event": "unlabeled",
+"id": 41043499272,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:30:29Z",
+"event": "unlabeled",
+"id": 41043533156,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:46:04Z",
+"event": "unlabeled",
+"id": 41044856990,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:32:07Z",
+"event": "labeled",
+"id": 41053438013,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T03:32:35Z",
+"event": "unlabeled",
+"id": 41066940086,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T03:32:36Z",
+"event": "unlabeled",
+"id": 41066941157,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T03:32:37Z",
+"event": "labeled",
+"id": 41066942141,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:33:57Z",
+"event": "labeled",
+"id": 41067039881,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:51:24Z",
+"event": "unlabeled",
+"id": 41068300137,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:51:54Z",
+"event": "labeled",
+"id": 41068335161,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:39Z",
+"event": "closed",
+"id": 41068388770,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:53:28Z",
+"event": "unlabeled",
+"id": 41068448087,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Re-specified 27 Dec 2026 (planner run, #3674); the earlier text is in the edit history.\n\nProblem: finished work waits for the owner's merge OK although he ordered that this stops.\nMeasured: median 7.8 h waiting for the owner merge OK (report infra-conflicts-deepdive-1222).\n\nOwner order (his words): The biggest delay is waiting for your merge OK, typically 7.8 hours. we talked about it so much times.. i dont want the oks..\n\n**The rule is already built and saved. What is left is to bring the older tests in line, one small list, the docs, and the PR.**\n\n**On hold until the owner answers card owner-q:33bb03f1f61c** (permission for the rest of the edits, not a merge OK). The orchestrator wrote on 27 Dec: no run before that answer is recorded here.\n\n## The rule (owner decisions of 24 Dec, not open for change)\n- The Opus approver decides every merge, merge and approval machinery included, EXCEPT this fixed list, which stays the owner's: the command guard and hooks; Claude settings and permission files; who counts as the owner; the gates that let agents run scripts.\n- \"Secrets or money\" is judged by what the change does, not by its file name; the scan for secret-looking text stays.\n- Review and CI stay as they are; nothing is merged without them. Actual spending, logins and irreversible deletes are not merges and still ask him.\n\n## Start here\nMerge branch `claude/github-issue-5299-r4hedz` (commit 967100fb) into your branch, then the newest main. On 27 Dec 23:15 it merged with main without a conflict. Do not start from `lane/5299` or the two older `claude/github-issue-5299-*` branches: their work is either in this one or out of date.\n\n## Acceptance\n- [ ] 1. These tests follow the rule above and pass. Each stops at its first old assertion, so expect more in the same file:\n      - `test_approver_kinds.py`, `test_self_managed.py`: from the line that expects \"deletes a file\"\n      - `test_comment_only.py`: from the money or secret file-name rows (line 34); also the workflow row moved here from #5311\n      - `test_owner_four_kinds.py`: from the money / paid limits row (line 20); also the workflow row moved here from #5311\n      - `scenarios_5523/owner_merge_approver.py`: PR 33 (a billing file) now gets the approver, not a card\n      - `scenarios_5523/owner_only_card.py`: a reject with only `OWNER-ONLY: yes` makes no card now; a card needs the line `OWNER-CARD: secret-or-money` or a file of the fixed list\n      - `test_5523_scenarios.py` and `test_5832_project_present.py` are red only through these two scenarios\n      - A full run of the branch on 27 Dec (798 files) had 7 red files: these six and `test_approver.py` (it stops at its docs check, point 5). Nothing else is red.\n- [ ] 2. A changed assertion only moves a case from \"owner\" to the approver when the rule above says so. Every case of the fixed list, the secret-looking text and the unreadable file list still expects the owner. The PR lists each case that moved.\n- [ ] 3. `owner_cards.py list` no longer calls a PR the owner's only because of its owner-merge or no-automerge label. A test row shows it.\n- [ ] 4. `test_5299_no_merge_card.py` also covers a silent approver: it is asked again after 6 h, with no card.\n- [ ] 5. `docs/agents/owner-only-areas.md` says the new rule, lists what still asks the owner and why the #4788 order did not cover it, and names `merge_rules.py` and `tester.py` among the approver's files (`test_approver.py` checks this). In `flow-ci.md`, `flow-owner-questions.md`, `flow-runner.md`, `owner-auto.md` (all in `docs/agents/`), `FLOW.md` and `ORCHESTRATOR.md` only the lines that state the old rule change.\n- [ ] 6. The whole tool test run passes (`python3 tools/run_tool_tests.py`) and the PR is open with `Fixes #5299`. The PR says how to check after the merge that open cards which are no longer his get closed: so far that is tested with fakes only.\n\nAlready done on the branch, only keep it working: the rule, a REJECT that goes back to the worker, the retiring of open cards that are no longer his, the APPROVER-FIRST answer of `automerge_dry.py`, and the test that fails when a merge owner card is made.\n\nFor the docs list: branch protection of `main` (read 27 Dec) has one required check, `tests`, and the repository has no rulesets.\n\n## Rules for the worker\n- Every change and every scratch file (PR body and report too) is made with the file edit tool, from the first edit. No shell heredocs, sed or scripts that write files: that is what stopped the last runs.\n- No throwaway probes: check behaviour only by running the repo's test files. Refused commands are not repeated in any form; the PR says that the refused check was not run.\n- Not touched: the command guard, everything under the Claude folder (settings, hooks, skills), the root rules file. A skill text that still states the old rule is noted in the PR.\n- A new guard refusal still means stop and report.\n- Commit and push after each file. Order: points 1 to 4, push, draft PR, then the docs, then the full test run.\n\n## Permission\nOwner permission (27 Dec, inspector chat, owner-q:fcbc7a0ec4e9): one time, for #5299 and #5370 only, the worker may edit this task's code and test files with the file edit tool although the command guard refused it by mistake. The guard itself, the settings and the hooks are not edited. Review, tests and merge approval are as usual. A new guard refusal still means stop and report.\nOn 27 Dec (owner-q:82b6a52a6b04) he approved that a new worker continues with the same permission. This is not a merge OK for the PR.\nThe docs, and the rest of the list, wait for the card named at the top. No permission beyond the above until that answer is recorded here.\n\n## Out of scope\n- Changes to the command guard itself (#5370, #5311).\n- What an owner script may do (#5726, done).\n- PR 6338 (#5806) changes the same files and is on hold. Do not merge it in.\n\nIf never done: finished work keeps waiting hours for the owner.\n\nFiles: tools/runner/approver.py, tools/runner/merge_rules.py, tools/runner/merge_ok.py, tools/runner/owner_cards.py, docs/agents/owner-only-areas.md\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nDue: 2026-12-29 12:00 (orchestrator: the 00:30 review of PR 6424 finished but was lost, post refused; the fix is #6463 round 2. After it merges: ONE runner.py 5299 --cloud-review. No hand merge)\n\n\n\n\n\n\n\n",

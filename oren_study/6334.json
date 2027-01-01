@@ -22,6 +22,218 @@
 "updated_at": "2026-12-27T17:13:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:50Z",
+"event": "labeled",
+"id": 40872052226,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872052411,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872052585,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872052776,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872052941,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872053121,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:51Z",
+"event": "labeled",
+"id": 40872053280,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:52Z",
+"event": "labeled",
+"id": 40872053444,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:49:49Z",
+"event": "labeled",
+"id": 40873595815,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:49:49Z",
+"event": "labeled",
+"id": 40873595858,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:49:50Z",
+"event": "unlabeled",
+"id": 40873596748,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:32Z",
+"event": "labeled",
+"id": 40875097436,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:33Z",
+"event": "unlabeled",
+"id": 40875098472,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:34Z",
+"event": "unlabeled",
+"id": 40875099389,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:20:53Z",
+"event": "labeled",
+"id": 40875561186,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:20:53Z",
+"event": "labeled",
+"id": 40875561230,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:20:54Z",
+"event": "unlabeled",
+"id": 40875562620,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:24:29Z",
+"event": "labeled",
+"id": 40875792911,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:24:30Z",
+"event": "unlabeled",
+"id": 40875793858,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:24:30Z",
+"event": "unlabeled",
+"id": 40875794666,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T13:04:36Z",
+"event": "labeled",
+"id": 40878369781,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:22:42Z",
+"event": "labeled",
+"id": 40879553703,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:22:42Z",
+"event": "labeled",
+"id": 40879553766,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:22:43Z",
+"event": "unlabeled",
+"id": 40879554811,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:27:23Z",
+"event": "labeled",
+"id": 40879866665,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:27:24Z",
+"event": "unlabeled",
+"id": 40879867549,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:27:25Z",
+"event": "unlabeled",
+"id": 40879868510,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:29:25Z",
+"event": "labeled",
+"id": 40892409461,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:58:03Z",
+"event": "unlabeled",
+"id": 40894398933,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:18:18Z",
+"event": "closed",
+"id": 40895830909,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "PR 5791 (#5772) closed the site's voice routes without a short-lived key. deploy.yml got a 'Voice key' step (node oren2/cf/tools/voicekey.js); .github/workflows/voice-local.yml (added by PR 5994, #5761) did not, so its steps after the measurement would be refused once the checker is switched on.\n\n## Acceptance\n- [ ] voice-local.yml makes the voice key before any step that calls a closed voice route, the same way as deploy.yml.\n- [ ] A test fails when a workflow runs a voice tool that needs the key without the key step.",

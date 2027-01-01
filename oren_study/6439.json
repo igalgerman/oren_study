@@ -8,6 +8,15 @@
 "updated_at": "2026-12-28T19:34:46Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:38:14Z",
+"event": "closed",
+"id": 41027130544,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Opened by the owner's run of `tools/owner_scripts/5370_guard_file_text.py` (#5370, #5397, #5499, #5311).\n\n- Passes now: writing or editing a source file, a test or a note whose text only names a guarded step, also when a `gh` call, `git add` or a test run follows.\n- Text that is run in the same command is still judged first. Real changes of the guard, its settings and the hooks stay refused.\n- New rows in the guard test; no row is dropped or changed.\n\nTest: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\nRefs #5370",

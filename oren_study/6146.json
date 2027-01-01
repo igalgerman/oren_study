@@ -197,6 +197,15 @@
 "updated_at": "2026-12-27T00:26:38Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:26:39Z",
+"event": "closed",
+"id": 40834993561,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Background music should stay low while anything speaks. In `oren2/core.html` two places set the music volume with `musVol()` without the \"something is speaking\" flag (`amb.hushed`): the swap step of `setTheme` (about 450 ms after the theme change) and `musicStart`. The music returns to full level over the voice, for example when a mission opens and its question is being read. Confirmed by reading `origin/main` on 2026-12-26 (not reproduced in a browser). Also seen by a tester (rolling list #5569).\n\n## Do\nBoth places respect the speaking flag, as `duck` and `musicLow` already do.\n\n## Acceptance\n- [ ] With music on, a theme change while a line is speaking leaves the music at the low level after the theme swap; test\n- [ ] Music started while a line is speaking (`musicStart`, also via the sound button) starts at the low level; test\n- [ ] After that line ends, the music returns to full level in both cases; test\n- [ ] With nothing speaking, a theme change and a music start still reach full level; test\n- [ ] While an overlay holds the music low (`musicLow`), a theme change and a music start keep it low; test\n\nTests: one test in `oren2/tests/` that checks the music gain (as `sfx.test.js` does with `OREN.duck`) for the cases above, run in CI.\n\n## Out of scope\n- Other volume levels or fade times\n- The parent sound preview (#6138)\n- The background world sounds, the calm sounds (#6132), the voice itself, new buttons or settings\n\nFiles: oren2/core.html, one test in oren2/tests/\n\nשם בעברית: המוזיקה מתגברת בזמן שמדברים\n\n\n\nDue: 2026-12-27 02:30 (orchestrator: preview failed on the outage #6240; once the live game answers 200: unblock.py 6146 and re-run the preview check on PR 6204)\n",

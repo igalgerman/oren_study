@@ -127,6 +127,127 @@
 "updated_at": "2026-12-27T15:54:44Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:55:53Z",
+"event": "labeled",
+"id": 40853207546,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:01Z",
+"event": "unlabeled",
+"id": 40872001710,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:01Z",
+"event": "labeled",
+"id": 40872002611,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:01:16Z",
+"event": "labeled",
+"id": 40874316346,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:01:16Z",
+"event": "labeled",
+"id": 40874316399,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:01:17Z",
+"event": "unlabeled",
+"id": 40874317583,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:19Z",
+"event": "labeled",
+"id": 40875082909,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:20Z",
+"event": "unlabeled",
+"id": 40875083790,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:21Z",
+"event": "unlabeled",
+"id": 40875084728,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:43:43Z",
+"event": "labeled",
+"id": 40880958942,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:26:39Z",
+"event": "unlabeled",
+"id": 40883872234,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:31:03Z",
+"event": "labeled",
+"id": 40888331152,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:08:18Z",
+"event": "unlabeled",
+"id": 40890931674,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:11:03Z",
+"event": "labeled",
+"id": 40891125688,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:11:03Z",
+"event": "labeled",
+"id": 40891125755,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:11:04Z",
+"event": "unlabeled",
+"id": 40891127285,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:24:12Z",
+"event": "closed",
+"id": 40892052559,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner approved on 24 Dec 2026 18:20 (relayed by the orchestrator).\n\n## What\nMove the merge-gate code out of `tools/runner/runner.py` into the existing `tools/runner/merge.py`, then take `runner.py` and `config.toml` off the approver list (`MERGE_SYSTEM` in `approver.py` and every other place that sends them to the approver). Every PR still gets the same Opus review and green CI. `merge.py` and the other merge files stay on the list.\n\nThis PR itself changes the merge gate: the normal approver gate applies to it.\n\n## Acceptance\n- [ ] No merge-gate decision is left in `runner.py`; the moved code is in `merge.py` with no behaviour change. Existing tests pass.\n- [ ] A test fails if merge-gate code (a merge or arm call, or a gate decision) appears in `runner.py` again.\n- [ ] `runner.py` and `config.toml` are off the approver list; `owner-only-areas.md` says the same as the code. A test covers a PR that changes only them.\n- [ ] Before the change: the past approver rejects on these two files are read; approval settings in `config.toml` or checks that only the approver caught stay covered (named in the PR).\n\nSize: likely over 200 changed lines, maybe over 10 files; filed as one task, not split.\nOverlap, not blocking: #5299 (PR 5310) also edits `approver.py`. Related plan: #4912 / `docs/plans/plan-4912-runner-split.md`; this is the merge seam of that split.\n\nMeasured: 24 Dec: `runner.py` is 7360 lines and is on the approver list, so any change to it takes the slower merge road.\nIf never done: ordinary runner changes keep waiting for an approver run.\nFiles: tools/runner/runner.py, tools/runner/merge.py, tools/runner/approver.py, tools/runner/test_approver.py, docs/agents/owner-only-areas.md\n\nשם בעברית: קוד שער המיזוג יוצא מ-runner.py\n\nWaits for: its open PR (auto)",

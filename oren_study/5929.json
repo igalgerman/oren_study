@@ -239,6 +239,253 @@
 "updated_at": "2026-12-27T16:42:47Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:23:35Z",
+"event": "labeled",
+"id": 40871976935,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:08:16Z",
+"event": "unlabeled",
+"id": 40874763942,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:13:41Z",
+"event": "labeled",
+"id": 40875106647,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:25:33Z",
+"event": "unlabeled",
+"id": 40879745950,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:15Z",
+"event": "labeled",
+"id": 40884931718,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:15Z",
+"event": "labeled",
+"id": 40884931785,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:16Z",
+"event": "unlabeled",
+"id": 40884932787,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:43:41Z",
+"event": "labeled",
+"id": 40885030062,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:43:41Z",
+"event": "unlabeled",
+"id": 40885030998,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:43:42Z",
+"event": "unlabeled",
+"id": 40885032021,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:31:57Z",
+"event": "labeled",
+"id": 40888394111,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:31:57Z",
+"event": "labeled",
+"id": 40888394167,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:31:58Z",
+"event": "unlabeled",
+"id": 40888395333,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:34Z",
+"event": "labeled",
+"id": 40888511401,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:36Z",
+"event": "unlabeled",
+"id": 40888512998,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:37Z",
+"event": "unlabeled",
+"id": 40888514339,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:55:59Z",
+"event": "labeled",
+"id": 40890066089,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:55:59Z",
+"event": "labeled",
+"id": 40890066145,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:56:00Z",
+"event": "unlabeled",
+"id": 40890067298,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:06:54Z",
+"event": "labeled",
+"id": 40890832605,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:06:55Z",
+"event": "unlabeled",
+"id": 40890833989,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:06:56Z",
+"event": "unlabeled",
+"id": 40890835225,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:13:40Z",
+"event": "labeled",
+"id": 40891310251,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:13:40Z",
+"event": "labeled",
+"id": 40891310352,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:13:42Z",
+"event": "unlabeled",
+"id": 40891312172,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:14:59Z",
+"event": "labeled",
+"id": 40891403676,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:15:00Z",
+"event": "unlabeled",
+"id": 40891404780,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:15:01Z",
+"event": "unlabeled",
+"id": 40891405821,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:30:10Z",
+"event": "labeled",
+"id": 40892459416,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:30:10Z",
+"event": "labeled",
+"id": 40892459470,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:30:11Z",
+"event": "unlabeled",
+"id": 40892460919,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:04Z",
+"event": "labeled",
+"id": 40892870417,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:05Z",
+"event": "unlabeled",
+"id": 40892871624,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:36:07Z",
+"event": "unlabeled",
+"id": 40892872933,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:43:01Z",
+"event": "closed",
+"id": 40893356341,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From code review #5866, finding 1. Read from the code, not reproduced: confirm first. Details are in the report comment on #5866.\n\nThe free-text question on a card is sent again on every mirror pass for about a day, and the card leaves the console although the question stays open (tools/runner/console_mirror.py).\n\nGain: quality; fewer repeat messages and no lost card.\n\n## Confirmed (code read 25 Dec, not reproduced)\n- `pull_site` never remembers a question back, so it is relayed on every pass for about 24 h. The console row is already answered, and a second push never touches an answered row, so the card is gone.\n- Merge card: `merge_card_answer` returns False, the pass fails, `pull_ok` stops moving, so the repeat has no 24 h end.\n- Merge card, worse: `MOK.note_answer` runs BEFORE the question-back check. The typed question is kept as the owner's answer to that head, so the head is never asked again; one that starts with 'לא' counts as a refusal and the card is dropped.\n\n## Decided (reversible, by the recommended option)\n- The card comes back: a new push-key route on the console reopens the row (answer, answered_at, via emptied), only when answered_at still equals the one the runner read, so a newer answer is never wiped.\n- The relay is remembered by repo, key and answered_at; a later question or answer on the same card is handled again. The key does not go into `pulled`.\n- A reopen the console does not take (not deployed yet, 4xx, 5xx) is kept in the mirror state and tried again until it works, also after the row leaves the pull window. It never causes a second relay; a 4xx does not fail the pass.\n- The reopened card sends no new phone notification.\n\n## Acceptance\n- [ ] One typed-back question over 3 mirror passes: exactly one relay to the orchestrator and one to the inspector, no pass fails, and one reopen is sent. Test: `tools/runner/test_console_mirror.py`.\n- [ ] Merge card, one typed question (also one starting with 'לא'): no answer is noted for the head, no receipt, the card is not counted as declined, the pass is good and the receipts step runs. Test: same file.\n- [ ] After the reopen, a real answer on the same card is pulled and relayed once; a second, new question back is relayed once. Test: same file.\n- [ ] A reopen that fails (404, then 500, then 200) is retried until it works, with no second relay, also when the answered row is no longer returned. Test: same file.\n- [ ] The reopen route takes only the push key, reopens only the row with that answered_at, and the row is then listed as open; a different answered_at or a closed-local row changes nothing. Test: `tools/console/tests/api.test.js`.\n\n## Out of scope\n- Showing the reply to the question on the card.\n- The other findings of the #5866 report (alarm lost, sent-lists order, refused notice retries).\n- A relay message that `_hc` fails to deliver.\n- How `question_back` decides what counts as a question; who may answer a card (#5709).\n\nFiles: tools/runner/console_mirror.py, tools/console/console_part.js, tools/runner/test_console_mirror.py, tools/console/tests/api.test.js\nBlocked by: #5668\n\nStopper: the card leaves the console while the question stays open.\nProblem: one typed question is relayed again for about a day and its card is lost.\nMeasured: 1 finding of code review #5866, 24 Dec, read from the code.\nIf never done: repeat messages and lost cards.\n\nשם בעברית: שאלה בחזרה על כרטיס נשלחת שוב ושוב\n\n\n\nDue: 2026-12-28 10:00 (orchestrator: PR 5853 merged 27 Dec 18:41; if PR 5996 conflicts, the resolve run keeps the 5853 version of the closed-as-duplicate line in owner_todo.py; merge waits for the owner card)\n\n\nReason: a question the owner types back on a card is relayed again on every pass and the card is lost.\n",

@@ -134,6 +134,162 @@
 "updated_at": "2026-12-28T08:22:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T06:03:19Z",
+"event": "unlabeled",
+"id": 40947714511,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T06:03:19Z",
+"event": "labeled",
+"id": 40947714597,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:06:02Z",
+"event": "labeled",
+"id": 40947926355,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:52:53Z",
+"event": "unlabeled",
+"id": 40951569856,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:54:02Z",
+"event": "labeled",
+"id": 40951667756,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:54:54Z",
+"event": "labeled",
+"id": 40951741083,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:54:54Z",
+"event": "labeled",
+"id": 40951741159,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:54:55Z",
+"event": "unlabeled",
+"id": 40951742415,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T06:54:55Z",
+"event": "unlabeled",
+"id": 40951743642,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T06:55:57Z",
+"event": "labeled",
+"id": 40951824395,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T06:55:58Z",
+"event": "unlabeled",
+"id": 40951825354,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T06:55:59Z",
+"event": "unlabeled",
+"id": 40951826269,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:54Z",
+"event": "labeled",
+"id": 40953241631,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:19Z",
+"event": "closed",
+"id": 40959163897,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:31Z",
+"event": "reopened",
+"id": 40959181756,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:33Z",
+"event": "labeled",
+"id": 40959183729,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:33Z",
+"event": "labeled",
+"id": 40959183801,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:34Z",
+"event": "unlabeled",
+"id": 40959185145,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:21:34Z",
+"event": "unlabeled",
+"id": 40959186292,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T08:22:37Z",
+"event": "closed",
+"id": 40959278957,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T08:22:39Z",
+"event": "unlabeled",
+"id": 40959281691,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T08:22:39Z",
+"event": "unlabeled",
+"id": 40959281732,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner approved on 24 Dec 2026 18:20 (relayed by the orchestrator).\n\n## State (planner run, 28 Dec 2026)\nThe feature is already built in PR #6398 (branch `lane/5714`). **Continue that PR. Do not start again, do not open a new PR.** The second review found all four original Acceptance points built and covered by `tools/runner/test_lane_decision_5714.py`. Only the small points below are left.\n\nAlready built, must stay true:\n- One place decides the lane count: min(owner order, budget pace), with a one-line reason.\n- The count holds 30 minutes; a new owner order applies at once.\n- An owner order holds until its end time; only the budget pace limits it.\n- Blocked tasks raise one alarm line; a task with no named reason still shows.\n\n## Acceptance (what is left, all in PR #6398)\n- [ ] `free_lane_alarm.json` is on the copy list in `tools/move/switch.py`, on the line with `idle_alarm.json`, and `python3 tools/move/test_switch.py` passes. This is the only known red test.\n- [ ] The blocked-task alarm line in `tools/runner/watchdog.py` (the `details[:5]` list) shows tasks with no named reason first. `test_lane_decision_5714.py` checks it with more than five blocked tasks.\n- [ ] No text still names what the PR removed: `BLOCKED-SHARE` in `docs/agents/flow-runner.md`, `tools/runner/alerts.py` and `tools/runner/alarm_names.py`; the `console_rule` docstring in `tools/runner/console_now.py` (says automatic lanes ignore override.json); `--quote` shown as optional for `rule cap|boost` in the `USAGE` text of `tools/runner/governor.py`.\n- [ ] The PR body has a line `Tests removed: <why>` (#5904; the behind, gap-cap, override and rule steps those tests covered are removed by this issue), and one line naming the two cases where the count changes inside 30 minutes without a new owner order: a hard budget stop, and work that returns after an idle zero.\n- [ ] CI job `tools` is green on the PR head.\n\nOut of scope: any other refactor. Something else found = a new issue.\n\nSize: about 20 changed lines, one fix round. Read only the second review on PR #6398 and the places named above, not the whole diff.\n\nMeasured: 24 Dec: open task #5670 records 1 lane coding while 7-9 were allowed, and several mechanisms set the count.\nIf never done: the owner's lane order is changed by other parts and blocked tasks flood the alarm list.\nFiles: tools/move/switch.py, tools/runner/watchdog.py, tools/runner/test_lane_decision_5714.py, tools/runner/alerts.py, tools/runner/alarm_names.py, tools/runner/console_now.py, tools/runner/governor.py, docs/agents/flow-runner.md\n\nשם בעברית: מקום אחד שמחליט כמה עובדים, והתראה אחת למשימות חסומות\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the orchestrator's decision (auto)",

@@ -22,6 +22,92 @@
 "updated_at": "2026-12-29T08:45:15Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:00Z",
+"event": "labeled",
+"id": 41091056477,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:00Z",
+"event": "labeled",
+"id": 41091056795,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:00Z",
+"event": "labeled",
+"id": 41091057104,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:01Z",
+"event": "labeled",
+"id": 41091057543,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:01Z",
+"event": "labeled",
+"id": 41091057818,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:01Z",
+"event": "labeled",
+"id": 41091058067,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:01Z",
+"event": "labeled",
+"id": 41091058486,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:02Z",
+"event": "labeled",
+"id": 41091058860,
+"label": "groom"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T08:40:02Z",
+"event": "labeled",
+"id": 41091059191,
+"label": "creator:groom"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:42:31Z",
+"event": "labeled",
+"id": 41091281126,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:45:16Z",
+"event": "closed",
+"id": 41091525596,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T08:45:16Z",
+"event": "unlabeled",
+"id": 41091526559,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\nDo: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane and credit-lane jobs the backlog is missing. Never raise lanes or paid caps and never touch a hard stop; ask the owner nothing that a written rule decides.\n\n## Acceptance\n- Every open issue not ready has a label saying why, or was made ready-for-agent.\n- One comment here lists what was groomed (issue numbers only).\nPrivacy: no play data, no kid's words, never the kid's name.",

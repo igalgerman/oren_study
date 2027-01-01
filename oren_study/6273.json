@@ -113,6 +113,183 @@
 "updated_at": "2026-12-28T00:59:55Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:32Z",
+"event": "unlabeled",
+"id": 40835047491,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:32Z",
+"event": "labeled",
+"id": 40835047559,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:32Z",
+"event": "labeled",
+"id": 40835047620,
+"label": "enhancement"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:06Z",
+"event": "labeled",
+"id": 40835449926,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:06Z",
+"event": "labeled",
+"id": 40835449968,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:34:08Z",
+"event": "unlabeled",
+"id": 40835451153,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:50Z",
+"event": "labeled",
+"id": 40843979799,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:51Z",
+"event": "unlabeled",
+"id": 40843980728,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:52Z",
+"event": "unlabeled",
+"id": 40843981487,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:08:24Z",
+"event": "labeled",
+"id": 40844236790,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:44:49Z",
+"event": "labeled",
+"id": 40846218323,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:44:50Z",
+"event": "labeled",
+"id": 40846218353,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:41Z",
+"event": "unlabeled",
+"id": 40911922763,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:42Z",
+"event": "unlabeled",
+"id": 40911924246,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:43Z",
+"event": "unlabeled",
+"id": 40911925235,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:07:49Z",
+"event": "labeled",
+"id": 40923128444,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:17Z",
+"event": "closed",
+"id": 40926692897,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:35Z",
+"event": "reopened",
+"id": 40926711765,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:36Z",
+"event": "labeled",
+"id": 40926713551,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:36Z",
+"event": "labeled",
+"id": 40926713602,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:37Z",
+"event": "unlabeled",
+"id": 40926714634,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:59:38Z",
+"event": "unlabeled",
+"id": 40926715473,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T00:59:57Z",
+"event": "unlabeled",
+"id": 40926734721,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T00:59:57Z",
+"event": "unlabeled",
+"id": 40926734747,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T00:59:58Z",
+"event": "closed",
+"id": 40926736174,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From retro #4346 (26 Dec, line 2).\n\nProblem: a task whose PR is red only for an outside cause (main red) is started again until the daily start limit parks it.\nGain: money: no worker starts that cannot succeed.\nMeasured: 26 Dec: 6 tasks parked this way (#6143, #6144, #6145, #6146, #6148, #6206).\n\nRepeated: 3+ times\nTarget: 0\nCheck date: 2026-12-29\nFiles: tools/runner/runner.py, tools/runner/auto_wait.py\n\nAlready there (#4842): the merge step starts no resolver when every failed check is also red on main. Missing: the fix round path, a visible hold on the main-red issue, and a fresh check run before any model start once main is green (the PR's red is old then).\n\n## Acceptance\n- [ ] While every failed check of a PR is also red on main, no step starts a model for it (worker, fix round, resolver), from the merge step or the fix round path, also before a main-red issue exists (test: tools/runner/test_6273_main_red_hold.py)\n- [ ] Once the `main-red` issue is open, the task shows as held on it (`blocked` + `auto-wait`, `Blocked by: #<that issue>`) (same test)\n- [ ] When that issue closes, the hold lifts by itself and the PR's checks run again on current main before any model start; only a check that is still red goes to the normal fix path (same test)\n- [ ] Repeated passes while main stays red add nothing to the day's model-start count and do not park the task (same test)\n- [ ] A PR with at least one failed check that is green on main, or with an unreadable main state, behaves as today (same test; tools/runner/test_resolve_main_red.py and the auto_wait tests stay green)\n\n## Out of scope\n- A hold for a live site outage. On 26 Dec `preview` went red on every PR because it used Cloudflare; since #6163 (PR #6173) it runs on localhost.\n- Guessing an outside cause from the same check being red on several PRs.\n- The rerun of failed checks being broken on this machine (#2939, reopened).\n- Changing the daily start limit; the live check after a merge.\n\nIf never done: a red main burns a day of starts and leaves good PRs parked.\n\n\nשם בעברית: ענף ראשי אדום לא שורף הפעלות של משימות טובות",

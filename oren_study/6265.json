@@ -64,6 +64,15 @@
 "updated_at": "2026-12-27T04:37:20Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:36:38Z",
+"event": "closed",
+"id": 40848991411,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the move to three repos was said to be coming several times and has not happened. Nothing fires when it stands still: cutover #796 is blocked and its GO line stays NO-GO.\n\nChange (tools/runner): a deterministic check that alarms the orchestrator when the set of failing deploy_flip preconditions has not shrunk for 24 h, naming each blocker and the issue that owns it.\n\n## Acceptance\n- A test with a fake NO-GO unchanged for 24 h raises one alarm.\n- A test where the set of blockers shrinks raises none.\n\nOwner order (his words): ok but you said many time it will be done.. you said you will do\n\n\n\nDue: 2026-12-27 09:00 (orchestrator: PR 6268 green with PASS-NOTES, held by the blocked label; see the STUCK comment)\n\n\n",

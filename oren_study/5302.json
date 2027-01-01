@@ -29,6 +29,85 @@
 "updated_at": "2026-12-28T04:08:06Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:39:06Z",
+"event": "labeled",
+"id": 40937581468,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:39:06Z",
+"event": "unlabeled",
+"id": 40937582346,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:40:58Z",
+"event": "labeled",
+"id": 40937707413,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:10:03Z",
+"event": "unlabeled",
+"id": 40939623590,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:11:12Z",
+"event": "labeled",
+"id": 40939703828,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:11:13Z",
+"event": "labeled",
+"id": 40939703884,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:11:14Z",
+"event": "unlabeled",
+"id": 40939705061,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:18:13Z",
+"event": "labeled",
+"id": 40940188176,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:18:15Z",
+"event": "unlabeled",
+"id": 40940190435,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:18:16Z",
+"event": "unlabeled",
+"id": 40940191428,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T04:25:35Z",
+"event": "closed",
+"id": 40940688669,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Members (each keeps its own acceptance; read every member issue with --comments):\n- [ ] #5171  Idle alarm repeats to the Dot after every watchdog reload\n- [ ] #5263  The lanes-idle alarm overstates idle time and names the wrong tasks\n\n## Acceptance\nEvery member's acceptance is met; all suites green; ONE PR whose body has `Fixes #<this batch>` plus one line per member: Fixes #5171, Fixes #5263.\n\n## How to work (worker)\n- All members touch tools/runner/watchdog.py: do them yourself, one after the other.\n- Run the tests once for all, commit, push, open the ONE PR.\n- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put ready-for-agent back on it, and say so in the PR.\n\nFiles: tools/runner/watchdog.py, tools/runner/idle_kind.py, tools/runner/reason.py\n\nשם בעברית: תיקון שלוש התראות שווא של המשגיח\n\nMeasured: three open alarm issues on one file (#5171, #5263), each with a seen false or repeated alarm on 22 Dec.\n\nIf never done: the roles keep being woken by false and repeated alarms, and each wake costs usage.",

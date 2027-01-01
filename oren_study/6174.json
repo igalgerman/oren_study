@@ -344,6 +344,197 @@
 "updated_at": "2026-12-27T18:54:42Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:27Z",
+"event": "labeled",
+"id": 40843318097,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:28Z",
+"event": "unlabeled",
+"id": 40843318835,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:51:29Z",
+"event": "unlabeled",
+"id": 40843319842,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:28Z",
+"event": "labeled",
+"id": 40843426606,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:56:17Z",
+"event": "unlabeled",
+"id": 40843574573,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:47Z",
+"event": "labeled",
+"id": 40843977111,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:47Z",
+"event": "labeled",
+"id": 40843977169,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:03:48Z",
+"event": "unlabeled",
+"id": 40843978215,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:03Z",
+"event": "unlabeled",
+"id": 40872003744,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:24:03Z",
+"event": "labeled",
+"id": 40872004523,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:29:06Z",
+"event": "unlabeled",
+"id": 40872311679,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:31:52Z",
+"event": "labeled",
+"id": 40888388147,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:45:24Z",
+"event": "unlabeled",
+"id": 40889331704,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:01Z",
+"event": "labeled",
+"id": 40889443603,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:01Z",
+"event": "labeled",
+"id": 40889443666,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:47:06Z",
+"event": "unlabeled",
+"id": 40889450417,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:57:00Z",
+"event": "labeled",
+"id": 40894327406,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:57:01Z",
+"event": "unlabeled",
+"id": 40894328337,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:57:02Z",
+"event": "unlabeled",
+"id": 40894329331,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:07:08Z",
+"event": "labeled",
+"id": 40899211723,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:51:45Z",
+"event": "unlabeled",
+"id": 40902262407,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:54:02Z",
+"event": "labeled",
+"id": 40902417941,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:54:02Z",
+"event": "labeled",
+"id": 40902418016,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:54:03Z",
+"event": "unlabeled",
+"id": 40902419603,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:54:43Z",
+"event": "closed",
+"id": 40902463820,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:54:44Z",
+"event": "unlabeled",
+"id": 40902465330,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:54:44Z",
+"event": "unlabeled",
+"id": 40902465359,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: config allows Codex the role worker only ('roles' in tools/runner/config.toml). The reason in its comment (no git, no Node, no browser for the Codex user) was written for Windows; the factory now runs on Linux.\nGain: speed: review and test work moves to Codex, so more of its weekly plan is used and less of Claude's.\nMeasured: Codex week 15% used on 26 Dec 09:20, against an aim of 50%.\n\n## Acceptance\n- [ ] Each missing piece for the Codex user on Linux (git, Node, browser) is checked by a test or a check command and recorded in docs/agents/codex.md.\n- [ ] Codex can be chosen for a review and the verdict lands as a PR comment in the same form as today (test).\n- [ ] Codex can be chosen for a tester run and writes the same TEST result for the head (test).\n- [ ] The Codex user still gets no token and no .git; review strength is not lowered; the existing Codex plan limits hold.\n- [ ] A piece that needs the owner (install as root) is one owner script, not manual steps.\n\nOwner order (his words): ok push it up and codex untilize please",

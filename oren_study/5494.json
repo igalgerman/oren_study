@@ -260,6 +260,113 @@
 "updated_at": "2026-12-28T21:02:48Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:47Z",
+"event": "unlabeled",
+"id": 40876006538,
+"label": "manual"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:15:58Z",
+"event": "labeled",
+"id": 40915918667,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:17:17Z",
+"event": "unlabeled",
+"id": 40916007042,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:17:48Z",
+"event": "labeled",
+"id": 40919949656,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:18:37Z",
+"event": "labeled",
+"id": 40920001332,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:38:01Z",
+"event": "labeled",
+"id": 40929357874,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:38:01Z",
+"event": "labeled",
+"id": 40929357931,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:38:02Z",
+"event": "unlabeled",
+"id": 40929359063,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T01:38:14Z",
+"event": "unlabeled",
+"id": 40929372971,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:38:57Z",
+"event": "unlabeled",
+"id": 40929421347,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:38:58Z",
+"event": "unlabeled",
+"id": 40929422593,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:41:01Z",
+"event": "labeled",
+"id": 40929557585,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:41:01Z",
+"event": "labeled",
+"id": 40929557646,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:41:03Z",
+"event": "unlabeled",
+"id": 40929559215,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:02:49Z",
+"event": "closed",
+"id": 41035419559,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## What\nFrom #5484 (found in the third review of PR #5471). The command guard cuts a command at every new line, also when the line is continued. So the second line is judged as a separate command: a protected target written there is not refused.\n\nRead from the code (not reproduced here): the same applies to every refusal that needs words from both lines (protected target, force flag, merge command, inline scripts), and to PowerShell's backtick continuation, since the guard covers both tools. The third review of PR #5471 measured the protected-target case.\n\nFix: the guard also judges the command with continued lines joined, in addition to the text as written, so nothing refused today becomes allowed.\n\nThe live guard changes only through a script the owner runs. An agent writes the script and its test; no agent runs it or edits the guard. The script applies on top of the #5449 fixes.\n\n## Acceptance\n- [ ] A protected push target, a force flag and a merge command written on a continued line are refused, with backslash continuation (LF and CRLF). Test: new rows in tools/runner/test_guard.py, added by the script.\n- [ ] The same three are refused with PowerShell backtick continuation. Test: rows in tools/runner/test_guard.py.\n- [ ] A plain lane push split over lines is still allowed, in both forms. Test: rows in tools/runner/test_guard.py.\n- [ ] Every command refused today is still refused. Test: the existing tools/runner/test_guard.py rows all pass on the patched copy.\n- [ ] One script under tools/owner_scripts/ (from TEMPLATE.py, owner-only in registry.json): backup first, --check, undo, unknown flag exits 2, changes nothing if the guard is not as expected (including when the #5449 fixes are not in yet). Test: a new tools/test_owner_script_<issue>.py on a fake repo, which also runs the patched test_guard.py.\n- [ ] An independent Opus review passes it, and the PR carries the OWNER-ACTION and OWNER-SCRIPT lines. If the guard refuses writing the script or its test: record the exact refused text on this issue and stop, no way around it.\n\n## Out of scope\n- The #5397 fix and the other guard false positives (#5185, #5242, #5370).\n- Changing the #5449 script or PR 5471.\n- Any other change to what the guard refuses.\n\nIf never done: an agent could push to the protected branch by mistake without the guard stopping it.\nFiles: tools/owner_scripts/registry.json, tools/runner/test_guard.py\nMeasured: review of PR #5471 at 911caa8, 23 Dec.\n\n\nשם בעברית: השומר מפספס פקודה שנמשכת לשורה הבאה\n\nBlocked by: #5370\n\nDelivery (orchestrator, 27 Dec): no direct guard edit; a cloud run cannot make it. The change comes as an owner script, as in #5888. One script for #5370, #5397, #5499, #5494 and the remaining cases of #5311; #5370 carries it.\n\nWaits for room under a run cap (auto)",

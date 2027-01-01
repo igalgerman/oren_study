@@ -234,6 +234,118 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:10:12Z",
+"event": "labeled",
+"id": 40911554762,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:10:13Z",
+"event": "unlabeled",
+"id": 40911555920,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:11:03Z",
+"event": "labeled",
+"id": 40911612259,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:11:52Z",
+"event": "unlabeled",
+"id": 40911667715,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:14:56Z",
+"event": "unlabeled",
+"id": 40915851104,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:14:56Z",
+"event": "labeled",
+"id": 40915851174,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:14:57Z",
+"event": "labeled",
+"id": 40915851885,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:17:14Z",
+"event": "labeled",
+"id": 40916004107,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:17:15Z",
+"event": "unlabeled",
+"id": 40916005148,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:17:27Z",
+"event": "unlabeled",
+"id": 40916017809,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:01:26Z",
+"event": "unlabeled",
+"id": 40935009395,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:39:05Z",
+"event": "labeled",
+"id": 40937580301,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:39:05Z",
+"event": "labeled",
+"id": 40937580367,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:58:08Z",
+"event": "labeled",
+"id": 40991657688,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T13:58:08Z",
+"event": "unlabeled",
+"id": 40991657802,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:47:22Z",
+"event": "labeled",
+"id": 41028042926,
+"label": "needs-orchestrator"
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-29T22:09:54Z",
 "event": "unlabeled",

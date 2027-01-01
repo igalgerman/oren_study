@@ -43,6 +43,36 @@
 "updated_at": "2026-12-28T18:12:45Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:59:50Z",
+"event": "labeled",
+"id": 40878056392,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:59:51Z",
+"event": "unlabeled",
+"id": 40878057354,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:00:39Z",
+"event": "labeled",
+"id": 40878106870,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T18:12:45Z",
+"event": "closed",
+"id": 41018610086,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found in the review of PR 5791 (older behaviour, not from that PR).\n\nA full reset in the parents' panel (`resetAll` in `oren2/core.html`) sets a restore stamp only when the save already has one. On a save that was never restored or imported, the reset has no stamp, so by the merge rules the next sync should bring the old progress back from the family copy instead of the other devices taking the reset. Seen by reading the code, not reproduced yet.\n\n## Acceptance\n1. A two-device test (made-up save, no stamp on either): a full reset on one, sync both; both hold the reset save, and the one from before is in the list of earlier versions.\n2. If the test shows it already works, close with that result.\n\nPriority: P2",

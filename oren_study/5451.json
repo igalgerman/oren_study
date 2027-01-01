@@ -211,6 +211,204 @@
 "updated_at": "2026-12-29T05:20:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:29Z",
+"event": "labeled",
+"id": 41029230055,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:30Z",
+"event": "unlabeled",
+"id": 41029231242,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:50:49Z",
+"event": "labeled",
+"id": 41054866103,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:28:42Z",
+"event": "unlabeled",
+"id": 41066661780,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:30:35Z",
+"event": "labeled",
+"id": 41066796097,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:46:07Z",
+"event": "labeled",
+"id": 41067910118,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:46:07Z",
+"event": "labeled",
+"id": 41067910180,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:46:08Z",
+"event": "unlabeled",
+"id": 41067911491,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:46:53Z",
+"event": "unlabeled",
+"id": 41067968813,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:46:54Z",
+"event": "unlabeled",
+"id": 41067969813,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:48:30Z",
+"event": "labeled",
+"id": 41068088742,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:48:46Z",
+"event": "labeled",
+"id": 41068109119,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:48:46Z",
+"event": "labeled",
+"id": 41068109181,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:48:47Z",
+"event": "unlabeled",
+"id": 41068110843,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:10Z",
+"event": "unlabeled",
+"id": 41068353641,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:11Z",
+"event": "unlabeled",
+"id": 41068354662,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:39Z",
+"event": "labeled",
+"id": 41068388619,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:07:04Z",
+"event": "unlabeled",
+"id": 41069417256,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:46:40Z",
+"event": "labeled",
+"id": 41072262346,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:08Z",
+"event": "closed",
+"id": 41073349682,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:21Z",
+"event": "reopened",
+"id": 41073365005,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:23Z",
+"event": "labeled",
+"id": 41073366991,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:23Z",
+"event": "labeled",
+"id": 41073367043,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:24Z",
+"event": "unlabeled",
+"id": 41073368061,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T05:02:24Z",
+"event": "unlabeled",
+"id": 41073369079,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T05:20:12Z",
+"event": "closed",
+"id": 41074715381,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T05:20:14Z",
+"event": "unlabeled",
+"id": 41074717767,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T05:20:14Z",
+"event": "unlabeled",
+"id": 41074717822,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From #5437. Evidence: incident #5418.\n\n## What\nPR 5362 (#5114) merged on 23 Dec 08:59 Israel time. Its CI had started at 06:35, and main had changed `tools/runner/runner.py` after that. The #3809 check (`merge.stale_ci_refusal`) exists to refuse exactly this, so the merge did not pass through it, and main went red.\n\nKnown: the runner's stats record the merge as `by: hand` (not by the runner's own merge step). By reading the code, `runner._ci_integrate` does not call `stale_ci_refusal`; it relies on `mech_update` merging main first. Not known: which actor or code path merged PR 5362 (the trace was stopped by the command guard).\n\n## Acceptance\n- [ ] A test walks every place under `tools/` that merges or arms auto-merge on a PR and fails with the list of those that do not apply the #3809 check.\n- [ ] The runner's own merge and arm steps apply the check: a PR whose files main changed after its CI started is not merged or armed. The test fails without the change.\n- [ ] Such a refusal never marks the issue blocked or STUCK: main is merged into the branch, CI runs again, and the merge follows when green.\n- [ ] A PR with no shared file merges as before; `test_merge_stale_ci.py` still passes.\n- [ ] One comment on this issue says which path merged PR 5362, or that GitHub does not show it.\n- [ ] runner.py gets no longer.\n\n## Out of scope\n- GitHub \"require branches up to date\" and other repo settings.\n- The runner.py size rule (the other ticket from #5437).\n- Merges the owner makes by hand on GitHub.\n\nשם בעברית: לא לאחד בקשה שהבדיקה שלה ישנה מול השינויים בענף הראשי\n\nMeasured: 1 merge without the #3809 check (PR 5362, 23 Dec), followed by red main (#5418).\n\nIf never done: a PR can again merge on a CI that never saw main's newer change, and main turns red.\n\nWaits for: the orchestrator's decision (auto)",

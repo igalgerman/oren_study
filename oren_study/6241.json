@@ -36,6 +36,15 @@
 "updated_at": "2026-12-28T18:13:18Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T18:13:19Z",
+"event": "closed",
+"id": 41018664717,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: every merge deploys and walks the live site, also when neither the game nor the console changed; that spends daily Workers requests.\nGain: fewer requests, so the free limit is less likely to run out.\nMeasured: 26 Dec, the live game and console answered 404 from about 13:25 UTC (#6240).\n\n## Acceptance\n- [ ] A merge that changes no shipped file of the game or console does no deploy and no live walk (test).\n- [ ] A merge that changes a shipped file deploys and checks as before (test).\n\nFiles: oren2/ci/deploy_ci.py, .github/workflows/deploy.yml, oren2/ci/test_deploy_ci.py",

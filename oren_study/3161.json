@@ -106,6 +106,358 @@
 "updated_at": "2026-12-28T16:53:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:41:58Z",
+"event": "reopened",
+"id": 40921489335,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:44:17Z",
+"event": "labeled",
+"id": 40921634454,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:44:17Z",
+"event": "labeled",
+"id": 40921634486,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:44:19Z",
+"event": "unlabeled",
+"id": 40921635853,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:44:46Z",
+"event": "unlabeled",
+"id": 40921663959,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:01:28Z",
+"event": "unlabeled",
+"id": 40935011244,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:01:29Z",
+"event": "labeled",
+"id": 40935013138,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:03:19Z",
+"event": "labeled",
+"id": 40935135370,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:03:19Z",
+"event": "labeled",
+"id": 40935135413,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:03:19Z",
+"event": "labeled",
+"id": 40935135470,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:03:19Z",
+"event": "unlabeled",
+"id": 40935135502,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:03:19Z",
+"event": "labeled",
+"id": 40935135535,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:07:09Z",
+"event": "labeled",
+"id": 40935398080,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:07:09Z",
+"event": "labeled",
+"id": 40935398112,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:07:10Z",
+"event": "unlabeled",
+"id": 40935399158,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:08:50Z",
+"event": "labeled",
+"id": 40935515034,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:08:52Z",
+"event": "unlabeled",
+"id": 40935516712,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:08:53Z",
+"event": "unlabeled",
+"id": 40935517912,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:34:11Z",
+"event": "labeled",
+"id": 40982895904,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:34:11Z",
+"event": "labeled",
+"id": 40982895993,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:34:12Z",
+"event": "unlabeled",
+"id": 40982897639,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:54:39Z",
+"event": "labeled",
+"id": 40984836703,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:54:40Z",
+"event": "unlabeled",
+"id": 40984838458,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:54:41Z",
+"event": "unlabeled",
+"id": 40984839789,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:19:07Z",
+"event": "labeled",
+"id": 40987422026,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:19:07Z",
+"event": "labeled",
+"id": 40987422087,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:19:08Z",
+"event": "unlabeled",
+"id": 40987424073,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:20:47Z",
+"event": "labeled",
+"id": 40987603877,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:20:48Z",
+"event": "unlabeled",
+"id": 40987605594,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:20:49Z",
+"event": "unlabeled",
+"id": 40987607273,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:11:04Z",
+"event": "labeled",
+"id": 40999586334,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:11:04Z",
+"event": "labeled",
+"id": 40999586412,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:11:05Z",
+"event": "unlabeled",
+"id": 40999588243,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:32:59Z",
+"event": "labeled",
+"id": 41001923326,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:33:00Z",
+"event": "unlabeled",
+"id": 41001924816,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:33:01Z",
+"event": "unlabeled",
+"id": 41001926425,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:37:46Z",
+"event": "labeled",
+"id": 41002439278,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:37:46Z",
+"event": "labeled",
+"id": 41002439397,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:37:47Z",
+"event": "unlabeled",
+"id": 41002441381,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:39:29Z",
+"event": "labeled",
+"id": 41002620173,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:39:30Z",
+"event": "unlabeled",
+"id": 41002621823,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:39:30Z",
+"event": "unlabeled",
+"id": 41002623344,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:08:09Z",
+"event": "labeled",
+"id": 41005673823,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:30:35Z",
+"event": "labeled",
+"id": 41007983900,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:30:35Z",
+"event": "labeled",
+"id": 41007984143,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:30:37Z",
+"event": "unlabeled",
+"id": 41007986062,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:30:37Z",
+"event": "unlabeled",
+"id": 41007987437,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:53:14Z",
+"event": "unlabeled",
+"id": 41010313763,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:53:14Z",
+"event": "unlabeled",
+"id": 41010313815,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:53:16Z",
+"event": "closed",
+"id": 41010316800,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F4 (issue to merge, median 24 h (min)) is red: 386.3 min, red since 2026-12-09 14:18 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n\n\nשם בעברית: הזמן ממשימה עד מיזוג ארוך מדי\n\n\n## What is left\nPR #6374 (for #6372) marks the time a PR waits for the owner and leaves it out of F3 only. F4 (`f4` in `tools/runner/health.py`) still counts it. F4 must leave out the same time. The other causes named in the CAUSES comment of 27 Dec have their own tasks.\n\n## Acceptance\n- [ ] 1. F4 leaves out the owner wait that F3 leaves out (the same `held` value from `run_table`, no second rule). Test in `tools/runner/test_health.py`: a cycle with an `owner gate` wait and one with an owner `merge-OK` wait give F4 without that time; the test fails on the code before the change.\n- [ ] 2. A wait for the Opus approver or a parent PR still counts in F4. Test in the same file.\n- [ ] 3. The free-lane ready wait (#1832) and the whole-cycle count (#1864) do not change: all `tools/runner/test_health*.py` pass.\n- [ ] 4. The F4 row in `docs/design/1068-system-health.md` says what is left out.\n- [ ] 5. The task was reopened once, so one comment line `CAUSES: <n> (<cause>; <cause>)` names each cause found and the task that handles it.\n- [ ] 6. The PR says `Refs #3161`, not `Fixes`. The task closes only after a green F4 reading (under 180 min) from the PC health store, quoted in a comment with its time. A cloud run cannot read that store, so the orchestrator reads it.\n\n## Out of scope\n- Changing the F4 limits (180 / 360 min) or its 24 h window.\n- F3 itself (#6372).\n- The other causes: owner merge OKs (#5299), merge conflicts (#5281, #5931), command-guard refusals (#5787, #5370), Codex-only runs and tasks closed without a merge (#5880).\n- Rewriting old stats events: waits recorded before PR #6374 without an owner mark stay counted.\n\nDue: 2026-12-28 18:50 (orchestrator: PR 6428 merged 18:30; quote the first F4 reading taken after the merge, close if under 180 min)\n",

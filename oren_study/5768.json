@@ -120,6 +120,134 @@
 "updated_at": "2026-12-27T19:01:47Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:58:18Z",
+"event": "labeled",
+"id": 40874122933,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:58:19Z",
+"event": "unlabeled",
+"id": 40874123688,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:23:37Z",
+"event": "labeled",
+"id": 40875737535,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:47:14Z",
+"event": "labeled",
+"id": 40881203496,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:47:14Z",
+"event": "labeled",
+"id": 40881203545,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:41:42Z",
+"event": "unlabeled",
+"id": 40889073125,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:41:44Z",
+"event": "unlabeled",
+"id": 40889075003,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:41:45Z",
+"event": "unlabeled",
+"id": 40889075933,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:06:13Z",
+"event": "labeled",
+"id": 40890783553,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:15:05Z",
+"event": "unlabeled",
+"id": 40895604960,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:00:51Z",
+"event": "labeled",
+"id": 40902876036,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:01:13Z",
+"event": "labeled",
+"id": 40902901376,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:01:13Z",
+"event": "labeled",
+"id": 40902901439,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:01:15Z",
+"event": "unlabeled",
+"id": 40902902603,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T19:01:48Z",
+"event": "closed",
+"id": 40902941339,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T19:01:50Z",
+"event": "unlabeled",
+"id": 40902943268,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T19:01:50Z",
+"event": "unlabeled",
+"id": 40902943290,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T19:01:50Z",
+"event": "unlabeled",
+"id": 40902943319,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nMake it visible when voice clips are missing, unchecked or waiting.\n\nIf never done: stuck or missing clips go unnoticed.\n\n## Acceptance\n- [ ] One board line shows counts: missing, unchecked, failed the check, waiting for a person.\n- [ ] An automatic alarm fires when something waits for a person over 7 days or clips stay unchecked over 3 days.\n- [ ] The daily status line that always reports zero bad clips reports the real number.\n\nFiles: oren2/cf/tools/voicecheck.js\n\n\nDue: 2026-12-27 21:00 (orchestrator: if PR 6340 still has head 6ef320a, start the fix round again: merge main, fix all points of the review of that head; refused at about 17:45 over the lane cap)",

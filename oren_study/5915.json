@@ -162,6 +162,225 @@
 "updated_at": "2026-12-28T15:17:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:26:34Z",
+"event": "unlabeled",
+"id": 40872156657,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:26:37Z",
+"event": "unlabeled",
+"id": 40872159578,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:26:38Z",
+"event": "labeled",
+"id": 40872160276,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:29:03Z",
+"event": "labeled",
+"id": 40872308166,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:29:03Z",
+"event": "labeled",
+"id": 40872308218,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:29:04Z",
+"event": "unlabeled",
+"id": 40872309171,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:45:47Z",
+"event": "labeled",
+"id": 40881103309,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:45:48Z",
+"event": "unlabeled",
+"id": 40881104624,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:45:49Z",
+"event": "unlabeled",
+"id": 40881105711,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:30:29Z",
+"event": "labeled",
+"id": 40884131029,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:30:30Z",
+"event": "labeled",
+"id": 40884131089,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:30:31Z",
+"event": "unlabeled",
+"id": 40884132215,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:30Z",
+"event": "labeled",
+"id": 40888506536,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:31Z",
+"event": "unlabeled",
+"id": 40888507767,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:33:32Z",
+"event": "unlabeled",
+"id": 40888508858,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:36:40Z",
+"event": "labeled",
+"id": 40888725623,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:52:07Z",
+"event": "labeled",
+"id": 40889797529,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:52:08Z",
+"event": "labeled",
+"id": 40889797572,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:52:08Z",
+"event": "unlabeled",
+"id": 40889798540,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:52:27Z",
+"event": "unlabeled",
+"id": 40889820062,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:30:04Z",
+"event": "labeled",
+"id": 40959931886,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:30:05Z",
+"event": "unlabeled",
+"id": 40959933156,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:30:06Z",
+"event": "unlabeled",
+"id": 40959934365,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:31:47Z",
+"event": "labeled",
+"id": 40960079837,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:10:22Z",
+"event": "unlabeled",
+"id": 40963599488,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:13:32Z",
+"event": "labeled",
+"id": 40963904275,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:13:32Z",
+"event": "labeled",
+"id": 40963904360,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:13:33Z",
+"event": "unlabeled",
+"id": 40963905847,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T15:15:28Z",
+"event": "unlabeled",
+"id": 41000067372,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T15:15:28Z",
+"event": "unlabeled",
+"id": 41000067420,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:15:50Z",
+"event": "closed",
+"id": 41000107348,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: every main commit queues its own full test run; the queue holds back PR tests, so reviews do not start and tasks end as STUCK.\nGain: speed, reviews and merges stop waiting on old main runs.\nStopper: yes, on 2026-12-25 two reviews stopped on pending tests (#5881, #5314 P0) with 161 runs queued, 75 of them on main.\nWhy not remove: the per-commit main runs exist so deploy gets a successful push run (#192); only the superseded waiting ones can go.\n## Acceptance\n- [ ] When a newer main commit is queued, older main runs that have not started are cancelled; a running one is never cancelled (deploy needs a successful push run)\n- [ ] While the queued runs are over a set limit, the runner pauses new starts and main-into-PR merges, and says so\n- [ ] A test covers both rules\nIf never done: STUCK reviews and late deploys on every busy evening.\nFiles: .github/workflows/tests.yml, tools/runner/runner.py\nMeasured: 161 queued runs, 75 on main (2026-12-25 00:47); PR test run median 7 to 35 min, from the retro on #4346.\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2026-12-28 10:00\n\nWaits for: the merge OK of its open PR (auto)",

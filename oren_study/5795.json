@@ -148,6 +148,15 @@
 "updated_at": "2026-12-27T07:36:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:14:30Z",
+"event": "closed",
+"id": 40860728622,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Three commands tell agents to create issues the forbidden way and to run a skill that only a person can start. From the reviewed prompt audit of 24 Dec (task 3). Replaces that part of #5775. Start after the shared-file task for the start commands.\n\n## Acceptance\n- [ ] `bug.md` and `task.md` file with `python3 tools/file.py issue --wait --title ... --body ... --label ...` plus `--path` or `--project`.\n- [ ] `bug.md`, `idea.md`, `task.md` and the inbox prompt say to follow the `mp-triage` skill; `test_intake.py`, `test_role_skills.py` and `test_skill_usage.py` pass (they may need the matching change).\n- [ ] `bug.md`: `core` means a core file listed in FLOW.md 'Lanes' (`index.html` is a build output).\n- [ ] The intake window in `idea.md` follows `docs/agents/skills/to-tickets.md` when it cannot start `/to-tickets` (that skill is person-only too).\n- [ ] Instruction-file edits get an Opus review and a backup. The sentences that `tools/owner_scripts/5273_blocked_by_wording.py` replaces stay word for word (`tools/test_owner_script_5273.py`).\n\nBlocked by: #5720\n\nFiles: .claude/commands/bug.md, .claude/commands/task.md, .claude/commands/idea.md, tools/runner/recover.py\n\nשם בעברית: פתיחת משימות בדרך הנכונה ובכלי מיון שזמין לסוכנים\n\nMeasured: 3 commands (bug.md, idea.md, task.md) name a person-only triage skill, and 2 (bug.md, task.md) say to create the issue directly instead of through tools/file.py (#5775).\nIf never done: issues keep being filed without the duplicate check, and the triage step is skipped.",

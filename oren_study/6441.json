@@ -101,6 +101,111 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:50Z",
+"event": "labeled",
+"id": 41026181131,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:50Z",
+"event": "labeled",
+"id": 41026181414,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:51Z",
+"event": "labeled",
+"id": 41026181697,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:51Z",
+"event": "labeled",
+"id": 41026182022,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:51Z",
+"event": "labeled",
+"id": 41026182389,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:51Z",
+"event": "labeled",
+"id": 41026182699,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:51Z",
+"event": "labeled",
+"id": 41026183004,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:28:55Z",
+"event": "labeled",
+"id": 41026188645,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:29:55Z",
+"event": "labeled",
+"id": 41026289589,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:15:22Z",
+"event": "unlabeled",
+"id": 41030834832,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:01:11Z",
+"event": "closed",
+"id": 41068986638,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:39:01Z",
+"event": "unlabeled",
+"id": 41071716965,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:39:01Z",
+"event": "labeled",
+"id": 41071716981,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:39:01Z",
+"event": "labeled",
+"id": 41071717031,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:39:04Z",
+"event": "reopened",
+"id": 41071721462,
+"label": null
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T02:30:55Z",
 "event": "labeled",

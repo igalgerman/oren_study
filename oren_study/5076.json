@@ -190,6 +190,15 @@
 "updated_at": "2026-12-27T11:15:37Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:18:43Z",
+"event": "closed",
+"id": 40871674426,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## Problem\nOn 21 Dec the guard hook (issue 800) stopped a step of owner task 5065 that only wrote files (owner script, docs, weekly grade line). Likely cause, not proven: words in the documentation text matched the inline-script pattern in check_inline.\n\n## Acceptance\n- A test feeds the guard the blocked step text and a plain docs-writing step; the docs step passes, a real inline script on a protected branch still stops.\n- Reproduce the stop first (see the last comment of issue 5065), then fix the pattern narrowly.\n\nIf never done: owner tasks that write docs get stopped and need an orchestrator OK each time.\n\nFiles: tools/guard.py, its test\n\nMeasured: one stop on 21 Dec 2026 (task 5065); no play data.\n\n\nBlocked by: #5449\n\n",

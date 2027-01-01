@@ -43,6 +43,85 @@
 "updated_at": "2026-12-27T02:59:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:28Z",
+"event": "reopened",
+"id": 40835043461,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:30Z",
+"event": "labeled",
+"id": 40835045027,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:30Z",
+"event": "labeled",
+"id": 40835045098,
+"label": "sub:merge"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:29:58Z",
+"event": "labeled",
+"id": 40835196623,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:29:58Z",
+"event": "labeled",
+"id": 40835196666,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:30:00Z",
+"event": "unlabeled",
+"id": 40835197865,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:30:32Z",
+"event": "unlabeled",
+"id": 40835229864,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:30:33Z",
+"event": "unlabeled",
+"id": 40835230731,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:30:33Z",
+"event": "labeled",
+"id": 40835231463,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:32:54Z",
+"event": "labeled",
+"id": 40835376304,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:58:59Z",
+"event": "closed",
+"id": 40843717162,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reopened 27 Dec: the rerun still never happens, now for a second cause. `gh` 2.45.0 on this machine has no `attempt` field, so `gh run list --json ...,attempt` (runner.py, ci_rerunner) exits with `Unknown JSON field: \"attempt\"`. The runner reads that as \"no failed run\" and sends the red straight to a fix round.\nMeasured: run logs on this machine: 47 \"no failed run of ... to rerun\" lines in 27 tasks, 0 reruns (example: .runs/6143/run.log).\n\n## Acceptance\n- [ ] On gh 2.45.0 the failed run of the PR head is found and rerun; the run list asks for no field this gh lacks (test)\n- [ ] A rerun that started is still told apart from the old finished run without `attempt` (test)\n- [ ] A run list that fails is logged as a failed read, never as \"no failed run\" (test)\n- [ ] The refused-rerun and run-choice tests in tools/runner/test_ci_rerun.py stay green\n\n## Out of scope\n- Widening any token or app permission (owner to-do list if it is the only way).\n- Upgrading gh on the machine.\n- Changing when a fix round starts.\n\n---\nOriginal report (8 Dec):\n\nThe runner's \"rerun the failed checks once (flaky)\" step (#74) never works: `gh run rerun <id> --failed` is refused with `cannot be rerun; Resource not accessible by integration`. Every run log that tried it (16 of 16, 1-8 Dec) shows the refusal. Example: run of issue 2856 on 8 Dec 03:57.\n\nEffect: a flaky red check is not retried. The runner waits about 5 minutes for a new run that never starts, then sends a cloud fix round.\n\nSecond thing to check: the run it picks is the newest run of the branch (`gh run list --branch lane/<n> --limit 1`), which can be a green workflow and not the failed one (seen on issue 2856: it picked a successful `bench` run; the failed run had another id).\n\nFiles: `tools/runner/runner.py` (ci_merge, rerun), `tools/runner/ghcache.py`.\n\nDo not widen any token or app permission by yourself; if that is the only way, put it on the owner to-do list.\n\nשם בעברית: בדיקה שנכשלה באקראי לא רצה שוב לפני תיקון\n",

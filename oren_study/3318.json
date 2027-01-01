@@ -8,6 +8,15 @@
 "updated_at": "2026-12-27T06:05:40Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T06:05:41Z",
+"event": "closed",
+"id": 40853747223,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "\nPart of the owner epic #3309 (topic 7, owner order 10 Dec 2026).\n\nPlan how to cut token use without cutting merged work: start-up prompt size, idle waits, repeated reads, role sessions, review costs. Use the usage data in the journal and the daily usage lines; numbers stay local, the plan holds conclusions. Related: 1332 (use the week well).\n\n## Acceptance\n- No written plan file (owner, 16 Dec 2026: not needed). The plan conclusions stay in the comments here.\n- The child tasks filed from the plan (listed in the comments) are closed; then this issue is closed.\n",

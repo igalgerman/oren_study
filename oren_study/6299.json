@@ -50,6 +50,127 @@
 "updated_at": "2026-12-27T06:57:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:35Z",
+"event": "labeled",
+"id": 40848462447,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:35Z",
+"event": "labeled",
+"id": 40848462603,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:35Z",
+"event": "labeled",
+"id": 40848462875,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:36Z",
+"event": "labeled",
+"id": 40848463040,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:36Z",
+"event": "labeled",
+"id": 40848463189,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:36Z",
+"event": "labeled",
+"id": 40848463331,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:26:36Z",
+"event": "labeled",
+"id": 40848463482,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:01:14Z",
+"event": "labeled",
+"id": 40850316457,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:05:16Z",
+"event": "unlabeled",
+"id": 40850549836,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:05:16Z",
+"event": "labeled",
+"id": 40850549849,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:05:16Z",
+"event": "labeled",
+"id": 40850549892,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:05:16Z",
+"event": "labeled",
+"id": 40850549940,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:06:27Z",
+"event": "labeled",
+"id": 40850615111,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:08:10Z",
+"event": "unlabeled",
+"id": 40850705889,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:28:33Z",
+"event": "labeled",
+"id": 40851762087,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T06:57:15Z",
+"event": "closed",
+"id": 40856504458,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T06:57:30Z",
+"event": "unlabeled",
+"id": 40856516972,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בדיקת מגבלת האירועים ביומן נכשלת לפעמים כשהמחשב עמוס\n\nFound by the review of PR 6237 (#6232): the #1226 event-cap check in `oren2/tests/eventlog.test.js` ('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)') failed 1 of 20 full runs under load. PR 6237 did not touch it.\n\n## Likely causes (from reading the code, not reproduced)\nThe check sets `EV.cap = EV.n + 3`, adds 7 broken images, waits a fixed 600 ms, then counts the kept ones in `EV.buf`.\n- Another event tracked in that wait takes one of the 3 slots, so fewer than 3 images are kept.\n- A send in that wait (the 60 s tick) moves the kept events out of `EV.buf`.\n- Under load, not all 7 image errors have fired after 600 ms.\n\nThe failing run's `{n, d}` values tell these apart (`n` = images kept, `d` = events counted as dropped).\n\n## Acceptance\n- [ ] The cause is shown by forcing it (for example an extra event, a send, or a delayed image response in the window), with the failing `{n, d}` quoted in the PR body. A cause other than the three above is fine if shown the same way.\n- [ ] The check waits for what it needs (all 7 image errors handled) instead of a fixed sleep, and events outside the check cannot change its result.\n- [ ] The check is as strict as before or stricter: exactly 3 images kept, the other 4 counted in `EV.drop`.\n- [ ] With the forced condition from the first point in place, the fixed check passes.\n- [ ] With the cap switched off in a temporary local change, the check fails (shown once in the PR body, not committed).\n- [ ] `EV.cap` and anything else the check changes are restored, also when it throws.\n- [ ] Tests: the `eventlog` suite passes in CI, and 20 runs in a row in a cloud session while other suites run in parallel (never on the owner's PC).\n\n## Out of scope\n- Product code (`core.html`: the event cap, buffer, sending, broken-image logging). A real product bug found on the way is filed separately.\n- Other timing-sensitive checks in this or other suites (#6232 covered the #6121 one).\n- Retries, quarantine or a longer fixed sleep as the fix.\n",

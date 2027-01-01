@@ -71,6 +71,267 @@
 "updated_at": "2026-12-28T22:03:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:10Z",
+"event": "labeled",
+"id": 41026314645,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:10Z",
+"event": "labeled",
+"id": 41026315128,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:10Z",
+"event": "labeled",
+"id": 41026315522,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:10Z",
+"event": "labeled",
+"id": 41026315866,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:11Z",
+"event": "labeled",
+"id": 41026316273,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:11Z",
+"event": "labeled",
+"id": 41026316610,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:11Z",
+"event": "labeled",
+"id": 41026316935,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:11Z",
+"event": "labeled",
+"id": 41026317274,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:30:11Z",
+"event": "labeled",
+"id": 41026317567,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:30:52Z",
+"event": "labeled",
+"id": 41026386972,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:41:33Z",
+"event": "unlabeled",
+"id": 41027460181,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:53:27Z",
+"event": "labeled",
+"id": 41028637491,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:53:27Z",
+"event": "labeled",
+"id": 41028637591,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:53:28Z",
+"event": "unlabeled",
+"id": 41028639404,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:55:29Z",
+"event": "labeled",
+"id": 41028840505,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:55:30Z",
+"event": "unlabeled",
+"id": 41028842299,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:55:31Z",
+"event": "unlabeled",
+"id": 41028843752,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:55:51Z",
+"event": "labeled",
+"id": 41034761070,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:21:45Z",
+"event": "labeled",
+"id": 41037248341,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:23:50Z",
+"event": "unlabeled",
+"id": 41037444418,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:23:50Z",
+"event": "unlabeled",
+"id": 41037445901,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:31:03Z",
+"event": "labeled",
+"id": 41038117632,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:31:03Z",
+"event": "labeled",
+"id": 41038117708,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:31:04Z",
+"event": "unlabeled",
+"id": 41038119427,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:36:23Z",
+"event": "labeled",
+"id": 41038613474,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:36:23Z",
+"event": "unlabeled",
+"id": 41038614792,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:36:24Z",
+"event": "unlabeled",
+"id": 41038616016,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:40:29Z",
+"event": "labeled",
+"id": 41038984501,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:04Z",
+"event": "closed",
+"id": 41039036696,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:16Z",
+"event": "reopened",
+"id": 41039055330,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:18Z",
+"event": "labeled",
+"id": 41039058137,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:18Z",
+"event": "labeled",
+"id": 41039058212,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:19Z",
+"event": "unlabeled",
+"id": 41039060072,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:20Z",
+"event": "unlabeled",
+"id": 41039061463,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:03:47Z",
+"event": "unlabeled",
+"id": 41041132497,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:03:47Z",
+"event": "unlabeled",
+"id": 41041132545,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:03:49Z",
+"event": "closed",
+"id": 41041135621,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 28 Dec: the daily Cloudflare limits must not be hit again, with no paid plan.\n\nProblem: the database's daily limits (5,000,000 rows read, 100,000 rows written) are shared by the factory's console and the game's saves. #6247 stops the factory's tests at 80% of the daily *requests*, but nothing slows down for database *rows*. `d1_meter_tick` sends an alarm at 50 / 75 / 90%, and nothing has to follow it.\nMeasured: 28 Dec about 88% of the rows read were used by 10:49 Israel, nearly all by the factory's own question card (#4671). At 100% every read and write of the account fails until 02:00 Israel, the family save too.\n\n## Acceptance\n- [ ] At 70% of the daily rows read or written (one config number) the factory's own use slows down by itself until the reset: the question card, the console state and the diary answer from a longer cache, and factory jobs that read or write the database wait. Which ones, with their rows a day, are listed in the PR (test).\n- [ ] The game's saves, the game's voice and the owner's own answer in the console are never slowed or refused by this brake (test).\n- [ ] The brake lives where the calls arrive (the console's server code), so an old open chat window is slowed too (test).\n- [ ] It ends by itself at the 00:00 UTC reset (test). An unreadable meter does not switch it on, and gives one alarm.\n- [ ] The alarm at 75% names the top readers and stays open for the orchestrator until a comment on the task says what was done; no answer in 60 min = asked again, once an hour (test).\n- [ ] The daily health line shows rows read and written as a percent of the limit (test).\n\n## Out of scope\n- A paid plan. Reducing a single query (#4671), the diary's rows (#5998, #6167).\n\nIf never done: one busy day of the factory stops the family saves.\n\nFiles: tools/runner/d1_meter_tick.py, tools/d1_meter.py, tools/console/console_part.js, tools/runner/d1_budget.json\n\nשם בעברית: בלם למכסה היומית של מסד הנתונים\n\nOwner order (his words): מה עוד אפשר לעשות שזה לא יקרה\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the orchestrator's decision (auto)",

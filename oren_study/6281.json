@@ -8,6 +8,22 @@
 "updated_at": "2026-12-27T00:32:23Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:30:57Z",
+"event": "labeled",
+"id": 40835255892,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:49:00Z",
+"event": "closed",
+"id": 40836341240,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Follow-up of #6270 (review of PR #6279). The owner approved that the broken end-to-end canary and the live site outage block the move; go_line.py blocks only fixed issue numbers.\n\nProblem: a canary P0 opened later, with a new number, does not block the repo move.\n\nGain: speed and quality of the move: it cannot start while the end-to-end check is broken.\n\nMeasured: review finding on PR #6279; today 2 canary issues are listed by number (#5314, #6260).\n\nStopper: the move cutover (#796) could show GO with a broken end-to-end check.\n\n## Acceptance\n- [ ] Any open P0 issue labelled creator:canary blocks the move, besides the listed numbers (test).\n- [ ] With one blocker open and another issue unreadable, both reasons are reported (test).\n- [ ] Other open P0 issues still do not block (test).",

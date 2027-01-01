@@ -218,6 +218,50 @@
 "updated_at": "2026-12-27T01:32:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:44:58Z",
+"event": "unlabeled",
+"id": 40836104605,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:44:59Z",
+"event": "unlabeled",
+"id": 40836105456,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:45:00Z",
+"event": "labeled",
+"id": 40836106320,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:55:18Z",
+"event": "labeled",
+"id": 40836712346,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:30:35Z",
+"event": "closed",
+"id": 40838772947,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:32:46Z",
+"event": "unlabeled",
+"id": 40838903459,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The \"today we will learn\" line of the thinking games hub is wrong. `oren2/goals.js` has the key `games-hub` twice in the goals table (`G.T`), and the second entry wins. That entry ends with לִשְׂחֹק (\"to laugh\") instead of \"to play\", so the friend says a wrong sentence to the kid.\n\nConfirmed on main (2026-12-26): two `games-hub` entries in the table; it is the only repeated key.\n\n## Do\nDelete the second `games-hub` entry so the first, correct one is used. Add a check that no key appears twice in that table.\n\n## Acceptance\n- [ ] `GOALS.line('games-hub')` is exactly `הַיּוֹם נִלְמַד לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ.` Test: an assertion in `oren2/tests/friend.test.js` (next to the #414 goal checks).\n- [ ] A test fails and names the key when the goals table has a repeated key. It reads the source text of `oren2/goals.js`, because the loaded object has already dropped the duplicate. Test: same file; it fails on the code before the fix and passes after.\n- [ ] The corrected sentence is in `GOALS.speakList()`, and no line there ends with the old wrong sentence. Test: the existing #417 pregen-list check plus the assertion above.\n- [ ] Built copies are regenerated with `python3 oren2/build_talents.py` and CI is green.\n- [ ] After deploy, the voice for the corrected sentence exists (`node oren2/cf/tools/pregen.js`).\n\n## Out of scope\n- Rewording any other goal line.\n- Changing goal texts already saved in past day logs.\n- A general duplicate-key check for other tables or files.\n\nFiles: `oren2/goals.js`, `oren2/tests/friend.test.js`\n\nשם בעברית: משפט שגוי לפני עולם משחקי החשיבה\n\n\n\n\n\n",

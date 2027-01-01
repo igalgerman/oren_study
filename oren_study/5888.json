@@ -162,6 +162,162 @@
 "updated_at": "2026-12-27T14:12:01Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:27:08Z",
+"event": "unlabeled",
+"id": 40835022712,
+"label": "ready-for-human"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T06:32:48Z",
+"event": "labeled",
+"id": 40855189044,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:04Z",
+"event": "labeled",
+"id": 40857086286,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:06Z",
+"event": "unlabeled",
+"id": 40857087451,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:07Z",
+"event": "unlabeled",
+"id": 40857088260,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:41:43Z",
+"event": "labeled",
+"id": 40869432929,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:15:45Z",
+"event": "labeled",
+"id": 40871490845,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:15:45Z",
+"event": "labeled",
+"id": 40871490907,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:15:46Z",
+"event": "unlabeled",
+"id": 40871492061,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:15:48Z",
+"event": "unlabeled",
+"id": 40871493336,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:17:45Z",
+"event": "unlabeled",
+"id": 40871616344,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:17:46Z",
+"event": "unlabeled",
+"id": 40871617085,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T11:17:47Z",
+"event": "labeled",
+"id": 40871617736,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:20:55Z",
+"event": "labeled",
+"id": 40875563473,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:51:50Z",
+"event": "unlabeled",
+"id": 40881519625,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:54:07Z",
+"event": "labeled",
+"id": 40881676509,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:54:07Z",
+"event": "labeled",
+"id": 40881676567,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:54:09Z",
+"event": "unlabeled",
+"id": 40881678889,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:05:54Z",
+"event": "labeled",
+"id": 40882460208,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:05:55Z",
+"event": "unlabeled",
+"id": 40882461666,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:05:56Z",
+"event": "unlabeled",
+"id": 40882463261,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:38:50Z",
+"event": "closed",
+"id": 40884699108,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שומר הפקודות: פקודה עטופה שמריצה קוד בשורה אחת\n\n\nRe-specified 27 Dec 2026 (planner run, #3674); the earlier text is in the edit history.\n\nProblem: the command guard judges an inline script behind a wrapper only up to the first separator, so a step it refuses when written alone can get through when wrapped.\nGain: quality (the guard refuses what it says it refuses).\nMeasured: 1 review finding, level 3 security, 24 Dec (review of PR 5850, finding 3).\nStopper: none\n\n**What this task delivers: one owner script, not an edit of the guard.** A cloud run cannot edit the guard file: the edit raises a permission prompt that nobody answers. So the worker does not try it, neither directly nor in a sub-agent. The script holds the change and the owner runs it, the same way as #5449 and #5874. Opus, effort high, review too.\n\n## Acceptance\n- [ ] `tools/owner_scripts/5888_guard_wrapped_inline.py`, built like `5449_guard_fixes.py`: it takes the files from main, works in a temporary worktree on its own new branch and opens one PR. It has `--check`, a backup and `--undo`, and changes nothing when a file is not as expected. It is in `tools/owner_scripts/registry.json` as `owner-only`, reason `settings`, status `pending`.\n- [ ] In the guard the script writes, an inline script behind a wrapper is judged on the whole script as well as on the piece before the first separator. Test rows cover each separator (`;`, `&&`, `||`, `|`, `&`, new line), and the same inside `bash -c` and `eval`; all are refused.\n- [ ] The harmless rows (an inline script behind a wrapper that does nothing guarded) still pass.\n- [ ] `tools/test_owner_script_5888.py` proves this on a fake repo: the patched guard passes `test_guard.py` and `test_guard_dangerous.py` with the new rows, and no old row is dropped or weakened. No test runs the script on the real repo.\n\n## How\n- Cause (found by the last run, checked in memory): behind a wrapper the whole text is replaced by the piece cut at the first separator. In a second shell or `eval`, a quote stays stuck to the interpreter name.\n- Fix to try first (untested): split only at separators outside closed quotes, and judge a wrapped command on both the piece and the whole text.\n- Rows: start from commit d10e5254 on `lane/5888`. They are forms filled from the step list that `test_guard_dangerous.py` already has, so no guarded command needs to be written out again. Do not write scratch files with such commands from the shell: the guard refused that on 27 Dec.\n- The lane was built on the closed PR 5850. For every file except the three below, take the version of the base, also `test_guard.py` and `test_guard_dangerous.py`: the new rows are red until the guard changes, so they go inside the script and must not reach main before it.\n- A new row that expects something the guard should not refuse may be corrected; say which and why in the PR.\n- Base: main, once PR 6262 (#5449) is merged. If the runner starts this stacked on PR 6262 instead, build and test on that branch's guard and go on; that is not a reason to stop.\n- Push after each finished part, so a stopped run loses nothing.\n- If the guard refuses a write of the script or its test: post the exact refused text here and stop, no other way round.\n\n## After the merge\nThe PR of this task says `Fixes #5888`. The PR the script opens says `Refs #5888`. What is left for the owner is one command (to-do card from the registry entry); its done check: main's `test_guard_dangerous.py` holds the new rows.\n\n## Out of scope\n- Editing `.claude/hooks/guard.py` in the lane, or running the script.\n- Other findings of the PR 5850 review, #5787, #5918.\n\nIf never done: a guarded step written behind a wrapper can still get past the guard.\n\nFiles: tools/owner_scripts/5888_guard_wrapped_inline.py, tools/test_owner_script_5888.py, tools/owner_scripts/registry.json\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

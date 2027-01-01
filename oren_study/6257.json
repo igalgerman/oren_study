@@ -260,6 +260,225 @@
 "updated_at": "2026-12-28T08:02:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:51:47Z",
+"event": "labeled",
+"id": 40836502756,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:13:47Z",
+"event": "unlabeled",
+"id": 40841227416,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T03:14:06Z",
+"event": "labeled",
+"id": 40844549992,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:43:11Z",
+"event": "labeled",
+"id": 40862370300,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:43:11Z",
+"event": "labeled",
+"id": 40862370343,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:01:38Z",
+"event": "unlabeled",
+"id": 40874339357,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:01:39Z",
+"event": "unlabeled",
+"id": 40874340977,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:01:40Z",
+"event": "unlabeled",
+"id": 40874341919,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:02:22Z",
+"event": "labeled",
+"id": 40874386001,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:06Z",
+"event": "labeled",
+"id": 40876728292,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:06Z",
+"event": "labeled",
+"id": 40876728337,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:07Z",
+"event": "unlabeled",
+"id": 40876729280,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:08Z",
+"event": "unlabeled",
+"id": 40876730210,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:40:16Z",
+"event": "unlabeled",
+"id": 40876800646,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:40:16Z",
+"event": "unlabeled",
+"id": 40876801451,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:40:17Z",
+"event": "labeled",
+"id": 40876802298,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T15:52:56Z",
+"event": "labeled",
+"id": 40889855447,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:35:38Z",
+"event": "unlabeled",
+"id": 40892839608,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:07:07Z",
+"event": "labeled",
+"id": 40899210684,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:08:14Z",
+"event": "unlabeled",
+"id": 40899288554,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:09:34Z",
+"event": "labeled",
+"id": 40899382624,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:09:34Z",
+"event": "labeled",
+"id": 40899382683,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:09:35Z",
+"event": "unlabeled",
+"id": 40899383773,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:15:01Z",
+"event": "labeled",
+"id": 40899763561,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:15:02Z",
+"event": "unlabeled",
+"id": 40899765061,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:17:49Z",
+"event": "labeled",
+"id": 40899957674,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:17:50Z",
+"event": "unlabeled",
+"id": 40899958854,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:50:19Z",
+"event": "labeled",
+"id": 40902165210,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:50:19Z",
+"event": "unlabeled",
+"id": 40902165326,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:50:20Z",
+"event": "unlabeled",
+"id": 40902166437,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:02:28Z",
+"event": "closed",
+"id": 40957477535,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Prepare turning on the family devices switch (`fam_enforce`, `oren2/cf/tools/fam_part.js`). PREPARE ONLY: do not turn it on. The on / undo script exists (`tools/owner_scripts/2785_fam_switch.py`, #2785). This newer owner answer (26 Dec) replaces the \"not wanted\" note of 11 Dec on #1614.\n\nProblem: the switch is off and the steps to turn it on without cutting off the family's devices are not ready.\nGain: the owner can turn it on with one answer and as few steps on the devices as possible.\nMeasured: the checks of the Acceptance points below, automatic tests where possible.\n\n\n## Acceptance\nPR #6288 is MERGED (27 Dec 20:49, owner merge OK). Its points 1-3 are done; do not redo them. Left: points 1 and 2 below. Point 1 goes in a NEW PR from current main; change only `tools/owner_scripts/2785_fam_switch.py` and `tools/test_owner_script_2785.py`. Leftover level 4 review notes are not part of this task. Nothing turns the switch on.\n1. An empty value for `--forget` or `--restore` (`--forget \"\"`, `--forget=`, `--restore \"\"`) changes nothing and exits non-zero; today it is read as \"no flag\" and turns the switch ON (merge approver and tester finding). Test: all three forms leave the switch off and the device list unchanged.\n2. LIVE (after point 1 is merged and deployed): the switch stays off. Once devices were noted for 7 days and `--check` lists no unconnected device: ONE owner question to turn it on, with what to do on the devices (through the inspector; draft in the body of PR #6288).\n\nFiles: tools/owner_scripts/2785_fam_switch.py, tools/test_owner_script_2785.py\n\nOwner order (his words): כן, שיכינו\n\nDue: 2026-12-28 10:00 (orchestrator: fix for point 1 is in a PR; then review and TEST; no turn-on question before it is merged)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n",

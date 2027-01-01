@@ -561,6 +561,22 @@
 "updated_at": "2026-12-27T07:34:46Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:32:36Z",
+"event": "labeled",
+"id": 40858418871,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:33:49Z",
+"event": "closed",
+"id": 40858486566,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric C6 (usage per merged PR (week-% per merge, 24 h)) is red: 0.2308 pts, red since 2026-12-10 16:28 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\nThe same metric was red before (closed issue 3519, a drift): read it first. If it is the same cause, say why that fix did not hold.\n\n## Acceptance\n- [ ] The cause is named in one comment, with numbers-free evidence from the local store (no raw play data on GitHub).\n- [ ] A fix removes that cause (for example a wasted-run source, a metric that counts the wrong thing, or a threshold that no longer fits); where the cause is the metric itself, a test shows the new reading on a fixture.\n- [ ] After the merge the next C6 reading is quoted in a comment: back under its limit, or the comment says plainly why not and files the next issue.\n\nWaits for room under a run cap (auto)",

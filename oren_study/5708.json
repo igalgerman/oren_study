@@ -22,6 +22,15 @@
 "updated_at": "2026-12-27T11:18:42Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:19:30Z",
+"event": "closed",
+"id": 40871722714,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe review found helper and tool routes of the game site worker that need a key check, a size cap or a rate limit, plus one page setting. The details (files, lines, the failure case and the fix for each point) are in the private report `reports/code-review-1224.md` in the factory's private data folder, part 'Private findings, P8'. They are kept out of this public issue on purpose. A cloud worker cannot read that file: the orchestrator hands the points to a local worker.\n\nMeasured: 7 verified points (P8-1 to P8-7), 3 of them rated high.\n\n## Acceptance\n- [ ] Each of the 7 points is fixed or answered with a reason in the PR, with a test per fixed point.\n- [ ] The deploy smoke check fails when a route that must refuse an unknown caller answers it.\n- [ ] No route, key name or failure case is described in public text beyond what the code change itself shows.\n- Out of scope: new features.\n\nIf never done: the game's voice, quota and save stay less protected than the play log already is.\n\nשם בעברית: חיזוק אתר המשחק\n\nBlocked by: #5772\n",

@@ -213,6 +213,209 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:10Z",
+"event": "labeled",
+"id": 41032226950,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:10Z",
+"event": "labeled",
+"id": 41032227324,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:10Z",
+"event": "labeled",
+"id": 41032227657,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:10Z",
+"event": "labeled",
+"id": 41032227990,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:10Z",
+"event": "labeled",
+"id": 41032228275,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:11Z",
+"event": "labeled",
+"id": 41032228566,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:11Z",
+"event": "labeled",
+"id": 41032228872,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:29:11Z",
+"event": "labeled",
+"id": 41032229203,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:41:50Z",
+"event": "labeled",
+"id": 41039107443,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:16:53Z",
+"event": "labeled",
+"id": 41042333652,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:16:54Z",
+"event": "labeled",
+"id": 41042333742,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:16:55Z",
+"event": "unlabeled",
+"id": 41042335377,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:17:16Z",
+"event": "unlabeled",
+"id": 41042368929,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:17:16Z",
+"event": "unlabeled",
+"id": 41042368979,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:34:54Z",
+"event": "unlabeled",
+"id": 41043909798,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:34:54Z",
+"event": "labeled",
+"id": 41043909901,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:05:03Z",
+"event": "labeled",
+"id": 41055929731,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:05:03Z",
+"event": "labeled",
+"id": 41055929842,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:05:05Z",
+"event": "unlabeled",
+"id": 41055932175,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:06:59Z",
+"event": "labeled",
+"id": 41056082200,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:07:00Z",
+"event": "unlabeled",
+"id": 41056083453,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:07:01Z",
+"event": "unlabeled",
+"id": 41056084668,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:01:55Z",
+"event": "labeled",
+"id": 41093039424,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:29:43Z",
+"event": "labeled",
+"id": 41095643627,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:29:43Z",
+"event": "labeled",
+"id": 41095643713,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:29:44Z",
+"event": "unlabeled",
+"id": 41095646002,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:30:57Z",
+"event": "unlabeled",
+"id": 41095763209,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:30:57Z",
+"event": "unlabeled",
+"id": 41095763277,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:31:18Z",
+"event": "labeled",
+"id": 41095798986,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-29T10:00:57Z",
 "event": "unlabeled",

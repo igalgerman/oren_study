@@ -120,6 +120,274 @@
 "updated_at": "2026-12-27T23:23:22Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "labeled",
+"id": 40875996452,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "unlabeled",
+"id": 40875996463,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "unlabeled",
+"id": 40875996491,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "labeled",
+"id": 40875996516,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "unlabeled",
+"id": 40875996522,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:38Z",
+"event": "labeled",
+"id": 40875996562,
+"label": "effort:high"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:34:17Z",
+"event": "unlabeled",
+"id": 40876424709,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:21Z",
+"event": "labeled",
+"id": 40876743863,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:21Z",
+"event": "labeled",
+"id": 40876743924,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:39:22Z",
+"event": "unlabeled",
+"id": 40876745009,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:08Z",
+"event": "labeled",
+"id": 40884923050,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:08Z",
+"event": "unlabeled",
+"id": 40884923900,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T14:42:09Z",
+"event": "unlabeled",
+"id": 40884924798,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:47Z",
+"event": "labeled",
+"id": 40894584193,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:47Z",
+"event": "labeled",
+"id": 40894584256,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:00:50Z",
+"event": "unlabeled",
+"id": 40894587503,
+"label": "P3"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:10:00Z",
+"event": "labeled",
+"id": 40895239706,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:07Z",
+"event": "labeled",
+"id": 40896025977,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:07Z",
+"event": "labeled",
+"id": 40896026046,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:08Z",
+"event": "unlabeled",
+"id": 40896027194,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:21:32Z",
+"event": "unlabeled",
+"id": 40896055189,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:25:51Z",
+"event": "unlabeled",
+"id": 40896358505,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:39:59Z",
+"event": "unlabeled",
+"id": 40901467925,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:39:59Z",
+"event": "labeled",
+"id": 40901468762,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:51:39Z",
+"event": "labeled",
+"id": 40906306844,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:08:49Z",
+"event": "unlabeled",
+"id": 40911462137,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:10:35Z",
+"event": "labeled",
+"id": 40911581034,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:10:35Z",
+"event": "labeled",
+"id": 40911581106,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:10:37Z",
+"event": "unlabeled",
+"id": 40911582350,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:24:01Z",
+"event": "labeled",
+"id": 40912476659,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:24:02Z",
+"event": "unlabeled",
+"id": 40912477748,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:24:03Z",
+"event": "unlabeled",
+"id": 40912478801,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:14:53Z",
+"event": "labeled",
+"id": 40915847489,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:15:37Z",
+"event": "unlabeled",
+"id": 40915895645,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:02Z",
+"event": "labeled",
+"id": 40916123983,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:02Z",
+"event": "labeled",
+"id": 40916124046,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:03Z",
+"event": "unlabeled",
+"id": 40916125204,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:26:15Z",
+"event": "closed",
+"id": 40982148033,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "A heredoc script that only wrote to the session scratch folder was refused. Likely cause (read from the code, not reproduced alone): the guard splits the heredoc body into lines and treats each as a command, so a variable named like a file tool (the diff-applying one in MUTATORS), in a line that also holds a guard path as text, counts as changing the guard.\n\n## Acceptance\n- A test shows such a heredoc is allowed.\n- The same test shows real changes to the guard, its settings and the hooks are still refused.\n\nIf never done: workers preparing a change as text are stopped.\nFiles: .claude/hooks/guard.py\nMeasured: 1 refused command on 23 Dec, during #5118.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nDelivery (orchestrator, 27 Dec): no direct guard edit; a cloud run cannot make it. The change comes as an owner script, as in #5888. One script for #5370, #5397, #5499, #5494 and the remaining cases of #5311; #5370 carries it.\n\nScope of this delivery (orchestrator, 27 Dec, on the owner order to start now):\n- [ ] One owner script in tools/owner_scripts/ with its registry entry (owner-only, settings) and test, covering #5370, #5397, #5499, #5494 and the remaining cases of #5311. Read those tasks for their cases.\n- [ ] No direct edit of the guard, its settings or the hooks. If a guard refuses a step, do not work around it: report STUCK.\n- [ ] A test row: an edit of runner Python source under tools/runner/ whose text names Claude's settings paths is allowed.\n- [ ] Rows showing that real changes to the guard, its settings and the hooks are still refused.\nThis is an order to build the script. It is not a yes to run it, and not a merge OK for #5299.\n\nOwner permission (27 Dec, inspector chat, owner-q:fcbc7a0ec4e9): one time, for #5299 and #5370 only, the worker may edit this task's code and test files with the file edit tool although the command guard refused it by mistake. The guard itself, the settings and the hooks are not edited. Review, tests and merge approval are as usual. A new guard refusal still means stop and report.\nThe delivery stays as scoped above: an owner script and its tests. It is not a yes to run the script.\n\nWaits for: the merge OK of its open PR (auto)",

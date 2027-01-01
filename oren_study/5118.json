@@ -99,6 +99,15 @@
 "updated_at": "2026-12-27T11:15:39Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:18:43Z",
+"event": "closed",
+"id": 40871674783,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The command guard hook refused a plain lane push followed by opening the PR, in one command. Nothing was forced. Likely cause (read from the code by the worker, not reproduced): the last pattern of the inline-bad list in `.claude/hooks/guard.py` scans past command separators, so a short flag of a later command is read as part of the push. Seen 21 Dec on issue 5060: its finished commit stayed local, with no PR.\n\n## Acceptance\n- A test shows a plain push followed by a GitHub API call with a short field flag is allowed.\n- The same test shows every forced-push form that is refused today is still refused.\n- The guard is not made weaker in any other way; the PR says what changed.\n\nIf never done: finished work stays unpushed and is lost when the cloud session is reclaimed.\nFiles: .claude/hooks/guard.py\nMeasured: 1 task stuck on 21 Dec (issue 5060).\n\n\nBlocked by: #5449\n",

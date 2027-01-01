@@ -8,6 +8,15 @@
 "updated_at": "2026-12-27T17:26:09Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:44:51Z",
+"event": "closed",
+"id": 40897683468,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Opened by the owner's run of `tools/owner_scripts/5888_guard_wrapped_inline.py` (#5888).\n\n- Refused now, was missed: an inline script behind a wrapper was judged only up to the first separator, also inside `bash -c` and `eval`.\n- New rows in both guard tests; no row is dropped or changed.\n\nTest: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\nRefs #5888",

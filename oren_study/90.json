@@ -1,4 +1,20 @@
 {
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:33:52Z",
+"event": "labeled",
+"id": 40913132971,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:33:52Z",
+"event": "labeled",
+"id": 40913133036,
+"label": "hand"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Closes #71\n\n- Worker storage layer: D1 first, fallback to old KV with lazy copy on read, writes go to D1 only. Without a D1 binding it behaves as before (plain KV).\n- Tables: saves, tts_audio, meta (counters/settings: ttsver, ttsfixw, ttsq, ...). Worker also creates them if missing; migration in oren2/cf/migrations/0001_init.sql.\n- deploy.sh creates the D1 database the kid-game, runs the migration, binds it as DB to the Pages project.\n- Daily voice budget kept as safety net.\n- worker suite: fake D1 tests (save write/read, KV fallback for saves and audio, hit/miss). All suites pass.\n- No screens changed, no screenshots.\n\nOwner step: the Cloudflare API token needs the account permission D1: Edit.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",

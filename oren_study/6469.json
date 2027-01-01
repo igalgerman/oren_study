@@ -64,6 +64,113 @@
 "updated_at": "2026-12-29T00:37:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:56Z",
+"event": "labeled",
+"id": 41037549622,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:56Z",
+"event": "labeled",
+"id": 41037549928,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:56Z",
+"event": "labeled",
+"id": 41037550203,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:56Z",
+"event": "labeled",
+"id": 41037550466,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:57Z",
+"event": "labeled",
+"id": 41037550748,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:57Z",
+"event": "labeled",
+"id": 41037551038,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:57Z",
+"event": "labeled",
+"id": 41037551368,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:57Z",
+"event": "labeled",
+"id": 41037551653,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:57Z",
+"event": "labeled",
+"id": 41037551976,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:10:26Z",
+"event": "unlabeled",
+"id": 41041733175,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:10:26Z",
+"event": "labeled",
+"id": 41041733260,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:10:26Z",
+"event": "labeled",
+"id": 41041733349,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:12:36Z",
+"event": "labeled",
+"id": 41047123154,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:37:18Z",
+"event": "closed",
+"id": 41053833097,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:37:31Z",
+"event": "unlabeled",
+"id": 41053849381,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the runner ends with an error at its last step and marks the task blocked for the orchestrator, although the PR is merged.\nGain: speed; no hand triage of a finished task and no risk of a second worker run on it.\nMeasured: 1 incident on 28 Dec: #6449, PR #6458 merged 23:22, task marked blocked 23:23 with Ended at the CI step.\nStopper: the task stays open and blocked until someone reads it by hand.\nIf never done: finished tasks keep landing on the orchestrator as stuck.\nWhy not remove: the runner's last step is needed; only its result for an already merged PR is wrong.\n\nFiles: tools/runner/runner.py\n\n## Acceptance\n- [ ] A PR that is already merged when the runner reaches its last step counts as merged, and the run goes on to deploy and close as usual.\n- [ ] A test covers that case.\n\nReason: the task stays open and blocked until someone reads it by hand.",

@@ -15,6 +15,71 @@
 "updated_at": "2026-12-27T20:01:50Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:14:16Z",
+"event": "labeled",
+"id": 40903808554,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:14:16Z",
+"event": "labeled",
+"id": 40903808776,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:14:16Z",
+"event": "labeled",
+"id": 40903808983,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:14:16Z",
+"event": "labeled",
+"id": 40903809154,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:14:16Z",
+"event": "labeled",
+"id": 40903809363,
+"label": "creator:canary"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:57:19Z",
+"event": "labeled",
+"id": 40906678044,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:57:20Z",
+"event": "unlabeled",
+"id": 40906679293,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T19:58:58Z",
+"event": "labeled",
+"id": 40906785256,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T20:23:36Z",
+"event": "closed",
+"id": 40908454547,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Follows #6349 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'start': stuck for 3 h, canary closed.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",

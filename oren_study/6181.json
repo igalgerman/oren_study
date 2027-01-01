@@ -99,6 +99,15 @@
 "updated_at": "2026-12-27T00:26:44Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:26:45Z",
+"event": "closed",
+"id": 40834999957,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Seen by the executor's research (#6177), then checked in the code: oren2/cf/tools/make_worker.py has routes under /api/tts/ that call the Gemini API when a key is set. The Gemini API terms bar use in a service directed at, or likely to be accessed by, people under 18. Not decided: whether parent-only tools on a child's game site fall under that.\n\n## Acceptance\n- [ ] The current terms text is quoted with its link and date, and the routes that call Gemini are listed with who can reach them.\n- [ ] Decision recorded: keep, move the tools off the game site, or replace the vendor.\n\nDue: 2026-12-27 02:30\n",
