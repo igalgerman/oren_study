@@ -6,22 +6,29 @@
 "event": "labeled",
 "id": 41453225180,
 "label": "mirror"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T11:17:57Z",
+"event": "closed",
+"id": 41453895805,
+"label": null
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Mirror of INFRA commits 86718e17670b..19d1afb10131 (8 commits, 8 files changed).\n\nSynced-From: 19d1afb10131f3c6aac1bdc1752b9d196206cfc6",
-"closed_at": null,
+"closed_at": "2027-01-01T11:17:57Z",
 "comments_total": 0,
 "created_at": "2027-01-01T11:07:31Z",
 "is_pr": true,
 "labels": [
 "mirror"
 ],
-"state": "open",
+"state": "closed",
 "state_reason": null,
 "title": "Mirror INFRA 86718e17670b..19d1afb10131",
-"updated_at": "2027-01-01T11:07:32Z"
+"updated_at": "2027-01-01T11:17:58Z"
 },
 "number": 185,
 "pr": {
@@ -29,7 +36,7 @@
 "draft": false,
 "head_ref": "mirror/19d1afb10131",
 "head_sha": "06b562e353af2f49784b1457e24a694f27679dd1",
-"merge_sha": null,
-"merged_at": null
+"merge_sha": "71f6931e21b7e84a8558f622fb64d8f69f7618d4",
+"merged_at": "2027-01-01T11:17:57Z"
 }
 }
