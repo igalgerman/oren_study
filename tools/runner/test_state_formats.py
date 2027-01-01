@@ -537,6 +537,7 @@ OTHER["idle_lanes.jsonl"] = APPEND_LOG
 OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update (#6593 adds holds, guard_sent, decide_at, all read with .get)"
 OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
+OTHER["inspector_off.jsonl"] = APPEND_LOG
 OTHER["inspector_queue.lock"] = LOCK_BEAT
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["intake_tried.json"] = INTAKE_TRIED
