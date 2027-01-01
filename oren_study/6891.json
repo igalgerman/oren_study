@@ -1,0 +1,75 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:53Z",
+"event": "labeled",
+"id": 41476609532,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:53Z",
+"event": "labeled",
+"id": 41476609726,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:53Z",
+"event": "labeled",
+"id": 41476609924,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:54Z",
+"event": "labeled",
+"id": 41476610123,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:54Z",
+"event": "labeled",
+"id": 41476610389,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:54Z",
+"event": "labeled",
+"id": 41476610614,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:54Z",
+"event": "labeled",
+"id": 41476610820,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "**Problem (1 Jan 2027):** the owner-asks alarm listed two cards as faults, and both were in fact owner-only kinds.\n- Key `962216c2e49c` (merge card): the approver refused because the tool creates a new secret key. `keep_of_merge` in `tools/runner/owner_count.py` does not match the Hebrew forms for \"secret key\" / \"secret keys\" (it matches only the plural \"secrets\" and \"backup keys\").\n- Key `2f3a9aff8270` (due reminder, window #3706): it is about a money limit but was posted with keep `judgment`, which self-managed rules refuse.\n\n## Acceptance\n1. A merge card whose approver reason names a secret key in Hebrew (singular or plural) counts as owner-only kind `secret`; a test with that sentence.\n2. A due-reminder card about a spending limit is posted with keep `money`; no due-reminder card is posted as `judgment` while self-managed is on; a test.\n\nIf never done: the alarm keeps calling owner-only asks faults, and the orchestrator spends usage checking them.\n\nDue: 2027-01-02 18:00",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T17:08:52Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:alarms"
+],
+"state": "open",
+"state_reason": null,
+"title": "Owner-asks alarm calls secret and money cards faults",
+"updated_at": "2027-01-01T17:08:52Z"
+},
+"number": 6891
+}

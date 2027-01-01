@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-01T17:10:53Z",
+"id": 8286388748,
+"updated_at": "2027-01-01T17:10:53Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -48,28 +57,86 @@
 "event": "labeled",
 "id": 41475437657,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:52Z",
+"event": "unlabeled",
+"id": 41476608740,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:53Z",
+"event": "unlabeled",
+"id": 41476609562,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:54Z",
+"event": "unlabeled",
+"id": 41476610432,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:55Z",
+"event": "labeled",
+"id": 41476611341,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:55Z",
+"event": "labeled",
+"id": 41476611405,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:55Z",
+"event": "labeled",
+"id": 41476611468,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T17:08:55Z",
+"event": "labeled",
+"id": 41476611522,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T17:10:37Z",
+"event": "labeled",
+"id": 41476729972,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "**Problem (seen 2027-01-01 about 18:40):** cloud sessions of game tasks start in the game checkout only. Reading or commenting on the task in the factory repo answers 403, the session calls `add_repo`, and that raises a permission card nobody is there to answer. The run hangs. Seen on the #6888 worker and on the review of game PR 192.\n\n**Where:** `tools/runner/runner_projects.py` (the worker and reviewer prompts tell the session to use `add_repo`) and `tools/runner/remote.py` (the cloud start).\n\nChanging `.claude` settings or permission rules is the owner's: if that is the only fix, say so in the RESULT with one ready command for him.\n\n## Acceptance\n1. A cloud game worker reads its task and reports its result with no permission card.\n2. A cloud review of a game PR reads the task and posts its verdict with no permission card.\n3. A test fails if a game-session prompt tells the session to add a repository.\n4. LIVE: one real game run finishes with no card.",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-01T16:52:15Z",
 "is_pr": false,
 "labels": [
-"P2",
-"area:game",
+"P1",
+"area:factory",
 "creator:agent",
 "effort:medium",
+"express",
+"in-progress",
 "model:sonnet",
 "pack",
-"sub:fixes"
+"ready-for-agent"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Cloud game runs hang on a permission card to add the factory repo",
-"updated_at": "2027-01-01T16:52:15Z"
+"updated_at": "2027-01-01T17:10:53Z"
 },
 "number": 6890
 }
