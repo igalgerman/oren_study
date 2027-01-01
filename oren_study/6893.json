@@ -26,14 +26,14 @@
 "state": "open",
 "state_reason": null,
 "title": "The game-tree guard refuses only PRs of this repo, not the game repo's own (#6888)",
-"updated_at": "2027-01-01T17:50:30Z"
+"updated_at": "2027-01-01T18:18:16Z"
 },
 "number": 6893,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6888",
-"head_sha": "03f67c7d5a9da6829681720e281069173e7b3121",
+"head_sha": "4342c2eb2d76533b510d015ae3762487c3448574",
 "merge_sha": null,
 "merged_at": null
 }
