@@ -76,6 +76,13 @@
 "created_at": "2027-01-01T18:41:40Z",
 "id": 8288186457,
 "updated_at": "2027-01-01T18:41:40Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: game repo PR 191 (task 6862) merged at 1 Jan 20:38 Israel after the guard fix, and its after-merge smoke line is on that task. This is Acceptance point 2 here (one game repo PR lands). Read 1 Jan 20:42.\n",
+"created_at": "2027-01-01T18:42:41Z",
+"id": 8288205796,
+"updated_at": "2027-01-01T18:42:41Z"
 }
 ],
 "events": [
@@ -224,7 +231,7 @@
 "author": "igalgerman",
 "body": "Problem: since the game-tree guard was switched on (1 Jan, about 17:53), a pull request that is already in the game repo is refused with \"this change belongs in a PR there\". Seen: game repo PR 191 (task #6862). Likely cause (read, not tested): `tools/runner/merge.py` calls `tree_refusal` without asking which repo the pull request is in.\n\nGain: speed: game changes can land again.\nStopper: every game change made in the game repo stays open.\n\n## Acceptance\n- [ ] A game repo pull request is not refused by the game-tree guard; a game-tree pull request in this repo still is (tests for both).\n- [ ] LIVE-PROOF: one game repo pull request lands through the normal guarded path.\n\nFiles: tools/runner/merge.py, tools/split/guards.py\n\n\n\n\n\n\n\nNext step: orchestrator: PR 6893 merged 20:34. Post LIVE: and close once game PR 191 or 193 is merged by the guarded path; if neither is, read the merge refusal (193 is marked \"already named\" in the merge-gap state, so the automatic pass may skip it).\nDue: 2027-01-01 20:55 (orchestrator: read whether PR 191 or 193 merged)\n",
 "closed_at": "2027-01-01T18:41:41Z",
-"comments_total": 11,
+"comments_total": 12,
 "created_at": "2027-01-01T16:27:18Z",
 "is_pr": false,
 "labels": [
@@ -245,7 +252,7 @@
 "state": "closed",
 "state_reason": "completed",
 "title": "Game repo pull requests are refused by the game-tree guard",
-"updated_at": "2027-01-01T18:41:41Z"
+"updated_at": "2027-01-01T18:42:42Z"
 },
 "number": 6888
 }

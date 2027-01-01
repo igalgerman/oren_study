@@ -19,14 +19,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Home at the top stays there when the like strip goes (oren_study#6874)",
-"updated_at": "2027-01-01T17:53:52Z"
+"updated_at": "2027-01-01T18:43:53Z"
 },
 "number": 193,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6874",
-"head_sha": "ba6b139e5e2c7dc7c585cee9484e4dcdce53bd06",
+"head_sha": "bbd53809d4073dfdb080a5722f90e89134436474",
 "merge_sha": null,
 "merged_at": null
 }
