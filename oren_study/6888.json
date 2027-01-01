@@ -1,0 +1,83 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:20Z",
+"event": "labeled",
+"id": 41473700817,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:20Z",
+"event": "labeled",
+"id": 41473701097,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:20Z",
+"event": "labeled",
+"id": 41473701278,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:20Z",
+"event": "labeled",
+"id": 41473701540,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:21Z",
+"event": "labeled",
+"id": 41473701690,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:21Z",
+"event": "labeled",
+"id": 41473701855,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:21Z",
+"event": "labeled",
+"id": 41473702032,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:27:21Z",
+"event": "labeled",
+"id": 41473702183,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: since the game-tree guard was switched on (1 Jan, about 17:53), a pull request that is already in the game repo is refused with \"this change belongs in a PR there\". Seen: game repo PR 191 (task #6862). Likely cause (read, not tested): `tools/runner/merge.py` calls `tree_refusal` without asking which repo the pull request is in.\n\nGain: speed: game changes can land again.\nStopper: every game change made in the game repo stays open.\n\n## Acceptance\n- [ ] A game repo pull request is not refused by the game-tree guard; a game-tree pull request in this repo still is (tests for both).\n- [ ] LIVE-PROOF: one game repo pull request lands through the normal guarded path.\n\nFiles: tools/runner/merge.py, tools/split/guards.py",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T16:27:18Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"creator:agent",
+"effort:medium",
+"express",
+"model:opus",
+"pack",
+"sub:content"
+],
+"state": "open",
+"state_reason": null,
+"title": "Game repo pull requests are refused by the game-tree guard",
+"updated_at": "2027-01-01T16:27:18Z"
+},
+"number": 6888
+}
