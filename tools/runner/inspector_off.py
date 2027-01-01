@@ -30,7 +30,7 @@ def away():
 
 def note(frm, body):
     if frm == "owner": what = " These are the owner's own words: you answer him."
-    elif OWNER_NEED.match(body): what = " THIS NEEDS THE OWNER: put it to him now with owner_q.py ask, as the inspector would."
+    elif OWNER_NEED.match(body): what = " THIS NEEDS THE OWNER: put his card up now, as the inspector would (the command: ORCHESTRATOR.md, 'Owner questions')."
     else: what = ""
     return f"\n(For the inspector, who is off (#6835): you act for it.{what})"
 

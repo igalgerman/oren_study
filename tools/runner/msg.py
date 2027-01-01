@@ -230,7 +230,7 @@ def main(argv):
     why = inspector_refused(opts["--from"], to, kind, text)
     import inspector_off
     if not why and to == "inspector" and opts["--from"] == "orchestrator" and kind not in CLOSES and inspector_off.on():
-        why = "msg.py: refused (#6835): the inspector is off and you act for it. What needs the owner: put it to him yourself with owner_q.py ask."
+        why = "msg.py: refused (#6835): the inspector is off and you act for it. What needs the owner: put his card up yourself (the command: ORCHESTRATOR.md, 'Owner questions')."
     if why: print(why, file=sys.stderr); return 2
     import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog
     import recover

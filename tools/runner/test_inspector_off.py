@@ -73,7 +73,7 @@ assert M.send("orchestrator", "inspector", "ASK", "NEEDS OWNER: x", runs=RUNS, h
 import contextlib, io
 err = io.StringIO()
 with contextlib.redirect_stderr(err): rc = M.main(["send", "inspector", "ASK", "NEEDS OWNER: x", "--from", "orchestrator"])
-assert rc == 2 and "owner_q.py ask" in err.getvalue(), err.getvalue()
+assert rc == 2 and "his card" in err.getvalue(), err.getvalue()
 
 # nobody calls the silent inspector stuck, refreshes it or starts it
 IO.on = lambda: False; M.send("executor", "inspector", "RESULT", "late", runs=RUNS, hc=lambda *a, **k: TA.raw(a, w, RUNS), now=3000.0)
