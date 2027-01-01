@@ -78,6 +78,20 @@
 "event": "labeled",
 "id": 41374761158,
 "label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T14:00:28Z",
+"event": "unlabeled",
+"id": 41463939168,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T14:00:28Z",
+"event": "labeled",
+"id": 41463939953,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
@@ -95,13 +109,13 @@
 "creator:diagnosis",
 "effort:medium",
 "model:sonnet",
-"needs-orchestrator",
+"ready-for-agent",
 "sub:alarms"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Repeated runner failure: merge step failed: PR #n: PR has label blocked",
-"updated_at": "2027-01-01T00:12:59Z"
+"updated_at": "2027-01-01T14:00:28Z"
 },
 "number": 6838
 }
