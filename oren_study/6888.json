@@ -55,6 +55,13 @@
 "event": "labeled",
 "id": 41473702183,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:35:18Z",
+"event": "labeled",
+"id": 41474234359,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
