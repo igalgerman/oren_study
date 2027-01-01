@@ -943,13 +943,16 @@ def post_lock(wait_s=60.0):
         finally:
             if got: path.unlink(missing_ok=True)
 
-def old_head_cards(pr, head, cs, carried):
-    """Pure (#1957): the OPEN merge-OK cards of PR `pr` that ask about another head than `head` (and are not its carried-forward ancestors) -> [(key, their head)]."""
+def old_head_cards(pr, head, cs, carried, repo=None):
+    """Pure (#1957): the OPEN merge-OK cards of PR `pr` that ask about another head than `head` (and are not its carried-forward ancestors) -> [(key, their head)].
+    #6801: `repo` = the PR's repo: a card whose link names another repo is another PR with the same number and is left alone."""
     import owner_q as OQ
     keep = set(chain(pr, head, carried))
     out = []
     for q in OQ.open_questions(trust.only(cs)):
         mk = mark_of(q.get("text"))
+        url = URL_RE.search(q.get("text") or "")
+        if repo and url and url[1] != repo: continue
         if mk and mk[0] == pr and mk[1] not in keep: out.append((q["key"], mk[1]))
     return out
 
@@ -1161,7 +1164,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
     if (mine_cs and not gone) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
-    for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
+    for key, oh in old_head_cards(pr, head, cs, carry_map(), repo=repo):      # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
     after = why == WHY_AFTER_NO

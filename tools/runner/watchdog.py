@@ -3269,21 +3269,39 @@ def merge_gap_note(rule, subject, text, *a, **k):
 _mergegap = {"last": 0.0}
 def mergegap_tick(now=None):
     """#1472: every 5 min, a PR with review PASS (+ TEST: PASS where needed), green checks and no conflict that waited 30+ min is merged
-    (merge.merge_pr: the runner's own guard, nothing loosened; P0 first), or its blocker is named in ONE MERGE-GAP alarm per head."""
+    (merge.merge_pr: the runner's own guard, nothing loosened; P0 first), or its blocker is named in ONE MERGE-GAP alarm per head.
+    #6801: the factory repo's PRs and the game repo's, each with its own state files (one PR number exists in both)."""
+    import remote
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
     import mergegap, merge; importlib.reload(mergegap)
-    def snap():
-        rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
-        return json.loads(out) if rc == 0 else None
     def live_merge(*a, **k):      # #4422: the step reuses one read per PR (tick memo); the merge itself reads live, then the flag is restored
         prev = getattr(R.ghcache._TICK, "nomemo", False); R.ghcache._TICK.nomemo = True
         try: return merge.merge_pr(*a, **k)
         finally: R.ghcache._TICK.nomemo = prev
     R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
-    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, read_prs=snap, log=log)   # #862
-    if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
+    for rp in [remote.REPO] + ([R.repos.GAME] if R.repos.GAME and R.repos.GAME != remote.REPO else []):
+        with R.in_repo(rp): _mergegap_repo(mergegap, rp, live_merge, now)
+
+def _mergegap_repo(mergegap, rp, live_merge, now):
+    """mergegap_tick for the open PRs of repo rp (this thread's PR repo is rp: the guard, the diff, the merge and the card all go there). Another repo
+    than the factory's: its own state and snapshot files, its repo named in the gate text, and no number-only 'not now' lookup."""
+    import remote
+    home = rp == remote.REPO
+    name = rp.split("/")[-1]
+    def snap():
+        if not home:
+            try: return _snap_repo(rp)
+            except RuntimeError as e:
+                if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return None      # #2153: a test run never makes the real gh read
+                raise
+        rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
+        return json.loads(out) if rc == 0 else None
+    note = merge_gap_note if home else (lambda rule, subject, text, *a, **k: merge_gap_note(rule, f"{name}-{subject}", f"[{rp}] {text}"))
+    rows = mergegap.tick(R.gh, live_merge, note, R.RUNS / ("mergegap.json" if home else f"mergegap-{name}.json"), now=now, read_prs=snap, log=log,   # #862
+                         refusal=None if home else (lambda pr: None))
+    if rows: log(f"#1472 merge gap{'' if home else ' of ' + rp}: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
     now = now or time.time()
