@@ -1,5 +1,5 @@
 """Deploy workflow helper (#192), used by .github/workflows/deploy.yml. Stdlib only.
-  python3 oren2/ci/deploy_ci.py report <deploy.log>   parse deploy.sh output -> job summary + outputs ok/url/d1; exit 1 if not deployed
+  python3 oren2/ci/deploy_ci.py report <deploy.log>   parse deploy.sh output -> job summary + outputs ok/d1; exit 1 if not deployed
   python3 oren2/ci/deploy_ci.py smoke <url> [<url>..] live check (#150): page loads, static files (#6242), save round trip (random id, then deleted), D1 bound,
                                                       /api/tts/status; exit 1 on a failure. Workers: run it on demand against
                                                       https://oren-game.pages.dev to verify a fix on the live site; it leaves no data behind.
@@ -35,9 +35,13 @@ def parse(out):
     url = last[-1] if len(last) > 1 and last[-1].startswith("http") else ""
     return {"ok": bool(last) and last[0] == "ok" and bool(url), "url": url, "d1": "D1 not bound" not in out}
 
+def hide(text):
+    """Public logs, summaries and statuses carry no deployment address (only the main one): '<id>.<project>.pages.dev' -> '(deployment address)'."""
+    return re.sub(r"(?:https?://)?[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev", "(deployment address)", text or "")
+
 def summary(r):
     return (f"## Deploy: {'ok' if r['ok'] else 'FAILED'}\n\n"
-            f"- deployment URL: {r['url'] or '-'}\n- D1 bound: {'yes' if r['d1'] else 'no'}\n")
+            f"- D1 bound: {'yes' if r['d1'] else 'no'}\n")
 
 HDRS = {}      # the headers of the last answer (names in lower case)
 LAST = [""]    # #2675: why the last request failed: "HTTP 404" or the error type. Never a body, never a save id.
@@ -586,14 +590,14 @@ def main(argv, attempted=attempted_cache):
     if len(argv) == 2 and argv[0] == "report":
         r = parse(open(argv[1], encoding="utf-8", errors="replace").read())
         _append("GITHUB_STEP_SUMMARY", summary(r))
-        _append("GITHUB_OUTPUT", f"ok={str(r['ok']).lower()}\nurl={r['url']}\nd1={'yes' if r['d1'] else 'no'}\n")
+        _append("GITHUB_OUTPUT", f"ok={str(r['ok']).lower()}\nd1={'yes' if r['d1'] else 'no'}\n")
         print(summary(r)); return 0 if r["ok"] else 1
     if len(argv) >= 2 and argv[0] == "smoke":
         def check(urls):
             good = True
             for url in urls:
                 why = {}; res = smoke(url, tries=int(os.environ.get("SMOKE_TRIES", SMOKE_TRIES)), why=why); good = good and all(ok for _, ok in res)
-                text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}" + ("" if ok else f" (last try: {why.get(n, '?')})") + "\n" for n, ok in res)
+                text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}" + ("" if ok else f" (last try: {why.get(n, '?')})") + "\n" for n, ok in res); text = hide(text)
                 _append("GITHUB_STEP_SUMMARY", text); print(text)
             return good
         def redeploy():
@@ -630,7 +634,7 @@ def main(argv, attempted=attempted_cache):
             head = (p.stdout.split() or [""])[0]
             return bool(sha and head and head != sha)
         rc, line = compare(argv[1], argv[2], moved=moved, tries=int(os.environ.get("COMPARE_TRIES", "5")), wait=int(os.environ.get("COMPARE_WAIT", "120")))
-        _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return rc
+        line = hide(line); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return rc
     if argv == ["switch"]:
         on, line = switch(os.environ.get("DEPLOY_ENABLED", ""))
         _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0
