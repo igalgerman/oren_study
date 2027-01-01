@@ -38,6 +38,10 @@ def raw(args, backend, runs, timeout=300):
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
         import handoff; args = (*args[:2], handoff.factory_text(args[1], args[2]), *args[3:])
+        import inspector_off      # #6835: a trial without the inspector: its messages go to the orchestrator
+        new = inspector_off.route(str(args[1]), args[2], runs)
+        if new is None: return 0, "kept, the inspector is off (#6835)"
+        args = (args[0], *new, *args[3:])
         import inspector_queue      # #5286: only the owner's words are typed into the inspector's chat; the rest it reads from a queue
         if inspector_queue.hold(str(args[1]), args[2], runs): return 0, "queued for the inspector (#5286)"
     rc, out = backend.call(tuple(args), timeout=timeout)
