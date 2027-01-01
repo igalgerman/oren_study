@@ -1634,9 +1634,13 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
     import lane_count; running = len(lane_count.working(issues, lambda n: n in off))   # #2329: a run past its PR open holds no lane; #3062: the one lane definition
     if free_since is not None and now - free_since >= FREE_MIN * 60:
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
+    import due, stats
+    dues = {i["number"]: due.due_of(i.get("body")) for i in issues}
     for p in prs:
         m = _age_min(p.get("updatedAt"), now)
-        if p["number"] in owner_wait: continue       # #2855: only the owner's merge-OK is missing (card made, mergegap's 2 h line covers it): nothing for an agent
+        d = dues.get(stats.pr_issue(p)) if p.get("isDraft") else None
+        if d and d[1] > now: continue                # #6848: a draft held until its task's Due: time; the due reminder wakes then
+        if p["number"] in owner_wait: continue      # #2855: only the owner's merge-OK is missing (card made, mergegap's 2 h line covers it): nothing for an agent
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
     blocked = blocked_task_line(issues, prs, held, parked)
     if blocked:
@@ -1700,7 +1704,7 @@ def free_lane_since(runs, free, now):
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid,headRefName,body")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid,headRefName,body,isDraft")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work

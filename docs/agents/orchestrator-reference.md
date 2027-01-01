@@ -83,6 +83,7 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 | A one-off 'check again at time T' cron, re-created after each restart | `due.py` (#241): a `Due: YYYY-MM-DD HH:MM` line in the issue body fires once, as a comment plus a note to the orchestrator (an owner question for label `owner`); the state is on GitHub and survives restarts |
 | Owner answers, workers waiting for an answer | `watchdog.check_windows` / `qwin.py` (#220), relayed into your window |
 | Idle lanes, ready issues with no runner pass | `watchdog.check_lanes` and `watchdog.idle_alarms` (#117) |
+| PR that has not moved | `watchdog.idle_alarms` (#117); none for a draft PR whose task has a `Due:` time still ahead (#6848) |
 
 Gaps (noted, nothing goes unwatched silently):
 - A check on a LATER state that nothing else owns (for example 'look at this metric tomorrow') exists only as a `Due:` line; it is no watchdog check. The orchestrator writes the line (the one allowed way), nothing more.
