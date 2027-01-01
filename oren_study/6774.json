@@ -133,14 +133,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Chess help: the whole board and the help text stay on screen (#6740)",
-"updated_at": "2027-01-01T03:11:03Z"
+"updated_at": "2027-01-01T06:04:27Z"
 },
 "number": 6774,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6740",
-"head_sha": "89278269d6b8f2781f992fa82f46c8e8aef37e47",
+"head_sha": "6949888e1e0a5b939b2b60bdac3c673607f28005",
 "merge_sha": null,
 "merged_at": null
 }
