@@ -1,11 +1,15 @@
-"""#6883: owner script that makes a phone a parent's device by the number it shows. The database is a real SQLite with the deploy's migrations, no network, no token.
+"""#6883: owner script that makes a phone a parent's device by the number it shows. The database is a real SQLite with the game's tables, no network, no token.
 Run: python3 tools/test_owner_script_6883.py"""
 import importlib.util, sqlite3, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; SCRIPT = HERE / "owner_scripts" / "6883_parent_phone.py"
 s = importlib.util.spec_from_file_location("o6883", SCRIPT); S = importlib.util.module_from_spec(s); s.loader.exec_module(S)
-MIG = sorted((HERE.parent / "oren2" / "cf" / "migrations").glob("*.sql"))   # game-tree-ok: no game tree (or one without the feature) = skipped
-if not any("famask" in f.read_text(encoding="utf-8") for f in MIG): print("skip: no game tree with the device requests"); sys.exit(0)
+# The tables as the game repo (learn-quest) creates them: copied from oren2/cf/migrations/0010_famsave.sql and 0022_devask.sql there; change them together.
+TABLES = """
+CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY, label TEXT, paired INTEGER, seen INTEGER);
+CREATE TABLE IF NOT EXISTS famask(id TEXT PRIMARY KEY, k TEXT, num INTEGER, kind TEXT, cc TEXT, who TEXT, at INTEGER, st TEXT, dev TEXT, pushed INTEGER);
+CREATE TABLE IF NOT EXISTS famadm(dev TEXT PRIMARY KEY, at INTEGER, ep TEXT);
+"""
 NOW = 1_800_000_000; MS = NOW * 1000; DEV, OTHER = "d" * 32, "e" * 32
 
 class World:
@@ -13,7 +17,7 @@ class World:
     def __init__(self, names=(), asks=((47, 10, DEV),), fetch=True, fail="", status=200):
         self.names, self.fetch, self.fail, self.status, self.sql, self.deploys, self.sent, self.said = set(names), fetch, fail, status, [], 0, [], []
         self.c = sqlite3.connect(":memory:", isolation_level=None); self.c.row_factory = sqlite3.Row
-        for f in MIG: self.c.executescript(f.read_text(encoding="utf-8"))
+        self.c.executescript(TABLES)
         for num, age, dev in asks: self.c.execute("INSERT INTO famask(id,k,num,kind,cc,who,at,st,dev) VALUES(?,'k',?,'phone','IL','w',?,'new',?)", ("id%d" % num, num, MS - age * 1000, dev))
     def db(self, q, p=()):
         self.sql.append(q)
