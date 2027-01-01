@@ -69,6 +69,13 @@
 "created_at": "2027-01-01T09:16:28Z",
 "id": 8277765012,
 "updated_at": "2027-01-01T09:16:28Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 2027-01-01 18:02 (Israel). Both Acceptance points are met.\n1. igalgerman/learn-quest PR 154: branch lane/6781, adds only TRIAL-796.md, `tests` green, merged 2027-01-01 14:29 by the factory app (watchdog merge safety net, after PR 6859 merged at 14:22). The file is on the game repo main.\n2. Mirror after that merge: later mirror PRs 187, 188, 189 merged (last one 17:32); the orchestrator read equal trees at 15:47 (note on #6801). At 18:02 the mirror is 2 newer factory commits behind, carried by the open mirror PR 190 (opened 17:54).\nNot shown by this trial: the merge used the 31 Dec review verdict, so review and approver starting by themselves in the game checkout is not seen live yet; that stays on #6801.",
+"created_at": "2027-01-01T16:03:05Z",
+"id": 8285041692,
+"updated_at": "2027-01-01T16:03:05Z"
 }
 ],
 "events": [
@@ -162,13 +169,20 @@
 "event": "labeled",
 "id": 41458322394,
 "label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:03:06Z",
+"event": "closed",
+"id": 41472013595,
+"label": null
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the move (#796) has no passed trial that a cloud session can work a task in the game repo.\nGain: quality: a broken game-repo flow is found before the switch, not after it.\nMeasured: 1 incident: 31 Dec 01:55, no proof of any trial task was found in the game repo.\nStopper: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\nFiles: TRIAL-796.md\n\nThrowaway trial, hand-started: a cloud session starts in the game repo checkout, reads this task, adds one small file TRIAL-796.md at the root of igalgerman/learn-quest and opens a PR there. The orchestrator has it reviewed and merged, then closes this task. It does not test the routing rule (route_to_game stays off until the switch).\n\n## Acceptance\n- [ ] A PR in igalgerman/learn-quest from a lane branch, adding only TRIAL-796.md, with the required check green and merged.\n- [ ] The mirror stays at lag 0 after the merge.\n\nReason: #796 may not switch without a passed trial game task, and the GO or NO-GO is today 10:20.\n\nNext step: orchestrator: find why nothing picks up PR 154 (review PASS-NOTES, T0, checks green, no log line from the watchdog); it must get through with no hand start, then mirror lag 0 and a LIVE line\n\n\n\nDue: 2027-01-01 18:00 (orchestrator: find why nothing picks up PR 154 of the game repo; it must get through with no hand start, then mirror lag 0 and a LIVE line)\n\n\n\n\n\n",
-"closed_at": null,
-"comments_total": 10,
+"closed_at": "2027-01-01T16:03:06Z",
+"comments_total": 11,
 "created_at": "2026-12-31T04:46:54Z",
 "is_pr": false,
 "labels": [
@@ -184,10 +198,10 @@
 "value:stopper",
 "verifying"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "Trial game task before the repo switch (#796)",
-"updated_at": "2027-01-01T12:31:22Z"
+"updated_at": "2027-01-01T16:03:06Z"
 },
 "number": 6781
 }
