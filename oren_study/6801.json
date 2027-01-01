@@ -407,6 +407,27 @@
 "event": "unlabeled",
 "id": 41457817534,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:25:51Z",
+"event": "labeled",
+"id": 41457992593,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:25:52Z",
+"event": "unlabeled",
+"id": 41457993282,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:25:54Z",
+"event": "unlabeled",
+"id": 41457994857,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
@@ -419,20 +440,19 @@
 "labels": [
 "P0",
 "area:game",
-"blocked",
 "bug",
 "creator:agent",
 "effort:medium",
 "express",
 "model:sonnet",
-"needs-orchestrator",
 "pack",
-"sub:fixes"
+"sub:fixes",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Game-repo PRs: review, fix, tester and approver sessions start in the wrong repo (403), blocks the switch",
-"updated_at": "2027-01-01T12:23:25Z"
+"updated_at": "2027-01-01T12:25:54Z"
 },
 "number": 6801
 }
