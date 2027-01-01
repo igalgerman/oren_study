@@ -78,6 +78,190 @@
 "updated_at": "2026-12-26T14:26:13Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:22Z",
+"event": "labeled",
+"id": 40772251079,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:22Z",
+"event": "labeled",
+"id": 40772251345,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772251504,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772251872,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772252039,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772252210,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772252385,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:23Z",
+"event": "labeled",
+"id": 40772252544,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:32Z",
+"event": "labeled",
+"id": 40772379055,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:54:01Z",
+"event": "labeled",
+"id": 40772638930,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:58:00Z",
+"event": "unlabeled",
+"id": 40783711970,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:58:00Z",
+"event": "labeled",
+"id": 40783712945,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:58:34Z",
+"event": "labeled",
+"id": 40783746096,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:15:38Z",
+"event": "unlabeled",
+"id": 40784821482,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:23:10Z",
+"event": "labeled",
+"id": 40789514982,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:23:10Z",
+"event": "labeled",
+"id": 40789515034,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:23:11Z",
+"event": "unlabeled",
+"id": 40789516304,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:23:23Z",
+"event": "unlabeled",
+"id": 40789529654,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:23:24Z",
+"event": "unlabeled",
+"id": 40789530569,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:25:28Z",
+"event": "labeled",
+"id": 40789666207,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:26:10Z",
+"event": "labeled",
+"id": 40793756624,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:26:10Z",
+"event": "labeled",
+"id": 40793756691,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:26:11Z",
+"event": "unlabeled",
+"id": 40793758147,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:26:35Z",
+"event": "unlabeled",
+"id": 40793787370,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:26:36Z",
+"event": "unlabeled",
+"id": 40793788123,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:26:47Z",
+"event": "closed",
+"id": 40793801681,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: מעטפת בטיחות אחת לכל כלי שאינו Claude\n\nGain: a new harness gets the same hard stops without copying Codex code.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\n\n## Acceptance\n- [ ] Separate OS user, no token, no `.git`, protected files refused, name and secret guard: one shared module; Codex uses it and its tests still pass.\n- [ ] A second (fake) harness gets the same refusals (test).\n- [ ] A harness whose hard-stop check does not pass is not used, one alarm (test).\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic\n\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic",

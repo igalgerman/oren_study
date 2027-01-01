@@ -52,6 +52,13 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:29:19Z",
+"event": "labeled",
+"id": 40727884961,
+"label": "P2"
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-29T05:51:45Z",
 "event": "labeled",

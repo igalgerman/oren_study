@@ -260,6 +260,15 @@
 "updated_at": "2026-12-26T07:27:15Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:31:20Z",
+"event": "closed",
+"id": 40767882730,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: סוגי נתונים רק בתפרים המשותפים\n\nStay on Python. Type, attribute and name errors are a repeated cause of bug tasks; a type check of the whole code base without hints is mostly noise.\n\n## Acceptance\n- [ ] The shared shapes (task, pull request, governor state, GitHub cache; about 10) are declared with types in one place and used at their seams.\n- [ ] CI type-checks only the files that declare or are marked for these shapes, with a pinned version, and fails on an error there.\n- [ ] No behaviour change; existing tests pass.\n- [ ] Not the whole code base, no rewrite, no other language.\n\n## Value gate (#5716)\nGain: errors in the shared data are found before the code runs.\nMeasured sign: bug tasks with a type or attribute error per week, before and after. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\nSize: may be near or over 200 lines; filed as one task.\nFiles: tools/runner, .github/workflows/tests.yml\n\nWaits for: the merge OK of its open PR (auto)",

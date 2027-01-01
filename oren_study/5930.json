@@ -225,6 +225,64 @@
 "updated_at": "2026-12-25T21:22:34Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:11:34Z",
+"event": "labeled",
+"id": 40726727889,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:11:34Z",
+"event": "labeled",
+"id": 40726727934,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:11:35Z",
+"event": "unlabeled",
+"id": 40726728936,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:53:52Z",
+"event": "unlabeled",
+"id": 40729507426,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:53:52Z",
+"event": "unlabeled",
+"id": 40729508358,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:54:24Z",
+"event": "labeled",
+"id": 40729542887,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:22:15Z",
+"event": "closed",
+"id": 40731366324,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:22:35Z",
+"event": "unlabeled",
+"id": 40731388720,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the merge pass (mergegap_tick) ended at about 60 s with 'the open-PR list was unreadable' in 4 passes in a row on 25 Dec (01:12 to 01:32), after 109 to 194 gh calls or a wait on the pr-list lock. Green, approved PRs without a lane stay open.\nGain: speed, finished work is merged.\nStopper: yes, the merge step merged nothing for 20 minutes.\nCause (from the code, see the 25 Dec comment on #4587): unchanged PRs keep their heavy fields only PR_HEAVY_REUSE_S = 300 s, then all are re-read in one pass.\nFix: refill only part of the unchanged PRs per pass, oldest first, and reuse the rest up to WAITED_REUSE_S (1800 s). Merging still reads live.\n## Acceptance\n- [ ] With many unchanged PRs one pass re-reads only a bounded part of them, oldest first (test)\n- [ ] No reused field is older than WAITED_REUSE_S, and the merge itself still reads live (test)\n- [ ] A step whose wait for the pr-list lock runs out still gets a list inside its own budget (test: the lock is held the whole time, the step budget is 60 s)\nSecond cause: `pr_list.FLIGHT_WAIT_S` (60 s) equals the step budget, so the fallback never runs; the wait must be clearly shorter than what is left of the budget (see the 25 Dec comment).\nIf never done: approved PRs wait whenever the open list is long.\nFiles: tools/runner/watchdog.py, tools/runner/pr_list.py\nMeasured: 4 empty passes in a row, 25 Dec.",

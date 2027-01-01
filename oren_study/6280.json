@@ -24,6 +24,55 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:18Z",
+"event": "labeled",
+"id": 40834102061,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:18Z",
+"event": "labeled",
+"id": 40834102239,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:18Z",
+"event": "labeled",
+"id": 40834102474,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:19Z",
+"event": "labeled",
+"id": 40834102648,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:19Z",
+"event": "labeled",
+"id": 40834102832,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:19Z",
+"event": "labeled",
+"id": 40834102976,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:19Z",
+"event": "labeled",
+"id": 40834103146,
+"label": "creator:followup"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T00:48:01Z",
 "event": "labeled",

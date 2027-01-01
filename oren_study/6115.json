@@ -106,6 +106,211 @@
 "updated_at": "2026-12-26T10:13:16Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:40Z",
+"event": "labeled",
+"id": 40759745203,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:41Z",
+"event": "labeled",
+"id": 40759745455,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:41Z",
+"event": "labeled",
+"id": 40759745620,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:41Z",
+"event": "labeled",
+"id": 40759745804,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:41Z",
+"event": "labeled",
+"id": 40759745991,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:41Z",
+"event": "labeled",
+"id": 40759746250,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:42Z",
+"event": "labeled",
+"id": 40759746425,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:42Z",
+"event": "labeled",
+"id": 40759746585,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:42Z",
+"event": "labeled",
+"id": 40759746734,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:05:08Z",
+"event": "unlabeled",
+"id": 40759770741,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:07:32Z",
+"event": "labeled",
+"id": 40759904001,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:48:29Z",
+"event": "unlabeled",
+"id": 40762144576,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:15Z",
+"event": "labeled",
+"id": 40762406428,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:15Z",
+"event": "labeled",
+"id": 40762406470,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:17Z",
+"event": "unlabeled",
+"id": 40762407412,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:06:40Z",
+"event": "labeled",
+"id": 40763148931,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:06:46Z",
+"event": "unlabeled",
+"id": 40763154399,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:06:47Z",
+"event": "unlabeled",
+"id": 40763155173,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:25:32Z",
+"event": "labeled",
+"id": 40764191917,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:26:57Z",
+"event": "unlabeled",
+"id": 40764267660,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:29:57Z",
+"event": "labeled",
+"id": 40764429038,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:58:24Z",
+"event": "unlabeled",
+"id": 40769413192,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:13:49Z",
+"event": "labeled",
+"id": 40770299737,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:44:12Z",
+"event": "labeled",
+"id": 40775618744,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:44:13Z",
+"event": "labeled",
+"id": 40775618812,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:44:14Z",
+"event": "unlabeled",
+"id": 40775620133,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:44:46Z",
+"event": "unlabeled",
+"id": 40775652607,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:44:47Z",
+"event": "unlabeled",
+"id": 40775653480,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:45:46Z",
+"event": "closed",
+"id": 40779306383,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5878 (details and line numbers in its report comment). Findings 6, 7, 10, 11. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. The keyboard handler of a maths question ignores key repeat: a held Enter counts the same wrong answer up to 3 times and the answer is shown.\n2. A skipped maths question counts as perfect: skipping every other question still gives 3 stars and the full bonus.\n3. The mission end event sends wall time including hidden-tab time; the day log line subtracts it.\n4. The again list filters only one kind of log line, so a mission the parent skipped can be offered; it also rebuilds the daily pool once per log line.\n\n## Acceptance\n- [ ] One wrong answer followed by 5 repeated Enter events gives 1 error; test\n- [ ] A level with skipped questions ends with fewer than 3 stars; test\n- [ ] With the tab hidden during a mission, the event seconds equal the log line seconds; test\n- [ ] A parent-skipped line gives no again entry and the daily pool is computed once per call; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/core.html, oren2/again.js, oren2/daylog.js\n\nשם בעברית: תשובות וכוכבים בחשבון, ורשימת \"עוד פעם\"\n\nIf never done: the kid loses stars for a held key, or gets full stars for skipped questions.",

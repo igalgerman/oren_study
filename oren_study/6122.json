@@ -57,6 +57,148 @@
 "updated_at": "2026-12-26T06:52:43Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:55Z",
+"event": "labeled",
+"id": 40759759054,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:55Z",
+"event": "labeled",
+"id": 40759759236,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:55Z",
+"event": "labeled",
+"id": 40759759430,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:55Z",
+"event": "labeled",
+"id": 40759759600,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:56Z",
+"event": "labeled",
+"id": 40759759782,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:56Z",
+"event": "labeled",
+"id": 40759759931,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:56Z",
+"event": "labeled",
+"id": 40759760060,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:56Z",
+"event": "labeled",
+"id": 40759760201,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:12:37Z",
+"event": "labeled",
+"id": 40760182018,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:16:29Z",
+"event": "labeled",
+"id": 40760392320,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:34:25Z",
+"event": "unlabeled",
+"id": 40761372489,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:38:54Z",
+"event": "labeled",
+"id": 40761618185,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:38:54Z",
+"event": "labeled",
+"id": 40761618224,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:38:55Z",
+"event": "unlabeled",
+"id": 40761619093,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:02:08Z",
+"event": "labeled",
+"id": 40762885333,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:02:09Z",
+"event": "unlabeled",
+"id": 40762886310,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:02:10Z",
+"event": "unlabeled",
+"id": 40762887224,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:08:40Z",
+"event": "labeled",
+"id": 40763258695,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:52:23Z",
+"event": "closed",
+"id": 40765673006,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:52:44Z",
+"event": "unlabeled",
+"id": 40765694295,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5873 (details and line numbers in its report comment). Findings 2, 6, 7. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. Download all voices counts clips cut off by the limit as saved and then trims the clips the device already had.\n2. A lock request is written to KV and read back at once, so the phone can show the old notice that opens the moved console; the subscriptions are also written twice.\n3. When storage is full, a failed cache write stops a downloaded clip from playing and keeps the old game page.\n\n## Acceptance\n- [ ] With 2000 clips and 1500 already saved, none are deleted and the shown number equals the cached clips; test\n- [ ] A lock request with no dead subscription writes once, and the fallback notice never opens the console address; test\n- [ ] With a failing cache write the page and clip come from the network; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/cf/public/sw.js, oren2/cf/tools/parentpush_part.js\n\nשם בעברית: הורדת קולות והתראות להורה: תיקונים\n\nIf never done: the parent sees a wrong saved count and voices stop on a full device.\n\nDue: 2026-12-26 09:00 (orchestrator: PR 6141 is T3 - check a tester ran on head d19ec9f; merge only after TEST: PASS)\n",

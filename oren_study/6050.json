@@ -29,6 +29,183 @@
 "updated_at": "2026-12-26T02:36:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729899126,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:54Z",
+"event": "labeled",
+"id": 40729899308,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:54Z",
+"event": "labeled",
+"id": 40729899489,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:54Z",
+"event": "labeled",
+"id": 40729899690,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:54Z",
+"event": "labeled",
+"id": 40729899870,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:54Z",
+"event": "labeled",
+"id": 40729900066,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:55Z",
+"event": "labeled",
+"id": 40729900229,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:55Z",
+"event": "labeled",
+"id": 40729900396,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:55Z",
+"event": "labeled",
+"id": 40729900586,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:55Z",
+"event": "labeled",
+"id": 40729900790,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:44Z",
+"event": "labeled",
+"id": 40734180694,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:44Z",
+"event": "labeled",
+"id": 40734180739,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:45Z",
+"event": "unlabeled",
+"id": 40734181898,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:43Z",
+"event": "labeled",
+"id": 40737222817,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:44Z",
+"event": "unlabeled",
+"id": 40737223715,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:45Z",
+"event": "unlabeled",
+"id": 40737224765,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:22Z",
+"event": "labeled",
+"id": 40738953019,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:22Z",
+"event": "labeled",
+"id": 40738953065,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:23Z",
+"event": "unlabeled",
+"id": 40738954451,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:55Z",
+"event": "labeled",
+"id": 40745081189,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:56Z",
+"event": "unlabeled",
+"id": 40745082515,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:57Z",
+"event": "unlabeled",
+"id": 40745083929,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:00:51Z",
+"event": "labeled",
+"id": 40745399170,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:34:33Z",
+"event": "closed",
+"id": 40751280791,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:36:20Z",
+"event": "unlabeled",
+"id": 40751383449,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804 and #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. When a voice clip is missing, the 🔊 button inside a lit outlined heading has a white icon on cream and is hard to see.\n2. One screen uses both תֵּיבָה and תֵּבָה (fp:3e0c706b).\n3. `sfFile(k,a,t)` has a parameter `t` that no caller passes (fp:200618b5); if the sound PR is not merged yet, drop this point.\n\nFiles: oren2/core.html\n\n## Acceptance\n- [ ] The retry speaker button inside a lit outlined heading is clearly visible (dark icon on the light background); screenshot and a colour test\n- [ ] The same screen spells the word for box one way only\n- [ ] The unused parameter of the sound-file helper is removed\n\nOut of scope: anything not listed above.\n\nIf never done: the kid cannot find the button that replays a missing voice\n\nשם בעברית: כפתור הקול החסר ותיקוני טקסט קטנים",

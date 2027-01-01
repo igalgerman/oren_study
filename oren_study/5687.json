@@ -372,6 +372,78 @@
 "updated_at": "2026-12-25T20:50:54Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:15:19Z",
+"event": "unlabeled",
+"id": 40723021501,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:44:58Z",
+"event": "labeled",
+"id": 40728923657,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:45:04Z",
+"event": "unlabeled",
+"id": 40728930081,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:45:05Z",
+"event": "unlabeled",
+"id": 40728931627,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:50:21Z",
+"event": "labeled",
+"id": 40729275913,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:50:21Z",
+"event": "labeled",
+"id": 40729275967,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:50:22Z",
+"event": "unlabeled",
+"id": 40729277602,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:50:55Z",
+"event": "closed",
+"id": 40729313701,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:50:57Z",
+"event": "unlabeled",
+"id": 40729315220,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:50:57Z",
+"event": "unlabeled",
+"id": 40729315248,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n`pass_choice.rounds()` calls `select()` up to once per ready issue, and `select()` reads and parses all of `stats.jsonl` on every call, because no caller passes its `history` argument (`stats.read_events` has no cache). `fill_pass.pick` then calls the pass choice again after each start with an empty 'dropped' set, so every same-file or PR-wait refusal is worked out and logged again.\n\nMeasured: (server, 24 Dec) 119 select steps in 11 passes took 909 s in total (median 6.1 s, about 85 to 107 s of each 105 to 132 s fill), most of it local time with 0 GitHub calls. The stats file is 5.3 MB / 34,539 lines and grows every day; one read costs about 176 ms against 2.5 ms when the result is reused. The runner log has 1,820 'pick refused' lines in 46 minutes, the same refusals about 30 times each.\n\n## Acceptance\n- [ ] One pass reads and parses `stats.jsonl` once for the pick step (the history is passed to `select`, or `read_events` is cached by file time and size like `run_cap.load_events`). A test counts the reads.\n- [ ] A pick refused earlier in the same fill is dropped before the next round and logged once per pass. A test covers it.\n- [ ] The pass step log of a real pass on the server shows the pick steps well under 2 s each (the PR quotes the lines).\n- [ ] runner.py does not get longer (the line ceiling of #5450).\n- Out of scope: changing which task is picked.\n\nIf never done: passes get slower as the stats file grows, free lanes fill later, and the 10-minute pass limit is hit again.\nFiles: tools/runner/runner.py, tools/runner/runner_fill.py, tools/runner/stats.py\n\nשם בעברית: בחירת המשימות איטית וחוזרת על עצמה\n\nWaits for: the orchestrator's decision (auto)",

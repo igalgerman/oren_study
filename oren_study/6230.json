@@ -73,6 +73,111 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:41Z",
+"event": "labeled",
+"id": 40786393948,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:41Z",
+"event": "labeled",
+"id": 40786394121,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:41Z",
+"event": "labeled",
+"id": 40786394325,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:42Z",
+"event": "labeled",
+"id": 40786394521,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:42Z",
+"event": "labeled",
+"id": 40786394666,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:42Z",
+"event": "labeled",
+"id": 40786394822,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:39:42Z",
+"event": "labeled",
+"id": 40786395007,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:12:50Z",
+"event": "labeled",
+"id": 40788838807,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:17:31Z",
+"event": "unlabeled",
+"id": 40789143831,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:17:31Z",
+"event": "labeled",
+"id": 40789143863,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:17:31Z",
+"event": "labeled",
+"id": 40789143915,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:17:32Z",
+"event": "labeled",
+"id": 40789143978,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:20:07Z",
+"event": "labeled",
+"id": 40789315792,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:59:00Z",
+"event": "labeled",
+"id": 40791885100,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:59:00Z",
+"event": "labeled",
+"id": 40791885158,
+"label": "needs-orchestrator"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T07:34:15Z",
 "event": "closed",

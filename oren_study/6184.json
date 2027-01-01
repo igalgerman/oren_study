@@ -241,6 +241,125 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:41Z",
+"event": "labeled",
+"id": 40772387679,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772387913,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388157,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388302,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388445,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388553,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388679,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:42Z",
+"event": "labeled",
+"id": 40772388810,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:53:27Z",
+"event": "labeled",
+"id": 40772606725,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:54:03Z",
+"event": "labeled",
+"id": 40772640913,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:09:12Z",
+"event": "unlabeled",
+"id": 40825827922,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:09:13Z",
+"event": "labeled",
+"id": 40825828788,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:12:32Z",
+"event": "labeled",
+"id": 40826039465,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:15:45Z",
+"event": "unlabeled",
+"id": 40826248051,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:32:01Z",
+"event": "labeled",
+"id": 40827346688,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:20:48Z",
+"event": "labeled",
+"id": 40830871529,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:05:25Z",
+"event": "unlabeled",
+"id": 40833660925,
+"label": "in-progress"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T08:56:14Z",
 "event": "labeled",

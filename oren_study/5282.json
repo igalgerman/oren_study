@@ -43,6 +43,36 @@
 "updated_at": "2026-12-30T21:01:41Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:14:26Z",
+"event": "unlabeled",
+"id": 40788946129,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:14:26Z",
+"event": "unlabeled",
+"id": 40788946157,
+"label": "manual"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:16:32Z",
+"event": "labeled",
+"id": 40789080682,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:00:57Z",
+"event": "closed",
+"id": 40804852516,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 22 Dec, the last 700 merged and 27 open PRs. A PR with 12 or more files had a real conflict in 43% of cases, a PR with 1 or 2 files in 6%. The 82 big PRs are 11% of all PRs and 48% of all conflict merges. Five of the nine PRs that conflict now have 27 to 61 files. Reviews, 7 days: 144 of 197 tagged FIX reasons are a missed Acceptance point.\n\nThe planner aims at about 200 lines, but no rule looks at the number of files, and the pre-check allows 6000 lines. The worker is told to list a proof per Acceptance point, but the pre-check does not look for it, so the Opus review finds the gap.\n\nFiles: split_plan.py, precheck.py.\n\n## Acceptance\n- [ ] The planner splits a task that is expected to change more than 10 files, or writes one line why it cannot be split.\n- [ ] The pre-check sends back a PR with more than 10 files (tests, docs and built files not counted) that has no `Cannot split: <why>` line. Mechanical moves and renames pass with that line.\n- [ ] The pre-check sends back a PR whose body has no proof line (a test or a file) for an Acceptance point of its issue, and names the missing points. No model runs.\n- [ ] Both checks run in log mode for 3 days first; the count of would-be refusals is posted here before they are switched on.\n- [ ] LIVE: 7 days after the switch, posted here: share of PRs with 12 or more files (before 11%, target under 4%) and FIX share of review verdicts (before 27%, target under 20%).\n\nIf never done: a few very big PRs keep making half of the conflicts, and Opus reviews keep finding gaps a script can see.\n\n\n\n\n\n",

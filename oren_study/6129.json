@@ -71,6 +71,253 @@
 "updated_at": "2026-12-26T08:14:09Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760538980,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760539126,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760539249,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760539345,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760539501,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:11Z",
+"event": "labeled",
+"id": 40760539627,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:12Z",
+"event": "labeled",
+"id": 40760539778,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:06Z",
+"event": "labeled",
+"id": 40760642932,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:06Z",
+"event": "labeled",
+"id": 40760642982,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:33Z",
+"event": "unlabeled",
+"id": 40760667575,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:31:48Z",
+"event": "labeled",
+"id": 40761225761,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "unlabeled",
+"id": 40761891713,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "unlabeled",
+"id": 40761891735,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "labeled",
+"id": 40761891753,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "unlabeled",
+"id": 40761891761,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "labeled",
+"id": 40761891809,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "labeled",
+"id": 40761891856,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:43:56Z",
+"event": "labeled",
+"id": 40761891892,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:47:19Z",
+"event": "labeled",
+"id": 40762080935,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:47:19Z",
+"event": "labeled",
+"id": 40762080986,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:51:07Z",
+"event": "unlabeled",
+"id": 40762286276,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:18Z",
+"event": "labeled",
+"id": 40762408992,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:19Z",
+"event": "unlabeled",
+"id": 40762409770,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:53:20Z",
+"event": "unlabeled",
+"id": 40762410578,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:58:32Z",
+"event": "labeled",
+"id": 40762688668,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:25:22Z",
+"event": "unlabeled",
+"id": 40764183073,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:32:03Z",
+"event": "labeled",
+"id": 40764543988,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:32:03Z",
+"event": "labeled",
+"id": 40764544036,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:32:04Z",
+"event": "unlabeled",
+"id": 40764544974,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:41Z",
+"event": "labeled",
+"id": 40765870457,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:42Z",
+"event": "unlabeled",
+"id": 40765871444,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:43Z",
+"event": "unlabeled",
+"id": 40765872878,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:59:14Z",
+"event": "labeled",
+"id": 40766071369,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:46:04Z",
+"event": "unlabeled",
+"id": 40768716595,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:12:30Z",
+"event": "closed",
+"id": 40770223193,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings 2, 6 and 7 of the review in #6124. Reproduced on main.\n\n## What is wrong\n1. Number sequences (`GN.seq`): the first hint always shows the jump between the first two numbers. When the second number is the missing one (about 13% of the questions) the hint shows the answer.\n2. Same question twice in one level: `qkey` of a choice question includes the order of the answer buttons, and that order is shuffled, so `uniq` does not see a repeat. In simulated 5-question rounds the same clock, coin or fill-the-ten picture came back in about 27% of `time-h` rounds, 17% of `time-half`, 12% of `add-2`, 9% of `word-c2`.\n3. The scene of the even / odd game level changes by chance between page loads: `numeric` is decided from one random sample question (`u.gen(9)`), and that unit mixes two kinds (2 of 10 loads gave the bubbles scene, 8 the running one).\n\n## Fix\n1. The first hint shows the jump between two neighbouring numbers that are both visible.\n2. The key of a choice question identifies what is asked (the picture or the numbers in it), not the buttons. Sorting the answers is **not enough**: the wrong answers of the clock and fill-the-ten questions are random too (`clockQ`, `tfFillQ`), so the same picture would still get different keys. The question's `chk` data (hour and minute, the ten-frame number, price and coin, the coins) is one ready source. \"Which is the biggest / smallest\" has the same text every time, so its numbers (in any order) are part of the key.\n3. Decide the scene from a fixed property of the unit. The even / odd level keeps the scene it gets most of the time today (not the bubbles one).\n\nSaved data: the review list rebuilds keys from the saved question, so it needs no migration. Old help items and event ids keyed by the old string are left to age out. No migration code.\n\n## Acceptance\n- [ ] For both sequence units, over many drawn questions (including ones where the second number is missing), no number in the first hint equals the answer\n- [ ] No level of the clock, coin and fill-the-ten units asks the same picture twice, also when the wrong answers or the button order differ\n- [ ] Questions that really differ stay different (another time, price or coins; \"which is the biggest\" with other numbers), and every level still has its full number of questions\n- [ ] The review list still adds a missed question once and removes it when it is answered right, also for an entry saved before this change\n- [ ] Every level gets the same scene on every page load; the even / odd game level never gets the bubbles scene\n\nTests: a new `oren2/tests/math6129.test.js` (line in `oren2/tests/suites-extra.txt`) with one check per point above; the scene check loads the page with different random seeds.\n\n## Out of scope\nNew questions or levels; changes to the second hint or to the wrong answers offered; the shapes and length units (`gaps-math.js`); migrating old saved entries.\n\nFiles: oren2/core.html, oren2/tests/math6129.test.js, oren2/tests/suites-extra.txt\n\nשם בעברית: חשבון: רמז שמגלה את התשובה ושאלה שחוזרת\n\nIf never done: a hint gives the answer away, and the kid gets the same clock twice in one round.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

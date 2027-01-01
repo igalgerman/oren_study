@@ -155,6 +155,379 @@
 "updated_at": "2026-12-26T17:26:26Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:22Z",
+"event": "labeled",
+"id": 40769189633,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:22Z",
+"event": "labeled",
+"id": 40769189892,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:22Z",
+"event": "labeled",
+"id": 40769190027,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:22Z",
+"event": "labeled",
+"id": 40769190253,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:22Z",
+"event": "labeled",
+"id": 40769190390,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:23Z",
+"event": "labeled",
+"id": 40769190532,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:23Z",
+"event": "labeled",
+"id": 40769190659,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:54:23Z",
+"event": "labeled",
+"id": 40769190793,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:59:03Z",
+"event": "labeled",
+"id": 40769449637,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:00:42Z",
+"event": "labeled",
+"id": 40769540073,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:01:44Z",
+"event": "unlabeled",
+"id": 40769599158,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:02:07Z",
+"event": "labeled",
+"id": 40769621358,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:56:23Z",
+"event": "unlabeled",
+"id": 40772773901,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:01:49Z",
+"event": "labeled",
+"id": 40773088995,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:02:35Z",
+"event": "unlabeled",
+"id": 40773136572,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:06:53Z",
+"event": "labeled",
+"id": 40773397120,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:27:09Z",
+"event": "unlabeled",
+"id": 40774610420,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:29:07Z",
+"event": "labeled",
+"id": 40774726703,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:29:07Z",
+"event": "labeled",
+"id": 40774726754,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:29:08Z",
+"event": "unlabeled",
+"id": 40774727917,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:35:58Z",
+"event": "labeled",
+"id": 40775131160,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:35:59Z",
+"event": "unlabeled",
+"id": 40775131959,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:36:00Z",
+"event": "unlabeled",
+"id": 40775132797,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:37:56Z",
+"event": "labeled",
+"id": 40775247111,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:07:51Z",
+"event": "unlabeled",
+"id": 40777031903,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:33Z",
+"event": "labeled",
+"id": 40777192611,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:33Z",
+"event": "labeled",
+"id": 40777192673,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:34Z",
+"event": "unlabeled",
+"id": 40777193847,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:14Z",
+"event": "labeled",
+"id": 40781541846,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:15Z",
+"event": "unlabeled",
+"id": 40781542856,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:16Z",
+"event": "unlabeled",
+"id": 40781544152,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:23:44Z",
+"event": "labeled",
+"id": 40781635653,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:25:19Z",
+"event": "unlabeled",
+"id": 40781728080,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:29:08Z",
+"event": "labeled",
+"id": 40781955954,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:29:08Z",
+"event": "labeled",
+"id": 40781956007,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:29:10Z",
+"event": "unlabeled",
+"id": 40781957439,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:42:37Z",
+"event": "unlabeled",
+"id": 40782778767,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:42:38Z",
+"event": "labeled",
+"id": 40782779552,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:44:44Z",
+"event": "labeled",
+"id": 40782907154,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:44:44Z",
+"event": "unlabeled",
+"id": 40782908013,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:14Z",
+"event": "labeled",
+"id": 40785970946,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:15Z",
+"event": "unlabeled",
+"id": 40785971939,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:16Z",
+"event": "unlabeled",
+"id": 40785973209,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:35:56Z",
+"event": "labeled",
+"id": 40786151872,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:50:37Z",
+"event": "unlabeled",
+"id": 40787210683,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:55:17Z",
+"event": "labeled",
+"id": 40787554860,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:55:17Z",
+"event": "labeled",
+"id": 40787554949,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:55:18Z",
+"event": "unlabeled",
+"id": 40787557330,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:29:32Z",
+"event": "labeled",
+"id": 40794012258,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:37Z",
+"event": "labeled",
+"id": 40806985164,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:38Z",
+"event": "unlabeled",
+"id": 40806986525,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:39Z",
+"event": "unlabeled",
+"id": 40806987768,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:36:28Z",
+"event": "closed",
+"id": 40807421196,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the PR-preview test database lives on Cloudflare and shares the account's daily write limit with the family saves (about 27% of the writes, measured 26 Dec).\nGain: fewer daily writes, so family saves are less likely to fail at the limit. No paid plan.\nFiles: .github/workflows/preview.yml, oren2/cf/tools/deploy.sh\n\nNote from research, to check and not to take as given: a small first step may be turning off history keeping and double deletes in the test database (estimated about 40% of its writes).\n\n## Acceptance\n- [ ] PR tests use a temporary local database in each tester's own environment, not on the factory server; no PR test writes to a Cloudflare database (test).\n- [ ] The same behaviour is still tested as before; list any check that could not move, with the reason.\n- [ ] A tour of the real site runs after each deploy and a failure is reported (use the existing deploy tour if it already does this).\n- [ ] The game and the family saves are unchanged and stay where they are.\n\nOwner order (his words): בסדר (OK to passing the three items to the coordinator as tasks). Limits he wrote: לא תשלום ; לצמצם זה טוב אבל צאיך בלי לפוג\n\n\n\n\nDue: 2026-12-26 18:30",

@@ -15,6 +15,78 @@
 "updated_at": "2026-12-26T23:36:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:11Z",
+"event": "labeled",
+"id": 40825373306,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:12Z",
+"event": "labeled",
+"id": 40825373519,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:12Z",
+"event": "labeled",
+"id": 40825373713,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:12Z",
+"event": "labeled",
+"id": 40825373928,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:12Z",
+"event": "labeled",
+"id": 40825374144,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:12Z",
+"event": "labeled",
+"id": 40825374353,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T22:02:13Z",
+"event": "labeled",
+"id": 40825374563,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T23:22:05Z",
+"event": "labeled",
+"id": 40830964631,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:23:56Z",
+"event": "labeled",
+"id": 40831083065,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:45:17Z",
+"event": "closed",
+"id": 40832409886,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Under #4483 (task hygiene builds).\n\nProblem: the groomer's night run takes every changed and queued task at once, goes over its 600k run limit (reviewer included), and drops all its decisions.\nGain: money: model use that now produces nothing starts to judge tasks.\nMeasured: `.runs/groom_runs.jsonl`: 23 Dec 967k, 25 Dec 669k, 26 Dec 632k tokens, all three cut, 0 applied; 24 Dec skipped (week budget tight). 92 tasks queued, the oldest since 22 Dec.\n\nRepeated: 3+ times (cut runs on 23, 25 and 26 Dec)\nTarget: 0\nCheck date: 2026-12-30\nFiles: tools/runner/groom.py\n\n## Acceptance\n- [ ] A night or weekly run takes only as many tasks as fit the run limit, proposer and reviewer together, oldest queued first (test).\n- [ ] The tasks left out stay queued for the next run (test).\n- [ ] The run limit and the daily ceiling are not raised.\n\nIf never done: queued tasks are never judged and each night's model use is thrown away.",

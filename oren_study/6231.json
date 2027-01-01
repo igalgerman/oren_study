@@ -150,6 +150,13 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:51:58Z",
+"event": "labeled",
+"id": 40787315859,
+"label": "pack"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T04:59:23Z",
 "event": "closed",

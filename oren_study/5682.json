@@ -424,6 +424,244 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:32:37Z",
+"event": "labeled",
+"id": 40724166132,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:32:37Z",
+"event": "labeled",
+"id": 40724166185,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:32:38Z",
+"event": "unlabeled",
+"id": 40724167286,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:57Z",
+"event": "unlabeled",
+"id": 40724257024,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:58Z",
+"event": "unlabeled",
+"id": 40724258300,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:41:10Z",
+"event": "labeled",
+"id": 40724735489,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:50:23Z",
+"event": "unlabeled",
+"id": 40725341545,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:54:07Z",
+"event": "labeled",
+"id": 40725586617,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:54:07Z",
+"event": "labeled",
+"id": 40725586665,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:54:08Z",
+"event": "unlabeled",
+"id": 40725588135,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:47:19Z",
+"event": "labeled",
+"id": 40729076396,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:47:20Z",
+"event": "unlabeled",
+"id": 40729077540,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:47:21Z",
+"event": "unlabeled",
+"id": 40729078571,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:59:34Z",
+"event": "labeled",
+"id": 40729878578,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:20:06Z",
+"event": "unlabeled",
+"id": 40731227305,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:51:40Z",
+"event": "labeled",
+"id": 40733270515,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:52:37Z",
+"event": "unlabeled",
+"id": 40733333247,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:53:35Z",
+"event": "labeled",
+"id": 40733396612,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:53:36Z",
+"event": "labeled",
+"id": 40733396656,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:53:37Z",
+"event": "unlabeled",
+"id": 40733398187,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:36:49Z",
+"event": "labeled",
+"id": 40768194349,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:36:50Z",
+"event": "unlabeled",
+"id": 40768195112,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:36:51Z",
+"event": "unlabeled",
+"id": 40768195977,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:46:31Z",
+"event": "labeled",
+"id": 40768741682,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:51:07Z",
+"event": "labeled",
+"id": 40772470393,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:51:07Z",
+"event": "labeled",
+"id": 40772470442,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:51:12Z",
+"event": "unlabeled",
+"id": 40772475199,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:52:58Z",
+"event": "unlabeled",
+"id": 40772578677,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:52:58Z",
+"event": "unlabeled",
+"id": 40772579551,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:54:50Z",
+"event": "labeled",
+"id": 40772686287,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:56:11Z",
+"event": "unlabeled",
+"id": 40772762564,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:59:25Z",
+"event": "labeled",
+"id": 40772950152,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:59:25Z",
+"event": "labeled",
+"id": 40772950192,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:59:27Z",
+"event": "unlabeled",
+"id": 40772951977,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T08:29:39Z",
 "event": "labeled",
 "id": 40861596390,

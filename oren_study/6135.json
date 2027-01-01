@@ -99,6 +99,183 @@
 "updated_at": "2026-12-27T00:26:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:35Z",
+"event": "labeled",
+"id": 40760614958,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:36Z",
+"event": "labeled",
+"id": 40760615146,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:36Z",
+"event": "labeled",
+"id": 40760615306,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:36Z",
+"event": "labeled",
+"id": 40760615484,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:36Z",
+"event": "labeled",
+"id": 40760615657,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:36Z",
+"event": "labeled",
+"id": 40760615837,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:37Z",
+"event": "labeled",
+"id": 40760616033,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:37Z",
+"event": "labeled",
+"id": 40760616202,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:33:17Z",
+"event": "labeled",
+"id": 40761311271,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:21:37Z",
+"event": "labeled",
+"id": 40763978798,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:20:32Z",
+"event": "unlabeled",
+"id": 40770676318,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:37:43Z",
+"event": "labeled",
+"id": 40771672287,
+"label": "provider:codex"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:53:42Z",
+"event": "labeled",
+"id": 40772620733,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:40:41Z",
+"event": "labeled",
+"id": 40775407299,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:40:41Z",
+"event": "unlabeled",
+"id": 40775407342,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:44:31Z",
+"event": "labeled",
+"id": 40775637789,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:12:33Z",
+"event": "unlabeled",
+"id": 40780947686,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:15:21Z",
+"event": "labeled",
+"id": 40781119555,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:44:03Z",
+"event": "closed",
+"id": 40790903020,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:04:59Z",
+"event": "reopened",
+"id": 40792310526,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:05:01Z",
+"event": "labeled",
+"id": 40792312594,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:05:01Z",
+"event": "labeled",
+"id": 40792312649,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:05:02Z",
+"event": "unlabeled",
+"id": 40792313778,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:05:03Z",
+"event": "unlabeled",
+"id": 40792314949,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:26:08Z",
+"event": "closed",
+"id": 40834962698,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Backgammon feedback is written on screen but never spoken: \"almost, try again\", \"the blinking piece can start\", \"your turn\", and \"no move possible\". The kid is a new reader. The \"no move\" line is also replaced by the next turn's line after about 0.6 seconds. None of the pack's sentences is registered for voice pre-generation (the pregen walk does not open the thinking-games hub). Confirmed on main (ddedf6d) by reading oren2/backgammon.js (only the two captions are spoken); not reproduced by ear.\n\n## Do\nIn oren2/backgammon.js:\n- Speak the feedback lines the same way the captions are spoken (the pack's `say`, so the parent's auto-read setting and the speaker button apply).\n- Keep the \"no move\" line up until its voice ends.\n- Keep the pack's kid sentences in one exported table (as `CHECKERS.TEXT`) and register all of them with `T.addSay` (not `addChoices`: it strips end punctuation and adds \"or ...\" clips).\n\nDo not change any text.\n\n## Acceptance\n- [ ] A wrong lesson try speaks \"almost, try again\" once (not again when the position resets); from the second wrong try the hint line is spoken instead; test in oren2/tests/backgammon.test.js\n- [ ] \"Your turn\" is spoken at each kid turn except the first one of a game, so it does not cut the game's opening sentence; test in the same file\n- [ ] With no legal move the reason is shown and spoken, and the other side starts only after at least 2.5 s and after the voice ended (at most 6 s if the voice never reports its end); leaving the screen meanwhile starts nothing; test with a synthetic position (a test hook like `window.__bgmDice`) and the voice events\n- [ ] A test fails with the list of the pack's kid sentences (captions, lesson wins, feedback and turn lines, result titles) that are not in `T.choiceList()`, compared through `T.spk`; test in the same file\n- [ ] A test walks every backgammon screen and line state (oren2/tests/walk.js, #745) and fails with the list of screens whose shown line is not in that set\n- [ ] The visible texts are unchanged and the existing backgammon suite stays green in CI\n\n## Out of scope\n- Rules, bot and board look\n- Speaking the black side's turn line, or a new line when black has no move\n- Any change to oren2/cf/tools/pregen.js or the voice worker\n- Game names on the thinking-games hub tiles\n- Checkers and four in a row (#6134)\n- Creating the audio after deploy (the pregen run does it; catch-up is #4076)\n\nFiles: oren2/backgammon.js, oren2/tests/backgammon.test.js\n\nשם בעברית: שש-בש: ההסברים נשמעים בקול\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nDue: 2026-12-27 02:20 (orchestrator: live check could not run during the outage #6240; once the site answers 200: python3 oren2/ci/deploy_ci.py smoke <url>, post the LIVE: line with what was seen and close)\n",

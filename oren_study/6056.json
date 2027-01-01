@@ -8,6 +8,78 @@
 "updated_at": "2026-12-25T22:14:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:06Z",
+"event": "labeled",
+"id": 40729913013,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:07Z",
+"event": "labeled",
+"id": 40729913229,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:07Z",
+"event": "labeled",
+"id": 40729913388,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:07Z",
+"event": "labeled",
+"id": 40729913583,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:07Z",
+"event": "labeled",
+"id": 40729913789,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:07Z",
+"event": "labeled",
+"id": 40729914075,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:08Z",
+"event": "labeled",
+"id": 40729914233,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:08Z",
+"event": "labeled",
+"id": 40729914424,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:09:27Z",
+"event": "labeled",
+"id": 40734421224,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:04:54Z",
+"event": "closed",
+"id": 40737920655,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. Time with checks present still counts toward the \"no checks\" timeout (PR #5868).\n2. `conflict_only` misses that second point (precheck.py).\n3. A failed read drops the hold and the issue is picked with no resume step; an empty sha restarts the 3 h alarm (PR #5632).\n\nFiles: tools/runner/runner_ci.py, tools/runner/precheck.py, tools/runner/runner_tests_hold.py\n\n## Acceptance\n- [ ] Only time without any check counts toward the CI timeout; the docstring matches; test\n- [ ] A conflict-only answer with a second point after a comma or colon is not taken as conflict-only; test\n- [ ] A failed PR read or an empty head sha keeps the held-for-tests state and its alarm clock; test\n\nOut of scope: anything not listed above.\n\nIf never done: a review starts on untested code or a task is parked wrongly\n\nשם בעברית: המתנה לבדיקות לפני סקירה: מקרי קצה\n",

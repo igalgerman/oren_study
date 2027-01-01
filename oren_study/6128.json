@@ -92,6 +92,253 @@
 "updated_at": "2026-12-26T13:15:56Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:09Z",
+"event": "labeled",
+"id": 40760537121,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:09Z",
+"event": "labeled",
+"id": 40760537341,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:09Z",
+"event": "labeled",
+"id": 40760537554,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:09Z",
+"event": "labeled",
+"id": 40760537699,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:09Z",
+"event": "labeled",
+"id": 40760537832,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:10Z",
+"event": "labeled",
+"id": 40760537972,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:19:10Z",
+"event": "labeled",
+"id": 40760538091,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:03Z",
+"event": "labeled",
+"id": 40760640934,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:03Z",
+"event": "labeled",
+"id": 40760640989,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:21:31Z",
+"event": "unlabeled",
+"id": 40760665369,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:31:46Z",
+"event": "labeled",
+"id": 40761223866,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:41:29Z",
+"event": "unlabeled",
+"id": 40761756546,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:41:29Z",
+"event": "unlabeled",
+"id": 40761756580,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:41:29Z",
+"event": "labeled",
+"id": 40761756600,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:41:30Z",
+"event": "labeled",
+"id": 40761756658,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:41:30Z",
+"event": "labeled",
+"id": 40761756702,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:28Z",
+"event": "labeled",
+"id": 40761977817,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:28Z",
+"event": "labeled",
+"id": 40761977854,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:29Z",
+"event": "unlabeled",
+"id": 40761979154,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:31:05Z",
+"event": "labeled",
+"id": 40767869110,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:31:06Z",
+"event": "unlabeled",
+"id": 40767870228,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:31:08Z",
+"event": "unlabeled",
+"id": 40767871358,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:34:06Z",
+"event": "labeled",
+"id": 40768040787,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:38:04Z",
+"event": "unlabeled",
+"id": 40768262894,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:25:42Z",
+"event": "labeled",
+"id": 40774523853,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:46:30Z",
+"event": "unlabeled",
+"id": 40775755584,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:50:19Z",
+"event": "labeled",
+"id": 40775979874,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:50:19Z",
+"event": "labeled",
+"id": 40775979921,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:50:20Z",
+"event": "unlabeled",
+"id": 40775981333,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:54:13Z",
+"event": "labeled",
+"id": 40776211348,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:54:14Z",
+"event": "unlabeled",
+"id": 40776212370,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:54:15Z",
+"event": "unlabeled",
+"id": 40776213664,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:55:55Z",
+"event": "labeled",
+"id": 40776312114,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:15:43Z",
+"event": "closed",
+"id": 40789027828,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:15:57Z",
+"event": "unlabeled",
+"id": 40789042435,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Finding 1 of the review in #6124. Reproduced on main.\n\n## What is wrong\n`sudoku()` in `oren2/talents.js` hides cells at random and never checks that the puzzle has one solution, and a tap is compared with the one stored grid (`sol.flat()[i]===sel`). With more hidden cells a puzzle often has several correct solutions: simulated, about 2% of puzzles at 5 hidden cells, 30% at 8 and 72% at 10 (the last rounds after a few plays). A picture that breaks no rule and leads to a full correct grid is then marked wrong and counts against the stars. #4243 only added a hint for this moment.\n\nFix: when choosing the hidden cells, keep a choice only if the puzzle has exactly one solution (a 4x4 count is instant); draw again, or hide one cell less.\n\n## Decided at intake\nKeep the number of hidden cells as it is today (5 to 10) and draw the hidden cells again until the puzzle has exactly one solution. Do not hide fewer cells to get there. Simulated share of random draws with one solution: 98% at 5 cells, 70% at 8, 28% at 10, so a few draws are enough.\n\n## Acceptance\n- [ ] For every number of hidden cells the game uses (5, 6, 7, 8, 9, 10), 200 puzzles built by the same code the sudoku screen uses each have exactly one solution. The test counts solutions with its own counter, not the game's\n- [ ] The screen still hides the same number of cells for each round and play count as before (5 to 10); test\n- [ ] A picture that breaks a visible rule is still marked wrong and counted; test\n- [ ] Every puzzle can be finished: placing the stored solution fills the grid and moves on to the next round; test (the existing sudoku step in `tests/activities.test.js`)\n- [ ] The wrong-placement hints (row, column, square, and \"no visible rule broken\") and the taps on filled squares work as before: `tests/sudokufriend.test.js` and `tests/sudokutap.test.js` pass\n\nTests: new suite `oren2/tests/sudokuunique.test.js` (first three points), listed in `oren2/tests/suites-extra.txt`; the three existing tests above. They run in CI only.\n\nOut of scope: new levels, other puzzle sizes, the hint texts, the star and gem rules, other findings of #6124.\n\n\nFiles: oren2/talents.js, oren2/tests/sudokuunique.test.js, oren2/tests/suites-extra.txt\n\nשם בעברית: סודוקו תמונות: תשובה נכונה מסומנת כטעות\n\nIf never done: the kid gives a correct answer, is told it is wrong, and loses stars.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

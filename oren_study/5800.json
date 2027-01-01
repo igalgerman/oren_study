@@ -183,6 +183,204 @@
 "updated_at": "2026-12-26T04:06:33Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:09:22Z",
+"event": "unlabeled",
+"id": 40722628549,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:31:16Z",
+"event": "labeled",
+"id": 40724071679,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:53:57Z",
+"event": "unlabeled",
+"id": 40729513628,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:14Z",
+"event": "labeled",
+"id": 40729598751,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:14Z",
+"event": "labeled",
+"id": 40729598823,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:15Z",
+"event": "unlabeled",
+"id": 40729600013,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:31:35Z",
+"event": "labeled",
+"id": 40731971786,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:31:36Z",
+"event": "unlabeled",
+"id": 40731973119,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:31:37Z",
+"event": "unlabeled",
+"id": 40731974164,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:45:46Z",
+"event": "labeled",
+"id": 40732890025,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:40:55Z",
+"event": "unlabeled",
+"id": 40740167273,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:35Z",
+"event": "labeled",
+"id": 40741556390,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:35Z",
+"event": "labeled",
+"id": 40741556460,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:36Z",
+"event": "unlabeled",
+"id": 40741557579,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:22:15Z",
+"event": "labeled",
+"id": 40742770683,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:22:16Z",
+"event": "unlabeled",
+"id": 40742772201,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:22:18Z",
+"event": "unlabeled",
+"id": 40742774222,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:00:06Z",
+"event": "labeled",
+"id": 40745348916,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:39:57Z",
+"event": "unlabeled",
+"id": 40751586742,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:15Z",
+"event": "labeled",
+"id": 40752073772,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:15Z",
+"event": "labeled",
+"id": 40752073811,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:16Z",
+"event": "unlabeled",
+"id": 40752074833,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:10:01Z",
+"event": "labeled",
+"id": 40753305020,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:10:02Z",
+"event": "unlabeled",
+"id": 40753306144,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:10:04Z",
+"event": "unlabeled",
+"id": 40753307294,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:12:02Z",
+"event": "labeled",
+"id": 40753418902,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:05:38Z",
+"event": "closed",
+"id": 40756424882,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:06:34Z",
+"event": "unlabeled",
+"id": 40756478000,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private). Split from #5760.\n\nEmpty the baseline list that #5760 leaves: spoken sentences that have neither full nikud nor a word-list entry.\n\nIf never done: the voice keeps guessing those sentences, and the checker (#5761) has no target sounds for them.\n\nשם בעברית: להשלים ניקוד למשפטים שהקול אומר\n\n## Acceptance\n- [ ] Every sentence on the baseline list from #5760 gets full nikud in the source or a word-list entry. Entries for digits and Latin words stay for #5765. Test: the #5760 nikud test passes with only those entries left in the baseline.\n- [ ] Added nikud is correct Hebrew and reads by its meaning in context. Test: kidtext.test.js and spell.test.js stay green, and an independent reviewer reads every changed sentence in the PR.\n- [ ] The PR states how many sent texts changed (they will be recorded again). Test: the collected sent-text list before and after, compared in CI, as a count only.\n- [ ] New recordings stay inside the existing voice caps; no cap is raised and no new paid service is called. Test: pregen-cap.test.js and tts-cap.test.js stay green.\n\n## Out of scope\n- Spoken forms for numbers and Latin words (#5765).\n- Changing the voice, the input form or the checker (#5759, #5761).\n- Re-recording the whole game (#5763).\n- The parent's own words.\n\nFiles: oren2/core.html, oren2/talents.js, oren2/tests/nikud.test.js",

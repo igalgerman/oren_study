@@ -78,6 +78,127 @@
 "updated_at": "2026-12-25T23:36:53Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:40:05Z",
+"event": "unlabeled",
+"id": 40728600377,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:40:06Z",
+"event": "labeled",
+"id": 40728601225,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:44:08Z",
+"event": "labeled",
+"id": 40728868282,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:44:28Z",
+"event": "unlabeled",
+"id": 40728891172,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:50:45Z",
+"event": "labeled",
+"id": 40729302800,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:28:16Z",
+"event": "unlabeled",
+"id": 40731762245,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:47:10Z",
+"event": "labeled",
+"id": 40732978496,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:26:12Z",
+"event": "unlabeled",
+"id": 40735491105,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:27:26Z",
+"event": "labeled",
+"id": 40735568157,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:27:26Z",
+"event": "labeled",
+"id": 40735568213,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:27:27Z",
+"event": "unlabeled",
+"id": 40735569234,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:33:49Z",
+"event": "labeled",
+"id": 40735973431,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:33:50Z",
+"event": "unlabeled",
+"id": 40735974688,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:33:51Z",
+"event": "unlabeled",
+"id": 40735975619,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:01:32Z",
+"event": "labeled",
+"id": 40737702026,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:36:39Z",
+"event": "closed",
+"id": 40739907335,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:36:54Z",
+"event": "unlabeled",
+"id": 40739922197,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n`owner_q.approved(answers)` is 'there is an answer and the latest one is not a refusal', and `REFUSAL_RE` is a short list anchored at the start (no, not now, wait, stop, hold, later and their Hebrew forms). Any other latest answer opens the gate. Separately the merge gate is open when ANY answer equals the OK text (`merge_ok.gate_open`), so a yes on the console followed by 'not now' for the same head still merges; `declined()` is not asked in `merge_block`. Only `yes_gate` (two privacy tools) requires a real yes.\n\nMeasured: 15 plain refusals were run through the rule stand-alone and all 15 count as approval, for example 'dont do it', 'do not merge', 'cancel', 'never', 'i said no', 'please wait', '?', 'what is this', and the Hebrew for 'don't merge', 'cancel', 'no need' and 'one moment'.\n\n## Acceptance\n- [ ] A gate that grants something (`owner_apply`, `owner_auto`, `merge_state`) opens only on the card's yes option or a real yes; any other free text goes to the orchestrator as 'unclear answer' and opens nothing. A test runs the 15 phrases.\n- [ ] The merge gate uses the latest answer per card and head: a yes followed by 'not now' is closed. A test covers it (the case of #5406, yes after 'not now', still opens).\n- Out of scope: the wording of the cards.\n\nIf never done: sooner or later a refusal in plain words is carried out as a yes.\nFiles: tools/runner/owner_q.py, tools/runner/merge_ok.py, tools/runner/owner_apply.py, tools/runner/owner_auto.py\n\nשם בעברית: סירוב במילים חופשיות נחשב כאישור",

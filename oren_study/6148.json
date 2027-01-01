@@ -178,6 +178,209 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:24Z",
+"event": "labeled",
+"id": 40761696990,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:24Z",
+"event": "labeled",
+"id": 40761697174,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:24Z",
+"event": "labeled",
+"id": 40761697358,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:24Z",
+"event": "labeled",
+"id": 40761697540,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:25Z",
+"event": "labeled",
+"id": 40761697700,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:25Z",
+"event": "labeled",
+"id": 40761697835,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:40:25Z",
+"event": "labeled",
+"id": 40761698013,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:51:11Z",
+"event": "labeled",
+"id": 40762289397,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:11Z",
+"event": "labeled",
+"id": 40765206606,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:42:40Z",
+"event": "labeled",
+"id": 40768519888,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:20:41Z",
+"event": "unlabeled",
+"id": 40770684665,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:59:03Z",
+"event": "labeled",
+"id": 40772928577,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:40:50Z",
+"event": "labeled",
+"id": 40775415698,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:40:50Z",
+"event": "unlabeled",
+"id": 40775415739,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:44:35Z",
+"event": "labeled",
+"id": 40775641928,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:46:07Z",
+"event": "labeled",
+"id": 40786842223,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:46:07Z",
+"event": "labeled",
+"id": 40786842292,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:46:08Z",
+"event": "unlabeled",
+"id": 40786843781,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:46:09Z",
+"event": "unlabeled",
+"id": 40786844900,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:13:07Z",
+"event": "labeled",
+"id": 40826078019,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:13:13Z",
+"event": "unlabeled",
+"id": 40826084246,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:13:14Z",
+"event": "unlabeled",
+"id": 40826085649,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T22:31:55Z",
+"event": "labeled",
+"id": 40827340878,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:13:01Z",
+"event": "closed",
+"id": 40830245169,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:33:37Z",
+"event": "reopened",
+"id": 40831691808,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:33:39Z",
+"event": "labeled",
+"id": 40831693571,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:33:39Z",
+"event": "labeled",
+"id": 40831693622,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:33:40Z",
+"event": "unlabeled",
+"id": 40831694781,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T23:33:41Z",
+"event": "unlabeled",
+"id": 40831695795,
+"label": "ready-for-agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T01:32:00Z",
 "event": "labeled",

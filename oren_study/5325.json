@@ -92,6 +92,50 @@
 "updated_at": "2026-12-25T22:36:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:56:20Z",
+"event": "unlabeled",
+"id": 40729672581,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:56:20Z",
+"event": "unlabeled",
+"id": 40729672614,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:56:20Z",
+"event": "unlabeled",
+"id": 40729672641,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:57:51Z",
+"event": "labeled",
+"id": 40729768835,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:36:19Z",
+"event": "closed",
+"id": 40736135670,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:36:31Z",
+"event": "unlabeled",
+"id": 40736147587,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303.\r\n\r\nNot deferred (owner, 22 Dec ~23:26, on #5303): a partial move must be possible too; the owner picks one-go or partial at move time. Build right after the one-go parts, with fakes: no real move or real server is needed first.\r\n\r\nGeneric (owner, 22 Dec, on #5303): machines are a named list in settings, not a fixed PC and second machine; adding a third machine is a settings change, not code. Any worker or role group can move from one named machine to another and back, and sessions on any machine can message sessions on any other.\r\n\r\nWhat: workers can run on any other machine in the named list. Owner-task workers are the first test group. For lane workers the existing local_lanes count on that machine is the setting; default stays cloud.\r\n\r\nWhy: the owner wants to try part of the workers there and compare.\r\n\r\nFiles: tools/runner/owner_task.py, handoff.py, watchdog.py, stats.py.\r\n\r\n## Acceptance\r\n- [ ] Owner-task start, follow-up, close and resume work with each named machine as one more place; the default stays as today. Test with a fake terminal tool and two named machines besides this one.\r\n- [ ] A worker can be moved from one named machine to another and back. Test.\r\n- [ ] Progress file, context restart and auto-close work for a worker there, or are skipped with one line; never a blind restart. Test.\r\n- [ ] Its result reaches the asking role, and its PR reaches the machine that holds merging. Test.\r\n- [ ] With the link down the worker keeps running; the PC shows it as unreachable and starts no duplicate. Test.\r\n- [ ] One command prints cloud against per-machine lane runs: count, first review pass rate, minutes, tokens. Test.\r\n- [ ] One setting puts everything back as before. Test.\r\n\r\nOut of scope: moving the control block.\r\n\r\nMeasured: owner_task.py knows two places today, local and cloud.\r\n\r\nIf never done: there is no small first test before the whole move.",

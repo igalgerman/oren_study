@@ -38,6 +38,118 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:11Z",
+"event": "labeled",
+"id": 40790781850,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:11Z",
+"event": "labeled",
+"id": 40790782040,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:12Z",
+"event": "labeled",
+"id": 40790782277,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:12Z",
+"event": "labeled",
+"id": 40790782474,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:12Z",
+"event": "labeled",
+"id": 40790782692,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:12Z",
+"event": "labeled",
+"id": 40790782863,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T13:42:12Z",
+"event": "labeled",
+"id": 40790783045,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:32:26Z",
+"event": "labeled",
+"id": 40794223961,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:33:13Z",
+"event": "labeled",
+"id": 40794281373,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:57Z",
+"event": "labeled",
+"id": 40794545588,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:57Z",
+"event": "labeled",
+"id": 40794545644,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:58Z",
+"event": "unlabeled",
+"id": 40794547126,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:33:40Z",
+"event": "labeled",
+"id": 40807209404,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:33:41Z",
+"event": "unlabeled",
+"id": 40807210415,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:33:42Z",
+"event": "unlabeled",
+"id": 40807211495,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:34:41Z",
+"event": "labeled",
+"id": 40807282955,
+"label": "hand"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-28T18:13:19Z",
 "event": "closed",

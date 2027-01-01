@@ -36,6 +36,85 @@
 "updated_at": "2026-12-26T12:39:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759747282,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759747438,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759747616,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759747744,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759747947,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:43Z",
+"event": "labeled",
+"id": 40759748130,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:44Z",
+"event": "labeled",
+"id": 40759748281,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:44Z",
+"event": "labeled",
+"id": 40759748473,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:06:28Z",
+"event": "labeled",
+"id": 40759844697,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:16:05Z",
+"event": "labeled",
+"id": 40760370968,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:38:58Z",
+"event": "closed",
+"id": 40786347895,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5878 (details and line numbers in its report comment). Findings 4, 9. And review #5876 finding 9. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. An arcade round left without the Back button is only logged as left: the loop can run on, record stars, open a card over another screen, and keep A, D, W and the arrows blocked.\n2. The build skips a listed pack that has neither a js nor a css file (also a missing trials.json or replace token) without an error.\n3. In the two rhythm games a held Space counts as many drum taps.\n\n## Acceptance\n- [ ] A test starts each arcade game, goes home, and finds no running round, no blocked arrow key in an input and no break state left\n- [ ] A listed pack or replace token that is missing makes the build exit non-zero with its name; test\n- [ ] A repeated keydown adds no tap in the tap and copy games; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/arcade.js, oren2/music2.js, oren2/build_talents.py\n\nשם בעברית: משחקוני הארקייד והתופים: עצירה נכונה\n\nIf never done: a card jumps over another screen, and a pack can drop out of the game unnoticed.\n\n\n\n\n",

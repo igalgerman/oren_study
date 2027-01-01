@@ -311,6 +311,20 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:12:25Z",
+"event": "labeled",
+"id": 40797126285,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T18:16:33Z",
+"event": "unlabeled",
+"id": 40810278057,
+"label": "manual"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T11:19:30Z",
 "event": "closed",

@@ -22,6 +22,78 @@
 "updated_at": "2026-12-25T23:15:53Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:02Z",
+"event": "labeled",
+"id": 40729908428,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:02Z",
+"event": "labeled",
+"id": 40729908633,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729908814,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729909011,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729909216,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729909381,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729909576,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:03Z",
+"event": "labeled",
+"id": 40729909790,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:04:13Z",
+"event": "labeled",
+"id": 40730185308,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:47:41Z",
+"event": "closed",
+"id": 40740586372,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5989. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The exemption reads origin's copy of the current branch, not the push target, so such a push passes (fp:98eb3798).\n2. The guard misses a name after a lone CR.\n3. Every push is refused with only \"git log failed\" (fp:16eb4f9e).\n\nFiles: tools/name_guard.py\n\n## Acceptance\n- [ ] A push to a new branch name is checked against what that target really has; test with an old finding pushed to a new name\n- [ ] A name after a lone carriage return is found; test\n- [ ] On a git older than 2.36 the refusal names the needed version\n\nOut of scope: anything not listed above.\n\nIf never done: a private name can reach the public repo\n\nשם בעברית: שומר השמות הפרטיים: שלוש פרצות\n",

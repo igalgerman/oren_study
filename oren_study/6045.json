@@ -43,6 +43,127 @@
 "updated_at": "2026-12-25T21:08:50Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:46Z",
+"event": "labeled",
+"id": 40727653294,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:46Z",
+"event": "labeled",
+"id": 40727653473,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:46Z",
+"event": "labeled",
+"id": 40727653663,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:47Z",
+"event": "labeled",
+"id": 40727653850,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:47Z",
+"event": "labeled",
+"id": 40727654041,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:47Z",
+"event": "labeled",
+"id": 40727654232,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:47Z",
+"event": "labeled",
+"id": 40727654421,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:25:47Z",
+"event": "labeled",
+"id": 40727654622,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:38:23Z",
+"event": "labeled",
+"id": 40728489378,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:44:57Z",
+"event": "labeled",
+"id": 40728923277,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:44:57Z",
+"event": "unlabeled",
+"id": 40728923296,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:44:57Z",
+"event": "unlabeled",
+"id": 40728923315,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:44:57Z",
+"event": "labeled",
+"id": 40728923323,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:44:57Z",
+"event": "labeled",
+"id": 40728923387,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:49:34Z",
+"event": "labeled",
+"id": 40729223951,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:08:51Z",
+"event": "closed",
+"id": 40730492675,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:08:51Z",
+"event": "unlabeled",
+"id": 40730493705,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בדיקת הבריאות משתתקת כשהשרת עמוס\n\nProblem: the health job goes silent (HEALTH JOB SILENT, 18 min) when the watchdog skips health_tick because 4 step threads are still running (#5847 limit).\nCause: a skipped step runs anyway only after MAX_STEP_SKIPS = 5 skips; at about 4 min between passes that is longer than the 15 min silent-health limit (beatcheck.HEALTH_STALE_S).\nGain: quality; health numbers stay fresh and the false alarm stops.\nStopper: each silent stretch leaves the health metrics and their alarms blind.\nRepeated: beatcheck logged a stale health beat 5 times on 25 Dec (cause checked only for the 22:25 one: health_tick skipped at 22:15 and 22:19).\nMeasured: last good beat 22:07 Israel, two skips in .runs/watchdog.log, load 3.1 at 22:25.\nTriage check (25 Dec): the log is tools/runner/.runs/watchdog.log; it also shows skips at 21:59, 22:30 and 22:33. A later pass ran at 22:41.\n\nFix: never leave health_tick out for the thread limit (it has its own 5 min gate and is never started twice at once). Every other step keeps the limit.\n\n## Acceptance\n- [ ] With MAX_LIVE_STEPS step threads live, health_tick starts at the first ask, with no \"skipped\" log line. Test: tools/runner/test_5847_overload.py.\n- [ ] While an earlier health_tick run is still going (including one abandoned at its limit), no second one starts, also with the thread limit reached. Test: same file, through bg_step.\n- [ ] With the limit reached, an ordinary step is still skipped and still runs after MAX_STEP_SKIPS skips. Test: the existing #5847 block in the same file stays green.\n- [ ] CI is green for the PR.\n\n## Out of scope\n- Changing MAX_LIVE_STEPS, MAX_STEP_SKIPS, step limits or the 15 min silent-health limit.\n- Exempting any other step from the thread limit (alive_tick, check_lanes and the rest).\n- Why step threads pile up and how loaded the server is: #5847.\n- A health_tick that runs but fails or hangs: the alarm must still fire for that.\n\nFiles: tools/runner/watchdog.py, tools/runner/test_5847_overload.py\n\nDue: 2026-12-25 22:45 (orchestrator: check that .runs/health/health.beat moved after 22:07 Israel)\n",

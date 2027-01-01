@@ -15,6 +15,92 @@
 "updated_at": "2026-12-26T09:40:29Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:11Z",
+"event": "labeled",
+"id": 40774788216,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:11Z",
+"event": "labeled",
+"id": 40774788464,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:11Z",
+"event": "labeled",
+"id": 40774788649,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:11Z",
+"event": "labeled",
+"id": 40774788849,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:11Z",
+"event": "labeled",
+"id": 40774789020,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:12Z",
+"event": "labeled",
+"id": 40774789268,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:12Z",
+"event": "labeled",
+"id": 40774789442,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:59Z",
+"event": "unlabeled",
+"id": 40774835479,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:59Z",
+"event": "labeled",
+"id": 40774835533,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:30:59Z",
+"event": "labeled",
+"id": 40774835590,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:34:05Z",
+"event": "labeled",
+"id": 40775019981,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:33:58Z",
+"event": "closed",
+"id": 40782253449,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a test, scenario or document file whose name holds a money or secret keyword sends the whole PR to the owner merge approval.\nGain: speed: fewer merge approvals wait for the owner.\nMeasured: 26 Dec, 5 of the merge cards reached him only for this (PRs 5620 twice, 5914, 5774, 5844).\n\nFiles: tools/runner/approver.py\n\n## Acceptance\n- [ ] A PR whose only money/secret hit is the file name of a test, scenario or document file goes to the Opus approver, not the owner (test).\n- [ ] If any added line in such a file looks like a real secret, it still goes to the owner (test).\n- [ ] Every other money and secret gate, and every non-test non-document file name hit, is unchanged (test).\n- [ ] The Opus approver is told the file name hit so it checks that file (test).\n\nOwner approved (26 Dec ~11:2x, via the inspector, task mb0df73): yes to sending name-only cases to the Opus reviewer instead of him, only when nothing in the added lines looks like a real secret; everything else about money and secrets still comes to him. This changes the #3295 rule by exactly this much.\nOwner order (his words): yes",

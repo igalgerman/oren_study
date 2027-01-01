@@ -71,6 +71,190 @@
 "updated_at": "2026-12-26T15:21:24Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:13Z",
+"event": "labeled",
+"id": 40779087663,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:13Z",
+"event": "labeled",
+"id": 40779087894,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:13Z",
+"event": "labeled",
+"id": 40779088096,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:14Z",
+"event": "labeled",
+"id": 40779088293,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:14Z",
+"event": "labeled",
+"id": 40779088477,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:14Z",
+"event": "labeled",
+"id": 40779088660,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:14Z",
+"event": "labeled",
+"id": 40779088862,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:42:14Z",
+"event": "labeled",
+"id": 40779089029,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:15:52Z",
+"event": "labeled",
+"id": 40781151963,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:19:18Z",
+"event": "unlabeled",
+"id": 40781362828,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:19:18Z",
+"event": "labeled",
+"id": 40781362833,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:19:18Z",
+"event": "unlabeled",
+"id": 40781362854,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:19:18Z",
+"event": "labeled",
+"id": 40781362882,
+"label": "sub:merge"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:23:50Z",
+"event": "labeled",
+"id": 40781641845,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:58:29Z",
+"event": "unlabeled",
+"id": 40787764267,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:00:54Z",
+"event": "labeled",
+"id": 40787920784,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:00:55Z",
+"event": "labeled",
+"id": 40787920830,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:00:56Z",
+"event": "unlabeled",
+"id": 40787921993,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:00:39Z",
+"event": "labeled",
+"id": 40791990484,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:00:40Z",
+"event": "unlabeled",
+"id": 40791991824,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:00:41Z",
+"event": "unlabeled",
+"id": 40791992994,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:06:38Z",
+"event": "labeled",
+"id": 40792419429,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:07:45Z",
+"event": "unlabeled",
+"id": 40792496850,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:17:13Z",
+"event": "labeled",
+"id": 40793129495,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:01:25Z",
+"event": "closed",
+"id": 40796248737,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:21:25Z",
+"event": "unlabeled",
+"id": 40797767592,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בדיקה מוקדמת טועה בשם של בדיקה, ומפעילה סבב תיקון גם אחרי שהתיקון נעשה\n\nFound in the planner run for #6139 (PR #6202): the work was finished in the first run, but the task then used three more agent runs and was blocked for \"no progress\".\n\nTwo causes, both around the pre-check bounce:\n1. `tools/runner/precheck.py` `_PERSON` matches the test suite name `flow phone` in an Acceptance point as an owner step, so `needs_refs` demands `Refs`. Same kind of false match as #4222 (`console-phone`), now with a space. Every `<name> phone` suite of `oren2/tests/run.sh` has it.\n2. The bounce asked for a change of the PR body only. The body was corrected at 10:23 UTC, before the fix round started at 10:26. The runner still resumed at fix, the round had nothing left to change, and it was counted as a fix round with no commit. The review `PASS-NOTES` of 10:33 on the same head was picked up only at 10:41, after the task was blocked and a planner run had started.\n\nConfirmed by reading the code (triage, not run): `precheck_text` posts the bounce as a PR comment, `pr_resume_info` reads it as the head's verdict, `fix_resume` answers `fix`, and a first round at `fix` uses that stored text without calling `tests_gate`.\n\n## Decided (triage)\n- A suite name counts as a name only in backticks, in the shape `<one word, hyphens allowed> phone`. No reading of `run.sh` at run time. The same cleaned text feeds `needs_refs` and the proof rule (`new_rules`).\n- A resume whose stored verdict is a pre-check bounce (`precheck.is_bounce`) goes to `review`, where the normal loop already runs the pre-check first. No second path that runs it.\n\n## Cases\n| # | Acceptance text of an issue | today | wanted |\n|---|---|---|---|\n| A | the suites `flow desktop` and `flow phone` pass | reason | \"\" |\n| B | the `lessoncard phone` suite passes | reason | \"\" |\n| C | test on the phone | reason | reason |\n| D | on the owner's phone. | reason | reason |\n| E | `flow phone` passes, then test on the phone | reason | reason |\n\n## Acceptance\n- [ ] Cases A and B return \"\" from `needs_refs`, and so does every suite name of that shape in `oren2/tests/run.sh`, written in backticks (test: `tools/runner/test_precheck.py`).\n- [ ] Cases C, D and E still return the reason (test: `tools/runner/test_precheck.py`).\n- [ ] The proof rule asks for a proof line for a point like case A, as for any other test point (test: `tools/runner/test_precheck.py`).\n- [ ] A resume on a head whose stored verdict is a pre-check bounce runs the pre-check again on the PR as it is now; when it passes, the review starts and no fix round starts (test in `tools/runner/`).\n- [ ] In the same resume, when the pre-check still fails, the fix round starts with the fresh failure text and, as today, is not counted as a review round (test in `tools/runner/`).\n- [ ] A resume on a real review `FIX` verdict or a tester `FAIL` still goes straight to the fix round (test in `tools/runner/`).\n\n## Out of scope\n- A suite name written without backticks.\n- The other words of `STEP_RE`, and the run cap numbers.\n- A task held by a run or day limit (`auto_resume` leaves its fix step held).\n- How soon a new review comment is picked up on a blocked task.\n- #6139 and PR #6202 (already re-specced).\n\nIf never done: finished PRs whose issue names a `phone` suite, or whose bounce is about the PR body only, keep using up agent runs and end blocked.\n\nFiles: tools/runner/precheck.py, tools/runner/runner_resume.py, tools/runner/test_precheck.py\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

@@ -148,6 +148,260 @@
 "updated_at": "2026-12-27T00:26:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:47Z",
+"event": "labeled",
+"id": 40757271428,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:47Z",
+"event": "labeled",
+"id": 40757271663,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:47Z",
+"event": "labeled",
+"id": 40757271812,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:48Z",
+"event": "labeled",
+"id": 40757271973,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:48Z",
+"event": "labeled",
+"id": 40757272137,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:48Z",
+"event": "labeled",
+"id": 40757272309,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:48Z",
+"event": "labeled",
+"id": 40757272468,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:20:48Z",
+"event": "labeled",
+"id": 40757272694,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:38:44Z",
+"event": "labeled",
+"id": 40764908418,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:14Z",
+"event": "unlabeled",
+"id": 40765210076,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:15Z",
+"event": "labeled",
+"id": 40765210840,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:16Z",
+"event": "unlabeled",
+"id": 40765211409,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:27Z",
+"event": "labeled",
+"id": 40765222073,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:27Z",
+"event": "unlabeled",
+"id": 40765222074,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:27Z",
+"event": "labeled",
+"id": 40765222122,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T06:44:27Z",
+"event": "labeled",
+"id": 40765222163,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:50:33Z",
+"event": "labeled",
+"id": 40765564878,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:15:03Z",
+"event": "unlabeled",
+"id": 40770369826,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:29:41Z",
+"event": "labeled",
+"id": 40771203526,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:25:05Z",
+"event": "unlabeled",
+"id": 40774485550,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:27:06Z",
+"event": "labeled",
+"id": 40774606948,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:27:06Z",
+"event": "labeled",
+"id": 40774607002,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:27:07Z",
+"event": "unlabeled",
+"id": 40774608387,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:22:44Z",
+"event": "labeled",
+"id": 40777922978,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:22:45Z",
+"event": "unlabeled",
+"id": 40777924226,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:22:46Z",
+"event": "unlabeled",
+"id": 40777925585,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:49:45Z",
+"event": "labeled",
+"id": 40779555246,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:01:24Z",
+"event": "unlabeled",
+"id": 40783916053,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:05:50Z",
+"event": "labeled",
+"id": 40784197205,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:01:49Z",
+"event": "closed",
+"id": 40792077211,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:21:00Z",
+"event": "reopened",
+"id": 40793391351,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:21:03Z",
+"event": "labeled",
+"id": 40793393811,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:21:03Z",
+"event": "labeled",
+"id": 40793393863,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:21:04Z",
+"event": "unlabeled",
+"id": 40793395324,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:21:05Z",
+"event": "unlabeled",
+"id": 40793396428,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:26:30Z",
+"event": "closed",
+"id": 40834985109,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found while working on #6105 (seen on main too, not caused by it). Same screen and lines as #6105.\n\n## What is wrong\nReading help \"read to him\": when the full spelling of the word differs from its nikud spelling, the voice says the word twice: \"ציפור ציפור איזו תמונה מתאימה למילה?\" (also \"מיטה מיטה ...\"). In `oren2/reading.js`, `T.rdQ`, the `m==='read'` line adds the text to read unless the spoken line already holds it. It looks for the full spelling (ציפור) in a line that only had its nikud stripped (צפור), so it adds it again. The same line matches by substring, so a short word (אִי) can also be found inside another word (איזו).\n\n## Acceptance\n- [ ] In \"read to him\" every bank word is said exactly once, before the question, and the question stays whole; this includes צִפּוֹר and מִטָּה\n- [ ] In \"read to him\" every bank sentence is said exactly once, before its question, also when the question has its own spoken line (`say`)\n- [ ] In \"read to him\" every story question (the question itself is the text to read) is said exactly once\n- [ ] A short word is never counted as already said because its letters sit inside another word: with a spoken line that holds only the instruction, אִי is still said\n- [ ] \"Tries first\" and \"reads alone\" say what they say today: the #6026 and #6105 checks still pass\n\nTests: `oren2/tests/reading.test.js` (CI). Extend the #6026 check to count the word (exactly once, not only \"included\"), and run the #6105 walk over words, sentences and story questions in \"read to him\" too; it fails with the list of texts that break the rule. The אִי case gets its own check.\n\n## Out of scope\n- The \"tries first\" sentence question spoken without full spelling (listed in #5634)\n- No 🔊 on the word after a wrong answer in \"reads alone\" (listed in #5634)\n- Which activities count as reading (the `read` flag), wording, levels and timing\n\nFiles: oren2/reading.js, oren2/tests/reading.test.js\n\nשם בעברית: המילה נאמרת פעמיים במצב \"מקריאים לו\"\n\nIf never done: the kid hears the word twice, a small annoyance.\n\nDue: 2026-12-27 02:30\n",

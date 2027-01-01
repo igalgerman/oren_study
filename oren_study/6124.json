@@ -43,6 +43,120 @@
 "updated_at": "2026-12-26T05:20:48Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:58Z",
+"event": "labeled",
+"id": 40759762169,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:58Z",
+"event": "labeled",
+"id": 40759762367,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759762517,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759762660,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759762857,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759762987,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759763113,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:59Z",
+"event": "labeled",
+"id": 40759763224,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:12:41Z",
+"event": "labeled",
+"id": 40760185762,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:20:30Z",
+"event": "labeled",
+"id": 40760610331,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:20:30Z",
+"event": "labeled",
+"id": 40760610379,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:20:32Z",
+"event": "unlabeled",
+"id": 40760611433,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:44Z",
+"event": "unlabeled",
+"id": 40760622858,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:44Z",
+"event": "unlabeled",
+"id": 40760622880,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:44Z",
+"event": "unlabeled",
+"id": 40760622909,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:20:49Z",
+"event": "closed",
+"id": 40760627748,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Code review #5878 did not read core.html lines 641-1129 (question generators, world data) or talents.js lines 901-1339 (as numbered on 24 Dec) because of the read size limit. Read them in parts. Read-only: change no code.\n\n## Acceptance\n- [ ] Both ranges are read in full\n- [ ] Findings, most serious first, each with fix and Acceptance, are posted as a comment on this task (a privacy or security finding goes only to a private report)\n- [ ] Each finding not already covered by an open or closed task is filed as a task\n\nOut of scope: fixing anything.\n\nשם בעברית: השלמת הסקירה של קוד המשחק\n\nIf never done: a large part of the maths and talents code was never reviewed.\n",

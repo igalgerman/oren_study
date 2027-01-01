@@ -64,6 +64,120 @@
 "updated_at": "2026-12-25T20:13:46Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:48Z",
+"event": "labeled",
+"id": 40721465262,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721465544,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721465842,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466016,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466201,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466398,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:50Z",
+"event": "labeled",
+"id": 40721466594,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:50Z",
+"event": "labeled",
+"id": 40721466782,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:50Z",
+"event": "labeled",
+"id": 40721466971,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:50Z",
+"event": "labeled",
+"id": 40721467226,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:54:15Z",
+"event": "labeled",
+"id": 40721627591,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:56:28Z",
+"event": "unlabeled",
+"id": 40721775758,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:07:37Z",
+"event": "labeled",
+"id": 40722511722,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:37:44Z",
+"event": "labeled",
+"id": 40724509915,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:13:29Z",
+"event": "closed",
+"id": 40726852178,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:13:47Z",
+"event": "unlabeled",
+"id": 40726872533,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: עובדים בענן נתקעים על חלון הרשאה ושולחים אותו לבעלים\n\nProblem: unattended cloud worker, reviewer and tester sessions run shell steps that open a permission card. The session hangs until the owner taps it, and the owner gets many cards (his report, 25 Dec: \"I got lots of these, fix it\").\nGain (quality or speed): speed, cloud tasks no longer wait hours; the owner gets no cards from them.\nRepeated: yes.\nMeasured (a log, a count or an incident, with its number): reported by another session from the session records, not yet re-checked: cards opened 06:05, 06:36, 07:18, 08:37 and 09:33 UTC on 25 Dec were answered about 18:49 UTC.\n\nTwo causes reported (verify first):\n1. A delete after a `cd`, or with a relative path or a glob, in a compound command (tester of PR 5791, reviewer of PR 5983).\n2. Editing a saved tool-output file with a stream editor in the shell; the harness treats that folder as sensitive (reviews of PR 5992, 5812, 5467).\n\n## Acceptance\n- [ ] Both causes are checked in a session record and confirmed or corrected here.\n- [ ] Worker, reviewer and tester instructions: a fresh output folder per run and no clean-up deletes; saved tool output is read with the file read tool.\n- [ ] The runner notices a cloud session waiting on a permission card within minutes and alarms or replaces it; a test on fakes proves it. If the state cannot be read, say so here with the evidence.\n- [ ] No safety check, permission setting or guard is loosened.\n\nFiles: docs/agents/worker-sheet.md, tools/runner\n\nOwner order (his words): קיבלתי מלא כאלה תתקן",

@@ -57,6 +57,218 @@
 "updated_at": "2026-12-26T05:58:34Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:10Z",
+"event": "labeled",
+"id": 40753997246,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:10Z",
+"event": "labeled",
+"id": 40753997446,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:10Z",
+"event": "labeled",
+"id": 40753997636,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:10Z",
+"event": "labeled",
+"id": 40753997804,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:10Z",
+"event": "labeled",
+"id": 40753998095,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:11Z",
+"event": "labeled",
+"id": 40753998262,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:11Z",
+"event": "labeled",
+"id": 40753998443,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "labeled",
+"id": 40754028699,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "unlabeled",
+"id": 40754028701,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "unlabeled",
+"id": 40754028727,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "labeled",
+"id": 40754028755,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "labeled",
+"id": 40754028805,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:22:42Z",
+"event": "labeled",
+"id": 40754028856,
+"label": "sub:voice"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:28:06Z",
+"event": "labeled",
+"id": 40754337128,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:28:06Z",
+"event": "labeled",
+"id": 40754337182,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:28:07Z",
+"event": "unlabeled",
+"id": 40754338432,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:08:44Z",
+"event": "labeled",
+"id": 40756601254,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:08:46Z",
+"event": "unlabeled",
+"id": 40756602493,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:08:47Z",
+"event": "unlabeled",
+"id": 40756603551,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:10:40Z",
+"event": "labeled",
+"id": 40756707974,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:34:23Z",
+"event": "unlabeled",
+"id": 40758036008,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:36:48Z",
+"event": "labeled",
+"id": 40758166878,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:36:48Z",
+"event": "labeled",
+"id": 40758166929,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:36:49Z",
+"event": "unlabeled",
+"id": 40758168401,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:28:44Z",
+"event": "labeled",
+"id": 40761059649,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:28:45Z",
+"event": "unlabeled",
+"id": 40761060644,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:28:46Z",
+"event": "unlabeled",
+"id": 40761061593,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:29:50Z",
+"event": "labeled",
+"id": 40761118953,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:58:25Z",
+"event": "closed",
+"id": 40762682845,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:58:35Z",
+"event": "unlabeled",
+"id": 40762691424,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the tester on PR #6040 (issue #6026), scenario 5: a defect that was already on the live site, not caused by that PR. Confirm against main first.\n\n## What is wrong\nIn the reading word-to-picture question, the word on screen is removed from the spoken question by plain substring match (`oren2/reading.js`, `T.rdQ`: `ns.split(tt).join(' ')`, same for the full spelling). A short word is also cut out of the other words of the question:\n- word אִי (level 2): the voice says \"זו תמונה מת מה למילה?\" instead of \"איזו תמונה מתאימה למילה?\"\n- word תְּמוּנָה (level 6): the voice says \"איזו מתאימה למילה?\" instead of \"איזו תמונה מתאימה למילה?\"\n\n## Acceptance\n- [ ] The word is removed from the spoken question only where it stands as the word to read, never inside the instruction's own words; אִי and תְּמוּנָה say the whole question and still do not say the word\n- [ ] A test walks every bank word and sentence: the word is not said and the rest of the question stays whole; it fails with the list of words that break this\n\nOut of scope: anything not listed above.\n\nFiles: oren2/reading.js\n\nשם בעברית: שאלת הקריאה נאמרת קטועה כשהמילה קצרה\n\nIf never done: the kid hears a garbled question.\n\nNote: PR #6025 (merged) changed the same lines of `T.rdQ`; re-check the description against main first.",

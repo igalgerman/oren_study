@@ -134,6 +134,316 @@
 "updated_at": "2026-12-26T10:33:22Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:49Z",
+"event": "labeled",
+"id": 40733347126,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733347313,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733347516,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733347732,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733347892,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733348075,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:50Z",
+"event": "labeled",
+"id": 40733348225,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:52:51Z",
+"event": "labeled",
+"id": 40733348396,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:19:47Z",
+"event": "labeled",
+"id": 40735086395,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:35:04Z",
+"event": "labeled",
+"id": 40736055432,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:35:04Z",
+"event": "labeled",
+"id": 40736055505,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:35:04Z",
+"event": "unlabeled",
+"id": 40736055558,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:37:08Z",
+"event": "labeled",
+"id": 40736187600,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:39:15Z",
+"event": "unlabeled",
+"id": 40736319807,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:52:45Z",
+"event": "labeled",
+"id": 40737162493,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:08:16Z",
+"event": "labeled",
+"id": 40738137055,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:08:16Z",
+"event": "labeled",
+"id": 40738137113,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:08:18Z",
+"event": "unlabeled",
+"id": 40738138234,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T23:08:40Z",
+"event": "unlabeled",
+"id": 40738162301,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:15:52Z",
+"event": "unlabeled",
+"id": 40738616674,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:11:06Z",
+"event": "labeled",
+"id": 40770143619,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:11:07Z",
+"event": "unlabeled",
+"id": 40770144383,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:13:21Z",
+"event": "labeled",
+"id": 40770273200,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:13:50Z",
+"event": "unlabeled",
+"id": 40770300792,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:14:31Z",
+"event": "labeled",
+"id": 40770339623,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:34:09Z",
+"event": "unlabeled",
+"id": 40771466204,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:37:33Z",
+"event": "labeled",
+"id": 40771661883,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:40:30Z",
+"event": "unlabeled",
+"id": 40771834325,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:49:05Z",
+"event": "labeled",
+"id": 40772351590,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:51:31Z",
+"event": "unlabeled",
+"id": 40772493456,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:55:16Z",
+"event": "labeled",
+"id": 40772710038,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:55:16Z",
+"event": "labeled",
+"id": 40772710081,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:55:17Z",
+"event": "unlabeled",
+"id": 40772711299,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:29:05Z",
+"event": "labeled",
+"id": 40778301504,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:29:06Z",
+"event": "unlabeled",
+"id": 40778302582,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:29:07Z",
+"event": "unlabeled",
+"id": 40778303870,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:29:34Z",
+"event": "closed",
+"id": 40778330031,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:29:57Z",
+"event": "labeled",
+"id": 40778352930,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:30:17Z",
+"event": "unlabeled",
+"id": 40778372103,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:31:11Z",
+"event": "reopened",
+"id": 40778425658,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:31:13Z",
+"event": "labeled",
+"id": 40778427693,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:31:13Z",
+"event": "labeled",
+"id": 40778427736,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:31:15Z",
+"event": "unlabeled",
+"id": 40778429282,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:33:23Z",
+"event": "closed",
+"id": 40778558641,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the bench check failed PR #6064 on tick_s 0.874 -> 1.658 although the PR does not change what a tick runs. The outlier is main's number: tick_s/lock_s was about 41 there and about 80 on the head and in other bench runs of the day. Local runs of main and the branch give the same tick_s (about 1.9 s).\nGain: quality and speed, no false red on infra PRs.\nMeasured: run 51850504949: main tick_s 0.874 rss 103 MB, head 1.658 / 114 MB; other runs: head within 6% of main, except one where head was 31% faster.\nStopper: PR #6064 was held by the red check.\nWhy not remove: the bench still catches real slowdowns; only the way it picks the number needs a look.\n\nשם בעברית: בדיקת המהירות נכשלת בטעות בגלל מדידה חריגה אחת\n\n## Decision\nTime and memory metrics use the **median** of the 3 runs, not the minimum (main and PR head alike). `gh_calls` is exact and stays as it is. Still 3 runs, same limits and floors.\n\nNot yet known: why a tick is sometimes faster. The run prints only the minimum, so it cannot be told whether 1 or more of main's 3 runs were fast. Lead, unverified: `measure_once` joins only the threads alive when it lists them after `tick()`, so work started later is not timed.\n\n## Acceptance\n- [ ] For `pass_s`, `lock_s`, `tick_s`, `rss_mb` and `tests_s` the number compared is the median of the runs. Test in `tools/runner/test_bench.py`: base `tick_s` runs 0.874 / 1.65 / 1.66 against head 1.66 / 1.65 / 1.67 gives `ok`.\n- [ ] A single unusually slow head run cannot fail a PR either. Test: the mirror set (one head run at twice the others) gives `ok`.\n- [ ] A real slowdown still fails. Tests: all head runs +60% or more (and over the floor) gives `fail`; the seeded slowdown cases already in `test_bench.py` still pass.\n- [ ] The bench CI log shows every run's value per metric for both sides, so the next odd number can be explained. `--json` stdout stays one flat `{metric: value}` object. Test: `--json --runs 2` parses as before and stderr holds 2 runs.\n- [ ] No text still says \"minimum\": the `bench.py` docstring and PR comment, `.github/workflows/bench.yml`, and section 7.1 of `docs/design/1068-system-health.md`. Test: the `comment()` text says median; a search of those three files finds no leftover.\n- [ ] `python3 tools/runner/test_bench.py` passes, with its output line in the PR (PR checks skip this file; it runs nightly).\n\n## Out of scope\n- Finding and fixing why a tick sometimes does less work (the thread join above, or a watchdog step). If the per-run log later shows 2 or more fast runs on one side, that is a new finding.\n- Changing the number of runs, the limits or floors, the order of the runs, or the `bench-ok` label.\n- Any change to `watchdog.py`.\n\nFiles: tools/runner/bench.py, tools/runner/test_bench.py, .github/workflows/bench.yml, docs/design/1068-system-health.md\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nBlocked by: #5449",

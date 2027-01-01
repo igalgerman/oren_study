@@ -50,6 +50,15 @@
 "updated_at": "2026-12-25T19:10:48Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:10:49Z",
+"event": "closed",
+"id": 40722724025,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "RESUME owner-task-5758 (its tab was lost in the 22:34 restart). Read reports/owner-task-5758-progress.md under /home/factory/factory/reports first and go on from its latest update. Open items: finish branch lane/5758-notes (5826 is merged now) and open its PR; live proof part 2 on issue 5758; restart its hand-started lane pollers only if starts stop. The 5813 and 5825 merges belong to the orchestrator.\n\nOwner order (quote): \"ok again i am saying we have 100% use smart model and make sure we will use it and not have bug there now!!!\"\nRequested: model=opus effort=high urgency=normal | ACTUAL model=opus effort=high urgency=normal\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\n\n\n\n\n",

@@ -36,6 +36,29 @@
 "updated_at": "2026-12-26T08:09:43Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:36:18Z",
+"event": "labeled",
+"id": 40754796374,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T03:36:18Z",
+"event": "labeled",
+"id": 40754796422,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:08:35Z",
+"event": "closed",
+"id": 40770000120,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "\nSystem health (#1068): metric T1 (merges per hour, last 6 h) moved the wrong way (step). Current value 2.5, colour g. Numbers only, no play data.\nChange point 2026-12-08 12:00 UTC: median 5.08 before (24 h), 2.33 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #3014.\nLikely cause: config.toml changed.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n\n## Acceptance\nHand work (label manual): the orchestrator does it, the watchdog Due reminder (#241) is the trigger. Not before 2026-12-10 14:00 (the PC was off 01:29-13:19 on 9 Dec, so the 6 h window is not clean before that).\n- [ ] The T1 rate is re-read from .runs/health/rollup.jsonl over a full normal window: PC on for all 6 h, and no owner merge-OK card holding green PRs at the start of it. The window start and end are written in one comment (no play data).\n- [ ] Compared with the 24 h median before the change point (5.08 per hour): back within the normal band = close as expected, with the one-line basis (\"N merges in 6 h, window ..., owner cards held: 0\").\n- [ ] Still low = the cause is named in one comment, with evidence from the rollup and the merge list (candidates in order: owner merge-OK cards holding green PRs (fix in flight in #3049), the config.toml change, lanes held by a stop or pace brake), and ONE fix is filed as its own issue through tools/file.py (duplicate check first), linked here.\n- [ ] If the metric itself was wrong (it counted the PC-off hours as a drop), say so and file one issue for the health check to skip hours with the PC off; do not file it if the check already skips them.\n- [ ] #3048 is closed with the outcome in one line (expected / fixed by #n).\n\nTests that prove it: the comment with the window and numbers (a human-checkable record); if a health-check fix is filed, its own issue carries its own test in tools/runner. No new test is needed for \"expected\".\n\n## Out of scope\n- Fixing the owner merge-OK card flow itself (that is #3049).\n- Changing config.toml numbers, lanes or governor limits.\n- Posting raw play data or the rollup file to GitHub (numbers about merges only).\n\n\nDue: 2026-12-27 10:00 (orchestrator: re-read T1 over 6 h with no owner merge-OK card holding green PRs at the start)\n",

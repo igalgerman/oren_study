@@ -71,6 +71,113 @@
 "updated_at": "2026-12-25T23:10:07Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:57:03Z",
+"event": "labeled",
+"id": 40721814659,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:58:43Z",
+"event": "unlabeled",
+"id": 40721920530,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:02:57Z",
+"event": "labeled",
+"id": 40722197297,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:06:30Z",
+"event": "unlabeled",
+"id": 40722436215,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:10:49Z",
+"event": "labeled",
+"id": 40722723879,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:39:21Z",
+"event": "unlabeled",
+"id": 40728551885,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:52:17Z",
+"event": "labeled",
+"id": 40729402611,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:52:17Z",
+"event": "labeled",
+"id": 40729402669,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:52:19Z",
+"event": "unlabeled",
+"id": 40729403949,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:21Z",
+"event": "labeled",
+"id": 40729606648,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:22Z",
+"event": "unlabeled",
+"id": 40729607964,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:55:24Z",
+"event": "unlabeled",
+"id": 40729609332,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:11:45Z",
+"event": "labeled",
+"id": 40734571605,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:09:50Z",
+"event": "closed",
+"id": 40738234961,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:10:09Z",
+"event": "unlabeled",
+"id": 40738254320,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: `oren2/arrays.css` styles a bare `.arr` class, and `core.html` already uses `.arr` for its block-array pictures, so the rows screen's width, padding, gap and centring also change those pictures.\nGain: quality of the kid's math pictures.\nMeasured: 1 review finding of PR #5979 (fp:f9ef855b on #5804); both `.arr` rules re-read on main on 25 Dec.\n\nWhat to do: give the rows screen's wrapper its own class name in `oren2/arrays.css` and `oren2/arrays.js` (and its tests), then rebuild with `python3 oren2/build_talents.py`.\n\n## Acceptance\n- [ ] `arrays.css` has no rule on the bare `.arr` class.\n- [ ] A test compares the computed style of a core block-array picture and fails if the rows-screen rules apply to it.\n- [ ] The rows screen looks as before at 390x844 and 1366x768 (screenshots).\n\nOut of scope: changing the core pictures' style.\n\nשם בעברית: עיצוב מסך השורות לא ישנה את ציורי הקוביות",

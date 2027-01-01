@@ -85,6 +85,64 @@
 "updated_at": "2026-12-25T21:50:38Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:19:38Z",
+"event": "labeled",
+"id": 40723303974,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:19:39Z",
+"event": "unlabeled",
+"id": 40723305097,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:19:40Z",
+"event": "unlabeled",
+"id": 40723306209,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:16Z",
+"event": "labeled",
+"id": 40724209966,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:32:33Z",
+"event": "unlabeled",
+"id": 40728094714,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:34:58Z",
+"event": "labeled",
+"id": 40728258608,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:50:39Z",
+"event": "closed",
+"id": 40733202378,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:50:40Z",
+"event": "unlabeled",
+"id": 40733203569,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nAll effects are simple tone generators today. Replace the most-heard ones with produced sounds.\n\nIf never done: the game keeps sounding flat.\n\n## Acceptance\n- [ ] The six sounds are small sound files; the climbing scale for answers in a row and the gentle try-again stay; the old tone plays if a file fails to load.\n- [ ] A licence file lists the source and licence of every sound.\n- [ ] All new sound files together are under 500 KB and work offline.\n- [ ] The family picks old or new in a short A/B.\n- [ ] An automatic test walks every screen (oren2/tests/walk.js) and fails with the list of screens where a sound call breaks.\n\nFiles: oren2/core.html\n\n\n\nשם בעברית: צלילי משוב מופקים במקום צלילים סינתטיים",

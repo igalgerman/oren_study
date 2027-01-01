@@ -99,6 +99,22 @@
 "updated_at": "2026-12-26T09:47:47Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:48:39Z",
+"event": "unlabeled",
+"id": 40775882690,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:39:07Z",
+"event": "closed",
+"id": 40782566175,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: סגירת חור בחריג המסמכים של שומר הפקודות\n\nFollow-up of #5449. The review of PR 5850 (head 46b8a62d, finding level 2) found that the new document exception in the guard reads a heredoc as a document when a document ending is glued to the heredoc marker, while the shell writes to the first redirect. The main branch refuses that form.\n\nFix it in the owner script only. Do not edit any file under .claude directly and do not push to PR 5850's branch: the owner runs the script again after this merges. The change and its review run on Opus, effort high (owner decision on #5449, 24 Dec). If the guard refuses a write, record the exact refused text here and stop.\n\n## Acceptance\n- [ ] With a redirect before the marker, the guard the script writes checks that redirect alone and requires the rest of the line to be empty.\n- [ ] Both inputs from the review finding (a git hook file and a run.sh file) are in the BYPASS list the script adds to test_guard.py, and the patched guard refuses them.\n- [ ] The allowed rows that write a .md or .txt document through a heredoc still pass.\n- [ ] The script targets a new branch, owner/5449-guard-fixes-3: the -2 branch of PR 5850 exists, and the script refuses to run while its branch exists. No branch is deleted.\n- [ ] `python3 tools/test_owner_script_5449.py` passes (it runs test_guard.py and the dangerous-commands test on the patched guard), and `--check` of the script says it would apply on main.\n\n## Out of scope\n- Running the script, closing PR 5850 and the merge OK of the new PR (they stay with #5449; the OK given for head 46b8a62d does not cover a new head).\n- The other findings of that review (the wrapper gap that main already has is its own task), and #5397.\n\nFiles: tools/owner_scripts/5449_guard_fixes.py, tools/test_owner_script_5449.py\n\nIf never done: the guard fixes cannot be merged and the tasks waiting on them stay blocked.\nMeasured: review of PR 5850, one level 2 security finding.\n\nDue: 2026-12-27 10:00 (orchestrator: was the supervised guard session opened? If not, have the inspector put it in the daily owner round as one step.)\n",

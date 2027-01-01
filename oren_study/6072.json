@@ -71,6 +71,239 @@
 "updated_at": "2026-12-26T03:17:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:00Z",
+"event": "labeled",
+"id": 40731869636,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:00Z",
+"event": "labeled",
+"id": 40731869805,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:01Z",
+"event": "labeled",
+"id": 40731870001,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:01Z",
+"event": "labeled",
+"id": 40731870202,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:01Z",
+"event": "labeled",
+"id": 40731870387,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:01Z",
+"event": "labeled",
+"id": 40731870600,
+"label": "sub:content"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:30:01Z",
+"event": "labeled",
+"id": 40731870791,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:19:40Z",
+"event": "labeled",
+"id": 40735078428,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:40Z",
+"event": "labeled",
+"id": 40735582812,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:40Z",
+"event": "labeled",
+"id": 40735582858,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:40Z",
+"event": "unlabeled",
+"id": 40735582878,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:40Z",
+"event": "labeled",
+"id": 40735582915,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:47Z",
+"event": "labeled",
+"id": 40735589694,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T22:27:47Z",
+"event": "unlabeled",
+"id": 40735589725,
+"label": "sub:content"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:30:38Z",
+"event": "labeled",
+"id": 40735767251,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:30:38Z",
+"event": "labeled",
+"id": 40735767298,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:30:39Z",
+"event": "unlabeled",
+"id": 40735768428,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:33Z",
+"event": "labeled",
+"id": 40747548783,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:34Z",
+"event": "unlabeled",
+"id": 40747549712,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:35Z",
+"event": "unlabeled",
+"id": 40747551099,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:36:34Z",
+"event": "labeled",
+"id": 40747736156,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:29:38Z",
+"event": "unlabeled",
+"id": 40750991792,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:36:23Z",
+"event": "labeled",
+"id": 40751386019,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:36:23Z",
+"event": "labeled",
+"id": 40751386055,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:36:24Z",
+"event": "unlabeled",
+"id": 40751387071,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:18Z",
+"event": "labeled",
+"id": 40752076904,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:19Z",
+"event": "unlabeled",
+"id": 40752078093,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:48:20Z",
+"event": "unlabeled",
+"id": 40752079057,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:53:30Z",
+"event": "labeled",
+"id": 40752367545,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:54:00Z",
+"event": "unlabeled",
+"id": 40752395837,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:59:25Z",
+"event": "labeled",
+"id": 40752696686,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:15:26Z",
+"event": "closed",
+"id": 40753612586,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:17:08Z",
+"event": "unlabeled",
+"id": 40753707696,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: after the kid goes home, a delayed step of the maths round (ln-math, oren2/learn.js) still opens the next question or the result card over home. Found by the review of PR #6044 (#5959).\nGain: quality\nRepeated: same cause as #5928 and #5959, in one more file.\n\n## What to build\nIn `askQ` (oren2/learn.js), the step after a right answer is a bare `setTimeout`. Run it with `T.stay` (oren2/talents.js). This one step also serves the short lesson game, the transfer question and the puzzle. Once the last of the 6 round questions is answered, the round counts as done before any delay (as `T.settleCard` does elsewhere), so leaving loses nothing. read-rc and think-test (oren2/think.js) already use `T.stay`: they only need to be in the walk test.\n\n## Acceptance\n- [ ] Going home while the maths round waits after a right answer leaves home unchanged: no next question, result card, title or voice. This holds mid-round and in the lesson game. Test: `ln-math` entries in `oren2/tests/leave.test.js`.\n- [ ] Going home right after the 6th answer keeps the round counted exactly once (activity record, stars, gems, skill levels), also when the bonus question or the puzzle would have come next. Test: the \"after the last round\" walk of `leave.test.js`.\n- [ ] Without leaving, the next question, the bonus question, the puzzle offer and the result card still come, and the round is recorded once. Test: the \"he stays\" walk of `leave.test.js`.\n- [ ] `read-rc` and `think-test` are in all three walks of `leave.test.js` and pass.\n- [ ] The `leave` suite stays inside its time budget; its line in `oren2/tests/budget.txt` states the new count and time. Test: CI `tests`.\n\n## Out of scope\n- The paper-and-pencil screen (`ln-paper`): its delayed voice line is already dropped after leaving.\n- The other review notes on PR #6044 (the dead \"next\" button after help in the challenge, the timing of the win sound in four in a row).\n- Arcade rounds left without Back.\n\nFiles: oren2/learn.js, oren2/tests/leave.test.js, oren2/tests/budget.txt\nשם בעברית: תרגילי החשבון לא נפתחים מעל מסך הבית",

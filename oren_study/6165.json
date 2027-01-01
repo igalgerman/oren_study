@@ -50,6 +50,120 @@
 "updated_at": "2026-12-26T11:30:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:39Z",
+"event": "labeled",
+"id": 40769316083,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:39Z",
+"event": "labeled",
+"id": 40769316308,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:39Z",
+"event": "labeled",
+"id": 40769316546,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:39Z",
+"event": "labeled",
+"id": 40769316795,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:40Z",
+"event": "labeled",
+"id": 40769317020,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:40Z",
+"event": "labeled",
+"id": 40769317217,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:40Z",
+"event": "labeled",
+"id": 40769317396,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:56:40Z",
+"event": "labeled",
+"id": 40769317532,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:59:07Z",
+"event": "labeled",
+"id": 40769453285,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:02:18Z",
+"event": "labeled",
+"id": 40769631459,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:10:32Z",
+"event": "labeled",
+"id": 40773615403,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:10:32Z",
+"event": "labeled",
+"id": 40773615458,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:30:58Z",
+"event": "unlabeled",
+"id": 40782067446,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:31:00Z",
+"event": "unlabeled",
+"id": 40782070345,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:31:01Z",
+"event": "unlabeled",
+"id": 40782071406,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:31:17Z",
+"event": "closed",
+"id": 40782087105,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: research found no copy of the family saves outside Cloudflare in the code.\nGain: the family saves can be recovered if the database is lost.\nFiles: tools/saves_copy.py\n\n## Acceptance\n- [ ] Once a day the factory server takes a copy of the family saves (test with fakes).\n- [ ] The copy is private: kept under the separate private-data user, readable by it only, never in the repo, an issue, a PR, a comment or a log (test).\n- [ ] The job only reads from Cloudflare; the game and the saves are not changed (test).\n- [ ] A failed or missing daily copy raises one alarm (test).\n- [ ] If a new key or login is needed, it is one owner to-do item with one command.\n\nOwner order (his words): בסדר (OK to passing the three items to the coordinator as tasks). Limits he wrote: לא תשלום ; לצמצם זה טוב אבל צאיך בלי לפוג\n\nWaits for: the orchestrator's decision (auto)",

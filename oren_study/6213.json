@@ -45,6 +45,111 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:27Z",
+"event": "labeled",
+"id": 40777126216,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:27Z",
+"event": "labeled",
+"id": 40777126399,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:27Z",
+"event": "labeled",
+"id": 40777126550,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:27Z",
+"event": "labeled",
+"id": 40777126714,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:27Z",
+"event": "labeled",
+"id": 40777126873,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:28Z",
+"event": "labeled",
+"id": 40777127117,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:28Z",
+"event": "labeled",
+"id": 40777127321,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:09:28Z",
+"event": "labeled",
+"id": 40777127523,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:33:21Z",
+"event": "labeled",
+"id": 40778556743,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T10:43:22Z",
+"event": "labeled",
+"id": 40779161841,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:12:53Z",
+"event": "labeled",
+"id": 40780968569,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:12:53Z",
+"event": "unlabeled",
+"id": 40780968578,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:40Z",
+"event": "labeled",
+"id": 40781569088,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:40Z",
+"event": "labeled",
+"id": 40781569122,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:22:41Z",
+"event": "unlabeled",
+"id": 40781570324,
+"label": "ready-for-agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-28T01:50:26Z",
 "event": "labeled",
