@@ -72,6 +72,7 @@ from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 from runner_holder import *   # #5323: not_here
 from runner_redmerge import *   # #6763: red_integrate, red_resume_gate, red_resolve_prep, giveup_text
+from runner_startwait import *   # #6849: start_blocked, start_recorded, gate_at_open
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_lock import *   # #5692: FileLock
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
@@ -1070,7 +1071,7 @@ def pr_waits(n, lookup=None, gate=None):
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     if _resume_file(n, auto_wait.MAIN_RED_STATE).is_file(): return False  # recovery needs a script pass after auto-wait lifts
     lookup = lookup or resume_lookup
-    if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
+    if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup) or start_recorded(n, lookup): return True      # #6849
     if test_held(n, lookup): return True      # #5544, #6245
     if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
@@ -3094,17 +3095,16 @@ def ensure_pr_ready(n, line=""):
     #1930: a PR found without the Fixes line gets it appended; line = the worker's RESULT line, whose PR url is used when no PR is found otherwise."""
     d = draft_pr(n)
     if d:
-        add_fixes_line(n, d); gh("pr", "ready", str(d)); return d
+        add_fixes_line(n, d); gh("pr", "ready", str(d)); return gate_at_open(n, d)      # #6849
     pr = find_pr(n)
     if not pr and (m := remote.PR_URL.search(line or "")) and pr_is_open(int(m[1])): pr = int(m[1])   # #2303: a MERGED/CLOSED PR named by DONE is no PR to review: pr stays None and merged_elsewhere ends the run
     if pr:
-        add_fixes_line(n, pr); return pr
+        add_fixes_line(n, pr); return gate_at_open(n, pr)
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
     if rc or not out.strip(): return None
     rc, out = gh("pr", "create", "--base", BRANCH, "--head", f"lane/{n}", "--title", f"#{n} (opened by the runner)",
                  "--body", f"{precheck.close_word(n, gh)} #{n}\n\nOpened by the runner: the worker said DONE and pushed lane/{n} but opened no PR.")
-    return find_pr(n) if rc == 0 else None
-
+    return gate_at_open(n, find_pr(n)) if rc == 0 else None
 def branch_of(n):
     """#246: head branch of issue n's open PR (lane/<n> when there is none)."""
     return remote.pr_for(n, run=run)[1] or f"lane/{n}"
@@ -3401,13 +3401,13 @@ def open_uncovered_blockers(n, body):
     (owner_waiting) or that the issue is already stacked on (stacked_on) does not block; the rest must be open."""
     covered = set(_unchained(owner_waiting())) | set(stacked_on(n))   # #3264: a parent stacked on an unmerged grandparent does not cover
     return [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
-
 def start_waits(issue):
     """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
     a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
     the labels stay ready-for-agent, so the next pass starts it by itself once the blockers close (select(), same rule). An issue that already has its PR resumes.
     -> '' (start) or the WAITING result text."""
     n = issue["number"]
+    if w := start_blocked(n, derive=False): set_labels(n, remove=["in-progress"]); return "WAITING: " + w      # #6849: closed owner gate / day limit
     body = issue.get("body")
     if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
         try: body = (issue_by_number(n) or {}).get("body")
@@ -4437,7 +4437,7 @@ def run_pass():
     def _refuse(n):      # the one live check of a pick; #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif not drop_over([_byn.get(n) or {"number": n}]): REFUSED[n] = "closed"      # #1662
-        elif queue_holds(n, (_byn.get(n) or {}).get("labels")) or pr_waits(n): REFUSED[n] = "ci-queue" if queue_holds(n, (_byn.get(n) or {}).get("labels")) else "pr-wait"      # #5915, #6427
+        elif queue_holds(n, (_byn.get(n) or {}).get("labels")) or pr_waits(n) or start_blocked(n): REFUSED[n] = "ci-queue" if queue_holds(n, (_byn.get(n) or {}).get("labels")) else "pr-wait"      # #5915, #6427
         elif read_timed("start gate")(HH.refuse)(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif read_timed("quality gate")(_lg_hold)(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif (why := refuse_logged(n)): REFUSED[n] = why if isinstance(why, str) else "stale-session"

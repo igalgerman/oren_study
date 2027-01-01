@@ -23,7 +23,7 @@ GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".g
               ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
               ".claude/hooks/tokens_gate.py",                          # #5044: the tokens Stop hook the settings call (stdlib only; an error lets the reply end, but where the runner is missing it still stops once and asks for run_tokens.py)
               "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/localcfg.py", "tools/utf8run.py",   # #1837: trust.py + repos.py read config through localcfg.py. #1111: view.py reads gh as UTF-8 through utf8run. #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
-              "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
+              "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/docs/gemini-terms.md")  # #1369, #6846: docs that game tests read (day-path, voice-stats, ci/test_gemini_terms.py); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME
 GAME_CLAUDE_DST = "CLAUDE.md"
 # INFRA path -> GAME path for files that are written for GAME (#1371: the stub config of the issue reader holds ONLY the repo name and who is trusted;

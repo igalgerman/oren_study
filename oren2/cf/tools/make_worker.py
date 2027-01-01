@@ -545,6 +545,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
  }
  if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);if(env.DB){await releaseInit(env);const row=await env.DB.prepare(VOICE_BUMP+' RETURNING v').first();return J({ok:true,ver:+row.v});}
   const v=(await ttsVer(env))+1;await kvPut(env,'ttsver',String(v));return J({ok:true,ver:v});}
+ if(['/api/tts/gm','/api/tts/verify','/api/tts/nikud','/api/tts/respell'].includes(u.pathname))return new Response('{"ok":false,"why":"gemini paused"}',{status:503,headers:JH});/* #6806 no request to the Gemini API, also with GEMINI_KEY set (oren2/docs/gemini-terms.md); the routes below stay for a later decision */
  if(u.pathname==='/api/tts/verify'&&req.method==='POST'){/* Gemini listens to the stored audio and reports pronunciation */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const t=String(b.t||'').slice(0,400),v=b.v||'he-IL-Chirp3-HD-Kore',rt=+b.r||0.9,want=String(b.n||t);
@@ -774,7 +775,8 @@ const waitingClip=()=>J({ok:false,why:'awaiting voice approval'},409);
    (the game's own new sentences fit in it), so nobody can use up the month's voice from outside; after that 429, the game's backup voice speaks.
    A clip counts as TTS_OPEN_MIN characters at least: 1,000 clips a day at most, a fifth of dayBudget, so very short ones cannot use up the day's clips either */
 /* #5762 a sentence with no clip yet (it may hold the parent's own words) is stored and played at once; its text is kept nowhere.
-   While a recording of it waits for review, the answer is 409 and the device voice speaks. */
+   #6806 while Gemini is paused nothing checks and publishes a waiting recording by itself, so a sentence with no live clip plays it (still waiting for review,
+   never cached by HTTP); a replacement of a live clip waits for the parent. 409 (the device voice speaks) only when the waiting recording is gone. */
 const TTS_OPEN_DAY=25000,TTS_OPEN_MIN=25;
 async function clip(req,env,u,adm){
  const x=qClean(Object.fromEntries(u.searchParams));
@@ -783,7 +785,7 @@ async function clip(req,env,u,adm){
  const hit=await kvGet(env,await publishedKey(env,key),'arrayBuffer');if(hit)return new Response(req.method==='HEAD'?null:hit,{headers:AH});
  if(req.method==='HEAD'||req.headers.get('x-cache-only'))return J({ok:false,why:'not published'},404);
  if(req.headers.get('x-walk'))return noClip('walk');
- if(await pendingKey(env,key))return waitingClip();
+ if(await pendingKey(env,key)){const w=await candidateAudio(env,key);return w?new Response(w.bin,{headers:{...AH,'cache-control':'no-store'}}):waitingClip();}
  if(await storeFull(env,key))return noClip('full');
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  if(!adm){const a=await ttsAdd(env,'ttsopen:'+new Date().toISOString().slice(0,10),Math.max(TTS_OPEN_MIN,text.length),TTS_OPEN_DAY);if(a==='cap')return overBudget();if(a!=='ok')return synthFail({length:0,status:503,why:'counter'});}

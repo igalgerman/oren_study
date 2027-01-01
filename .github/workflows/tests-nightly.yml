@@ -1,6 +1,6 @@
 name: tests-nightly
 # #2453: what a PR run does not repeat, so the PR run is shorter and nothing is lost:
-#   every night: ALL game suites (the phone twins of help, explore2, gaps, english2, health, music2, chess that a PR skips), and ALL tool tests (test_bench too);
+#   every night: ALL game suites (the phone twins a PR skips: NIGHTLY_ONLY in oren2/tests/run.sh), and ALL tool tests (test_bench too);
 #   every night: ALL tool tests again with the clock 30 and 90 days ahead (#6465, job moved-clock): a date-bound test gets a task, the run stays green;
 #   every Sunday: the full second tool run with the game tree removed (a PR runs it only for files that name the game tree).
 # A failed run here is picked up by the watchdog (tools/runner/nightly_ci_watch.py) -> orchestrator + Slack + Dot. No secret is used.

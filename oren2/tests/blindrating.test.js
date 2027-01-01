@@ -114,18 +114,12 @@ const { rate, decide, heardFrom } = require('../cf/tools/blindtest.js');
   const content = Buffer.from('RIFF audio');
   data.set('tts:' + crypto.createHash('sha256').update('blind|0').digest('hex'), content);
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    assert.match(url, /generativelanguage.googleapis.com/);
-    const parts = JSON.parse(init.body).contents[0].parts;
-    assert.equal(parts[0].inline_data.data, content.toString('base64'));
-    assert.equal(parts[0].inline_data.mime_type, 'audio/wav');
-    assert.doesNotMatch(parts[1].text, /secret reference|google-plain|sefeʁ/);
-    return Response.json({ candidates: [{ content: { parts: [{ text: '{"ipa":"ˈsefeʁ","natural":true}' }] } }] });
-  };
+  globalThis.fetch = async url => assert.fail('#6806 the clip must not go to Gemini: ' + url);
   try {
     assert.equal((await call('verify', { m: 'gemini-3.5-flash', blindClip: { k, n: 0 } })).status, 401);
-    const answer = await (await call('verify', { m: 'gemini-3.5-flash', blindClip: { k, n: 0 } }, true)).json();
-    assert.equal(answer.res.ipa, 'ˈsefeʁ');
+    const refused = await call('verify', { m: 'gemini-3.5-flash', blindClip: { k, n: 0 } }, true);
+    assert.equal(refused.status, 503);
+    assert.throws(() => heardFrom(refused.status, null), /blind verification unavailable/, 'the tool stops, it does not count a listen');
   } finally { globalThis.fetch = realFetch; }
   const finished = { id: 'google-plain', ratings: result.ratings, samples: [0, 2, 4] };
   assert.equal((await call(B + '/result', { k, result: finished }, true)).status, 200);

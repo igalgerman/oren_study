@@ -24,7 +24,7 @@ def put(root, files):
 
 INFRA_FILES = {
     "oren2/index.html": "<html>game</html>\n", "oren2/talents.js": "// talents\n", "oren2/ci/tour.js": "// tour\n",
-    "oren2/docs/STATUS.md": "private doc\n", "oren2/docs/story-mixer.md": "story\n", "oren2/docs/voice-map.md": "voice\n", "oren2/node_modules/x/y.js": "junk\n",
+    "oren2/docs/STATUS.md": "private doc\n", "oren2/docs/story-mixer.md": "story\n", "oren2/docs/voice-map.md": "voice\n", "oren2/docs/gemini-terms.md": "terms\n", "oren2/node_modules/x/y.js": "junk\n",
     ".github/workflows/tests.yml": "name: tests\n", ".github/workflows/deploy.yml": "name: deploy\n", ".github/workflows/preview.yml": "name: preview\n",
     ".github/workflows/canary-daily.yml": "name: canary-daily\n",
     ".github/workflows/voice-local.yml": "name: voice-local\n",
@@ -33,7 +33,7 @@ INFRA_FILES = {
     ".claude/commands/go.md": "infra\n", "CLAUDE.md": "infra rules\n", "FLOW.md": "flow\n", "tools/runner/runner.py": "infra\n",
     "tools/split/game_CLAUDE.md": "# game rules\n",
 }
-GAME_PATHS = sorted([".github/workflows/canary-daily.yml", ".github/workflows/voice-local.yml", "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/index.html", "oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
+GAME_PATHS = sorted([".github/workflows/canary-daily.yml", ".github/workflows/voice-local.yml", "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/docs/gemini-terms.md", "oren2/index.html","oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
                      ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md", "FLOW.md"])
 
 # ---- allowlist: only listed paths, game CLAUDE.md renamed, docs and infra never
@@ -62,14 +62,14 @@ if os.name != "nt":
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.dry_run(infra)
 txt = buf.getvalue()
-assert rc == 0 and "17 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
+assert rc == 0 and "18 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
 print("ok dry run")
 
 # ---- verify the shipped personal-path rules with synthetic GAME paths
 personal_tree = tmp / "personal"
 public_paths = (
     "oren2/cf/public/icon-192.png", "oren2/cf/public/icon-512.png",
-    "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md",
+    "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/docs/gemini-terms.md",
 )
 put(personal_tree, dict.fromkeys(public_paths, "fixture"))
 assert C.verify_tree(personal_tree) == []
@@ -143,6 +143,27 @@ assert not problems, problems  # verify the real export using the shipped person
 need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/utf8run.py", "tools/runner/config.toml",
         ".claude/hooks/guard.py", ".claude/hooks/usage_record.py", "CLAUDE.md", "oren2/core.html", "oren2/build_talents.py"}
 assert not need - real_paths, sorted(need - real_paths)
+# #6846: a docs file named by a file under oren2/ci is in the copy (else mirror CI is red with FileNotFoundError)
+DOC_JOIN = re.compile(r"""\bdocs\b["']?\)?((?:\s*[/,]\s*["'][\w.-]+["'])+)""", re.I)                  # G / "docs" / "x.md", join(G, 'docs', 'x.md'), DOCS / "x.md"
+DOC_READ = re.compile(r"""\b(?:open|readFileSync|readFile|Path|join)\([^\n]*?\bdocs/([\w./-]+)""")     # open("oren2/docs/x.md")
+def ci_docs_left_out(root, paths):
+    root = Path(root); out = set()
+    for f in (root / "oren2/ci").rglob("*"):   # game-tree-ok: the test skips itself without the game tree
+        if f.suffix not in (".py", ".js"): continue
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.lstrip().startswith(("#", "//")): continue   # a comment reads nothing
+            rels = ["/".join(re.findall(r"""["']([\w.-]+)["']""", m)) for m in DOC_JOIN.findall(line)] + DOC_READ.findall(line)
+            for rel in rels:
+                found = [d for d in ("docs/" + rel, "oren2/docs/" + rel) if (root / d).is_file()]
+                if found and not set(found) & set(paths): out.update(found)
+    return sorted(out)
+left = tmp / "left"; left.mkdir()
+put(left, {"oren2/docs/kept.md": "k\n", "oren2/docs/gone.md": "g\n", "oren2/docs/var.md": "v\n", "docs/sub/lit.md": "l\n",
+           "oren2/ci/a.py": "(G / 'docs' / 'kept.md').read_text()\n(G / 'docs' / 'gone.md').read_text()\n(DOCS / 'var.md').read_text()\n# open('docs/kept.md')\n",
+           "oren2/ci/b.js": "fs.readFileSync('docs/sub/lit.md')\n// see docs/sub/lit.md\n"})
+assert ci_docs_left_out(left, {"oren2/docs/kept.md"}) == ["docs/sub/lit.md", "oren2/docs/gone.md", "oren2/docs/var.md"]
+assert not ci_docs_left_out(C.ROOT, real_paths), ("oren2/ci reads docs the game copy leaves out", ci_docs_left_out(C.ROOT, real_paths))
+print("ok ci docs exported")
 # the name check workflow runs on GAME PRs and pushes to main (same-repo PRs only: it needs the secret)
 kn = (real / ".github/workflows/kidname.yml").read_text(encoding="utf-8")
 assert "pull_request:" in kn and "push:" in kn and kn.count("branches: [main") == 2 and "oren2/ci/kidname_check.py" in kn and "KID_NAME" in kn

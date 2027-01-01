@@ -137,11 +137,21 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
     if what.startswith(PR_STEPS) and not head: head = _head_of(k, what)       # read before the lock
     with edit(k, runs) as d: why, tell = _pr_step(k, d, what, head, now) if what.startswith(PR_STEPS) else _count_start(k, d, what, runs, lim, dlim, now, head)
     if not why: return
+    _refused(k, what, head, runs, tell)
+    raise LimitHit(why)
+
+def refuse_day(n, what, head="", runs=None, now=None):
+    """#6849: a work start the day limit would refuse, asked before anything starts: the same park and one alarm as take(), nothing counted."""
+    k, dlim = issue_of(n), day_limit()
+    if k is None or dlim <= 0: return
+    with edit(k, runs) as d: why, tell = ("", None) if d.get("parked") else _day_block(k, d, what, runs, dlim, now)
+    if why: _refused(k, what, head, runs, tell)
+
+def _refused(k, what, head, runs, tell):
     if not what.startswith(PR_STEPS + FREE): change(k, runs, work_refused=(head or _head_of(k, what))[:12] or "?")    # #5575: the PR head a refused work start was for ('?' = unknown: no merge release either)
     try:
         if tell: tell()               # #5692: after the lock is released: ON_LIMIT and ON_DAY write the record too
     except Exception: pass
-    raise LimitHit(why)
 
 def _head_of(n, what):
     try: return (HEAD_OF(n, what) if HEAD_OF else "") or ""

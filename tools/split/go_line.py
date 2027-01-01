@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3364 (part of #3315): the GO line before the deploy flip. Read-only: nothing here writes to GitHub or flips anything.
-  python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
+  python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes no switch (#6849: that command then asks a closed owner gate once)
 Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
 comparison green for GAME's main; GAME's main passes the production deploy path (status `deploy-path`, #6803); no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
 no open cutover-blocking P0 issue in INFRA (#6270); no FAIL among the `cutover_watch.py` items of the last 24 h

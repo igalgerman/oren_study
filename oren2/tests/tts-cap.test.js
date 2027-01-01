@@ -54,9 +54,6 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   { const Date0 = Date.now; let now = Date0() + 3600e3; Date.now = () => now;   // the site's queue runs when the page is opened (30 s apart)
     await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר אֶחָד']) });
     await countedBy('the queue (made while the game is used)', async () => { now += 31000; await f('/api/save/x'); }); Date.now = Date0; }
-  await countedBy('/api/tts/verify with fresh audio (goes through try)', async () => { env.GEMINI_KEY = 'g'; const c = calls.length;
-    const gf = globalThis.fetch; globalThis.fetch = async (u, o) => /generativelanguage/.test(String(u)) ? new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"heard":"x","ok":true}' }] } }] })) : gf(u, o);
-    await f('/api/tts/verify', { method: 'POST', body: JSON.stringify({ t: 'וֵרִיפַיי טָרִי', fresh: true }) }); globalThis.fetch = gf; delete env.GEMINI_KEY; });
 
   // #5764 new clips are MP3 64 kbps; voice, speed, monthly cap and the counted characters are as before
   { const S = 'אֵיכוּת טוֹבָה', u0 = used(), c0 = calls.length; const r = await f('/api/tts?t=' + T(S)); const b = calls[c0];
