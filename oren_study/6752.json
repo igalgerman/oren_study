@@ -55,6 +55,20 @@
 "created_at": "2027-01-01T03:02:19Z",
 "id": 8271680703,
 "updated_at": "2027-01-01T03:02:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2027-01-01 16:00). Reminder from the watchdog (#241).",
+"created_at": "2027-01-01T14:13:47Z",
+"id": 8282909752,
+"updated_at": "2027-01-01T14:13:47Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK failed: server watchdog.log, 1 Jan 15:00-15:59 Israel time: 316 ' took ' lines, limit 150 (13:00 hour 290, 14:00 hour 297). Top 5 steps (lines / total seconds): review_gap_tick 51/418, check_lanes 41/443, blockers_tick 14/161, owner_order_tick 13/358, todo_tick and gh_copy_tick 11 each (98 s, 86 s). Released for a fix round: start from review_gap_tick and check_lanes, over half of the excess.",
+"created_at": "2027-01-01T14:14:09Z",
+"id": 8282918258,
+"updated_at": "2027-01-01T14:14:09Z"
 }
 ],
 "events": [
@@ -218,13 +232,27 @@
 "event": "labeled",
 "id": 41427292591,
 "label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T14:14:15Z",
+"event": "labeled",
+"id": 41464836613,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T14:14:16Z",
+"event": "unlabeled",
+"id": 41464837640,
+"label": "verifying"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the watchdog still writes far more slow-step lines than the limit, so alarms, reviews and new work are late. Third fix round, after #6691 (PR #6731), which did not reach the target.\nGain: speed: fewer slow watchdog steps.\nMeasured: server watchdog.log, 30 Dec 22:00-22:59 Israel time: 343 \" took \" lines, limit 150 (387 before the fix). Top 5 step lines (lines / total seconds): review_gap_tick 38/383, check_lanes 31/411, blockers_tick 20/294, stuck_ladder_tick 18/155, lane_count_tick 14/94.\nRepeated: 9 times (failed readings of this point on 26-30 Dec)\nTarget: at most 150 \" took \" lines in one full hour.\nCheck date: 2027-01-03\n\n## Acceptance\n- [ ] Read the step lines (gh endpoints, git and own-code time) of the top 5 steps first and name in the PR body what makes each slow, from measured lines, not from the code alone.\n- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls, git calls or parses; live reads stay live where an action depends on them.\n- [ ] STEP_SLOW_S, the step limits and the slow-step line itself are not changed.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, total of \" took \" lines and top 5 steps quoted here. Limit: at most 150.\n\nFiles: tools/runner/watchdog.py\n\nשם בעברית: הצעדים האיטיים של המשגיח: סבב תיקון שלישי\n\nNext step: orchestrator: PR 6776 is merged; after it is running on the server, quote one full hour of watchdog.log (total of \" took \" lines and top 5 steps, limit 150). Met: post LIVE and close; not met: release for a fix.\n\n\n\nDue: 2027-01-01 16:00 (orchestrator: read the first full hour after the merged code runs on the server)\n\n",
+"body": "Problem: the watchdog still writes far more slow-step lines than the limit, so alarms, reviews and new work are late. Third fix round, after #6691 (PR #6731), which did not reach the target.\nGain: speed: fewer slow watchdog steps.\nMeasured: server watchdog.log, 30 Dec 22:00-22:59 Israel time: 343 \" took \" lines, limit 150 (387 before the fix). Top 5 step lines (lines / total seconds): review_gap_tick 38/383, check_lanes 31/411, blockers_tick 20/294, stuck_ladder_tick 18/155, lane_count_tick 14/94.\nRepeated: 9 times (failed readings of this point on 26-30 Dec)\nTarget: at most 150 \" took \" lines in one full hour.\nCheck date: 2027-01-03\n\n## Acceptance\n- [ ] Read the step lines (gh endpoints, git and own-code time) of the top 5 steps first and name in the PR body what makes each slow, from measured lines, not from the code alone.\n- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls, git calls or parses; live reads stay live where an action depends on them.\n- [ ] STEP_SLOW_S, the step limits and the slow-step line itself are not changed.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, total of \" took \" lines and top 5 steps quoted here. Limit: at most 150.\n\nFiles: tools/runner/watchdog.py\n\nשם בעברית: הצעדים האיטיים של המשגיח: סבב תיקון שלישי\n\nNext step: worker: fix round for Acceptance point 4 (reading of 1 Jan 15:00: 316 lines, limit 150; top steps in the last comment).\n\n\n\n\n\n",
 "closed_at": null,
-"comments_total": 8,
+"comments_total": 10,
 "created_at": "2026-12-30T21:03:30Z",
 "is_pr": false,
 "labels": [
@@ -234,14 +262,14 @@
 "effort:medium",
 "model:sonnet",
 "pack",
+"ready-for-agent",
 "sub:health",
-"value:gain",
-"verifying"
+"value:gain"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Watchdog slow steps, third round: 343 lines an hour (limit 150)",
-"updated_at": "2027-01-01T03:04:07Z"
+"updated_at": "2027-01-01T14:14:16Z"
 },
 "number": 6752
 }
