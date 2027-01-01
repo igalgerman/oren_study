@@ -1,0 +1,54 @@
+"""#6883: owner script that makes a phone a parent's device by the number it shows. The database is a real SQLite with the deploy's migrations, no network, no token.
+Run: python3 tools/test_owner_script_6883.py"""
+import importlib.util, sqlite3, subprocess, sys, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent; SCRIPT = HERE / "owner_scripts" / "6883_parent_phone.py"
+s = importlib.util.spec_from_file_location("o6883", SCRIPT); S = importlib.util.module_from_spec(s); s.loader.exec_module(S)
+MIG = sorted((HERE.parent / "oren2" / "cf" / "migrations").glob("*.sql"))   # game-tree-ok: no game tree (or one without the feature) = skipped
+if not any("famask" in f.read_text(encoding="utf-8") for f in MIG): print("skip: no game tree with the device requests"); sys.exit(0)
+NOW = 1_800_000_000; MS = NOW * 1000; DEV, OTHER = "d" * 32, "e" * 32
+
+class World:
+    """the site: database, Pages secrets, deploys. The phone fetches its answer as soon as it is there (fetch=False: it never does)."""
+    def __init__(self, names=(), asks=((47, 10, DEV),), fetch=True, fail="", status=200):
+        self.names, self.fetch, self.fail, self.status, self.sql, self.deploys, self.sent, self.said = set(names), fetch, fail, status, [], 0, [], []
+        self.c = sqlite3.connect(":memory:", isolation_level=None); self.c.row_factory = sqlite3.Row
+        for f in MIG: self.c.executescript(f.read_text(encoding="utf-8"))
+        for num, age, dev in asks: self.c.execute("INSERT INTO famask(id,k,num,kind,cc,who,at,st,dev) VALUES(?,'k',?,'phone','IL','w',?,'new',?)", ("id%d" % num, num, MS - age * 1000, dev))
+    def db(self, q, p=()):
+        self.sql.append(q)
+        if self.fail and self.fail in q: return None
+        r = [dict(x) for x in self.c.execute(q, p).fetchall()]
+        if self.fetch: self.c.execute("INSERT OR IGNORE INTO famdev(dev,label,paired,seen) SELECT dev,kind,1,1 FROM famask WHERE st='ok'")
+        return r
+    def call(self, m, p, b=None):
+        if m == "PATCH": self.sent.append(b); self.names |= set(b["deployment_configs"]["production"]["env_vars"])
+        return self.status, {"result": {"deployment_configs": {"production": {"env_vars": {n: {} for n in self.names}}}}}
+    def dispatch(self): self.deploys += 1; return 204, None
+    def run(self, *answers, **kw):
+        a = list(answers); lines = []
+        with tempfile.TemporaryDirectory() as h:
+            rc = S.main(db=self.db, call=self.call, dispatch=self.dispatch, live=lambda: 200 if S.NAME in self.names and (self.deploys or not self.sent) else 503,
+                        ask=lambda q: (self.said.append(q), a.pop(0) if a else "")[1], home=h, tok="t", now=lambda: NOW, wait=0, tries=2, out=lines.append, **kw)
+        return rc, "\n".join(map(str, lines))
+    def n(self, q): return self.c.execute(q).fetchone()[0]
+    def writes(self): return [q for q in self.sql if not q.startswith("SELECT")]
+PAR = "SELECT count(*) FROM famadm a JOIN famdev d ON d.dev=a.dev"
+
+w = World(); rc, t = w.run("47", "y"); val = w.sent[0]["deployment_configs"]["production"]["env_vars"]["FAMILY_SIGN"]
+assert rc == 0 and w.deploys == 1 and val["type"] == "secret_text" and len(val["value"]) >= 48 and val["value"] not in t and w.n(PAR) == 1 and "--undo " + DEV in t, t
+assert "phone (IL), number 47" in w.said[-1], w.said
+w = World(names=["FAMILY_SIGN"]); rc, t = w.run("47", "y"); assert rc == 0 and not w.sent and not w.deploys, "an existing secret is never replaced: " + t
+w = World(names=["FAMILY_SIGN"], asks=((47, 10, DEV), (52, 20, OTHER))); w.run("47", "y"); assert w.n("SELECT count(*) FROM famdev WHERE dev='%s'" % OTHER) == 0 and w.n("SELECT count(*) FROM famask WHERE st='new'") == 1, "only the number that was typed"
+for name, kw, ans in (("no", {}, ("47", "n")), ("just Enter", {}, ("47", "")), ("another number", {}, ("48",)), ("not a number", {}, ("47 or 1=1", "x")), ("too old", {"asks": ((47, 301, DEV),)}, ("47",))):
+    w = World(names=["FAMILY_SIGN"], **kw); rc, t = w.run(*ans); assert rc == 1 and not w.writes() and w.n(PAR) == 0, (name, t)
+for kw in ({}, {"names": ["FAMILY_SIGN"]}):
+    w = World(**kw); rc, t = w.run(check=True); assert rc == 0 and not w.writes() and not w.sent and not w.deploys and not w.said and "Nothing changed" in t, t
+w = World(names=["FAMILY_SIGN"], fail="UPDATE famask"); rc, t = w.run("47", "y"); assert rc == 1 and w.n("SELECT count(*) FROM famadm") == 0, "answer not stored: no parent's mark stays: " + t
+w = World(fail="famask"); rc, t = w.run("47", "y"); assert rc == 1 and not w.sent, "the feature is not on the site: no secret is set: " + t
+w = World(status=403); rc, t = w.run("47", "y"); assert rc == 1 and not w.writes(), t
+w = World(names=["FAMILY_SIGN"], fetch=False); rc, t = w.run("47", "y"); assert rc == 2 and "keep the page open" in t, t
+w = World(names=["FAMILY_SIGN"]); w.run("47", "y"); assert w.run(undo=DEV, check=True)[0] == 0 and w.n(PAR) == 1 and w.run(undo=DEV)[0] == 0 and w.n("SELECT count(*) FROM famdev") + w.n("SELECT count(*) FROM famadm") == 0 and w.n("SELECT count(*) FROM famask WHERE st='ok'") == 0
+for bad in ("", "x", DEV.upper()): assert World().run(undo=bad)[0] == 2, bad
+r = subprocess.run([sys.executable, str(SCRIPT), "--yes"], capture_output=True, text=True); assert r.returncode == 2, r
+print("ok")
