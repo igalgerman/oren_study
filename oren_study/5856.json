@@ -1,0 +1,84 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5856 -> lane A (read-only investigation): ETA no time given (basis: #5856: unknown issue)",
+"created_at": "2026-12-24T20:39:23Z",
+"id": 8045714269,
+"updated_at": "2026-12-24T20:39:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:02:48Z",
+"id": 8046279063,
+"updated_at": "2026-12-24T21:02:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:02:59Z",
+"id": 8046283179,
+"updated_at": "2026-12-24T21:02:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:24:32Z",
+"id": 8046770258,
+"updated_at": "2026-12-24T21:24:32Z"
+},
+{
+"author": "igalgerman",
+"body": "Code review 12: owner to-dos, orders, apply. Findings, most serious first. Found by reading the code and its callers; nothing was run or reproduced. \"Latent\" = real in the code, no current trigger seen.\n\n**1. `tools/runner/owner_action.py:91` - an owner step in a batch PR is missed.** Only the lowest issue number a PR closes is read. A batch PR closes the batch issue plus its members (skill `batch`), so an `OWNER-ACTION:` line or label on any other one makes no card.\nFix: read the texts and labels of every linked issue.\nAcceptance: a test PR with `Fixes #10` and `Fixes #11`, marker only on #11, makes one card.\n\n**2. `owner_action.py:100-108` - a failed comments read is remembered as \"no marker\".** When the read fails, the PR is still stored in `seen`, so a marker in a comment is lost until the issue or PR changes again.\nFix: on a failed read do not store the stamp; try again at the next scan.\nAcceptance: a test with one failing comments read, then a good one, adds the card on the second scan.\n\n**3. `owner_action.py:57` with `tools/console/console_part.js:179` - a long owner step never becomes a card.** The marker text is used as a step unchecked; the console refuses a step over 200 characters (title over 300). `add` then returns failed every 5 min, `scan` skips it and `tick` still returns False, so there is only a log line.\nFix: split or shorten the step with a link to the issue, and make `tick` return True on a failed add.\nAcceptance: a 250 character marker makes a card the console rules accept; a failed add makes `tick` return True.\n\n**4. `tools/owner_run.py:552-560` - `--undo` can destroy newer work.** It copies back whole saved files (CLAUDE.md, both runner configs, the settings files) and deletes files that did not exist before, with no check for later edits and no copy of the current state.\nFix: save the current files first; store the hash after the run and refuse, or ask, when a file changed since.\nAcceptance: a test edits a file after the run; undo keeps a copy of the edit and says so.\n\n**5. State files are written in place, and an unreadable one reads as empty.** `owner_run.py:119` (done marks), `owner_auto.py:203` (forwarded cards, round day), `owner_todo.py:579`, `owner_action.py:142`, `owner_task.py:365`. A crash during a write loses the record: done scripts are offered again, cards already forwarded go out again. In `mark_done` the next write then makes the loss permanent. `atomic_io` exists; of the files reviewed only `owner_days.py` uses it.\nFix: use `atomic_io.write_text` in all five; in `mark_done` and `mark_forwarded` keep the broken file aside instead of starting from empty.\nAcceptance: a test with a cut-off `owner_run_state.json` shows `mark_done` keeps the broken file and says so.\n\n**6. `owner_todo.py:899` and `:911-913` - the daily or weekly round is marked as sent when it was not.** `owner_push.send` never raises, it returns 0 on failure, and the result is ignored. In self-managed mode this is the one daily text.\nFix: set `daily`, `daily_day` and `weekly` only when send took it.\nAcceptance: a test with send returning 0 leaves the day open and the next tick sends again.\n\n**7. `owner_run.py:256` - a script over 600 s ends the run in a traceback.** `TimeoutExpired` is not caught, so there is no STOPPED line, undo line, verdict or saved summary, although earlier scripts were applied and the slow one may be half done.\nFix: return a failure code and a plain \"timed out\" text from `run_script`.\nAcceptance: a test with a timing out script prints STOPPED, the undo command and the verdict.\n\n**8. `owner_run.py:500` - end of input in `--ready` is a traceback.** The plain run handles it (`answer()`, line 390), `ready` does not, so the summary of what was applied is lost.\nFix: use the same helper.\nAcceptance: a test where the second question gets EOFError still prints the summary table.\n\n**9. `owner_weekly.py:102` - the weekly page looks in the wrong folder.** Its default is `.runs` at the repo root; `health.py` writes the card under `tools/runner/.runs`, the default of the other runner modules. Without `RUNNER_RUNS` set, the system health section and its self-fixes are empty. I could not see the environment of the live server.\nFix: `HERE / \".runs\"`. The current test passes the folder in, so it cannot catch this.\nAcceptance: a test with no variable and no argument finds a card in the runner folder.\n\n**10. `owner_task.py:141-150` and `:332`, caller `runner.py:6087` - owner worker usage is counted twice and hours are 0.** The runner passes the current time as the start time, so the end line has start = end (0 hours) and counts as a second start. `fill_usage` writes the same tokens and week percent on both lines and `usage` adds them; `governor_tick` uses that sum for its warning.\nFix: take the start from the started line and count per issue run, not per line.\nAcceptance: a started line plus an end line 90 min later gives 1 started, 1.5 h and the tokens once.\n\n**11. `owner_todo_seed.json:173` and `:184` - two cards check the wrong repo.** \"Create the game repo\" and \"create the data repo\" both use `repo-exists:sw-factory`, the infra repo. They close as done when that one exists.\nFix: check `learn-quest` and `family-vault` (the `[projects.*]` repos in config.toml).\nAcceptance: a seed test fails when a `repo-exists` target is not a repo of the card project.\n\n**12. `owner_action.py:83` - only the first 100 merged PRs are read.** One search page, no sort, over a window of up to two days; on a busy day the rest are skipped silently.\nFix: page until done and log when a cap is hit.\nAcceptance: a test with 130 merged PRs and the marker on the last one makes the card.\n\n**13. `pc_setting.py:12` and `:34` - the whole `pc-setting` class is refused today.** It needs one exact sentence in CLAUDE.md on main. That sentence is not there (owner script 4119 is still pending) and the line has been reworded since, so the text 4119 looks for may no longer match. Scripts 1890 and 3765 stay pending, listed as agent-run, but no agent can run them.\nFix: update 4119 to the current line, or retire the class with its scripts.\nAcceptance: a test fails when the sentence 4119 replaces is neither in CLAUDE.md nor already replaced.\n\n**14. `owner_todo.py:449` - a failed list read counts as an empty list in `add`.** `seed` stops in this case (#4544), `add` does not. The console keeps a closed card with the same key closed, but the check for the same step under another key is skipped, so a second card can appear.\nFix: return failed when the read gives None.\nAcceptance: `add` with a failing read pushes nothing and returns failed.\n\n**15. `owner_todo.py:167` and `:301` - no answer is reported as \"missing\".** `_gh` gives None for a timeout as well as for a 404, and both checks then return False. After his tap the owner is told the step is still missing.\nFix: return False only on a real 404.\nAcceptance: a timeout gives \"could not tell\", a 404 gives False.\n\n**16. `owner_task.py:636` and `:583` - label failures are ignored.** If the label edit fails at filing, the worker is not tracked as an owner worker. If the `hand` label fails after the start, the runner can start a second worker on the same issue.\nFix: check the result, retry once, then say it in the answer line.\nAcceptance: a failing label call shows in the answer line.\n\n**17. `owner_order.py:273` - an order with one merged PR is never reported as stuck.** Any merged PR makes the state \"merged\" and quiet, even when the issue is still open with work left. Only the late notice can still catch it, and only when an ETA was logged.\nFix: quiet only for a limited time after the merge.\nAcceptance: an open order with a PR merged 5 h ago and no open PR is in `reportable`.\n\n**18. `owner_run.py:423` and `:481` - a dependent script is wrongly skipped (latent).** When the needed script turns out to be already done by its own check in the same run, the one that needs it is skipped as \"needs X first\".\nFix: count those as done for this run.\nAcceptance: a test with X already done and Y needing X runs Y in both modes.\n\n**19. `owner_todo.py:484` - a held script behind `ONE_COMMAND:` still gets a card (latent).** `held_script` only looks for `owner_run.py --only <digits>`.\nFix: read the id from `ONE_COMMAND:` too.\nAcceptance: a held id in a `ONE_COMMAND:` step makes no card.\n\n**20. `owner_todo.py:323` - UTC times are one hour off in summer time** on a machine with a local time zone (`mktime` minus `timezone`).\nFix: `calendar.timegm`, as `owner_order.py` does.\nAcceptance: a July time converts correctly under TZ=Asia/Jerusalem.\n\n**Security (no detail here):**\n- `tools/runner/owner_order.py`: needs a private report.\n- `tools/runner/owner_auto.py`: needs a private report.\n\n**Already covered, not repeated:** `owner_apply.py` and its allow list are removed by #5707; free-text gate answers are #5701; the watch key card is #5798; registry clean-up is #5667.\n\n**Read:** all 13 files in full, plus the parts of their callers needed to check the points above. No new finding in `owner_days.py`, `owner_notice_seed.json` or `owner_apply_allow.json`.\n**Not done:** no issue search for duplicates (only the listed related issues and #5701 were read), so the inbox runs that check. No tests were run and no file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:24Z",
+"id": 8046834404,
+"updated_at": "2026-12-24T21:27:24Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:26Z",
+"id": 8046835159,
+"updated_at": "2026-12-24T21:27:26Z"
+},
+{
+"author": "igalgerman",
+"body": "Note on the missing token count: the Stop hook (#2051) asks for the line printed by `python3 tools/runner/run_tokens.py`, but the lane A guard (#1860) refuses that script as a write. I did not work around it, so the token usage of this run is unknown. The review itself is complete and the result above stands.\n\nFor the inbox: the two rules conflict for every lane A run. Suggested fix: let the guard allow exactly `python3 tools/runner/run_tokens.py` in lane A, or let the hook skip lane A sessions.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:41Z",
+"id": 8046840302,
+"updated_at": "2026-12-24T21:27:41Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:27:43Z",
+"id": 8046841214,
+"updated_at": "2026-12-24T21:27:43Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/owner_todo.py, tools/runner/owner_task.py, tools/runner/owner_order.py, tools/runner/owner_action.py, tools/runner/owner_apply.py, tools/runner/owner_auto.py, tools/runner/owner_days.py, tools/runner/owner_weekly.py, tools/runner/pc_setting.py, tools/runner/owner_apply_allow.json, tools/runner/owner_todo_seed.json, tools/runner/owner_notice_seed.json, tools/owner_run.py\n\n## Related open issues\n#5667, #5707, #5798\n\nשם בעברית: סקירת קוד 12: משימות והוראות של הבעלים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:27:44Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:38:20Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:owner-steps"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 12: Owner to-dos, owner orders and owner apply",
+"updated_at": "2026-12-24T21:27:45Z"
+},
+"number": 5856
+}

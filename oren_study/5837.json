@@ -1,0 +1,97 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5837 -> lane A (read-only investigation): ETA no time given (basis: #5837: unknown issue)",
+"created_at": "2026-12-24T20:27:09Z",
+"id": 8045408988,
+"updated_at": "2026-12-24T20:27:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:32:06Z",
+"id": 8045528144,
+"updated_at": "2026-12-24T20:32:06Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 3: lanes, remote cloud runs, terminals\n\nFound by reading the code on main (fcb330c). Nothing was run or reproduced. All ten named files were read in full; their callers (runner.py, sos.py, starts.py, pr_read.py, watchdog.py) only in the parts that matter here.\n\n**Duplicate check is incomplete:** the read-only guard refused the issue search. I compared only with the six issues listed in the task (5785, 5738, 5325, 5692, 5660, 5263). The inbox must search before filing.\n\n### High\n\n**1. A slow cloud start is treated as failed, so a second session can start.** tools/runner/remote.py:197 and 209\n- Wrong: read_start returns ok False with pending True when the window shows no answer in time, and its own text says the session may well be alive. Only approver.py:418 reads pending. runner.py:2813 (worker) raises Refused, runner.py:4675 (review) starts again on each retry, runner.py:4956 (fix) ends STUCK. start() also gives the step brake back (unstep) although a session may exist.\n- Fix: do not unstep a pending start. In the worker, review and fix paths, wait for the session as a slow start and do not start another one.\n- Acceptance: a test with a start that answers pending shows one start call in the worker, review and fix paths, and the brake stays used.\n- Covered by: none of the listed issues.\n\n**2. A dead poller can look alive after its pid is reused.** tools/runner/lanes.py:68, 75, 81\n- Wrong: primary_alive, running_of and retired_count check only that some process has the saved pid. The files stay after a crash or reboot. If another process gets that pid, spawn_lanes answers that the poller is live and starts none, so cloud picks wait. A stale retired file also blocks its old issues from starting. The saved fields at (rewritten every step) and started are not used for this.\n- Fix: count a poller as live only when the pid is alive and the process start time (procs.started) is not later than the saved started, with a small margin; unknown start time keeps the answer of today. Delete state files that fail this.\n- Acceptance: a test with a live pid that started after the saved record gives primary_alive False and an empty running_of, and a real poller still counts.\n- Covered by: none. 5692 handles poller names and torn writes, not pid reuse.\n\n**3. A failed comments read can turn a QUESTION or STUCK into DONE.** tools/runner/remote.py:327-341\n- Wrong: when the issue read fails, status() goes on with an empty comment list. If the PR of the run is open and quiet for 10 min, it returns done by PR. A posted QUESTION or STUCK line is then missed and the run goes on to review.\n- Fix: when the read failed, return working with a read_failed mark and skip the quiet-PR rule for that poll.\n- Acceptance: a test with a failed comments read and a quiet open PR returns working, not done.\n- Covered by: none.\n\n**4. Safety stop: a waiting fix round can start anyway.** tools/runner/lane_count.py:468 and 549, runner.py:1948-1954\n- Wrong, three ways: (a) after max_wait_s (2 h) the fix goes whatever the reason, a safety stop included; (b) with an unknown lane count, fix_room says yes after 10 min before it looks at stop; (c) governor.json is written in place (runner.py:2259), and an unreadable read makes wait_fix_lane return True at once, with no lane claimed.\n- Fix: check stop first in fix_room and never let the time limit pass it; write governor.json with atomic_io; on a bad read, keep the last good decision and poll again. Keep P0 as it is today.\n- Acceptance: tests show that with stop on, a non-P0 fix does not start after 2 h, with an unknown count, or after one torn read; it starts once the stop is lifted.\n- Covered by: none. 5692 lists five other writers.\n\n### Medium\n\n**5. The cloud list can show a running lane as done.** tools/runner/remote.py:697-700 and 620\n- Wrong: any merged PR counts, with no check against the start of this run. (a) A reopened issue is shown done by its earlier merged PR. (b) The list is newest first, and the dict keeps the last entry, so for one branch the oldest PR wins over the new open one. (c) fixes() also matches Refs and Part of, so a merged partial PR marks the lane done. Such a row is no longer an active lane.\n- Fix: keep the first (newest) PR per branch, ignore PRs merged before run_since(n), and let only a closing word mark a lane done.\n- Acceptance: tests for an old merged PR plus a new open PR on one branch, a reopened issue, and a merged Refs PR all give a row that is not done.\n- Covered by: none. 5785 is about speed and keeps the rows as they were.\n\n**6. claim() hides a run that has just started.** tools/runner/lane_count.py:484-489 with 471\n- Wrong: claim() writes working.json with a new time but only adds its own issue. fix_room counts recent starts only from that time on, so a run that started between the last count and the claim is in neither list and one lane too many can start. claim() also drops the ready numbers until the next count, and read plus write has no lock, so two waiters can both take the last lane.\n- Fix: keep the old at, ready and held fields when claiming, and do check plus claim under one lock.\n- Acceptance: a test with count at T, start at T+20 and claim at T+30 still counts the start; two waiters on one free lane give one go.\n- Covered by: none.\n\n**7. The pool alarm can be lost, late or false.** tools/runner/pool_wait.py:39, 45, 58-65, 23\n- Wrong: (a) alarmed is saved even when the send failed, so that streak never alarms again; (b) no data keeps since, so one breach hours later alarms at once as if it lasted 30 min; (c) jobs created over 20 min ago are left out, so the jobs stuck longest are not counted.\n- Fix: save alarmed only after a good send; clear since when there was no sample for longer than the sample window; always include jobs that have not started.\n- Acceptance: three tests: failed send is retried on the next check, breach + long gap + breach gives no alarm, a job queued for 40 min counts.\n- Covered by: none.\n\n**8. PRs that wait for the owner are missed.** tools/runner/modcache.py:7-9\n- Wrong: _issue knows only the branch lane/N or the word Fixes (case-sensitive). The flow rule says Closes, and cloud sessions can push claude/ branches, so such a PR is not in prs_waiting. The number in the inspector status line is too low.\n- Fix: use the shared rule runner.pr_issues, and accept lane/N-k branches.\n- Acceptance: a test with a claude/ branch and Closes in the body, and one with lane/N-2, are both counted.\n- Covered by: none.\n\n**9. tools/runner/lane_count.py: needs a private report** (the two sweep functions).\n\n### Low\n\n**10. More state files are rewritten in place.** lane_count.py:220 (working.json), 458, 497; pcload.py:143, 204, 228; pool_wait.py:64\n- Wrong: a read during a write sees a short file. For pc.json that means not busy, so local work may start on a loaded PC; for working.json the full_at time falls back to 0.\n- Fix: use atomic_io.write_text. Acceptance: a test that fails the replace leaves the old record readable for each file.\n- Covered by: same kind as point 3 of 5692, which names other files. Best added there.\n\n**11. A failed process check on Windows reads as dead.** tools/runner/procs.py:29-31\n- Wrong: when tasklist hangs or cannot run, alive() returns False, so live locks and pollers look dead under load. Linux is not affected.\n- Fix: retry once, then treat unknown as alive. Acceptance: a test where tasklist gives no answer does not report dead.\n- Covered by: none.\n\n**12. Branch lookup by prefix mixes issues.** tools/runner/remote.py:375 and 385\n- Wrong: the prefix lane/N also matches longer numbers (lane/583 matches lane/5837). For an older, shorter number, life() and branch_dates() then see the work of another issue as their own.\n- Fix: keep only lane/N and lane/N-something. Acceptance: a test with lane/583 and lane/5837 returns only the first for 583.\n- Covered by: none.\n\n### No finding of note\nterm_adapter.py, rundir.py, atomic_io.py.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:36:18Z",
+"id": 8045636066,
+"updated_at": "2026-12-24T20:36:18Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:36:20Z",
+"id": 8045636920,
+"updated_at": "2026-12-24T20:36:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: rerun — in-progress with no live run-5837 terminal for 11 min",
+"created_at": "2026-12-24T21:28:56Z",
+"id": 8046867638,
+"updated_at": "2026-12-24T21:28:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:30:52Z",
+"id": 8046909642,
+"updated_at": "2026-12-24T21:30:52Z"
+},
+{
+"author": "igalgerman",
+"body": "## Second run: check of the first report, plus one new finding\n\nThe full report is the comment of 20:36 UTC above. This run did not repeat the review. It re-read the code behind six of the twelve findings. Nothing was run or reproduced.\n\n**Confirmed in the code:** 1 (slow start), 2 (reused pid), 3 (failed comments read), 4 (safety stop), 6 (claim), 12 (branch prefix).\n**Not re-checked:** 5, 7, 8, 9, 10, 11.\n\n**Addition to finding 4:** the check at tools/runner/runner.py:4582-4588 has the same hole: any error, an unreadable governor.json included, answers yes. Fix it in the same task, with the same Acceptance test.\n\n### New finding\n\n**13. Medium: the observer starts a finished run again.** tools/runner/observer.py:189-190\n- Wrong: the rerun rule looks only at the in-progress label and at how long there was no live run window. It does not look at last_result, which the snapshot already holds (line 63). This issue is an example: the report and the DONE line were posted at 20:36 UTC, the issue stayed open and in progress, and at 21:28 the observer put it back in the queue, so a second paid session started. Why the runner did not close the issue after the DONE line cannot be seen from the code; the runner and poller logs on the PC are needed for that.\n- Fix: before a rerun, look for a result line from a trusted author, posted after the latest Runner started comment. For DONE on a review issue, close it as runner.py:6302-6304 does. For any other result or a QUESTION, resume at the right step or tell the orchestrator, and start no new worker.\n- Acceptance: a test with an in-progress review issue, no live run and a DONE line after its latest start gives no rerun and closes the issue; a DONE line from before the latest start still gives a rerun.\n- Covered by: none of the six listed issues, judging by what the first report says about them. No wider issue search was made.\n\n**For the inbox:** search for duplicates before filing any of the 13; neither run did that search. Finding 9 still needs a private report.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:12Z",
+"id": 8046939999,
+"updated_at": "2026-12-24T21:32:12Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:15Z",
+"id": 8046940938,
+"updated_at": "2026-12-24T21:32:15Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:34:28Z",
+"id": 8046991021,
+"updated_at": "2026-12-24T21:34:28Z"
+},
+{
+"author": "igalgerman",
+"body": "Inbox: findings 1-8 and 11-13 sent to filing (all parked on #5805 by the value gate), finding 10 added to #5692, finding 9 needs a private report and was not filed.",
+"created_at": "2026-12-24T23:16:57Z",
+"id": 8049266384,
+"updated_at": "2026-12-24T23:16:57Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/lanes.py, tools/runner/remote.py, tools/runner/lane_count.py, tools/runner/pool_wait.py, tools/runner/term_adapter.py, tools/runner/procs.py, tools/runner/pcload.py, tools/runner/modcache.py, tools/runner/rundir.py, tools/runner/atomic_io.py\n\n## Related open issues\n#5785, #5738, #5325, #5692, #5660, #5263\n\nשם בעברית: סקירת קוד 3: נתיבים, הרצות בענן וחלונות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",
+"closed_at": "2026-12-24T21:34:29Z",
+"comments_total": 10,
+"created_at": "2026-12-24T20:25:54Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 3: Lanes, remote cloud runs and terminals",
+"updated_at": "2026-12-24T23:16:57Z"
+},
+"number": 5837
+}

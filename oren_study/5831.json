@@ -1,0 +1,48 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5831 -> lane A (read-only investigation): ETA no time given (basis: #5831: unknown issue)",
+"created_at": "2026-12-24T20:18:25Z",
+"id": 8045202125,
+"updated_at": "2026-12-24T20:18:25Z"
+},
+{
+"author": "igalgerman",
+"body": "**What blocks tasks, and the unblock for each** (read-only check, 2026-12-24 22:29 Israel time; the counts were read 22:20-22:30 and move all the time)\n\nOf 186 open issues, 110 carried the `blocked` label. Each is counted once here, by its first open cause.\n\n| Cause | Count | Tasks | Unblock |\n|---|---|---|---|\n| The command guard fix, #5449 (PR #5471) | 31 | #796 #797 #1636 #5076 #5118 #5135 #5171 #5175 #5185 #5242 #5263 #5285 #5299 #5302 #5311 #5314 #5355 #5370 #5376 #5397 #5451 #5494 #5499 #5526 #5623 #5633 #5651 #5702 #5714 #5787 #5806 | The owner's yes for this version is recorded, CI is green. Merge PR #5471, then the owner runs its one command. That script fixes only #5076 #5118 #5135 #5175 #5494 #5633 and part of #5311. #5397 and #5314 need their own fix after it, so the repo move (#796) is not free at once. |\n| Only a date or a live reading is left | 25 | #1832 #2028 #2161 #3347 #3706 #3767 #3792 #3838 #4076 #4290 #4587 #4671 #4957 #4964 #4971 #5106 #5125 #5279 #5280 #5282 #5283 #5519 #5608 #5703 #5785 | Nothing to build: read at the Due time, post LIVE, close. #5106 is stale (see below). |\n| Another running task or its open PR | 23 | behind #5323: #5303 #5325 #5472; #5281 itself, with #5542 #5644; behind #5562: #5712 #5738; behind #5690: #5692 #5693 #5696 #5707; behind #5772: #5708 #5828; #5660 #5661 (#5717); #5798 (#5728); #5795 (#5720); #5676 (#5755); #3574 (#5687); #5701 (#5680); #5615 (#5578); #5756 (#5758) | Finish the PRs that hold the most first: #5467, #5541, #5601, #5782. |\n| Voice work | 11 | #5759 #5761 #5762 #5763 #5764 #5765 #5766 #5767 #5768 #5769 #5800 | PR #5824 (#5760) frees most, PR #5810 (#5789) the rest. Previews stay red until the daily database write limit resets at 02:00. |\n| Merge batch #5593 (PR #5632) | 7 | #5429 #5544 #5559 #5694 #5713 #5718 #5719 | #5593 was itself parked at 22:26 after 5 starts in one day. Two of the causes seen: the shared test list conflict, and a test that posted to the live site (fixed by PR #5817). |\n| Owner or his PC | 6 | #3711 #3712 #3742 #5000 #5044 #5520 | See the owner list. |\n| Blocker already closed | 3 | #5734 #5736 #5748 | #5695 and #5691 are closed. #5734 and #5736 were already started; take `blocked` off. #5748 waits only for #5734. |\n| Waits for server memory | 2 | #5709 #5710 | Local worker, Due 25 Dec 10:00. |\n| Leftover record | 2 | #4483 (Due passed on 19 Dec) #5681 | Check and close, or give a new date. |\n\n**Ready, but refused at the start**\n- **Same file: 26 tasks** in the 22:10-22:26 runner log. Biggest holds: `runner.py` 7 (#5578 #5600 #5672 #5712 #5738 #5829 #5835), `merge_ok.py` and `owner_q.py` 5 (#4882 #5593 #5690 #5701 #5721).\n- #4882 has nothing left to build: its PR #4932 got \"not now\" twice. While it stays ready it still takes those two files from the others.\n- `tools/owner_scripts/TEMPLATE.py` is only copied, not edited, yet it held #5449 and #3600 behind #5728.\n- **GitHub read limit:** starts were refused around 22:12-22:15 (for example #5674 #5715). Recovered since. The fixes are PRs #5826, #5807, #5814.\n\n**Open PRs (51)**\n- **Conflicts with main: 10.** Five of them clash on one test list, `test_5523_scenarios.py` (PRs #5782 #5648 #5632 #5628 #5620). PR #5774 splits that list into one file per scenario. PR #5601 merges cleanly again.\n- **CI queue:** 133 jobs waiting, 14 running. 34 of the waiting jobs belong to the `merge` workflow. It merges nothing in the current mode, only its safety sweep does work. The clean-up is item 1 of #5694, which now waits behind #5593.\n- **Owner card without a real owner reason:** PRs #5807 #5620 #5628 #5780 are marked \"secrets, keys or money\", probably from a word match (the #5806 bug).\n- **Yes recorded for an older version:** PRs #5745 #5754 #5541. Their gates read open, but the runner still waited for a new OK on #5745.\n- **Deploy is switched off on purpose** until PR #5781 (#5770) merges.\n\n**Real owner steps**\n1. After PR #5471 merges: run the guard script once, then say yes to the PR it opens (#5449).\n2. Yes or no to PR #5799: Codex on the server. If yes, one command and his Codex login (#5676).\n3. PR #5560, server self-watch (#5520): a yes is noted but not recorded, and the gate reads \"not now\". Record it, or ask once.\n4. Later, when their PRs merge: the credit lane key (#5699), the console key token (#5728), the play-log jobs setup (#5698).\n5. Not urgent: the t3code trial, yes or no (#5000); the hook line (#5044); Codex on his PC (#3742).\n\n**Already done, do not ask again:** the usage reset (the week meter fell from 94 to 0 on 24 Dec about 19:20, so #5106 can close); the server swap (active); the ready label on #5668 (it is on).\n\n**Not checked:** a last re-read of PR states was refused by the command guard (it read a look-up as a merge). I did not try another way, so PR states are from 22:20-22:30.\n",
+"created_at": "2026-12-24T20:29:41Z",
+"id": 8045469156,
+"updated_at": "2026-12-24T20:29:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Checked against Acceptance: counts per root and unblock actions are in the report; the owner steps went to the inspector. Closed.",
+"created_at": "2026-12-24T21:41:37Z",
+"id": 8047155833,
+"updated_at": "2026-12-24T21:41:37Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only. List every open task that cannot start (blocked by a task, a file held by running work or an open PR, a failing test run, the guard, an owner step, or no stated reason), group by root cause, and for each group propose and start the unblock: what an agent can do is handed to the orchestrator; only real owner steps are listed for the owner (plain words, one command or yes/no). Run it on Opus (label model:opus).\n\n## Acceptance\n- [ ] Count of blocked tasks per root cause, with task numbers.\n- [ ] For the biggest roots, a concrete unblock action, handed to the orchestrator.\n- [ ] A short list of real owner steps, sent to the inspector.\n- [ ] No play data or secrets in the report on GitHub.\n\nOwner order (his words): also need a task by opus to make stuff that blocking and find ways to unblock them\n\nStatus: the report was posted on 24 Dec (last comment). Waits for the orchestrator to check the Acceptance list and close.\n\n",
+"closed_at": "2026-12-24T21:41:37Z",
+"comments_total": 3,
+"created_at": "2026-12-24T20:17:24Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"owner-order",
+"review",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Opus review: what blocks tasks, and how to unblock each group",
+"updated_at": "2026-12-24T21:41:37Z"
+},
+"number": 5831
+}

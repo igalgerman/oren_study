@@ -1,0 +1,75 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Merge note with PR 5791 (issue 5772), which edits the same lines of `oren2/cf/tools/make_worker.py`. For whichever of the two merges second:\n- One text conflict: in 5791 the body of `tts()` is `ttsRoute(req,env,u,adm)`. Keep that shape and put the `size` field into its `/api/tts/status` line.\n- In 5791 a new voice route takes the voice tools' key. The clip move called from `ci/deploy_ci.py` therefore sends `x-voice-key` the way `cf/tools/pregen.js` does, and its job gets the same \"Voice key\" step as the pregen job in `deploy.yml`.\n\nIf this PR merges first, the worker of 5772 makes both changes in 5791; nothing to do here.\n",
+"created_at": "2026-12-24T18:44:51Z",
+"id": 8042987831,
+"updated_at": "2026-12-24T18:44:51Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: the account daily D1 write limit was used up on 24 Dec (#5818). Before this merges: the voice move writes rows on the same account, so its daily amount must leave room for family saves and the event log. A red preview until 00:00 UTC is from the limit, not from this change.",
+"created_at": "2026-12-24T18:54:48Z",
+"id": 8043228295,
+"updated_at": "2026-12-24T18:54:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T20:33:25Z",
+"id": 8045562276,
+"updated_at": "2026-12-24T20:33:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T21:25:56Z",
+"id": 8046802220,
+"updated_at": "2026-12-24T21:25:56Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5810 (issue #5789) at head 010ce452, read-only. The `mp-code-review` skill loaded; I did both of its passes (Standards, Spec) myself, without sub-agents.\n\n**Result:** no blocking point. The clips move with a checked copy, saves and the event log are not touched, and new clips stop filling the game database with the first deploy.\n\n**Acceptance**\n1. Plan and limit: the worker could not read them, and my read was refused too (`Authentication error`). Cloudflare's own error quoted in #5818 (\"exceeded D1's free tier daily row write limit\") shows the account is on the **free plan**, so the 500 MB per database named in the issue applies. The PR's assumption holds; the direct read is still missing (finding 1).\n2. Met in code: copy, read back, compare bytes, and only then delete. A bad copy keeps the original, and a newer clip is never overwritten.\n3. Met in tests: old clips play before and after the move with no new recording. The deploy tour is a live proof.\n4. Met: requests from the tour, the every-screen walk and the canary add no clip, and each voice database takes no new clip from 450 MB.\n5. Met: a daily alarm at 80 percent for each of the three databases, tested and called by the watchdog.\n\n**What I ran on the PR head:** `voice-move` 20 of 20, `worker` 290 of 290, `test_deploy_ci.py`, `test_d1_meter.py`, `test_db_export.py` and `test_state_formats.py` all pass.\n\n**CI:** all six game shards were green on the earlier head e47e723. On this head most were still queued when I looked. `preview` is red; the thread and #5818 put that down to the daily write limit. I did not read its log. It needs a rerun after 00:00 UTC.\n\n**Daily writes (my estimate):** 4,000 clips a day is about 17,000 row writes, counting the key index, out of 100,000.\n\n**Merge order:** #5791 is still open and edits the same lines; the merge note above applies to whichever goes second.\n\nLIVE-PROOF: the two voice databases are created and bound, and `voice-move` ends with 0 not verified\nLIVE-PROOF: `/api/tts/status?size=1` shows the game database under 80 percent\nLIVE-PROOF: the deploy tour passes and recorded clips play\n\nFINDING: 3 [acceptance] @oren2/cf/tools/make_worker.py:269 the 500 MB limit is assumed, not read from the account (point 1); #5818 supports the free plan, so write that one line in issue 5789\nFINDING: 4 [code] @tools/runner/d1_meter_tick.py:83 if D1 reuses freed space without shrinking the file, the game database stays over 80 percent after the move and this alarm repeats every day; check the size after the first full move\nFINDING: 4 [code] @.github/workflows/deploy.yml:186 the move runs only after a deploy and a failed move is only a red job, so a stalled move is noticed late\nFINDING: 4 [code] @oren2/cf/tools/make_worker.py:619 with a full voice database `/api/tts/fix` saves the dictionary change but refuses to replace the existing clip, although a replacement hardly grows the store\n\nTOKENS: input=139818 output=10538 cache_read=1226887 model=claude-opus-5-6\nTEST: T3\nSKILLS-USED: code-review\nVERDICT: PASS-NOTES write the free plan and 500 MB limit as one line in issue 5789; check after the first full move that the game database size really drops, else the 80 percent alarm repeats daily; a stalled or failed voice move is only a red job; a full voice store refuses to replace a clip in the fix route\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T22:02:17Z",
+"id": 8047616007,
+"updated_at": "2026-12-24T22:02:17Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: Tester is playing the PR 5810 preview (voice, help, stories, missions) and running its tests now; the kid and parent steps wait for the preview database daily write limit to reset at 00:00 UTC.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T22:17:14Z",
+"id": 8047955508,
+"updated_at": "2026-12-24T22:17:14Z"
+},
+{
+"author": "igalgerman",
+"body": "**Tester (#618), T3, PR #5810 at head 010ce452, preview https://pr-5810.oren-game.pages.dev**\n\nNo wrong behaviour found. Laptop 1366x768 and phone 390x844, two browsers, throwaway family ids, dummy name.\n\n- Scripted tour (`oren2/ci/tour.js`), after the 00:00 UTC reset: **14/14 PASS**. Before it, the 3 kid/parent steps failed at both sizes only because preview saves answered 503 (account daily D1 write limit).\n- Played by hand (scripted taps): daily path (one mission to its end, further missions opened; missions also opened on the phone), story question answered at both sizes, parent panel live update, parent message on the kid's screen, time limit lock then +5 minutes unlocks. No page errors.\n- PR tests in a checkout of the head: `voice-move` 20/20, `test_deploy_ci`, `test_d1_meter`, `test_db_export` pass.\n- Fit: no screen or kid text changed. #5791 edits the same worker file (merge note is already above).\n\n**Not proven by this run**\n- The preview has no `VOICE1`/`VOICE2` databases and no voice key (clips answer 503), so the new clip path and the move were checked only by the unit test, not live. Recorded clips playing and the database size stay for the three LIVE-PROOF lines after deploy.\n- Acceptance 1 (plan and real limit read) is still not met, as the PR says.\n- The red `preview` check ran before the reset; it was not re-run here. The `tests` check was still queued when I looked.\n\nScreenshots were reviewed in the session and not attached (they show play screens; nothing was pushed).\n\nTOKENS: input=105859 output=21005 cache_read=5452127\n\nTEST: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T00:04:26Z",
+"id": 8050276657,
+"updated_at": "2026-12-25T00:04:26Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nRecorded voice clips move out of the game database, which was close to the free limit, into two databases of their own.\n\n```text\ndeploy.sh (production only)  -> create + bind VOICE1, VOICE2            (deploy_ci.py voice)\nread clip                    -> voice database picked by key, else game database\nnew clip                     -> voice database; none for x-walk requests; none at 450 MB\nafter deploy (voice-move)    -> copy 8 clips, read back, delete only a verified original; 4,000 a day\nwatchdog, daily              -> alarm at 80% of any of the three      (d1_meter_tick.size_tick)\n```\n\n**Plan and limit (not read):** the token cannot read D1 or billing (`Authentication error`), so this assumes Workers Free: 500 MB per database, 5 GB per account, 100k row writes a day.\n\n## Evidence\n\n- **Before:** `oren2/tests/voice-move.test.js` failed: clips stayed in the game database, no move route.\n  **After:** 20 of 20 pass. `test_deploy_ci.py`, `test_d1_meter.py`, `test_db_export.py`, `worker`, `walk` pass. The move has not run against a real Cloudflare database.\n\nAcceptance:\n1. **Not met:** plan and real limit are assumed, not read (line above).\n2. `voice-move.test.js` (copy checked, bad copy never removed, newer clip kept, saves and event log untouched); `test_deploy_ci.py` (binding, move driver); `test_db_export.py` (rows counted across all three).\n3. `voice-move.test.js` (old clips play before and after the move with no new recording).\n4. `voice-move.test.js` (walk requests add nothing; 450 MB ceiling; tour, screens and canary send `x-walk`).\n5. `test_d1_meter.py` (`#5789` cases: 80%, one alarm per database, called by the watchdog).\n\nFrom the owner's added comment: growth stops with this same deploy, and bulk pre-generation runs only after it. The orchestrator relayed the owner's yes to removing originals after a checked copy.\n\nLIVE-PROOF: the two voice databases get created and bound, and the `voice-move` job finishes with 0 not verified\nLIVE-PROOF: `/api/tts/status?size=1` shows the game database under 80% (not checked whether D1 shrinks the file after deletes or only reuses the space)\nLIVE-PROOF: the deploy tour passes and recorded clips play\n\nThe move runs after deploys only: what is left after the daily limit goes on the next deploy.\n\nCannot split: the binding, the worker, the move job and the walk marking only work together, and the database is nearly full.\n\n**Red `preview` check:** the account's free daily D1 row-write limit is used up (#5818), so preview saves answer 503. It fails the same way on other PRs and can pass after 00:00 UTC.\n\n## Merge Danger\n\n**Door:** one-way (originals are removed after a checked copy; reverting the code would hide the moved clips until they are copied back)\n\n**Blast Radius:** voice\n\nA failure to create or bind the voice databases stops the deploy. Previews get no voice databases, so they do not exercise the new path.\n\nRefs igalgerman/oren_study#5789\n\nhttps://claude.ai/code/session_01USAbYPotNeSAuRKoto6iu8\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-25T00:27:28Z",
+"comments_total": 7,
+"created_at": "2026-12-24T18:41:38Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Voice clips move to their own free databases (#5789)",
+"updated_at": "2026-12-25T00:27:31Z"
+},
+"number": 5810,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5789",
+"head_sha": "010ce452af8b7a2e0b7132eef44af29b5fdffaaa",
+"merge_sha": "b5fd2494cffdb52b892ffe81af5b25dbe2f60897",
+"merged_at": "2026-12-25T00:27:28Z"
+}
+}

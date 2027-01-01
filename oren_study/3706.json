@@ -1,0 +1,47 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2027-01-01 10:00 Israel time. Already planned in the task for that day; no ask before it. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:23Z",
+"id": 8165593347,
+"updated_at": "2026-12-28T21:57:23Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: kept, it is a money step. No removal of the blocked label since 24 Dec; no PR for this task. Ends on 1 Jan 10:00: the orchestrator does the planned spending-limit step through the normal owner to-do. No change to labels or body.",
+"created_at": "2026-12-30T02:33:10Z",
+"id": 8207485830,
+"updated_at": "2026-12-30T02:33:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 2027). Money step, planned for today 1 Jan 10:00 through the normal owner to-do (orchestrator). No ask before that. No label or date changed.",
+"created_at": "2026-12-31T22:03:16Z",
+"id": 8266509070,
+"updated_at": "2026-12-31T22:03:16Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2027-01-01 10:00\n\nOwner: lower the Anthropic monthly spend limit from 230 back to 200 USD at console.anthropic.com/settings/limits.\nOrchestrator on the Due date: ask the inspector to ring the owner in Slack about this, and check that no local credit_monthly_usd override stays above 200.\n\n## Acceptance\n- [ ] the owner was rung on the date\n- [ ] the owner confirms the limit is 200\n\nWaits for: owner step on 1 Jan: set the spending limit back (money)\n\nNext step: orchestrator: on 1 Jan 10:00 do the planned spending-limit step through the normal owner to-do\n\nWaiting for the owner: the owner answers one question about the cost (auto)",
+"closed_at": null,
+"comments_total": 5,
+"created_at": "2026-12-12T10:31:38Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:credit",
+"manual",
+"owner",
+"pack",
+"sub:budget",
+"waiting-owner"
+],
+"state": "open",
+"state_reason": null,
+"title": "להוריד את מגבלת ההוצאה ב-Anthropic בחזרה ל-200 דולר (1.1.2027)",
+"updated_at": "2026-12-31T22:03:17Z"
+},
+"number": 3706
+}

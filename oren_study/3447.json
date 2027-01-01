@@ -1,0 +1,39 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec: the owner to-do card stays, waiting until 1 Jan (credit renewal). It closes itself at the first good run.",
+"created_at": "2026-12-30T19:13:11Z",
+"id": 8231801832,
+"updated_at": "2026-12-30T19:13:11Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec: owner card retired (not done by the owner). Nothing to do: the credit lane resumes by itself at the renewal on 1 Jan.",
+"created_at": "2026-12-30T19:15:57Z",
+"id": 8231871799,
+"updated_at": "2026-12-30T19:15:57Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Problem\nOn 10 Dec the credit lane paused at 03:42 on the API usage limit and the owner did not learn of it. The alert went only to a console notice: it sends no phone push, skips the journal and the orchestrator, and was marked sent without a delivery check.\n\n## Acceptance\n- [ ] Usage limit reached, balance used up, and key expired or refused each raise exactly one alert per stop, through one function (a test per cause).\n- [ ] That alert is: one journal incident (via `alerts.raise_alarm`), a line to the orchestrator, one owner to-do card in plain Hebrew and one phone push. A console notice alone does not count. Same pattern as the revoked cloud login (`login_watch.py`).\n- [ ] An alert that was not delivered is tried again on the next tick; it is marked sent only after delivery (test).\n- [ ] The first good credit run closes the incident and the card. While it is open, the \"no spend for 6 h\" and \"no review for 24 h\" notes stay quiet (test).\n- [ ] A stop that is already on when this deploys raises the alert once. Reaching the daily cap raises nothing.\n- [ ] No money amount, balance or key in any text.\n\n## Out of scope\nRaising any limit; changing the lane's pace or caps.\n\n## Files\n`tools/runner/credit_review.py`, `credit_watch.py`, `runner.py` (the `alert=` argument), `alerts.py`, `test_credit_review.py`, `test_credit_watch.py`.\n\nRelated, not duplicates: #1983, #1952, #1773, #2866.\n\nPart of #3443. Built on #2756 (no new work goes under it).\n",
+"closed_at": "2026-12-10T15:15:39Z",
+"comments_total": 8,
+"created_at": "2026-12-10T13:57:00Z",
+"is_pr": false,
+"labels": [
+"P0",
+"effort:medium",
+"model:sonnet",
+"owner-order",
+"pack",
+"ready-for-agent"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "A stopped credit lane raises one alert that reaches the owner's phone",
+"updated_at": "2026-12-30T19:15:57Z"
+},
+"number": 3447
+}

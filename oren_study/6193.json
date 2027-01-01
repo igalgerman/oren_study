@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6194\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T09:36:33Z",
+"id": 8089869681,
+"updated_at": "2026-12-26T09:36:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6194\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T09:40:29Z",
+"id": 8089942245,
+"updated_at": "2026-12-26T09:40:29Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a test, scenario or document file whose name holds a money or secret keyword sends the whole PR to the owner merge approval.\nGain: speed: fewer merge approvals wait for the owner.\nMeasured: 26 Dec, 5 of the merge cards reached him only for this (PRs 5620 twice, 5914, 5774, 5844).\n\nFiles: tools/runner/approver.py\n\n## Acceptance\n- [ ] A PR whose only money/secret hit is the file name of a test, scenario or document file goes to the Opus approver, not the owner (test).\n- [ ] If any added line in such a file looks like a real secret, it still goes to the owner (test).\n- [ ] Every other money and secret gate, and every non-test non-document file name hit, is unchanged (test).\n- [ ] The Opus approver is told the file name hit so it checks that file (test).\n\nOwner approved (26 Dec ~11:2x, via the inspector, task mb0df73): yes to sending name-only cases to the Opus reviewer instead of him, only when nothing in the added lines looks like a real secret; everything else about money and secrets still comes to him. This changes the #3295 rule by exactly this much.\nOwner order (his words): yes",
+"closed_at": "2026-12-26T11:33:58Z",
+"comments_total": 2,
+"created_at": "2026-12-26T09:30:09Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Merge approval: a money/secret word in a test or document FILE NAME alone goes to the Opus reviewer, not the owner",
+"updated_at": "2026-12-26T11:33:58Z"
+},
+"number": 6193
+}

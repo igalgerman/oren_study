@@ -1,0 +1,47 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6702\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-30T14:52:04Z",
+"id": 8224696838,
+"updated_at": "2026-12-30T14:52:04Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T15:01:07Z",
+"id": 8224954033,
+"updated_at": "2026-12-30T15:01:07Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: main 0bf39b21 (PR 6702) read on the factory server, 2026-12-30: its CI is green (tools 1 and 2, console, tests) on test_owner_todo.py with a test per member, and the reviewer ran each new test failing on old main and passing on the PR head. All five members are fixed. The narrow save-overwrite note from the review is a separate entry on list 5880.",
+"created_at": "2026-12-30T15:01:22Z",
+"id": 8224961148,
+"updated_at": "2026-12-30T15:01:22Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: owner to-do cards stay with stale text, or are dropped or retired by mistake. These are open review findings on the rolling list(s) #5644 and #6683, which only run on a budget surplus.\nGain: quality: 5 recorded faults in one area are fixed in one PR.\nMeasured: 5 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 5 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @tools/runner/owner_todo.py:609 Acceptance 2. A rejected update returns `exists`, so retry removes the pending card and leaves stale instructions. Return `failed` when either update push fails, including line 615. (PR #6682) fp:3fc93adf d:2026-12-30\n2. [3/medium] @tools/runner/owner_todo.py:391 Acceptance 1 and 2. Python counts Unicode code points while the console counts UTF-16 units. A step containing 199 ASCII characters and one emoji passes fitting but exceeds the console limit, and diagnostics report no known broken rule. Use UTF-16 lengths for fitting and diagnostics. (PR #6682) fp:37a9023e d:2026-12-30\n3. [3/medium] @tools/runner/owner_todo.py:466 retire_pass closes the card first and tells the orchestrator after; an alarm that raises or returns `deferred` (alerts.py, planned orchestrator refresh) is ignored, so a retired card is only in the log. Keep an untold list and retry it. (PR #5853) fp:ae59decb d:2026-12-24\n4. [3/medium] @tools/runner/owner_todo.py:405 OPTIONAL is matched on the steps too: a real `secret` card with the step \"Name (optional): leave empty\" is refused, or dropped if already open, and its key never reopens. Match the title, or a step that starts with the word. (PR #5853) fp:f27f1a15 d:2026-12-24\n5. [3/medium] @tools/runner/owner_todo.py:539 add() on an open old card with the same words plus `--keep` returns `exists` without saving the kind, so the next tick still retires it. Push when the kind is missing. (PR #5853) fp:d3ffe9bb d:2026-12-24\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: tools/runner/owner_todo.py, tools/runner/test_owner_todo.py\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: כרטיסי המטלות שלך נשארים או נעלמים במצב שגוי\n\n\nNext step: runner: PR #6702 is open; this task ends when it is reviewed and merged (no hold).\n\nWaits for: the orchestrator's decision (auto)",
+"closed_at": "2026-12-30T15:01:23Z",
+"comments_total": 3,
+"created_at": "2026-12-30T14:46:50Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:owner-steps"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Batch: owner to-do cards lose or keep the wrong state",
+"updated_at": "2026-12-30T15:01:54Z"
+},
+"number": 6695
+}

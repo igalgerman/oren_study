@@ -1,0 +1,40 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:d2fdde83c082): מאשר מיזוג\nQuote: all as recommended\n<!-- owner-answer:d2fdde83c082 via=inspector-chat -->",
+"created_at": "2026-12-24T05:26:31Z",
+"id": 8021936392,
+"updated_at": "2026-12-24T05:26:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:d2fdde83c082 -->",
+"created_at": "2026-12-24T05:26:58Z",
+"id": 8021949330,
+"updated_at": "2026-12-24T05:26:58Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "From #5437. Evidence: incident #5418 (main red on 23 Dec, runner.py 7508 lines over a 7507 ceiling).\n\n## What\n`tools/runner/test_runner_split.py` checks only the size ceiling, so two PRs that each fit can exceed it together. Add a second rule: a PR may not make `tools/runner/runner.py` longer than it is at the PR's merge base with main, unless the same PR changes `CEILING`. PRs that each add no lines cannot add up to more lines, whoever merges them. Two PRs that both raise `CEILING` conflict on that line, so the second one is seen before merge.\n\nDecided by rule (reversible): the test rule, not a new merge-time check. A PR that adds a line to runner.py must move or cut at least as much, or raise `CEILING` where the reviewer sees it.\n\n## Acceptance\n- [ ] A PR that makes runner.py longer than at its merge base, with `CEILING` unchanged, fails the test even when it is under the ceiling; the message names both line counts and says to move code into a `runner_*.py` module.\n- [ ] A test builds a temporary repo with two branches that are each under the ceiling but over it together: at least one fails on its own. It fails without the change.\n- [ ] A PR that changes `CEILING` may grow runner.py up to the new value; over the ceiling still fails.\n- [ ] A PR that keeps or shortens runner.py passes, also when its branch is behind main or has main merged in.\n- [ ] In CI, a merge base that cannot be read fails the test with a clear message; it is never skipped silently. The workflow fetches what the rule needs.\n- [ ] `tools/runner/test_runner_split.py` passes on main, and the pre-push rules and the merged-tools run still work with it.\n\n## Out of scope\n- Moving more code out of runner.py, or changing the ceiling value.\n- Size rules for other files.\n- Merge-path changes and GitHub branch protection settings.\n\nשם בעברית: שתי בקשות יחד לא יכולות להאריך את קובץ הרץ מעל המותר\n\nMeasured: 1 red main on 23 Dec (#5418), runner.py 7508 lines over a 7507 ceiling.\n\nIf never done: two PRs that each fit can turn main red again, and open PRs that need a conflict fix wait.\n",
+"closed_at": "2026-12-24T05:30:58Z",
+"comments_total": 3,
+"created_at": "2026-12-23T12:28:58Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "A PR may not make runner.py longer, so two PRs cannot turn main red together",
+"updated_at": "2026-12-24T05:30:58Z"
+},
+"number": 5450
+}

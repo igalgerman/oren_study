@@ -1,0 +1,46 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-24T00:08:46Z",
+"id": 8014023933,
+"updated_at": "2026-12-24T00:08:46Z"
+},
+{
+"author": "igalgerman",
+"body": "CAUSES: 1 (the wake-rule wording was applied to FLOW.md on the PC only and never committed; PR #5536 commits it, merged, and every added line of the local copy is in main)",
+"created_at": "2026-12-24T00:09:31Z",
+"id": 8014044517,
+"updated_at": "2026-12-24T00:09:31Z"
+},
+{
+"author": "igalgerman",
+"body": "PR #5536 merged; docs only, so no live check applies.",
+"created_at": "2026-12-24T00:09:50Z",
+"id": 8014052791,
+"updated_at": "2026-12-24T00:09:50Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2026-12-24 01:50\nAt the Due time: once CI of PR 5536 is green, run merge.py 5536 and close this issue (its rule work was already done; reopened only for the FLOW.md wording).\n\nOwner order 2026-12-08, inspector chat: \"yes all this table should be implimated fully as top priority issue\". Replaces the earlier undecided note: the rule is now decided.\n\n## Rule\nWake an agent only if it must act or answer now.\n\n| Type of message | What happens |\n|---|---|\n| A question for the owner, or something only the owner can do | wake the inspector |\n| Answer or result of something the owner or an agent asked | wake the one who asked |\n| An order | wake the receiver |\n| An alarm only the receiver can fix | wake them once, no copies (one owner per alarm) |\n| Restart mechanics (a failed refresh too) | keep |\n| News and progress | no wake: read it when needed |\n| Repeated reminders and copies of alarms | send once, drop, or group into the 3-hour digest |\n\nDot requests stay pushed (they almost always need action). The first usage alarm of the day stays.\n\n## Acceptance\nEvery row of the table is implemented and tested. One change at a time (small PRs), no redesign.\n1. Workers and remote launches no longer send exit notes to the orchestrator (launch with no-notify; the runner already tracks exits).\n2. No copies to the inspector of: the no-progress alarm, the start-limit line, restart notes (a failed refresh stays).\n3. The orchestrator no longer re-sends Dot text the bridge already delivered; executor progress notes and orchestrator status news no longer wake the inspector.\n4. The idle-PR nudge goes once per PR and head; the STUCK list, usage alarms after the first of the day, and Dot no-ack / no-answer / not-delivered alarms go into the digest (with #2872).\n5. A message that asks the owner to do something is always pushed as a question, even if worded as news.\n6. News stays readable without a wake. Until #2895 (journal records all events) is merged, readers use `startup.py state` and the run records; a news type is stopped only when it can be read somewhere.\n7. Role and instruction file text is delivered as an owner script (agents do not edit those files), including the conflicting FYI rule between the inspector handoff and its start prompt.\n8. False alarms of the last 48 h listed with counts, and the cause of the most frequent removed.\n9. The PRs list what was removed.\n\n\n",
+"closed_at": "2026-12-24T00:09:50Z",
+"comments_total": 22,
+"created_at": "2026-12-07T21:50:13Z",
+"is_pr": false,
+"labels": [
+"P0",
+"effort:high",
+"model:sonnet",
+"owner-order",
+"pack",
+"ready-for-agent"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Wake an agent only if it must act or answer now (full message rule)",
+"updated_at": "2026-12-24T00:09:50Z"
+},
+"number": 2885
+}

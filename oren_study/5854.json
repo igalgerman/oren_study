@@ -1,0 +1,77 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5854 -> lane A (read-only investigation): ETA no time given (basis: #5854: unknown issue)",
+"created_at": "2026-12-24T20:37:20Z",
+"id": 8045662409,
+"updated_at": "2026-12-24T20:37:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:56:56Z",
+"id": 8046147709,
+"updated_at": "2026-12-24T20:56:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T20:57:08Z",
+"id": 8046152419,
+"updated_at": "2026-12-24T20:57:08Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:22:47Z",
+"id": 8046730293,
+"updated_at": "2026-12-24T21:22:47Z"
+},
+{
+"author": "igalgerman",
+"body": "# Code review 10: reviewers, approver, tester\n\nAll 16 named files were read in full, plus the callers needed to check each finding. Everything below comes from reading the code: lane A runs nothing, so no finding was reproduced by a test. Line numbers are at cd57b3b.\n\n**Duplicate check:** only the 10 related issues in the body were compared. The guard refused the wider issue search, and it was not retried. The inbox should run it when filing.\n\n## Medium\n\n**1. A cloud review that never answers leaves its PR unseen for good**\n- Where: `tools/runner/hand_review.py:49` (`pending`), with `tools/runner/stuck_wire.py:85-89` and `tools/runner/watchdog.py:2600-2604`.\n- What goes wrong: a noted start stays pending until a verdict comment settles it; there is no expiry. If the gap review session dies, the head is already marked as tried in `review_gap.json`, so the gap check does not start it again. The stuck ladder also skips the PR, because it is still pending. The skip is by PR number, so a dead start on an old head also hides newer heads. Every pass also reads each such PR from GitHub, even after it is merged or closed.\n- Fix: expire a start after the review timeout plus a margin, or when its PR is closed or its head moved, by writing a `done` row with a reason. Make the ladder compare PR and head.\n- Acceptance: a test with a started review, no verdict and the timeout passed shows the PR in the stuck ladder, and `settle_pending` makes no read for it.\n- Covered by: none of the listed issues.\n\n**2. A later FIX on the same head does not cancel an earlier PASS**\n- Where: `tools/runner/review_log.py:88` (`opus_pass`), used by `tools/runner/review_cut.py:39` (`skip_head`) and `runner.model_gate_cleared`.\n- What goes wrong: `opus_pass` is true when any qualifying PASS row exists for the head. `pass_on_head` (#3902) uses the latest verdict. With PASS then FIX on one head, a review step on the unchanged head gets `same-head`, and `runner.py:6385` turns that into a PASS. The merge model gate also reads the head as passed. `merge_rules.review_refusal` does read the latest comment, but not every path uses it.\n- Fix: in `opus_pass`, require that the latest review or rereview row with a real verdict on that head is a PASS. Ignore rows with verdict none.\n- Acceptance: with PASS then FIX logged on one head, `opus_pass` is False and `skip_head` returns an empty string; FIX then PASS is True.\n- Covered by: not covered. #5578 stops a second start, not this verdict order.\n\n**3. An unsure approver can be counted as an approval**\n- Where: `tools/runner/severity.py:166` (`approver_decision`), `tools/runner/approver.py:440`, and the kind rules at `approver.py:175-202`.\n- What goes wrong: the kind rules say to REJECT if unsure. A REJECT with `OWNER-ONLY: no`, all three CHECKS ok and no level 1 finding with evidence is then turned into an approval. The prompt and the parser disagree exactly where the approver is told to be careful. For ordinary PRs this is the #3675 design.\n- Fix: for a PR with an approver-first kind, let a REJECT stand and go back to the worker. Or add a fourth check, `kind=ok|no`, that must be ok.\n- Acceptance: a merge-system REJECT whose only reason is being unsure stays rejected; an ordinary PR keeps the #3675 rule.\n- Covered by: not covered. #5718 changes the prompt input, not this rule.\n\n**4. Needs a private report**\n- Where: `tools/runner/approver.py` and `tools/runner/pr_rest.py`.\n\n**5. Needs a private report**\n- Where: `tools/runner/approver.py`.\n\n**6. An unreadable claim file blocks a head for ever**\n- Where: `tools/runner/review_claim.py:23-24`.\n- What goes wrong: a crash between creating the file and writing it leaves an empty file. Each later claim reads it as being written right now and returns False, with no age check. The gap review never starts for that head. The runner waits up to an hour for a verdict from a session that does not exist.\n- Fix: for an unreadable claim, use the file time: refuse only while it is a few seconds old, then take it over.\n- Acceptance: an empty claim file older than one minute is taken over; a fresh one still refuses.\n- Covered by: not covered. #5578 (PR 5620) edits this area, so do it after that one.\n\n**7. The review quality guard counts carried copies as real reviews**\n- Where: `tools/runner/review_effort.py:80` (`_model_reviews`).\n- What goes wrong: `review_log.carry` writes a copied PASS row with kind review. `rereview.py` and `cost_report` leave those out; this function does not. More carried heads therefore lower the measured FIX rate, which can wrongly trigger the revert to the older, costlier effort rule. It also skews the review count in `measure`.\n- Fix: drop rows whose PR and head have a `carry` row, with one shared helper.\n- Acceptance: adding carried PASS rows changes neither `guard` nor `measure`.\n- Covered by: none of the listed issues.\n\n## Low\n\n**8. The skeptic repeats failed calls and drops second looks** (its switch is off by default)\n- Where: `tools/runner/skeptic.py:252-268`.\n- What goes wrong: a failed call logs no line for the issue, so each tick calls again for up to two hours. Each owner order gets its own call of up to 60 s, so a few of them can use up the watchdog step. The recheck list is emptied before the calls, so a failure loses those requests.\n- Fix: add a back-off after a failed call, cap the calls per tick, and remove only the answered numbers from the recheck list. Do this before switching it on.\n- Acceptance: with a dead model, two ticks in a row make one call, and the recheck list still holds its numbers.\n- Covered by: none of the listed issues.\n\n**9. A merge card can be prepared before the tester ran**\n- Where: `tools/runner/merge_ok.py:872`, same pattern at `runner.py:804` and `codex_auto.py:105`.\n- What goes wrong: the test level is computed from file names only, so the rule that raises sync, speech and home-redraw code to T3 cannot match. A reviewer T0 or T1 on such a change passes the final check with no TEST: PASS.\n- Fix: read the real diff when the file list has game code and the written level is below T2.\n- Acceptance: a T1 review on a change to the `say` definition gives not final until TEST: PASS.\n- Covered by: none of the listed issues.\n\n**10. The merged-tests job drops every result when one git call times out** (not active now: `merge_where` is pc)\n- Where: `tools/runner/merged_tests.py:36-69`, `merge.py:217`, `.github/workflows/merge.yml:74-75`.\n- What goes wrong: `_git` can raise a timeout that nothing catches. The job then prints no result, and the workflow reads that as nothing refused. Failures already found for other PRs are lost, and so is the check that main has not moved.\n- Fix: catch it per PR, keep the other results, and report that PR as not tested. Do this before switching to actions.\n- Acceptance: with PR A failing its tests and PR B timing out, the output still refuses A and contains `_main`.\n- Covered by: none of the listed issues.\n\n**11. The card lock can be taken from a live holder**\n- Where: `tools/runner/merge_ok.py:705-714` (`post_lock`).\n- What goes wrong: the lock file exists for a moment before its pid is written. Another process reading it then sees no pid and deletes it, so both may post a card. The first holder then deletes the lock of the second one.\n- Fix: treat an empty lock as live for a few seconds, and on exit delete it only when it holds our own pid.\n- Acceptance: a fresh empty lock is waited for; an old empty lock is taken over.\n- Covered by: none of the listed issues.\n\n**12. The daily line for automatic Slack actions is never sent**\n- Where: `tools/runner/tiers.py:134-142`.\n- What goes wrong: the file promises the owner a digest line for T1 actions, but only a test calls `digest_line`. If it were called, one broken log line would make `_read_all` return nothing. `_recent` also reads the whole audit log on each event.\n- Fix: add the line to an existing daily report, or remove the function and the promise. Skip only broken lines, and read only the end of the log.\n- Acceptance: the line appears in a daily report and survives a broken log line, or both the code and the text are gone.\n- Covered by: none of the listed issues.\n\n**13. The review cost line mislabels fix reviews and leaves out cached tokens**\n- Where: `tools/runner/review_log.py:155-171` (`cost_report`).\n- What goes wrong: the first review of each PR is looked up only inside the 24 h window, so a fix review of an older PR counts as first. The token sum leaves out `cache_read`.\n- Fix: find the first head from all rows, then filter by time. Show `cache_read` as its own number.\n- Acceptance: a first review two days ago and a fix review today count as one fix delta today.\n- Covered by: partly related to #5615, which counts `cache_read` in its trial comparison only.\n\n## Already covered, not counted above\n- Any yes on a card opens the merge gate, even after a later not now (`merge_ok.gate_open`): #5701.\n- Money or secrets judged by file name (`approver.KEEP_WORDS`): #5299.\n\n## No separate finding\n`review_cut.py` (apart from finding 2), `reviewed_head.py`, `rereview.py`, `severity_levels.py`, `tiers.json`, and `tester.py` (its level rule is part of finding 9).\n\nThe details of findings 4 and 5 are in the final message of this session, not here.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:26:05Z",
+"id": 8046805378,
+"updated_at": "2026-12-24T21:26:05Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:26:08Z",
+"id": 8046806421,
+"updated_at": "2026-12-24T21:26:08Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:26:38Z",
+"id": 8046817849,
+"updated_at": "2026-12-24T21:26:38Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/approver.py, tools/runner/tester.py, tools/runner/merged_tests.py, tools/runner/review_claim.py, tools/runner/review_cut.py, tools/runner/review_effort.py, tools/runner/review_log.py, tools/runner/reviewed_head.py, tools/runner/rereview.py, tools/runner/hand_review.py, tools/runner/severity.py, tools/runner/severity_levels.py, tools/runner/tiers.py, tools/runner/tiers.json, tools/runner/skeptic.py, tools/runner/merge_ok.py\n\n## Related open issues\n#5718, #5719, #5701, #5680, #5615, #5578, #5559, #5429, #5299, #5600\n\nשם בעברית: סקירת קוד 10: סוקרים, מאשר ובודק\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:26:39Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:36:22Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 10: Reviewers, approver and tester",
+"updated_at": "2026-12-24T21:26:40Z"
+},
+"number": 5854
+}

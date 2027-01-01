@@ -1,0 +1,230 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Back over the limit on 25 Dec: 40 of 611 run lines (7%, limit 2%) had a model call and no tokens, e.g. #5486, #5527, #5676 (worker_done), #5414 (review_fix), #5425 (resolve_done). Find why those runs have no TOKENS line although TOKEN_NOTE is in the prompt, or why it is not read.",
+"created_at": "2026-12-25T00:41:50Z",
+"id": 8051144429,
+"updated_at": "2026-12-25T00:41:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6085\nCodex run: model gpt-6.2-sol, effort medium.",
+"created_at": "2026-12-25T23:00:49Z",
+"id": 8078524061,
+"updated_at": "2026-12-25T23:00:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6085\nCodex run: model gpt-6.2-sol, effort medium.",
+"created_at": "2026-12-25T23:11:29Z",
+"id": 8078721550,
+"updated_at": "2026-12-25T23:11:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6085\nCodex run: model gpt-6.2-sol, effort medium.",
+"created_at": "2026-12-25T23:25:07Z",
+"id": 8078974840,
+"updated_at": "2026-12-25T23:25:07Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK orchestrator: guard rule 800 refused my command for PR 6085 (description update plus the next step). None of it ran and it was not retried. The PR is open at head 7c90035 with PASS-NOTES; its description still lacks the Acceptance 1 list and the LIVE-PROOF line.",
+"created_at": "2026-12-25T23:53:25Z",
+"id": 8079483278,
+"updated_at": "2026-12-25T23:53:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:2dc1501427eb): מאשר מיזוג\nQuote: מאשר את כל ה-4\n<!-- owner-answer:2dc1501427eb via=inspector-chat -->",
+"created_at": "2026-12-26T07:29:01Z",
+"id": 8087630730,
+"updated_at": "2026-12-26T07:29:01Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:2dc1501427eb -->",
+"created_at": "2026-12-26T07:29:02Z",
+"id": 8087631101,
+"updated_at": "2026-12-26T07:29:02Z"
+},
+{
+"author": "igalgerman",
+"body": "Back again: the watchdog alarm says 19 of 155 run lines (12%, limit 2%) had a model call and no tokens, e.g. review_pass on #5281, #5929, #5888 and worker_done on #6207, #5921. Find why those runs' comments carry no TOKENS line.",
+"created_at": "2026-12-28T14:13:05Z",
+"id": 8153082918,
+"updated_at": "2026-12-28T14:13:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 09:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T14:51:08Z",
+"id": 8154128204,
+"updated_at": "2026-12-28T14:51:08Z"
+},
+{
+"author": "igalgerman",
+"body": "Read 28 Dec 16:45: since PR 6085 merged (26 Dec), 46 of 472 run lines (10%, limit 2%) still have no tokens, so the LIVE point fails. Of them: worker_done remote claude 31, review_pass claude 9, worker_done codex 3, resolve_done 2, test_pass 1. Next PR: find why cloud worker comments still reach the stats with zero tokens (start with worker_done), with a test.",
+"created_at": "2026-12-28T14:51:45Z",
+"id": 8154144818,
+"updated_at": "2026-12-28T14:51:45Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-28 16:55 (Israel), runner PC stats.jsonl, same rule as usage_monitor.zero_token_check: **not met** (limit 2%). Stays open.\n\n- last 50 run lines: 6 (12%); last 24 h: 18 of 144 (12.5%); last 72 h: 52 of 705 (7.4%); since the PR #6085 merge (26 Dec): 46 of 472 (9.7%).\n- 72 h by kind: worker_done 38, review_pass 9, review_fix 2, resolve_done 2, test_pass 1.\n\nCauses:\n1. Main one (35 of the 38 worker_done; all 35 remote ones): the run ended \"done by PR\" (PR quiet 10 min), token_grace waited its 5 min cap, and the run line was written with zeros while the session was still working. The TOKENS comment came later (from under a minute to about 40 min after the line) and nothing reads it back. 35 of 135 remote worker_done lines in 72 h.\n2. 3 worker_done are Codex runs (#6207, #5921 twice): no TOKENS comment and no via mark.\n3. Reviewer lines: for #6386, #6387, #6349 the saved verdict (.runs/<n>/review1.out) holds a readable TOKENS line, yet the run line has zeros. Why it is lost between note_tokens and stat() is not found yet.\n4. Smaller: resolve_done (#6115), test_pass on a resumed run (#6405, looks like a reused result that should be via none), 2 review_fix: not traced.\n\nNeeded (code, not done here): fill a zero run line later from the TOKENS comment (a settle tick; a longer wait cannot pass the 5 min cap); put Codex usage on its worker_done line or mark it via codex; reproduce and fix cause 3, each with a test. Cause 1 alone does not get under 2%: the other 17 of 705 are 2.4%.\n",
+"created_at": "2026-12-28T14:55:33Z",
+"id": 8154249121,
+"updated_at": "2026-12-28T14:55:33Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 28 Dec (week fill): released for a run; the earlier hold (hand label, future due line or missing ready label) is removed. To undo, restore it.",
+"created_at": "2026-12-28T16:05:45Z",
+"id": 8156243571,
+"updated_at": "2026-12-28T16:05:45Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold released: the 21 Dec wait on a merge OK is over (PR 5012 merged 21 Dec, PR 6085 merged 26 Dec; released for a run on 28 Dec). The generic Hold line was taken off the body; the auto run-cap wait stays.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T09:00:47Z",
+"id": 8180245738,
+"updated_at": "2026-12-29T09:00:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6549\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T11:23:40Z",
+"id": 8183842656,
+"updated_at": "2026-12-29T11:23:40Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: the Codex PR is still red after 2 fix rounds; the orchestrator takes it from here.",
+"created_at": "2026-12-29T13:02:15Z",
+"id": 8186353094,
+"updated_at": "2026-12-29T13:02:15Z"
+},
+{
+"author": "igalgerman",
+"body": "Merged main into lane/4884 (head 90135a0c). The one conflict was the export list in `tools/runner/runner_resume.py`; both sides are kept (`dead_run` and `free_dead_run` from main, `tester_gate` from this branch).\n\n8 runner test files passed locally, the resolve guard passed, and a fresh build left the built game files unchanged. CI on the new head has not been checked. The last Acceptance point (LIVE reading over 50 run lines) stays open until after the merge.\n\nRESULT: DONE https://github.com/igalgerman/oren_study/pull/6549\nTOKENS: input=48358 output=2478 cache_read=738310 model=claude-sonnet-5-6\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T13:05:53Z",
+"id": 8186449872,
+"updated_at": "2026-12-29T13:05:53Z"
+},
+{
+"author": "igalgerman",
+"body": "Released, 29 Dec 19:06 Israel time: the Codex run ended hours ago, PR #6549 is reviewed (15:16), approved (15:20) and green, and nothing else holds it. The labels hand, blocked and needs-orchestrator are removed so the runner can take the PR through the merge step. Every merge check applies. The task stays open for its last Acceptance point.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T17:01:49Z",
+"id": 8193200179,
+"updated_at": "2026-12-29T17:01:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-29T17:24:05Z",
+"id": 8193841944,
+"updated_at": "2026-12-29T17:24:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: upgraded to opus-medium (rule 31: 2 Sonnet failures).",
+"created_at": "2026-12-29T17:24:06Z",
+"id": 8193842443,
+"updated_at": "2026-12-29T17:24:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-29T17:24:07Z",
+"id": 8193843165,
+"updated_at": "2026-12-29T17:24:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-29T17:37:46Z",
+"id": 8194240487,
+"updated_at": "2026-12-29T17:37:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec: PR 6549 is merged. The closing line is held on purpose: Acceptance point 3 (live reading over 50 run lines) has no data yet, and closing now would skip it. Causes read from the PR diff, to go into the closing line with the reading: (1) Codex run usage was not read; (2) resume, failed start and reused tester results were counted as model calls; (3) late cloud token reports never reached the run line; (4) the reviewer report body was not read for tokens. Check time is in the Due line of the body.",
+"created_at": "2026-12-29T17:38:27Z",
+"id": 8194259734,
+"updated_at": "2026-12-29T17:38:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-30 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-30T10:07:42Z",
+"id": 8217408141,
+"updated_at": "2026-12-30T10:07:42Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read, 30 Dec 12:10 Israel time: NOT at the target. Run lines since PR 6549 merged: 22 of 163 (13%) had a model call and no tokens (limit 2%). No LIVE line, task stays open. By kind: worker_done via=None model=sonnet: 18; worker_done via=None model=opus: 3; test_pass via=None model=sonnet: 1. Runs: #6583 worker_done, #6576 worker_done, #6565 test_pass, #6592 worker_done, #6593 worker_done, #6599 worker_done, #6582 worker_done, #6596 worker_done, #6573 worker_done, #5719 worker_done, #6594 worker_done, #6626 worker_done, #6628 worker_done, #6629 worker_done, #6637 worker_done, #6186 worker_done, #6647 worker_done, #6602 worker_done, #5764 worker_done, #5842 worker_done, #6495 worker_done, #6671 worker_done. Released to a worker: find why these lines carry no tokens, fix, then post the CAUSES line.",
+"created_at": "2026-12-30T10:08:10Z",
+"id": 8217419641,
+"updated_at": "2026-12-30T10:08:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED Codex reported FAILED\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-30T10:12:31Z",
+"id": 8217527271,
+"updated_at": "2026-12-30T10:12:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-30T10:41:05Z",
+"id": 8218232332,
+"updated_at": "2026-12-30T10:41:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: upgraded to opus-medium (rule 31: 2 Sonnet failures).",
+"created_at": "2026-12-30T10:41:06Z",
+"id": 8218232745,
+"updated_at": "2026-12-30T10:41:06Z"
+},
+{
+"author": "igalgerman",
+"body": "21 of the 22 zero lines of 30 Dec are `worker_done`, and all 21 have their TOKENS line on the issue. It came after the run line was written, and the late read did not book it. PR 6684 fixes that; CI is green.\n\nCAUSES: 4 (a late read that GitHub or the budget guard refused was taken for \"no comment\", not logged, and given up after 3 h; the session left out its receipt line, so its comment was never matched: 6576, 6583; the run after an owner answer got no receipt; a code reload between a Codex test and its stats line lost who ran it: 6565)\n\nHow sure: causes 2 and 3 are seen in the comments and the code. Causes 1 and 4 are shown in the code and by tests, but that they hit these exact runs is inferred: `stats.jsonl` and the runner log cannot be read from the cloud. After the merge the log line `token settlement: a of b late runs booked, c not read, d with no report yet` says which it is.\n\nAcceptance:\n1. Run kinds and why: the table in the PR body.\n2. Fix and test: `tools/runner/test_4884_zero_tokens.py`, `tools/runner/scenarios_5523/late_tokens_refused.py`. With the real comments of the 21 runs (run lines rebuilt from the comment times), all 21 get their tokens.\n3. Not met yet, it needs 50 run lines after the merge.\n\nLIVE-PROOF: ZERO-TOKEN-RUNS at or under 2 pct over the next 50 run lines. On the runner's machine: `python3 tools/runner/usage_monitor.py zero <merge time, YYYY-MM-DDTHH:MM:SSZ>`. Do not count the raw `stats.jsonl`: it keeps the zeros of lines that were booked later. Allow about 30 min after the last run line, the late read runs every 30 min.\n\nSKILLS-USED: mp-tdd, mp-pr\nTOKEN-RUN: 8ef59b1e276d44c4aa65707b319ab259\nTOKENS: input=236687 output=38837 cache_read=5502411 model=claude-opus-5-6\nRESULT: DONE https://github.com/igalgerman/oren_study/pull/6684\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T11:09:20Z",
+"id": 8218922930,
+"updated_at": "2026-12-30T11:09:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged outside a runner run; the after-merge step ran by itself (#5562).",
+"created_at": "2026-12-30T11:21:23Z",
+"id": 8219218365,
+"updated_at": "2026-12-30T11:21:23Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "The usage alarm ZERO-TOKEN-RUNS fired on 20 Dec: 44 of 215 run lines (20 pct, limit 2 pct) had a model call and no tokens (examples: runs of 4425, 4468, 4493, 4502, worker_done lines). The week-points-per-merge KPI (#4337) is wrong while runs report no tokens, and the cost of those runs is invisible.\n\n## Acceptance\n- [ ] Find which run kinds (worker_done, resolve_done, others) write no TOKENS line and why (session ends before writing it, prompt note missing for a kind, run_tokens.py cannot read the log); list them in the PR body.\n- [ ] Fix each cause so that a run line with a model call carries tokens; a test fails when a run kind with a model call writes no TOKENS line.\n- [ ] After the merge, read usage_monitor: ZERO-TOKEN-RUNS is at or under 2 pct over the next 50 run lines (LIVE line with the numbers).\n\nIf never done: token KPIs and the governor see only part of the real cost and the alarm repeats every day.\nFiles: tools/runner/run_tokens.py, tools/runner/usage_monitor.py\nRelated: 4337 (closed, made the alarm), 4840 (approver tokens).\n\nLIVE check (orchestrator, local): usage_monitor.zero_token_check over stats.jsonl lines since the PR 4892 merge (2026-12-20 07:54 Israel); needs 50 run lines (7 at 08:26), then 0-2 pct = LIVE line + close.",
+"closed_at": "2026-12-30T11:21:24Z",
+"comments_total": 51,
+"created_at": "2026-12-20T01:55:41Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "ZERO-TOKEN-RUNS: 20 pct of run lines have a model call and no tokens (limit 2 pct)",
+"updated_at": "2026-12-30T11:21:24Z"
+},
+"number": 4884
+}

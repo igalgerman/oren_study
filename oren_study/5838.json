@@ -1,0 +1,90 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5838 -> lane A (read-only investigation): ETA no time given (basis: #5838: unknown issue)",
+"created_at": "2026-12-24T20:28:22Z",
+"id": 8045438091,
+"updated_at": "2026-12-24T20:28:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:32:06Z",
+"id": 8045528216,
+"updated_at": "2026-12-24T20:32:06Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 4: watchdog tick (`tools/runner/watchdog.py`)\n\nRead in full (3,899 lines), plus the parts of its helpers named below. By reading only: nothing was run, so no finding is reproduced. Line numbers are from commit fcb330c.\n\n**Not checked:** the read-only guard refused the GitHub issue search and the diff of PR 5782 (the fix of #5690). \"Covered by\" below comes only from reading #5693, #5696, #5690, #5689, #5171 and the first part of #5302. The inbox must do the duplicate check, and compare findings 1 and 2 with PR 5782 first.\n\n### 1. Every hot reload forgets which background threads are running, so the same step can run twice at once (high)\n- **Where:** lines 1665-1666 (`reload_self` runs on any changed runner file, even when watchdog.py did not change), 1707 `_bg`, 1710 `_abandoned`, 1699 `_abandon_n`, 225 `_alarm_lock`, 2723 `_GH_BUSY`.\n- **What goes wrong:** these are plain module globals, so the reload empties them while old threads still run. `bg_run` then starts a second copy of all 4 tail groups, `check_lanes` and the owner question steps. A hung step is forgotten, so the 15 minute hung exit (line 1753) starts over. The alarm lock becomes a new object: two threads can change alerts.json together, and a thread that took the old lock releases the new one and gets a RuntimeError. A second GitHub cache refresh can also start. This may add to the thread and memory growth noted in #5690; that is not proven.\n- **Fix:** keep these objects with the `globals().get(...)` pattern already used for `_fast` (1812) and `_imod_lock` (3717).\n- **Acceptance:** a test starts a blocked background step, holds the alarm lock and marks one step abandoned, calls `reload_self`, and finds no second thread, the same lock and the abandoned step still known.\n- **Covered by:** same family as #5690, but its Acceptance names only gap_check, pc_down, console_now, merge_ok and `fresh()`. New for watchdog.py itself.\n\n### 2. The same reload resets the waiting clocks, so slow alarms may never come (high)\n- **Where:** 197-198 `idle_since`, `waiting_since`; 614 `quiet_since`; 1269 `_alarm`; 2033-2034 `closed_seen`, `_stuck`; 2218 `_orch`; and the many `{\"last\": 0.0}` step timers.\n- **What goes wrong:** clocks of 10 to 60 minutes live only in memory. #5690 measured 6 full reloads in 27 minutes. At that pace the 10 min STUCK alarm, the fallback parking, the 15 min free-lane alarm, the 30 min orchestrator escalation and the 60 min window clean-up can keep starting from zero. The step timers also reset, so steps meant for every 5 to 60 minutes all run again after each reload.\n- **Fix:** keep these dicts over a reload (same pattern as 1). For the ones that must also survive a process restart, use a small state file, as `idle_alarm.json` does (1443).\n- **Acceptance:** a test sets a first-seen time 9 minutes back, reloads, moves the clock 2 minutes and gets the STUCK alarm; a 5 minute step does not run again right after a reload.\n- **Covered by:** #5171 is the opposite effect (repeats after a reload). New.\n\n### 3. A failed terminal listing looks the same as \"no terminals\" (high)\n- **Where:** 209-213 `windows()` returns `[]` on an error; used at 1930.\n- **What goes wrong:** `check_intake` sees no working intake window and may open a second one for another issue (its rule is never two). `stuck_tick` clears a local run from its list, so the second alarm starts over. When the full listing fails too, `sweep_tick` drops its first-seen times. `check_windows` logs that the orchestrator is not running. `owner_task_tick` (2827) already treats an empty list as unreadable, the others do not.\n- **Fix:** return None on an error, and skip the steps that decide from the list for that pass, with one log line.\n- **Acceptance:** a test with a failing listing: no intake window is opened, the stuck and sweep state stay the same, one log line.\n- **Covered by:** none of the issues read.\n\n### 4. Some steps still start paid model runs while the factory is frozen (high)\n- **Where:** 1688 `FROZEN_SKIP` does not hold `name_redo_tick` (2022), `run_cap_tick` (1096) or `codex_fix_tick` (1926).\n- **What goes wrong:** the freeze promises that nothing new starts. `name_redo_tick` calls `remote.launch`, `run_cap_tick` can start an Opus planner through `runner.cap_adapters`, and `codex_fix_tick` starts a fix pass. I found no freeze check in name_redo.py, run_cap.py, codex_auto.py or remote.py. The run cap case is worse: no state change for 6 h is one of its triggers, and a freeze causes exactly that, so a long freeze can park healthy tasks. `game_retro_tick` and `game_health_weekly_tick` also start a headless run with no freeze check in their own files; decide if they should.\n- **Fix:** add the three steps to `FROZEN_SKIP`, and leave frozen hours out of the run cap age.\n- **Acceptance:** a test sets the frozen flag and runs every step with a fake launcher: 0 starts; after unfreeze a task is not parked for the frozen hours.\n- **Covered by:** none of the issues read.\n\n### 5. Closed issues outside the newest 300 are never seen as closed (medium)\n- **Where:** 667 `cleanup` and 2056 `reap_tick`, both `--state all --limit 300`.\n- **What goes wrong:** the list holds the 300 newest issues. For an older issue, `reap_tick` never frees the lane of a closed task, which is the one thing this backstop is for. `cleanup` does not see its `blocked` or `ready-for-human` label either, so a parked window can close after 15 minutes instead of 60.\n- **Fix:** take open issues and labels from the shared open list (`open_issue_labels`, 2163). For a window whose number is not open, read that one issue before acting. An unreadable answer changes nothing.\n- **Acceptance:** a test with a closed issue 400 places back: its run window is reaped after the grace time; a parked old issue keeps its window for 60 minutes; an unreadable answer closes nothing.\n- **Covered by:** none of the issues read.\n\n### 6. Steps meant for every minute wait behind about 80 others (medium)\n- **Where:** 3870-3888, the 4 tail groups; for example `sync_tick`, `stuck_ladder_tick`, `use_it_tick`, `owner_task_tick`, `slack_bridge_tick`.\n- **What goes wrong:** each group runs its steps one after the other and is not started again until it ends. Comments in this file give 12-14 min (3729), 18-23 min (1949) and 11-29 min (1842) per pass. So \"every tick\" for the code sync and \"within 60 s\" for the pass retry are not true, and the sync can by itself pass the 15 min limit of its own alarm. Three steps were already moved out one by one (#4783, #5374, #4980).\n- **Fix:** give the few short-interval steps one group of their own, starting with `sync_tick`, and leave the 5 min and longer steps where they are.\n- **Acceptance:** a test with a blocked step in every slow group: each short-interval step still runs within 2 minutes; the live log shows the sync at most 2 minutes apart for one hour.\n- **Covered by:** #5696 lowers the cost of some steps, not the order. New.\n\n### 7. One-time messages are lost when the send fails (medium)\n- **Where:** 3007-3010 `effort_trial_tick`, 2992-2996 `ramp_check_tick`.\n- **What goes wrong:** both wait for an exception, but `R.hc` reports a failure as a return code. The effort trial saves \"done\" before it sends, so a failed send loses its only KEEP / REVERT line, and the log still says it went out. `move_check_tick` (3019) does it right.\n- **Fix:** use `_send_to`, which raises on a bad code, and save \"done\" only after both sends.\n- **Acceptance:** a test where the first send returns code 1: the line is sent again on the next run, and only then is the trial marked done.\n- **Covered by:** #5693 point 4 covers alarms sent through `alarm()`; these two do not use it. New.\n\n### 8. The merge lock can be removed from a new, live holder (low, narrow timing)\n- **Where:** 2675-2681 `lock_tick`.\n- **What goes wrong:** it reads the holder, finds it dead, then removes the file without looking again. If a new merge took the lock in between, that live lock is removed and two merges can run. `_end_hung_pass` (2716) already looks again first.\n- **Fix:** compare `lk.info()` with the first reading right before the removal.\n- **Acceptance:** a test swaps the holder between the check and the removal: the new lock stays.\n- **Covered by:** none of the issues read.\n\n### 9. Small clean-up (low)\n- `waiting_reviews` (2260) has a `queued_fix` argument it never uses; `load_finish_state` (1371) repeats `read_state` (1364).\n- **Fix:** remove the argument and use `read_state`.\n- **Acceptance:** both are gone and `test_runner.py` and `test_state_formats.py` pass.\n\n### Looked at, not repeated here\nAlready in the listed issues: reload caused by a first import (#5690), deferred alarms and finished terminals (#5693), board and Slack step cost (#5696), restart onto broken code (#5689), repeated idle alarms (#5171).\n\nNo file was changed. No security or privacy hole was found in this file.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:35:59Z",
+"id": 8045627796,
+"updated_at": "2026-12-24T20:35:59Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:36:01Z",
+"id": 8045628601,
+"updated_at": "2026-12-24T20:36:01Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: rerun — in-progress with no live run-5838 terminal for 11 min",
+"created_at": "2026-12-24T21:28:46Z",
+"id": 8046864272,
+"updated_at": "2026-12-24T21:28:46Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:30:55Z",
+"id": 8046910831,
+"updated_at": "2026-12-24T21:30:55Z"
+},
+{
+"author": "igalgerman",
+"body": "## Second run of code review 4: the first report stands, use it\n\nThis run was an automatic rerun of finished work: the full report and its RESULT line were posted at 20:36 UTC, the rerun started at 21:30 UTC. So this is not a second list of findings, only a check of the first one plus one new finding.\n\n**Checked again in the current code (by reading; nothing was run):** the code cited by findings 1 to 9 in `tools/runner/watchdog.py` is still there, at the cited lines. I re-read the main cited lines, not the whole file, and not every effect described. Notes:\n- 1 and 2: confirmed that the listed objects are plain assignments, while `_fast`, `_hs`, `_fs`, `_bchk`, `_ta`, `_sos_dates` and `_imod_lock` already use the pattern that survives a reload.\n- 4: confirmed that the three steps are missing from `FROZEN_SKIP`, and a text search found no freeze check in name_redo.py, run_cap.py, codex_auto.py or remote.py.\n- 5: one more effect: `reap_tick` (2061) also forgets a closed issue when it drops out of the newest 300, so its grace time is lost.\n\n**Still open:** the guard also refused reading PR 5782 in this run, and I did no duplicate search. The inbox must compare findings 1 and 2 with PR 5782 and do the duplicate check before filing.\n\n### New finding 10. A finished read-only task can be started again (medium, wasted tokens)\n- **Where:** `tools/runner/observer.py` lines 189-190, the `rerun` rule (outside the file of this task; found because it happened here).\n- **What goes wrong:** the rule looks only at the in-progress label, a missing cloud label and no live run window. It does not look for a RESULT line. A read-only task has no PR, so nothing else in this rule shows that it is done. Here a second paid session started about 54 minutes after RESULT: DONE. Why the label was still there after the first run was not traced.\n- **Fix:** before a rerun, read the issue comments; with a trusted RESULT: DONE newer than the last Runner: started line, finish the task (drop in-progress) instead of starting it. Also find why the first run did not finish it.\n- **Acceptance:** a test with an in-progress read-only issue, no live run and a RESULT: DONE after the last start gives no rerun; the same issue without that line still gives one.\n- **Covered by:** not searched.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:17Z",
+"id": 8046941760,
+"updated_at": "2026-12-24T21:32:17Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:26Z",
+"id": 8046945298,
+"updated_at": "2026-12-24T21:32:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:34:38Z",
+"id": 8046994516,
+"updated_at": "2026-12-24T21:34:38Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/watchdog.py\n\n## Related open issues\n#5693, #5696, #5690, #5302\n\nשם בעברית: סקירת קוד 4: פעימת השומר\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",
+"closed_at": "2026-12-24T21:34:38Z",
+"comments_total": 9,
+"created_at": "2026-12-24T20:27:11Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 4: Watchdog tick",
+"updated_at": "2026-12-24T21:34:40Z"
+},
+"number": 5838
+}

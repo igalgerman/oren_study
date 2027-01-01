@@ -1,0 +1,51 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-27T08:03:29Z",
+"id": 8115443005,
+"updated_at": "2026-12-27T08:03:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6327\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T08:23:24Z",
+"id": 8115794801,
+"updated_at": "2026-12-27T08:23:24Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 2026-12-28 20:10 (Israel) from the automatic voice-move job logs of runs after the merge of PR #6327. Job 161660429759 (28 Dec 12:21): \"voice move: 0 moved, 4662 left, 0 not verified (kept in the game database): daily limit, the rest on the next run\". Job 161060006236 (27 Dec 11:27): \"0 moved, 8718 left, 0 not verified\", same ending.\n\nOther points: MOVE_COUNTS is gone on main; oren2/ci/test_deploy_ci.py covers the failing-call, no-failure and \"at least N moved\" cases; the tools check of PR #6327 is green; review verdict PASS-NOTES (T0).\n",
+"created_at": "2026-12-28T18:10:50Z",
+"id": 8159683316,
+"updated_at": "2026-12-28T18:10:50Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: להפסיק לספור שוב ושוב את ההקלטות שנשארו להעברה\n\nThe count of clips left in /api/tts/move reads every clip row. Counts on 27 Dec show it as the top database reader, which keeps the read target of #4671 unmet. The caller (oren2/ci/deploy_ci.py voicemove) asks at the start and again after every failed call, up to MOVE_COUNTS = 20 a run. Related: #5789 (the move itself), #4671 (the read target).\n\nFix: count at most once at the start and once at the end of a run; a failed call does not trigger a new count (report 'at least N moved'). If the move is already finished (game database has no clips left), say so here and close with no change.\n\nChecked 27 Dec 10:19 Israel: the move is NOT finished (the last completed job says 8718 clips left, daily limit), so the fix is still needed. It matters only until the move ends.\n\n## How (decided at triage)\n- Only `voicemove` in oren2/ci/deploy_ci.py changes. The first call of a run asks for the count (`left=1`).\n- One closing call (`n=1&left=1`) is made only when a call failed or no number is known at the end; never after 'no voice databases'. Anything it moves or rejects is added to the totals.\n- Both counts known after a failure: the total moved comes from their difference. A count missing: 'at least N moved'. No number at all for what is left: '? left'.\n\n## Acceptance\n- [ ] A run with failing calls (spread out, and 5 in a row) sends at most 2 requests with `left=1`; a failed call does not add a count.\n- [ ] A run with no failed call and a known number sends exactly 1 request with `left=1`.\n- [ ] The last line still says how many clips moved, how many are left and how many were not verified: exact when both counts answered, 'at least N moved' when one is missing.\n- [ ] MOVE_COUNTS is gone and the comments about when the count is asked are true; oren2/ci/test_deploy_ci.py covers the three points above and passes in CI (the move still stops before the job timeout).\n- [ ] LIVE: the summary line of one voice-move job after the merge is posted here.\n\n## Out of scope\n- The one count that each extra run makes after the daily limit is used (it moves nothing): it needs a worker change and ends by itself with the move.\n- The worker route /api/tts/move, the daily and batch limits, the job's schedule.\n- The move itself (#5789) and re-measuring the read target (#4671).\n",
+"closed_at": "2026-12-28T18:10:51Z",
+"comments_total": 3,
+"created_at": "2026-12-27T07:55:06Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"game",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:voice"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Voice-move job: stop the repeated full count of clips left (top database reader, #4671)",
+"updated_at": "2026-12-28T18:10:51Z"
+},
+"number": 6322
+}

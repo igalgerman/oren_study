@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "24 Dec 02:0x, HEALTH JOB SILENT: health_tick abandoned after 240 s at 01:59; health/state.json has no error. disk_tick, net_due_tick, ci_gate_tick and lane_count_tick also hit 120 s; loops took 284-447 s. Same overload as this issue and #5527, not a health bug of its own.",
+"created_at": "2026-12-24T00:05:58Z",
+"id": 8013948209,
+"updated_at": "2026-12-24T00:05:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Same pattern at 02:30 IL on 25 Dec: steps ci_gate_tick and net_due_tick were each abandoned at the 120 s limit 3 runs in a row (one loop 306 s). Check both together with due_tick.",
+"created_at": "2026-12-25T00:28:39Z",
+"id": 8050838358,
+"updated_at": "2026-12-25T00:28:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: make_ready — needs-orchestrator untouched 718 min, orchestrator idle 98 min",
+"created_at": "2026-12-25T12:28:49Z",
+"id": 8066118368,
+"updated_at": "2026-12-25T12:28:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T12:31:32Z",
+"id": 8066189976,
+"updated_at": "2026-12-25T12:31:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged outside a runner run; the after-merge step ran by itself (#5562).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n '\"issues_stuck_tick\", \"due_tick\"' tools/runner/watchdog.py` exit 0",
+"created_at": "2026-12-25T12:31:50Z",
+"id": 8066198869,
+"updated_at": "2026-12-25T12:31:50Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## What\nThe watchdog step due_tick is abandoned at its 120 s limit three runs in a row; its Due: lines are not worked. The slow call is unknown. Alarm digest of 2026-12-20 19:06 (#3855, #2803).\n\n## Acceptance\n- [ ] due_tick finishes inside its limit: find the slow call (read repeated per issue?), share the reads per pass, test in tools/runner/test_watchdog.py.\n- [ ] Live: watchdog.log shows due_tick under 20 s for 3 passes after merge.\n\nIf never done: Due: lines are not read on time and later checks are silently missed.\n\nFiles: tools/runner/watchdog.py\n\nMeasured: due_tick 120 s (budget 20 s), abandoned 3 runs in a row, 19 Dec-20 Dec digest.\nDue: 2026-12-26 12:00 (orchestrator: needs due_tick under 20 s for 3 passes; on 25 Dec 13:21-14:31 it was 19-30 s, almost all of it one gh issue list read)\n\nWaits for #5674: same file tools/runner/watchdog.py (auto)\n",
+"closed_at": "2026-12-25T12:31:51Z",
+"comments_total": 33,
+"created_at": "2026-12-20T17:07:07Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"auto-wait",
+"blocked",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Watchdog due_tick is abandoned at its 120 s limit 3 runs in a row (#3855)",
+"updated_at": "2026-12-25T12:32:10Z"
+},
+"number": 4971
+}

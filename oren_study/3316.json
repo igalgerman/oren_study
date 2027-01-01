@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator: closed, its last open part #3347 is closed (as noted at the 04:55 epic cleanup).",
+"created_at": "2026-12-31T07:04:30Z",
+"id": 8247142263,
+"updated_at": "2026-12-31T07:04:30Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Blocked by: #3347\n\nPart of the owner epic #3309 (topic 5, owner order 10 Dec 2026).\n\nFind where messages between roles (hc send, issue comments, Slack, handoffs) are lost, misread, duplicated or contradict each other, from evidence in the journal and the retros, and plan fixes that remove steps instead of adding rules.\n\n## Acceptance\n- No written plan file (owner, 16 Dec 2026: not needed). The plan conclusions stay in the comments here.\n- The child tasks filed from the plan (listed in the comments) are closed; then this issue is closed.\n",
+"closed_at": "2026-12-31T07:04:31Z",
+"comments_total": 5,
+"created_at": "2026-12-10T07:23:20Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"effort:high",
+"epic",
+"model:opus",
+"not-a-task",
+"owner-order",
+"pack",
+"sub:roles"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Epic 3309 topic 5: plan how to reduce wrong communication between the agents",
+"updated_at": "2026-12-31T07:04:31Z"
+},
+"number": 3316
+}

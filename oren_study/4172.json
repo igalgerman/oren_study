@@ -1,0 +1,54 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-24 09:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-24T07:03:44Z",
+"id": 8024369108,
+"updated_at": "2026-12-24T07:03:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, due read 24 Dec 09:05: not met. From watchdog.log, 08:06-08:53 sos_tick took 194 s or was abandoned at its 240 s limit; the slowest single call was git fetch (10-35 s). PR 5603 (#4587 round 7) merged 09:01, so it is re-read at 13:00.",
+"created_at": "2026-12-24T07:09:32Z",
+"id": 8024516368,
+"updated_at": "2026-12-24T07:09:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-24 13:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-24T12:23:46Z",
+"id": 8032774359,
+"updated_at": "2026-12-24T12:23:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 24 Dec 14:23: not met. From watchdog.log, sos_tick was abandoned at its 240 s limit at 13:33, 13:54, 14:06, 14:15 and 14:21, after PR 5603 merged. The slowest single git fetch was 5-17 s and gh calls were as few as 30, so those do not explain 240 s; where the rest goes is not known yet. Whole loops took 479 s and 556 s (limit 120 s). Re-read on 25 Dec 12:30, after #4587.",
+"created_at": "2026-12-24T12:24:11Z",
+"id": 8032785397,
+"updated_at": "2026-12-24T12:24:11Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Live proof of #4046 on 14 Dec, after PR #4038 was merged: watchdog loops still take 150-298 s (limit 120 s), and sos_tick takes 157-240 s against a 120 s budget.\n\n## Acceptance\n- [ ] The cause of the slow sos_tick is named in a comment, from the 'step X took N s' log lines.\n- [ ] sos_tick stays under its budget for one hour on the PC.\n- [ ] An automatic test covers the fixed cause.\n\nשם בעברית: בדיקת החירום של השומר עדיין איטית מדי\n\n\n## Note for the worker\n- The log is on the PC only (tools/runner/.runs/watchdog.log). Seen 14 Dec 21:09 UTC+2: \"loop took 150 s (limit 120 s) ... not in the loop: sos_tick 240 s, usage_tick 107 s, deploy_go_tick 90 s\". sos_tick runs outside the loop.\n- Find the slow calls in the sos_tick code and prove the fix with a test; the one-hour live reading is the runner's step after the merge.\n\n\nBlocked by: #4587\n\nDue: 2026-12-25 12:30 (read after the #4587 step timing result, due 25th 12:00)\n\n\n\n\n\n\n\n",
+"closed_at": "2026-12-24T15:34:11Z",
+"comments_total": 193,
+"created_at": "2026-12-14T20:42:54Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "sos_tick still runs far over its 120 s budget (157-240 s) after the watchdog speed fix",
+"updated_at": "2026-12-24T15:34:11Z"
+},
+"number": 4172
+}

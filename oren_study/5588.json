@@ -1,0 +1,82 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T03:19:07Z",
+"id": 8018861409,
+"updated_at": "2026-12-24T03:19:07Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5588 at head 0b680ea against the Acceptance list of #5494. Reviewed as this PR's own work: the 5494 script, its test and its registry entry. The 5449 files belong to PR #5471 and were read as context, except where they break this PR.\n\nThe 5494 script itself does its job. One thing blocks: its test fails on this head, because of the name clash that the PR body already names.\n\n## Spec\n\nChecked on the head as it is, and in a scratch copy where only the 5449 script's `HEREDOC` was renamed (lines 51 and 100):\n\n| | PR head | Scratch copy |\n|---|---|---|\n| `python3 tools/test_owner_script_5494.py` | fails, `IndexError: no such group` | ok |\n| `python3 tools/test_owner_script_5449.py` | fails, same error | ok |\n\n| Acceptance point | Result |\n|---|---|\n| 1. Target, force flag, merge command with a backslash, LF and CRLF | Met in the scratch copy |\n| 2. The same with a PowerShell backtick | Met in the scratch copy |\n| 3. A split lane push stays allowed | Met in the scratch copy for the rows given; see the two false stops below |\n| 4. Everything refused today stays refused | **Not met on this head**: the patched guard crashes. Met in the scratch copy |\n| 5. Script: backup, `--check`, undo, exit 2, nothing changed when not as expected | Code is as asked. The steps up to the guard test pass; the rest is not reached on this head |\n| 6. OWNER-ACTION and OWNER-SCRIPT lines | Present |\n\nAlso tried in the scratch copy, by calling `check()` only:\n- 3620 variants of the refused one-line rows, cut at word gaps with all four line ends: none let through.\n- 1532 variants of the allowed one-line rows, cut the same way: none newly refused.\n- Nothing refused before became allowed.\n\nThe mixed LF/CRLF gap is a known limit by the orchestrator's decision of 23 Dec, so it is not a finding.\n\n## Standards\n\nStrict flags, `_start.begin`, backup outside the repo, printed undo and the owner-only registry entry follow the template. The notes are below. No game screen or kid text is touched.\n\n## Findings\n\nFINDING: 2 [code] @tools/owner_scripts/5449_guard_fixes.py:51 the guard that the two scripts produce crashes on current main with IndexError, because main has its own HEREDOC (guard.py:265) that replaces this one, so this PR's own guard test fails; fix = rename HEREDOC to DATA_HEREDOC on lines 51 and 100 in PR #5471, then bring that into lane/5494 and re-run both owner script checks, no change needed in the 5494 script repro: tools/test_owner_script_5494.py\nFINDING: 3 [code] @tools/owner_scripts/5494_guard_continued_lines.py:79 new false stop for a normal worker command: name_guard, then a commit whose message is a heredoc, then a lane push, then a backslash and `gh pr create --base main` on the next line goes from allowed to refused; the one-line form is already refused today, so it is consistent, but add it to the PR's Known limits\nFINDING: 3 [code] @tools/owner_scripts/5494_guard_continued_lines.py:27 the backtick join also runs on Bash commands, so a markdown code span at a line end inside a python heredoc is joined to the next line and can be refused where it passes today; add it to Known limits\nFINDING: 3 [code] @tools/owner_scripts/registry.json:636 the entry is `pending` while its own --check exits 1 until the 5449 change is on main, and a plain `owner_run.py` run changes nothing at all when one check fails; use `blocked` with a note until then, and add `\"needs\": \"5449\"`\nFINDING: 3 [code] @tools/owner_scripts/5494_guard_continued_lines.py:115 `owner_run.py` marks a script done only when a line starts with \"Already done\", and this message does not, so the owner's list never clears it by itself; start it with \"Already done: \"\nFINDING: 4 [code] @tools/owner_scripts/5494_guard_continued_lines.py:5 the docstring says \"LF and CRLF\" without the mixed line end limit; the owner reads this text and the PR body it opens, so name the limit there too\nFINDING: 5 [code] @tools/owner_scripts/5494_guard_continued_lines.py:84 plan, git, default_pr, main and parse are nearly the same as in the 5449 script; the template does say to copy, so this is only a note\n\nCI: the `tools` job had not finished when this was written; `console`, `changes`, `reuse` and `name-check` were green. The live guard was not touched and the owner script was not run outside its test on a fake repo.\n\nTOKENS: input=295048 output=26267 cache_read=1837532\nTEST: T0\nSKILLS-USED: code-review\nVERDICT: FIX the test of this PR fails on its head (IndexError in the patched guard, tools/test_owner_script_5494.py): rename HEREDOC to DATA_HEREDOC on lines 51 and 100 of tools/owner_scripts/5449_guard_fixes.py in PR #5471, then bring that into lane/5494 and re-run both owner script tests\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T03:23:04Z",
+"id": 8018958519,
+"updated_at": "2026-12-24T03:23:04Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T03:27:21Z",
+"id": 8019062979,
+"updated_at": "2026-12-24T03:27:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T03:53:22Z",
+"id": 8019676449,
+"updated_at": "2026-12-24T03:53:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: tests, tools (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed) (reproduce: python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-24T04:05:07Z",
+"id": 8019944464,
+"updated_at": "2026-12-24T04:05:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5588: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-24T08:20:53Z",
+"id": 8026373704,
+"updated_at": "2026-12-24T08:20:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5588: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-24T10:43:46Z",
+"id": 8030157079,
+"updated_at": "2026-12-24T10:43:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 24 Dec: owner approved clearing the guard jam as ONE item (speed report, change 2). PR 5471 is the single carrier of the guard fix; this one is closed, branch kept. Any fix only here (5494, 5633 scripts; the Path.replace hole found on 5671) is to be folded into that one fix. Tracked on issue 5449.",
+"created_at": "2026-12-24T16:21:18Z",
+"id": 8039294591,
+"updated_at": "2026-12-24T16:21:18Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nOne owner script makes the command guard also judge a command with its continued lines joined. This PR changes no live guard file, and no agent ran the script outside its test on a fake repo.\n\n**Stacked on PR #5471 (#5449) and waits for it.** The diff shows that PR's files too until it is merged. Files of this PR: `tools/owner_scripts/5494_guard_continued_lines.py`, `tools/test_owner_script_5494.py`, one entry in `tools/owner_scripts/registry.json`.\n\n**CI is expected to be red until #5449 is fixed.** Main got its own `HEREDOC` in the guard (#5446), and the #5449 script adds another one with the same name, so the guard that script produces crashes. The tests of both scripts fail for that reason. The fix belongs in the #5449 script (out of scope here); it is written on #5449.\n\n```diff\n check(command)\n   judge the text as written (after the #5449 step)\n+  for each shell: backslash (bash), backtick (PowerShell); LF and CRLF\n+    judge the text with its continued lines joined\n+    a line with a `#` may be a comment: what follows it is also judged on its own\n```\n\nIt only adds text to judge; the text as written is still judged as before.\n\n```text\nowner runs 5494_guard_continued_lines.py\n  #5449 fixes not on main, or a file not as expected -> reason, \"Nothing changed\", exit 1\n  already in                                         -> \"Nothing changed\", exit 0\n  back up both files outside the repo\n  temporary worktree, new branch -> commit, push, one PR\nthe guard changes only when the owner merges that PR\n```\n\n### Known limits\n\nA command that mixes LF and CRLF line ends can hide a continued line: that line is then not judged with its command. The guard refused the edit that adds test rows for this, and the orchestrator decided to leave it out of this PR.\n\n## Evidence\n\n- **Before:** the guard without this change lets every new refused row through (step j of the test checks each one).\n  **After:** the patched guard refuses them all, allows the split lane pushes, and passes all the old rows.\n- On current main as it is, `python3 tools/test_owner_script_5494.py` and `python3 tools/test_owner_script_5449.py` both FAIL with `IndexError: no such group` in the function the #5449 script adds.\n- In a scratch copy of the same tree, with only that name changed in the #5449 script, both pass. On the branch before main was merged in, the #5494 test passes too.\n- An earlier session on this issue compared about 170,000 random commands: none that the guard with the #5449 fixes refuses became allowed.\n\nAcceptance:\n1. Target, force flag and merge command on a continued line, backslash, LF and CRLF: `ROWS` in the script, run by `tools/test_owner_script_5494.py` i and j\n2. The same with the PowerShell backtick: same rows, same steps\n3. A split lane push stays allowed, both forms: the `OK_STILL` rows, step i\n4. Everything refused today is still refused: the whole patched `test_guard.py`, step i\n5. Script and `registry.json` entry (owner-only), backup, `--check`, undo, exit 2, nothing changed when not as expected or without #5449: steps a to h and k\n6. Not done yet: the independent Opus review is this PR's review. The two owner lines are below. The refused text is recorded on #5494\n\nOWNER-ACTION: להריץ את הסקריפט שמלמד את השומר לקרוא פקודה שנמשכת לשורה הבאה (פקודה אחת), רק אחרי שתיקוני השומר של #5449 מוזגו. הוא פותח PR אחד, והשינוי נכנס לתוקף כשממזגים אותו\nOWNER-SCRIPT: tools/owner_scripts/5494_guard_continued_lines.py\n\nLIVE-CHECK: grep -n 5494_guard_continued_lines.py tools/owner_scripts/registry.json\n\n## Merge Danger\n\n**Door:** two-way. Merging this only adds a script and its test.\n\n**Blast Radius:** none now; every session's command guard after the owner runs the script and merges its PR. Undo then: revert that one commit.\n\nRefs igalgerman/oren_study#5494\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-24T16:21:19Z",
+"comments_total": 8,
+"created_at": "2026-12-24T03:17:48Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "#5494 Owner script: the guard judges a continued line with its command",
+"updated_at": "2026-12-24T16:21:19Z"
+},
+"number": 5588,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5494",
+"head_sha": "01345243c8092fde43ee793fd7a877df8cb22c80",
+"merge_sha": null,
+"merged_at": null
+}
+}

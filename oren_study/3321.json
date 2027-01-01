@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 27 Dec. Closed. Child tasks #3351-#3355 are closed; no plan file is required (owner, 16 Dec). The point from #3320 step 8 is decided: the unused extra approval paths (T2, class B) stay as they are. Nothing in the approval rules changes. Removing them would change those rules (owner-only area) and is not proposed. Reopen to undo.",
+"created_at": "2026-12-27T06:08:20Z",
+"id": 8113517210,
+"updated_at": "2026-12-27T06:08:20Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec: owner to-do card retired. The step was optional; both switches are off, the safe default. If wanted later: owner_run.py --only 3321 --yes.",
+"created_at": "2026-12-30T19:13:10Z",
+"id": 8231801459,
+"updated_at": "2026-12-30T19:13:10Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nPart of the owner epic #3309 (topic 10, owner order 10 Dec 2026).\n\nWhen Roy asks for something it should be able to do the same as the inspector, with the same permissions, faster and with fewer blockers. Plan first: what Roy can and cannot do today, what blocks it, the smallest set of changes. Any permission change reaches the owner as a ready script and is a KEEP item; the plan never applies it. Related: 3203 (relayed ideas), 3286, 3276.\n\n## Acceptance\n- No written plan file (owner, 16 Dec 2026: not needed). The plan conclusions stay in the comments here.\n- The child tasks filed from the plan (listed in the comments) are closed; then this issue is closed.\n- The point handed over from #3320 step 8 (unused approval paths, an owner-only area) is decided here.\n",
+"closed_at": "2026-12-27T06:08:21Z",
+"comments_total": 9,
+"created_at": "2026-12-10T07:24:27Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:dot",
+"effort:high",
+"epic",
+"model:opus",
+"not-a-task",
+"owner-order",
+"pack",
+"sub:dot-roy"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Epic 3309 topic 10: Dot and Roy: better communication, the same abilities as the inspector",
+"updated_at": "2026-12-30T19:13:10Z"
+},
+"number": 3321
+}

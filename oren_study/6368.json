@@ -1,0 +1,43 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-27T22:36:47Z",
+"id": 8132208505,
+"updated_at": "2026-12-27T22:36:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6373\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T22:45:08Z",
+"id": 8132365347,
+"updated_at": "2026-12-27T22:45:08Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: groom_events.tick raises the 26 h queue alarm also while the nightly run is skipped on purpose (week budget tight); the D7 rule says no alarm while runs wait on purpose (groom._waiting).\nGain: speed and usage, no false alarm work for the inspector and orchestrator.\nMeasured: 1 incident, 28 Dec 00:01: 51 tasks reported while the 27 Dec nightly run was skipped for budget (.runs/groom_runs.jsonl).\nWhy not remove: the alarm still catches a nightly run that stopped by fault.\nStopper: a false alarm repeats every day while the week budget is tight.\nIf never done: daily false alarm.\nFiles: tools/runner/groom_events.py\n\nשם בעברית: בלי אזעקת תור ניקוי בזמן המתנה מכוונת\n\nSame rule as #5617 (which fixed the idle alarm only). groom.tick already stores `waited_at` in the groomer state while groom._waiting gives a reason, then calls groom_events.tick, whose queue alarm ignores it.\n\n## Acceptance\nTests go in tools/runner/test_groom_queue_prune.py, driven through groom.tick with a fake week reading (as the #5617 case in test_groom.py does).\n- [ ] While groom._waiting gives a reason (test: tight week budget), a task queued more than 26 h ago raises no `groom-queue` alarm, over several ticks on different days.\n- [ ] When the wait ends, the 26 h count starts over: a task queued before or during the wait raises no alarm while less than 26 h have passed since the last waiting tick. Test.\n- [ ] More than 26 h after the wait ended, a task still not judged raises the alarm again, once per day. Test.\n- [ ] With no wait at all, a task queued more than 26 h ago still alarms; the existing cases in test_groom_queue_prune.py pass unchanged.\n- [ ] A wait removes nothing from the night queue and keeps each entry's `ts` and `why`. Test.\n\n## Out of scope\n- What counts as waiting on purpose (groom._waiting, week_tight and their limits).\n- When the nightly run is skipped, and the event triggers that fill the queue (they keep queueing during a wait).\n- The idle alarm (#5617) and the failed-run alarm (groom health).\n- The weekly run over its token limit (#6369).\n",
+"closed_at": "2026-12-27T23:06:10Z",
+"comments_total": 2,
+"created_at": "2026-12-27T22:02:19Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"bug",
+"creator:alarm",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:alarms"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Groomer: no queued-not-judged alarm while nightly runs wait on purpose",
+"updated_at": "2026-12-27T23:06:10Z"
+},
+"number": 6368
+}

@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:dfdaf6b505fe): מאשר מיזוג\nQuote: all as recommended\n<!-- owner-answer:dfdaf6b505fe via=inspector-chat -->",
+"created_at": "2026-12-24T05:27:28Z",
+"id": 8021963082,
+"updated_at": "2026-12-24T05:27:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:dfdaf6b505fe -->",
+"created_at": "2026-12-24T05:27:38Z",
+"id": 8021967159,
+"updated_at": "2026-12-24T05:27:38Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Finding (23 Dec, D1 Query Insights, last 24 h, read-only): the raw log page queries of `evRaw` (`/api/log/raw`) are still the top D1 reader, about two thirds of rows_read. They now read about one row per row returned, so the paging fix of #5092 works; the cost is how often whole days are read again. About 70 percent of those reads ask for a window that ended days ago.\n\nThe caller is not known: Query Insights has no user-agent, `dot_audit` shows no dot reads in 24 h, and the PC day copies of old days were not rewritten in that window. The count per caller was left open by #5092 and handed to #4671.\n\n## Fix\n1. `oren2/cf/tools/make_worker.py`, `evRaw`: after auth, on a first page only (no `after` / `before`), one upsert in `meta`: `INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1`, key `raw:<UTC day>:<caller>:<old|new>`. `caller` comes from a closed list (playlog-pc, playlog-cloud, digest-pc, digest-cloud, health-tick, browser, curl, python, node, other), taken from the user-agent; `old` = `to` more than 3 days ago. A failed count never fails the read. `evPrune` deletes `raw:` keys older than 14 days.\n2. `tools/playlog.py`, `http_get`: the user-agent says which script asks (playlog, parent_digest, game_health_tick) and whether it has a local key (pc) or not (cloud).\n\n## Acceptance\n- [ ] A test in `oren2/tests/eventlog.test.js`: first pages from two callers give two counters, a second page adds nothing.\n- [ ] A test in `tools/test_playlog.py`: the user-agent names the script and pc / cloud.\n- [ ] One day after deploy: read `SELECT k,v FROM meta WHERE k>='raw:' AND k<'raw;'` with the read-only token and name the top caller on #4671.\n\nIf never done: the raw log reads stay the top reader with no known caller, and the hourly target of #4671 cannot be met.\n\nFiles: oren2/cf/tools/make_worker.py, tools/playlog.py",
+"closed_at": "2026-12-24T05:31:20Z",
+"comments_total": 11,
+"created_at": "2026-12-23T04:26:45Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:followup",
+"effort:medium",
+"game",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:fixes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "D1 reads: count /api/log/raw requests per caller (raw log paging is still the top reader)",
+"updated_at": "2026-12-24T05:31:21Z"
+},
+"number": 5391
+}

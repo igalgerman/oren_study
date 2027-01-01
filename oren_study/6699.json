@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6705\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-30T15:06:54Z",
+"id": 8225115099,
+"updated_at": "2026-12-30T15:06:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: tester started (T2, PR #6705): https://claude.ai/code/session_01USAbYSKh3urFk1oBwFxkNk?from=cli&m=0",
+"created_at": "2026-12-30T15:30:56Z",
+"id": 8225783463,
+"updated_at": "2026-12-30T15:30:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T15:46:23Z",
+"id": 8226208223,
+"updated_at": "2026-12-30T15:46:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at review (no new worker).",
+"created_at": "2026-12-30T15:46:24Z",
+"id": 8226208943,
+"updated_at": "2026-12-30T15:46:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T16:47:31Z",
+"id": 8227898358,
+"updated_at": "2026-12-30T16:47:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-30T16:47:32Z",
+"id": 8227898941,
+"updated_at": "2026-12-30T16:47:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: production smoke ok on https://oren-game.pages.dev (2026-12-30): page loads, save round trip, D1 bound, voice status",
+"created_at": "2026-12-30T16:58:42Z",
+"id": 8228204010,
+"updated_at": "2026-12-30T16:58:42Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: buttons can be covered in low desktop windows and a walk check fails or misses it. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 4 recorded faults in one area are fixed in one PR.\nMeasured: 4 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 4 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @oren2/tests/learn.test.js:596 the new #6438 walk fails on the PR head (add-2-2 at 390x720 and 390x667): it measures in the same tick as playLevel, while the corner bubble of the mission before is still shown; make the evaluate callback async and add `await new Promise(r => setTimeout(r, 0));` right after the playLevel call repro: oren2/tests/learn.test.js (PR #6614) fp:60eab022 d:2026-12-29\n2. [4/low] @oren2/tests/learn.test.js:546 The desktop walks check only 1366x768 and only the keys; add one low window (1366x641) and also check the help and skip buttons. (PR #6113) fp:f20d1fd6 d:2026-12-26\n3. [3/medium] @oren2/learn.css:58 In desktop windows about 610-680 px high (a 1366x768 laptop with browser bars) the sticky keypad covers part or all of the hint, help and skip buttons until the kid scrolls: at 1366x625 on num-pv3-1, add-6-1, word-0-1 and time-h2-1, at 1366x641 to 1366x680 on word-0-1. On main these buttons are uncovered there. Fix: use the empty space under the keypad, or a lower runner scene and question card, at these heights, or raise the 600 px limit. (PR #6113) fp:3889b718 d:2026-12-26\n4. [4/low] @oren2/learn.css:130 the new compact-picture rules set again what the #6411 block already sets for the corner bubble (.flat, .rod i, .ones, .btlbl); one shared block would be simpler (PR #6614) fp:316d8a75 d:2026-12-29\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/learn.css, oren2/tests/learn.test.js\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: מסך השיעור בחלון נמוך והבדיקות שלו\n\n\nNext step: the hand run (label `hand`) opens a PR and this task ends when it merges; if the run fails, the label comes off and the runner may take it.\n",
+"closed_at": "2026-12-30T16:58:43Z",
+"comments_total": 7,
+"created_at": "2026-12-30T14:49:14Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:fixes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Batch: low windows in the lesson screen and their walk checks",
+"updated_at": "2026-12-30T16:58:44Z"
+},
+"number": 6699
+}

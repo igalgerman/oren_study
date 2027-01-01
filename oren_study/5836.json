@@ -1,0 +1,133 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:28:37Z",
+"id": 8045444172,
+"updated_at": "2026-12-24T20:28:37Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 2: runner picks, start gates and holds\n\nAll 18 named files were read in full, plus their callers in runner.py, hygiene_hooks.py and no_lane.py and the matching tests. Found by reading the code only: nothing was run or reproduced.\n\n**Duplicate check is incomplete.** The read-only guard refused the GitHub issue search, so only the four listed related issues and the issue numbers in the code were compared. The inbox must run the duplicate check on each finding before filing. \"Covered by: none known\" below means only that.\n\n### High\n\n**1. A stacked PR can merge although its parent never merged**\n- Where: tools/runner/runner_stack.py:72 (stack_refusal), called by the merge guard at runner.py:750.\n- Wrong: the guard refuses only when the blocker issue state is exactly OPEN. (a) If the blocker issue is closed as not planned and its PR was never merged, the guard says free, and the stacked branch still carries the parent code. (b) issue_state_live returns an empty string when GitHub is unreadable, and that also counts as free. Other merge checks still run, but this one gives no protection in both cases.\n- Fix: decide by the recorded parent PR (merged or not). Refuse when the state is unreadable, and when the blocker is closed with its PR unmerged. test_stack_blocked.py:44 and test_run_cap.py:602 assert that CLOSED alone is free, so they need the merged fact added.\n- Acceptance: a test shows stack_refusal refuses for a closed blocker with an unmerged PR and for an unreadable state, and allows a merged parent PR.\n- Covered by: none known (#5066 handled only the open rolling issue).\n\n**2. The NOT STARTABLE alarm tells the orchestrator to run a command that always refuses**\n- Where: tools/runner/startable.py:60 (alarm_text), :81 (plan), :42 (invisible).\n- Wrong: invisible() skips every issue labelled blocked or needs-orchestrator. The alarm then says to run unblock.py, but plan() refuses any issue that has neither label (\"nothing to clear\"). So the advised fix can never work for an alarmed issue. The tests cover the alarm and the script separately, never together.\n- Fix: let plan() add ready-for-agent when it is the only thing missing and nothing else holds the issue.\n- Acceptance: a test takes an issue returned by invisible(), runs unblock on it, and sees ready-for-agent added.\n- Covered by: none known (#4687 built it).\n\n**3. unblock.py can leave an issue with no state label, and a second run cannot repair it**\n- Where: tools/runner/startable.py:106-111.\n- Wrong: it deletes blocked and needs-orchestrator first and adds ready-for-agent last. If the add fails, the issue has none of them, and a rerun answers \"nothing to clear\" (finding 2). This is the invisible state the script was written to prevent.\n- Fix: add ready-for-agent first, then remove the hold labels. The issue stays held by blocked until the end, and a rerun works.\n- Acceptance: a test with a failing label add leaves blocked in place, and a second run completes.\n- Covered by: none known. Same file as finding 2, so one task can do both.\n\n### Medium\n\n**4. A failed label write uses up an auto-resume and is reported as done**\n- Where: tools/runner/runner_resume.py:111-117 (auto_resume).\n- Wrong: the resume count is raised before set_labels, and its False result is ignored. When GitHub refuses the write, the issue stays blocked there, but the runner comments \"auto-resume k/N\", changes its local labels and counts the attempt. A few failed writes use up all attempts, and the issue is handed to the orchestrator as \"still blocked\".\n- Fix: call set_labels first. On False, log it and continue without counting, commenting or changing local labels.\n- Acceptance: a test with set_labels returning False shows no count, no comment and no returned resume.\n- Covered by: none known.\n\n**5. One failing housekeeping step skips all later steps and marks the pass as failed**\n- Where: tools/runner/runner_house.py:72-87.\n- Wrong: step() has no error handling. An exception in \"migrate human\" or \"auto resume\" skips the core limit, filler facts, duplicate PRs and stuck sweep. It also reaches one_pass, which logs a failed pass although the lanes were filled. If the error repeats, the skipped steps never run. due_saved() (:23) has no age limit, so the filler then keeps using an old list of red PRs, while ready_saved() does expire.\n- Fix: catch and log the error per step, continue, and send one alarm when the same step keeps failing. Give due_saved() the same age limit as ready_saved().\n- Acceptance: a test where the second step raises shows all later steps ran and the error was logged. A second test shows an old due list is ignored.\n- Covered by: none known (#5527 covers a hung housekeeping, not a failing one).\n\n**6. The \"can run now\" text counts held issues as startable**\n- Where: tools/runner/ready_hold.py:211-220 (reasons), used by owner_line for the governor status.\n- Wrong: split() puts issues in same_file, parked and factory, but reasons() has no branch for these three. They fall to the last else and read \"startable (the next pass starts it when a lane is free)\". So owner_line reports more runnable issues than split(), although the docstring says the counts cannot disagree.\n- Fix: add the three reasons, and return startable only for numbers in the startable list of split(). Any other bucket prints its own name.\n- Acceptance: a test with one issue in every split() bucket shows the startable count of reasons() equals the split() count.\n- Covered by: partly #5830 (its third Acceptance point). Add this as a comment there.\n\n**7. The same-file rule differs between the counter and the real start**\n- Where: tools/runner/ready_hold.py:136-143 against tools/runner/runner_samefile.py:43-54.\n- Wrong: the start lets an issue with a stored resume step or owner answer through, but the counter still calls it same_file. The start also counts files of runs on another provider and of queued cloud starts, but the counter does not. Two ready issues that name one file both count as startable, although only one can start.\n- Fix: build the counter from files_going() and pick_clashes(), so there is one rule.\n- Acceptance: a test gives the counter and the pass the same issues (a resume, a queued run, two ready issues on one file) and gets the same answer.\n- Covered by: partly #5830. Add this as a comment there.\n\n**8. Evidence for NOT-NEEDED is checked only for existence (not live yet)**\n- Where: tools/runner/start_gate.py:93-103, with the checks in hygiene_hooks.py:232-247.\n- Wrong: any merged PR number, any existing commit or any existing path:line passes, also when it has nothing to do with the task. A line such as \"still broken at file.py:10\" would verify. The default of the start-gate flag is log, so nothing is closed by this today; it matters once the flag is on.\n- Fix: accept a PR or commit only when it refers to this issue. Do not accept path:line alone as proof for a close.\n- Acceptance: a test shows an unrelated merged PR and a bare path:line do not close a task, and a merged PR that fixes the issue does.\n- Covered by: none known (#4344 built it). Do it before the flag is turned on.\n\n### Low\n\n**9. Red PRs of blocked issues can wait unread, with no sign of it**\n- Where: tools/runner/runner_picks.py:115 and tools/runner/runner_house.py:37-44.\n- Wrong: at most 8 PRs are read per housekeeping, always in the same list order, and the answers expire after 120 s. With more than 8 such PRs and passes more than 120 s apart, the later ones may never be read. They are saved as \"not red\".\n- Fix: read the ones that waited longest first, and log how many were left unread.\n- Acceptance: a test with 20 such issues shows each is read within 3 housekeepings.\n- Covered by: none known (#4209 added the cap).\n\n**10. The first silence of a worker can skip the restart and go straight to an owner push**\n- Where: tools/runner/runner_silent.py:11-18, called at runner.py:6266-6270.\n- Wrong: the count it checks is the same \"resumes\" file that auto_resume raises for PR resumes. After one earlier PR resume, the first silent worker gets no restart. The push then says \"after a nudge and a restart\", which is not true. The project rules also send watchdog findings to the orchestrator, not the owner.\n- Fix: keep a separate count for silent restarts, and send the message to the orchestrator.\n- Acceptance: a test with one earlier PR resume and a first silence shows a restart and no owner push.\n- Covered by: none known.\n\n**11. One selection can start one core task too many**\n- Where: tools/runner/runner_picks.py:238-239 (select).\n- Wrong: a core issue started in the express lane does not raise core_running, so a normal core issue in the same selection can still start. The next selection does count it and would refuse.\n- Fix: raise core_running when an express core issue starts. The express issue itself still ignores the limit.\n- Acceptance: a test with max_core 1, one break-glass core issue and one normal core issue starts only the first.\n- Covered by: none known.\n\n**12. A failed Acceptance request is marked as sent**\n- Where: tools/runner/runner_picks.py:48-50 (ask_acceptance).\n- Wrong: the return code of the send is ignored; only an exception counts as a failure. A failed send is silent and is not tried again for an hour.\n- Fix: write the time mark only when the return code is 0.\n- Acceptance: a test with a non-zero send leaves no mark and tries again on the next pass.\n- Covered by: none known.\n\n**13. A PR that fixes an issue in another repo can hold a local issue**\n- Where: tools/runner/ready_hold.py:14, used at :26 and :36.\n- Wrong: the pattern accepts any text before the number sign, so \"Fixes other/repo#12\" is read as local issue 12. runner_picks.py:17 already avoids this for Blocked by lines (#5068).\n- Fix: reuse doublework.closed_issues with the repo name.\n- Acceptance: a test shows a PR body with another repo reference holds no local issue.\n- Covered by: none known.\n\n### Seen, already covered\n- The pick step reads stats.jsonl again on every selection and repeats refused picks: #5687.\n\n### No finding\nrunner_pause.py, runner_rerun.py, runner_spent.py, runner_due.py, runner_fill.py, runner_followup.py, runner_grace.py, runner_noread.py and doublework.py: nothing further to report.\n\n### Acceptance of this task\n- Every named file read: yes.\n- One findings comment in the format: yes.\n- No finding repeats another issue: **not fully checked**, the search was refused (see the top).\n- No file changed, no private data in this comment: yes.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:31:55Z",
+"id": 8045523493,
+"updated_at": "2026-12-24T20:31:55Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:31:57Z",
+"id": 8045524319,
+"updated_at": "2026-12-24T20:31:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: rerun — in-progress with no live run-5836 terminal for 11 min",
+"created_at": "2026-12-24T21:29:06Z",
+"id": 8046871330,
+"updated_at": "2026-12-24T21:29:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:30:38Z",
+"id": 8046904602,
+"updated_at": "2026-12-24T21:30:38Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the lane A guard (#1860) blocked the step that reads this issue, so nothing was investigated. The blocked call was one chained Bash command: cd to the repo, then view.py issue 5836, then gh api on the issue comments with a --jq filter, then wc FLOW.md. All parts were meant as reads, but the guard classed the call as a write. I chained the commands instead of running the ordered ones one by one, which may be the cause (not verified). The block is final (#4493), so I did not retry in another form. Next step: restart this order and run view.py issue 5836 alone as its own call; if that is also blocked, it is a guard bug. No files changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:31:17Z",
+"id": 8046918888,
+"updated_at": "2026-12-24T21:31:17Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the lane A guard (#1860) blocks commands this order needs, so nothing was investigated. Correction to my earlier comment: chaining is probably not the cause. The Stop hook (#2051) asked for python3 tools/runner/run_tokens.py, and the guard blocked that too, as a single plain command. Likely cause (not verified, guard code not read): the guard refuses python3 tools/runner scripts in lane A, which would also block the ordered view.py issue 5836. This comment has no token count because the script that prints it is blocked; I did not invent one. Fix needed: let lane A run view.py and run_tokens.py, or change the order and the Stop hook so they do not require them. Then restart this order. No files changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:31:30Z",
+"id": 8046923912,
+"updated_at": "2026-12-24T21:31:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: RESULT: STUCK the lane A guard (#1860) blocks commands this order needs, so nothing was investigated. Correction to my earlier comment: chaining is probably not the cause. The Stop hook (#2051) asked for python3 tools/runner/run_tokens.py, and the guard blocked that too, as a single plain command. Likely cause (not verified, guard code not read): the guard refuses python3 tools/runner scripts in lane A, which would also block the ordered view.py issue 5836. This comment has no token count because the script that prints it is blocked; I did not invent one. Fix needed: let lane A run view.py and run_tokens.py, or change the order and the Stop hook so they do not require them. Then restart this order. No files changed.\n\nLast log lines:\n```\n\n$ git fetch -q origin\n\n[exit 0]\n\n$ git fetch -q origin\n\n[exit 0]\n```",
+"created_at": "2026-12-24T21:32:22Z",
+"id": 8046943720,
+"updated_at": "2026-12-24T21:32:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — no P label: added P2 (default); ready-for-agent together with blocked: removed the older label ready-for-agent",
+"created_at": "2026-12-24T22:13:29Z",
+"id": 8047870380,
+"updated_at": "2026-12-24T22:13:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: #5889 closed, so removed from the 'Blocked by' line (#5067).",
+"created_at": "2026-12-25T13:06:09Z",
+"id": 8067041512,
+"updated_at": "2026-12-25T13:06:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T13:12:45Z",
+"id": 8067177176,
+"updated_at": "2026-12-25T13:12:45Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 2, second pass: do the findings still hold?\n\nThe full review is the comment of 2026-12-24 20:31 UTC; this one does not repeat it. I compared its 13 findings with the code in the checkout of this session (newest runner commit 37604b9), by reading only: nothing was run. **All 13 are still in the code, none is fixed.** No new finding.\n\n### Changed line numbers and details\n- **1 (stacked PR can merge without its parent):** now tools/runner/runner_stack.py:124 (stack_refusal), called at runner.py:675. Still only the state OPEN holds the PR. A closed blocker with an unmerged PR, or an unreadable state (issue_state_live returns an empty string, runner.py:3041), lets it through. The fix must keep the #5425 release of a PR rebuilt from main (stack_rebuilt).\n- **2 and 3 (unblock):** startable.py:81 and :106-111, unchanged. One task for both.\n- **4 (failed label write uses up a resume):** runner_resume.py:112-117, unchanged. The count is raised at :112, before set_labels at :113, whose result is ignored. set_labels also returns False without asking GitHub when starts.releases_confirmed holds the issue (runner.py:5197), so the fix must handle that case too.\n- **5 (one failing housekeeping step stops the rest):** runner_house.py:72-88, unchanged. I also checked passlog.step (passlog.py:38): it does not catch errors, and the call at runner.py:6972 has no catch either.\n- **6 and 7 (ready counts):** ready_hold.py:201-220 and :136-143 still have both gaps. PR #5910 (#5830) merged after the review and marks many held tasks as blocked, so the wrong count should show less often (not measured). #5830 is still open, with a second PR #5999: add both there as a comment, not as new tasks.\n- **8 (NOT-NEEDED evidence):** start_gate.py:93-103 and hygiene_hooks.py:232-247, unchanged.\n- **9, 11, 12:** runner_picks.py:115, :238-239 and :48-50, unchanged.\n- **10 (first silence skips the restart):** runner_silent.py:13, now called at runner.py:6141, unchanged.\n- **13 (other-repo reference):** ready_hold.py:14, unchanged.\n\n### Suggested order for the inbox\n1. Finding 1 (merge safety).\n2. Finding 4, then finding 5 (silent failures in every pass).\n3. Findings 2 and 3 as one task.\n4. Finding 8 before the start-gate flag is turned on.\n5. Findings 9, 10, 11, 12 and 13 as one small batch.\n\n### What this pass covers\n- Read in full now: runner_picks, runner_samefile, runner_resume, runner_silent, runner_stack, runner_house, startable, start_gate, ready_hold.\n- Not read in full again: runner_pause, runner_rerun, runner_spent, runner_due, runner_fill, runner_followup, runner_grace, runner_noread, doublework. The first review read them and found nothing. For runner_spent and doublework I read the change made since then: no finding.\n- **Duplicate check still open:** the read-only guard refused the GitHub issue search and the issue list again, so I stopped there. The inbox must run it for each finding before filing, as the task text says. Acceptance point 3 is therefore not proven.\n- No file changed, no private data in this comment.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T13:13:41Z",
+"id": 8067196089,
+"updated_at": "2026-12-25T13:13:41Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T13:13:44Z",
+"id": 8067196896,
+"updated_at": "2026-12-25T13:13:44Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\nTOKENS: input=107470 output=5766 cache_read=1001388 model=claude-opus-5-6\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T13:13:54Z",
+"id": 8067200371,
+"updated_at": "2026-12-25T13:13:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-25T13:14:11Z",
+"id": 8067205761,
+"updated_at": "2026-12-25T13:14:11Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nRead-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/runner_picks.py, tools/runner/runner_samefile.py, tools/runner/runner_pause.py, tools/runner/runner_resume.py, tools/runner/runner_rerun.py, tools/runner/runner_silent.py, tools/runner/runner_spent.py, tools/runner/runner_stack.py, tools/runner/runner_due.py, tools/runner/runner_fill.py, tools/runner/runner_followup.py, tools/runner/runner_grace.py, tools/runner/runner_noread.py, tools/runner/runner_house.py, tools/runner/startable.py, tools/runner/start_gate.py, tools/runner/ready_hold.py, tools/runner/doublework.py\n\n## Related open issues\n#5830, #5687, #5738, #5280\n\nשם בעברית: סקירת קוד 2: בחירת משימות, שערי התחלה ועצירות\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n\n",
+"closed_at": "2026-12-25T13:14:11Z",
+"comments_total": 15,
+"created_at": "2026-12-24T20:25:07Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 2: Runner picks, start gates and holds",
+"updated_at": "2026-12-25T13:14:12Z"
+},
+"number": 5836
+}

@@ -1,0 +1,84 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5855 -> lane A (read-only investigation): ETA no time given (basis: #5855: unknown issue)",
+"created_at": "2026-12-24T20:38:19Z",
+"id": 8045687147,
+"updated_at": "2026-12-24T20:38:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:02:36Z",
+"id": 8046274774,
+"updated_at": "2026-12-24T21:02:36Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:02:49Z",
+"id": 8046279814,
+"updated_at": "2026-12-24T21:02:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:24:25Z",
+"id": 8046767605,
+"updated_at": "2026-12-24T21:24:25Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 11: owner questions and owner cards\n\nRead by eye on main; nothing was run, no file changed. All 16 named files were read in full. 11 findings, most serious first. \"Confirmed\" = the whole path was followed in the code; \"conditional\" = needs the named condition.\n\n**1. A stale save in post() wipes the reason of a held card, and can wipe queued owner answers (confirmed)**\n- Where: tools/runner/owner_q.py:887, 892-893, 901-903 (also 1485-1491)\n- Wrong: post() loads the state at 887. _note_why (892) then loads and saves the state itself (why, keep, card, blocks). Line 903 saves the OLD copy, so those fields are gone. When the card leaves at the 09:00 round, _flush_one (1032) does not pass them again, so a held question card reaches the owner with no reason, title or recommendation. Merge cards read their why from their own text and are less affected. test_owner_round_hold.py never checks these fields. The same old copy also drops anything another process saved in between: _note_why can read GitHub for titles, and the inspector chat answer queues records in this file from its own process (qwin.py:484, 546). _answers_tick has the same shape: load at 1485, send an alarm, save at 1491 on every tick. The local chat record still opens the gate, but the GitHub record of that answer is lost.\n- Fix: one update helper that takes a cross-process lock, reloads, changes only its own keys and saves; use it for every load-change-save in owner_q.py. Smallest first step: reload the state just before 902 and just before 1486/1490.\n- Acceptance: a test holds a card with why, keep and card fields and finds them in meta_of after the hold and after the round posts it; a second test queues an answer between load and save and it is still queued.\n\n**2. A question suppressed as \"same decision\" can later be held for ever (confirmed)**\n- Where: owner_q.py:914-915 with 1148-1150; owner_auto.py:215-223\n- Wrong: _post returns the url of the other open card and on purpose does not record the new key, so it can be asked later. But post() marks the new key as forwarded for any result that is not None. When it is asked again later it is held, release() skips forwarded keys, and it stays in pending with no post, no retry count and no alarm.\n- Fix: mark as forwarded only when this key was really posted (key is in posted). Alarm on a held card older than 48 h.\n- Acceptance: a test asks A, asks B on the same issue (suppressed), answers A, asks B again: B is posted at the next round.\n- Related: #5721 (PR 5788) changes the join rule at the same place; build this after it.\n\n**3. The owner asks ledger loses writes, and a broken file reads as \"nothing open\" (confirmed)**\n- Where: tools/runner/ask_ledger.py:20-26, 94-102\n- Wrong: (a) tick() loads, sends a message (up to 30 s, watchdog.py:222), then saves the old copy: an ask added, or closed by the inspector, during the send is undone. Writers are the watchdog, the Slack bridge, the inspector hook and the CLI, with no lock. (b) load() turns an unreadable file into an empty list, and the next add() writes over the whole ledger. (c) with such a file gate() says 0 of 0 and the Stop gate passes; test_ask_ledger.py:86-88 asserts this. (d) save() is not atomic, so a crash can create that broken file.\n- Fix: lock, atomic_io write, reload after the send and set only alarmed. Missing file = empty; unreadable file = copy aside, one alarm, refuse to save (as owner_q._read_state does).\n- Acceptance: a test files an item inside the send callback and it stays filed; a garbage file is not overwritten by add() and raises one alarm.\n- Related: #5661 is about copying the file to the server, not this.\n\n**4. \"No changes wait for you\" is printed when GitHub could not be read (confirmed)**\n- Where: tools/runner/owner_cards.py:64-66, 36-41, 135-137, 147-149\n- Wrong: a failed PR list read becomes an empty page and the loop ends. list then prints the line that nothing waits for approval, and audit prints an empty table, both with exit 0. A failure on page 2 silently cuts the list. The table command already handles this correctly.\n- Fix: _rows returns None on a failed page; list and audit print the unreadable line and exit 1.\n- Acceptance: a test with a failing gh gets exit 1 and the unreadable line from list and audit.\n\n**5. Archiving can lose an owner approval given by reaction (conditional: the App is rate limited)**\n- Where: owner_q.py:1376-1386 with 315\n- Wrong: the archive copy is posted with the normal gh, which falls back to the owner login when the App is limited. gate() accepts the copied reaction only from the bot, and answered lines count only from the bot too. The original is then deleted, so an open gate closes and the record is gone. Also, when one copy or one delete fails, the next tick copies the whole question again: duplicates pile up in the archive issue.\n- Fix: post the copies with post_app (App only) and delete only after that worked; remember copied keys so a retry only deletes.\n- Acceptance: a test where the App post is refused deletes nothing; a failed delete followed by a second run leaves one copy.\n\n**6. A free reply of the owner is marked as seen even when nobody was told (confirmed)**\n- Where: owner_q.py:1498-1508 (same pattern 1481-1484 and 1487-1490); watchdog.py:237-251\n- Wrong: tell() returns None when the alarm lock is busy, or a non-zero code when the send failed; it does not raise. The result is ignored and the seen counter moves on, so the reply is never relayed. The two alarms above are marked as sent in the same way.\n- Fix: move seen (and alarmed) only when tell returned 0.\n- Acceptance: a test where tell returns None once gets the same reply again on the next tick, and only once after success.\n\n**7. When the state file is unreadable, \"queued\" is reported but nothing is queued (confirmed)**\n- Where: owner_q.py:539-543, 1237-1240, 1253-1256, 1562\n- Wrong: _save returns silently in that case. post_or_queue, mark_answered and post then report the item as queued for the watchdog, although it exists nowhere. There is one alarm about the file, none about the lost item.\n- Fix: _save returns True or False; queue_answer and post write the item to a small append-only side file (or raise) when it is False, and the CLI says it was not saved.\n- Acceptance: with a garbage state file, answered exits non-zero with a not-saved message, or the record is found in the side file.\n\n**8. One long item blocks the whole weekly judgment round for ever (conditional: an item with more minutes than the weekly cap, now 30)**\n- Where: tools/runner/owner_round.py:51-55, 81-86; marker() at 60-63 accepts any number\n- Wrong: an item longer than the cap never fits in any week, and everything after it waits behind it. held() hides them all from the console, and card_push skips held cards, so no alarm comes either.\n- Fix: marker() refuses more than the cap, and plan() lets an oversized oldest item in alone when the week is still empty.\n- Acceptance: a test with a 45-minute oldest item and cap 30 still shows an item each week.\n\n**9. A late \"drop\" from the owner is refused as already answered (confirmed; old questions, or the self-managed switch off)**\n- Where: tools/runner/owner_classes.py:121 with 145-151\n- Wrong: after 3 days unanswered_keep writes \"keep (no answer)\" into the answer field. A later \"drop\" reply then hits the already-answered check and his order is not carried out.\n- Fix: treat an automatic keep as no answer in the drop branch (store it as auto_keep).\n- Acceptance: a test asks, waits 4 days, replies drop, and the task closes.\n\n**10. The ask registry repeats reminders when one send fails (conditional: a send raises)**\n- Where: tools/runner/ask_registry.py:65-82, 17-23\n- Wrong: the state is saved once, after all sends. If a send raises, the reminders already sent are not recorded and go out again on every tick. An answer recorded during the sends is overwritten (the ask opens again). An unreadable file reads as empty and is then overwritten. Closed asks are never removed, so the file only grows.\n- Fix: save after each send, catch errors per ask, reload before saving, atomic write, drop closed asks after 30 days.\n- Acceptance: a test with two due asks where the second send raises sends the first one only once over two ticks.\n\n**11. Dead code: tools/runner/role_answer.py (confirmed)**\n- Wrong: its own header says it is no longer wired and TRACKED is empty; the only users are test_free_to_talk.py and test_state_formats.py. 130 lines plus tests are kept and run for nothing.\n- Fix: delete the module, its test parts and the two state-format entries.\n- Acceptance: no file imports role_answer and the tool tests pass.\n\n**Small notes, one task at most**\n- owner_q.py:1327-1329: _iso converts UTC through local time, so it is an hour off in summer time and can swap two answers around a clock change; _utc (1424) in the same file does it right. Use one helper.\n- owner_q.py:1575: replace prints that GitHub did not take the card when it was really held for the round.\n- owner_q.py:1552: a refused ask exits 0, so a calling script cannot tell. Use exit 2.\n- owner_count.py:20-44 and owner_round.py:20-42: plain load and save with no lock or atomic write; a broken file resets the count. PR 5745 (#5723) is changing owner_count.py: do it there or after it.\n\n**Seen but already covered, not counted**\n- Free-text refusals opening a gate: #5701. Skipped phone push counted as delivered: #5661. Missing merge card with no owner label: #5680. A joined question losing its gates: #5721.\n\n**No findings of their own in:** owner_card.py, owner_card_stats.py, owner_why.py, owner_wait.py, owner_areas.py, owner_push.py (beyond #5661), card_now.py, card_push.py.\n\n**Limits:** the six related issues were read. The guard refused the wider issue search, so it was not retried: the inbox must run the duplicate check before filing. The guard also refused one bundled read command at the start; the two reads named in the order then ran as written. Open PRs 5745 and 5788 were not read, so line numbers may move when they merge.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:22Z",
+"id": 8046833686,
+"updated_at": "2026-12-24T21:27:22Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:24Z",
+"id": 8046834388,
+"updated_at": "2026-12-24T21:27:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Note on the result above (the review is done): it has no token count. The Stop hook (#2051) asks for the line printed by tools/runner/run_tokens.py, but the lane A read-only guard (#1860) refuses that script, so the numbers are not known and none were invented. The two rules conflict for every lane A order. Suggested fix for the inbox to file: let the guard allow exactly python3 tools/runner/run_tokens.py in lane A, or let the Stop hook skip lane A orders. Acceptance: a lane A worker can finish with a result comment without one hook asking for what the other refuses.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:37Z",
+"id": 8046838839,
+"updated_at": "2026-12-24T21:27:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:27:42Z",
+"id": 8046840749,
+"updated_at": "2026-12-24T21:27:42Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/owner_q.py, tools/runner/owner_card.py, tools/runner/owner_cards.py, tools/runner/owner_card_stats.py, tools/runner/owner_count.py, tools/runner/owner_why.py, tools/runner/owner_wait.py, tools/runner/owner_round.py, tools/runner/owner_areas.py, tools/runner/owner_classes.py, tools/runner/owner_push.py, tools/runner/card_now.py, tools/runner/card_push.py, tools/runner/ask_ledger.py, tools/runner/ask_registry.py, tools/runner/role_answer.py\n\n## Related open issues\n#5723, #5721, #5701, #5661, #5680, #5798\n\nשם בעברית: סקירת קוד 11: שאלות וכרטיסים לבעלים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:27:42Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:37:21Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:owner-steps"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 11: Owner questions and owner cards",
+"updated_at": "2026-12-24T21:27:43Z"
+},
+"number": 5855
+}

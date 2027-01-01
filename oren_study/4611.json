@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The merged fix did not move the number (#3338): the symptom of RETRO 2 of 2026-12-17 counted 1 when filed and still counts it on both nights after the merge (2026-12-21: 3, 2026-12-22: 5). Reopened once; the orchestrator decides what happens next (no new issue, no second reopen).",
+"created_at": "2026-12-25T21:03:34Z",
+"id": 8076376202,
+"updated_at": "2026-12-25T21:03:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (2026-12-25 23:14): fix again, one PR, no split. Read of 23-25 Dec (review_log.jsonl) shows two live paths.\n1. Re-review after a resume at merge compares with reviewed[\"sha\"], already set to the new head, so the older PASS is not looked up: ask skip_model_run(pr, new) there, which uses the newest Opus-passed head (6 repeat reviews, e.g. PR 5757 head cc98a25, PR 5727 head 013680e).\n2. _approver_ask starts a second approver while one is still running on a clean-merge-equivalent head: do not; let that APPROVE carry (6 runs, e.g. PR 5910 head 786d0ed).\nLeave re-runs after a REJECT as they are. Add a test for each path. runner.py must not get longer (#5450). Branch from main; close with a CAUSES line naming both paths. Separate and not part of this: the nightly symptom count comes from the retro model with no listed evidence.",
+"created_at": "2026-12-25T21:14:32Z",
+"id": 8076583187,
+"updated_at": "2026-12-25T21:14:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: #4871 closed, so removed from the 'Blocked by' line (#5067).",
+"created_at": "2026-12-25T21:16:03Z",
+"id": 8076611637,
+"updated_at": "2026-12-25T21:16:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6071\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T21:25:27Z",
+"id": 8076787567,
+"updated_at": "2026-12-25T21:25:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6071\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T21:34:18Z",
+"id": 8076950336,
+"updated_at": "2026-12-25T21:34:18Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Found by the orchestrator after the governor PACE note (27 reviews in 6 h, review is the biggest burn outside lanes).\n\nEvidence (journal, 17 Dec): issue 3710 / PR 4579 had 7 heads. Heads 2-7 are only 'Merge remote-tracking branch origin/main into HEAD' commits, one every ~20 min. Each came with work_started cause=retry (opus high), then a kind=review (opus high) and a kind=approver (opus medium) on the new head, all PASS. That is 12 extra Opus runs for no code change. review_cut = true is on, so skip_main_merge should have carried the PASS, but it did not (the retry path is not the runner.py re-review path, or only_main_moved was false).\n\n## Acceptance\n- Find why the retry started 5 times for a PR that was only waiting for a merge (held reason merge-OK / owner gate): a held PR gets no retry run.\n- A head that is only clean merges of main on a PASSed head gets no review and no approver run, on every path (retry, cloud review, watchdog), and the log says so.\n- A test replays this: PASS head, then 3 main-merge heads: zero model runs.\n- Related: #4324 (loop gate, shadow), #4356 (review_cut).\n\nIf never done: the week budget keeps burning on repeat reviews of unchanged code (about 0.2%/h of a 0.41%/h allowance), so fewer real tasks run.\n\n\n\n\n\n\n\nUpdate 20 Dec: 4806 merged (PR 4815), so only part 2 is left here (no sonnet resolver retry on a PR held for the merge-OK and not dirty). It runs after 4871 (same runner files).\n\n",
+"closed_at": "2026-12-26T07:45:35Z",
+"comments_total": 22,
+"created_at": "2026-12-17T18:56:07Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:high",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "A PR waiting for a merge got 6 retry runs, each a main-merge head with a full Opus review and approver (PR 4579, 14 Opus runs in 5 h)",
+"updated_at": "2026-12-26T07:45:35Z"
+},
+"number": 4611
+}

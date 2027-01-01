@@ -1,0 +1,53 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Deploy of 63c6ffc96efe40f7170d986f86be2084318e2cdd failed (deploy or live smoke check). Log: https://github.com/igalgerman/oren_study/actions/runs/51994603436 (the log says whether a recovery redeploy ran and whether production answers now)",
+"created_at": "2026-12-26T22:20:58Z",
+"id": 8104709634,
+"updated_at": "2026-12-26T22:20:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-26T22:33:33Z",
+"id": 8105001733,
+"updated_at": "2026-12-26T22:33:33Z"
+},
+{
+"author": "igalgerman",
+"body": "Both failed runs (51994399322, 51994603436) failed only on the live smoke check with HTTP 404 on the page, the database check and the voice status, after the one recovery redeploy. That is the outage in #6240. The logs checked show no other failure.",
+"created_at": "2026-12-26T22:57:11Z",
+"id": 8105578742,
+"updated_at": "2026-12-26T22:57:11Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: deploy of ef2be8fd green on 27 Dec 02:01: deploy, live smoke check (page, save, database, voice status), production tour and every-screen check all passed (run 52026899329). The two earlier failures were the 404 outage (#6240). Voice pregen of that run was still going, not part of this failure.",
+"created_at": "2026-12-27T00:07:54Z",
+"id": 8107094673,
+"updated_at": "2026-12-27T00:07:54Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Deploy of 094868eadf082718f62b5f6c501b3da12a9d4515 failed (deploy or live smoke check). Log: https://github.com/igalgerman/oren_study/actions/runs/51994399322 (the log says whether a recovery redeploy ran and whether production answers now)\n\nDue: 2026-12-27 02:30 (orchestrator: same cause as #6240. Once the site answers 200, confirm the next deploy smoke passes and close.)\n",
+"closed_at": "2026-12-27T00:07:55Z",
+"comments_total": 4,
+"created_at": "2026-12-26T22:20:57Z",
+"is_pr": false,
+"labels": [
+"P0",
+"alarm",
+"area:factory",
+"creator:deploy",
+"needs-triage",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Deploy failed",
+"updated_at": "2026-12-27T00:07:55Z"
+},
+"number": 6275
+}

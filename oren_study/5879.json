@@ -1,0 +1,70 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5879 -> lane A (read-only investigation): ETA no time given (basis: #5879: unknown issue)",
+"created_at": "2026-12-24T20:55:49Z",
+"id": 8046121941,
+"updated_at": "2026-12-24T20:55:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:17:35Z",
+"id": 8046613770,
+"updated_at": "2026-12-24T21:17:35Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 28: findings\n\nAll 25 named files were read in full, on main at cd57b3b. Everything below comes from reading the code. Nothing was run and nothing was checked on the real server. The guard refused an issue search, so I compared only with the 7 related issues listed in the task. The inbox still has to do the duplicate check.\n\n### Needs a private report (3)\n- tools/move/harden.py: needs a private report.\n- tools/move/data_user.py: needs a private report.\n- tools/owner_scripts/_vault.py: needs a private report.\n\n### Medium\n**1. The daily backup can stay off on a new machine with no alarm.** tools/backup/drive.py:229-242, with tools/runner/owner_todo.py:450-453.\n- What goes wrong: when the Drive login file is missing or unreadable, tick only makes the owner card. The add function answers exists for any card with that key, also one already done on the old machine, so carded becomes true. The 26 h alarm needs checked_at or connected_at. A new machine has neither, because switch.py does not copy backup_drive.json. The result is no upload, no open card and no alarm. The move guide does copy the login file, so this happens only when that step is missed or the file is damaged.\n- Fix: when not connected, store a first_seen time and use it as the last fallback for the 26 h alarm.\n- Acceptance: a test with no login file, empty state and a card function that returns true gets exactly one BACKUP alarm after 26 h.\n- Covered by: none of the listed issues. #5520 has a backup age check that may overlap.\n\n**2. The low-disk alarm can be lost for good.** tools/runner/diskwatch.py:116-128 and 146-152.\n- What goes wrong: _notify ignores a failed console notice and a failed phone push. tick then logs that the alarm was sent and saves the low level, so it is not tried again until the disk recovers and drops again.\n- Fix: _notify returns whether one channel took it. tick saves an alarmed mark only then, and tries again on the next tick otherwise.\n- Acceptance: a test where both channels fail once and then work gets one delivered alarm on the second tick, and no sent line in the log for the first.\n- Covered by: none of the listed issues.\n\n**3. A missed play-log archive day is never fetched later.** tools/move/data_jobs.py:36-38.\n- What goes wrong: archive and digest always take only yesterday. A persistent timer runs once after a long stop, not once per missed day, and a failed download is not retried. Each missed day stays a gap in the private copy until someone fetches it by hand. I did not check how long the site keeps the rows.\n- Fix: archive goes over the last 7 days and fetches each day that has no complete copy. Digest does the same for its missing days.\n- Acceptance: a test with a 3-day gap shows that one archive run asks for all 3 days, and a second run asks for none of them.\n- Covered by: none of the listed issues. That nobody is told about a failed job is already written in docs/agents/two-machines.md:63.\n\n**4. One lost connection stops a whole move.** tools/move/switch.py:429-433.\n- What goes wrong: the wait for running work can last 180 minutes with a call every 10 s. One failed call raises and ends the move, because ended and saved do not catch it. Only the last wait (_is_up) accepts a lost call. The factory is put back safely, but the wait starts again from zero.\n- Fix: accept a few failed calls in a row in both waits (for example 5), then fail with the last reason.\n- Acceptance: a test where the running call fails twice and then answers completes the move. One that always fails ends the move and unfreezes the source.\n- Covered by: none of the listed issues.\n\n**5. The Windows setup can say nothing to do while steps failed.** tools/setup/setup.ps1:201, 213, 278-279 and 350.\n- What goes wrong: only MISSING lines of the paths step reach the summary. A missing GitHub login and a failed Python package install are printed as MISSING but do not count, so the exit code can be 0. Also, any output of recover.py without the words everything was running is reported as FIXED, also when it crashed.\n- Fix: check the login and the packages again in Verify-All, and read the exit code of recover.py before printing FIXED.\n- Acceptance: a setup test with a GitHub tool that is not logged in exits 1 and lists it, and a recover.py that exits 1 is shown as MISSING.\n- Covered by: none of the listed issues.\n\n**6. The worktree clean-up can delete commits that were never pushed.** tools/runner/diskwatch.py:161-169 and 188-205.\n- What goes wrong: a worktree counts as removable when it has no uncommitted files and its PRs are merged or closed. Nothing compares the local branch with the PR head. The branch is then deleted by force, so a local commit made after the last push is left only in the git reflog.\n- Fix: also read headRefOid of the PRs, and keep the worktree when the local head is not one of them or an ancestor of one.\n- Acceptance: a test with a clean worktree, a closed PR and one extra local commit keeps both the worktree and the branch.\n- Covered by: none of the listed issues.\n\n### Low\n**7. move_to_data.py accepts any flag, and its dry run asks the owner.** tools/move_to_data.py:130-134 and 122-123.\n- What goes wrong: every argument except --apply, also --help or a typing mistake, starts the run that sends an owner question. In --apply the exit code of the commit in the data repo is not read, so a failed commit is still reported as moved.\n- Fix: if the one-time move of #790 is finished, delete the tool and its test. If not, use strict argparse and check the commit.\n- Acceptance: the file is gone, or an unknown flag exits 2 with no question and a failed commit gives a non-zero exit.\n- Covered by: none of the listed issues.\n\n**8. move_check.py has finished its job but still costs work.** tools/runner/move_check.py and tools/runner/watchdog.py:3013-3024.\n- What goes wrong: its one message was due on 23 Dec 20:00 UTC. The watchdog step still reads all of stats.jsonl and usage_hist.jsonl every 10 minutes before run can see that it was sent. Its state file is not on the copy list of switch.py, so each move to a machine without it sends the message again.\n- Fix: check that the message went out, then remove the module, its watchdog step, its d1_budget.json row, its test and its line in docs/agents/models.md.\n- Acceptance: no reference to move_check is left and the tool tests pass.\n- Covered by: none of the listed issues.\n\n**9. The 24 h watch reads only the first page.** tools/runner/cutover_watch.py:131, 149 and 151.\n- What goes wrong: runs, pull requests and open issues are read with 100 per page and no next page. With more than 100 open issues or runs, an older Deploy failed issue or a failed run can be missed and the item says ok. CI minutes are counted too low.\n- Fix: read further pages up to a limit, and answer unknown when the limit is reached.\n- Acceptance: a test with a Deploy failed issue on page 2 gives FAIL.\n- Covered by: none of the listed issues.\n\n**10. A retired owner script still runs.** tools/owner_scripts/_start.py:10-15.\n- What goes wrong: only the status blocked is refused. Scripts marked retired, such as 3586 and 3589, whose notes say they write to the old site, still start when called directly.\n- Fix: refuse retired in the same place, with the note as the reason.\n- Acceptance: a test shows that a retired script exits 1 and changes nothing, also with --check.\n- Covered by: none. #5667 retires more entries, so this matters more after it.\n\n**11. A second try of a move overwrites the only safety copy.** tools/move/switch.py:317-319.\n- What goes wrong: op_write deletes before_move at the start. If a copy fails half way and is tried again, the kept copy is the half-written state, not the state from before the first try.\n- Fix: use a folder with a time stamp and keep the last few.\n- Acceptance: a test with a failed write and then a good one still finds the original file.\n- Covered by: none of the listed issues.\n\n**12. A cut download from Google skips the clean-up.** tools/backup/drive.py:37-41 and 123-128.\n- What goes wrong: http turns only OSError into Refused. A body cut in the middle raises http.client.IncompleteRead, which is not an OSError. The unchecked copy then stays on Drive, and a hand run ends in a traceback.\n- Fix: also catch http.client.HTTPException in http.\n- Acceptance: a test where the read-back raises IncompleteRead removes the new copy and gives the one-line error.\n- Covered by: none of the listed issues.\n\n**13. setup.sh --install can fail on a fresh image.** tools/setup/setup.sh:40.\n- What goes wrong: apt_install does not refresh the package lists and hides the error, so the step only says MISSING. server_users.py and harden.py do refresh them first.\n- Fix: run apt-get update once before the first install.\n- Acceptance: a test with a fake apt sees one update before the first install, and none with --check.\n- Covered by: none. #5702 and #5688 change the same file for other reasons.\n\n### Not repeated, already covered\n- The server-down alarm has no caller after the move: #5520.\n- The admin login alarm: #5652.\n- Server time zone: #5688.\n- Hooks path: #5702.\n- Old registry entries: #5667.\n\nNo new finding of its own in: claude_user.py, server_backup.py, server_users.py, alive.py, window.py, backup.py, TEMPLATE.py, registry.json, _py.py, _deploy_dispatch.py, linux_units.py, localcfg.py.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:20:44Z",
+"id": 8046683989,
+"updated_at": "2026-12-24T21:20:44Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:20:46Z",
+"id": 8046684829,
+"updated_at": "2026-12-24T21:20:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Note on the missing TOKENS line (#2051): the Stop hook asks for the output of tools/runner/run_tokens.py, but the lane A guard (#1860) refuses that script as a write. I did not work around it, and no token numbers are given because I could not measure them. The review itself is complete and the result above stands. The two rules conflict for read-only owner orders: either the guard should allow this script, or the hook should skip lane A.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:20:59Z",
+"id": 8046689856,
+"updated_at": "2026-12-24T21:20:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:22:43Z",
+"id": 8046728962,
+"updated_at": "2026-12-24T21:22:43Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/setup/claude_user.py, tools/setup/server_backup.py, tools/setup/server_users.py, tools/setup/setup.sh, tools/setup/setup.ps1, tools/move/alive.py, tools/move/data_jobs.py, tools/move/data_user.py, tools/move/harden.py, tools/move/switch.py, tools/move/window.py, tools/backup/backup.py, tools/backup/drive.py, tools/move_to_data.py, tools/owner_scripts/TEMPLATE.py, tools/owner_scripts/registry.json, tools/owner_scripts/_vault.py, tools/owner_scripts/_start.py, tools/owner_scripts/_py.py, tools/owner_scripts/_deploy_dispatch.py, tools/runner/linux_units.py, tools/runner/localcfg.py, tools/runner/diskwatch.py, tools/runner/cutover_watch.py, tools/runner/move_check.py\n\n## Related open issues\n#5715, #5702, #5688, #5667, #5652, #5520, #5303\n\nשם בעברית: סקירת קוד 28: התקנת שרת, גיבוי וסקריפטים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:22:43Z",
+"comments_total": 6,
+"created_at": "2026-12-24T20:54:48Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 28: Server setup, move, backup and owner scripts",
+"updated_at": "2026-12-24T21:22:45Z"
+},
+"number": 5879
+}

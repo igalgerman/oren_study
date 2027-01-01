@@ -1,0 +1,82 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T00:22:45Z",
+"id": 8134224503,
+"updated_at": "2026-12-28T00:22:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T03:32:11Z",
+"id": 8137992633,
+"updated_at": "2026-12-28T03:32:11Z"
+},
+{
+"author": "github-actions[bot]",
+"body": "[comment hidden: written by an untrusted author]",
+"created_at": "2026-12-28T04:16:12Z",
+"id": 8138853995,
+"updated_at": "2026-12-28T06:32:40Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T05:04:05Z",
+"id": 8139783773,
+"updated_at": "2026-12-28T05:04:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: tests, tools (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed) (reproduce: python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-28T05:33:03Z",
+"id": 8140372911,
+"updated_at": "2026-12-28T05:33:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: tests, tools (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed) (reproduce: python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-28T06:21:03Z",
+"id": 8141367622,
+"updated_at": "2026-12-28T06:21:03Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6382 (issue #6371), head e85c3867. I loaded the mp-code-review skill and did both parts (Standards, Spec) myself in one pass, without its two sub-agents, because the diff is small.\n\n**Spec**\n- Point 1: met. The 4th start launches nothing, and a second PR of the task still starts.\n- Point 2: met. One line per PR with the reason; an undelivered line is tried again on the next pass.\n- Point 3: met for the merge gate, the owner card and the merge-gap pass, which is the test the issue names. One later alarm is not covered, see the level 3 finding.\n- Point 4: met. A start with no session is not counted, the silent-run retry is, and a \"failed\" start that answered later is counted.\n- Point 5: met. A finished run keeps the count, and only `starts.py reset` gives the runs back.\n- Point 6: live only, listed in the PR body as LIVE-PROOF.\n\n**Standards**\n- No new setting, no model call for the cap, no play data and no kid's name in the diff.\n- Three small changes outside the cap code are explained: the canary keeps the count, and two test fixes cleared a red or slow CI check.\n\n**What I ran on this head**\n- `test_6371_approver_cap.py`, `test_5279_pr_steps.py`, all `test_approver*.py`, `test_auto_wait.py` and `test_inspector_routes.py` pass. CI is green.\n- I broke 7 lines of the cap code one at a time in a scratch copy. The new test failed for 6. It still passed when capped PRs were left in the merge-gap list (`eligible`).\n- I gave a capped PR (inspector already told, green, review PASS 4 h ago) to the stuck ladder's own functions. It is still listed as `pr_green`.\n\nFINDING: 3 [acceptance] @tools/runner/stuck_wire.py:79 a capped PR that is green with a review PASS is still a `pr_green` item of the stuck ladder after 120 min. That leads to up to two automatic tries, each with a line on the PR, and then a STUCK-ITEM alarm to the inspector, who already got the cap line. Point 3 says \"no other alarm\", and since #5068 this alarm replaces the merge-gap one. Fix: in `pr_rows`, skip a PR whose approver budget is blocked, and add that case to the new test. Level 3 because no test in the repo fails on it, and the effect is one repeated alarm, no merge and no card.\nFINDING: 4 [code] @tools/runner/test_6371_approver_cap.py:93 the test does not notice when `mergegap.tick` stops leaving out capped PRs (`eligible = prs` still passes). Fix: also assert that the snapshot row of the capped PR has the cap as its reason and that the tick returns no due row for it.\nFINDING: 4 [acceptance] @tools/runner/starts.py:367 the PR body has LIVE-PROOF for point 6 but no `LIVE-CHECK: <command>` line, so no script can prove it after the merge. Fix: add a command that reads the start log and exits 0 only when no PR has more than 3 approver starts, hand resets apart.\n\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: PASS-NOTES a capped green PR still gets the stuck ladder's STUCK-ITEM alarm after 2 h, skip it in stuck_wire.pr_rows; the new test does not catch capped PRs left in the merge-gap list; the PR body has no LIVE-CHECK line for point 6\n\nTOKENS: input=137271 output=10919 cache_read=1447084 model=claude-opus-5-6\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T06:47:26Z",
+"id": 8141944800,
+"updated_at": "2026-12-28T06:47:26Z"
+},
+{
+"author": "igalgerman",
+"body": "מעכשיו כל שינוי יקבל לכל היותר שלוש בדיקות אישור, ואם צריך רביעית הוא ימתין בלי להתמזג והמפקח יקבל הודעה אחת עם הסיבה. המשחק עצמו לא משתנה, ולא תקבל על כך שאלה או כרטיס.\n\napprover PR #6382 head e85c3867afd1434127de30db92ced6d5dc2b365f APPROVE cafed05efe54a4a4\n\nTOKENS: input=97146 output=5716 cache_read=516115 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T06:50:25Z",
+"id": 8142010523,
+"updated_at": "2026-12-28T06:50:25Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Codex run (model gpt-6.2-sol, effort low), started by hand on the owner's word. The diff is the description.\n\nFixes #6371\n\nAcceptance:\n1. `tools/runner/test_6371_approver_cap.py`: 4 starts on 4 heads of one PR through the real start path, the 4th launches nothing; the second PR of the task still starts.\n2. `tools/runner/test_6371_approver_cap.py`: a failed send is tried again on the next pass, then repeated passes and new heads send exactly one line (PR, task, reason).\n3. `tools/runner/test_6371_approver_cap.py`: `merge_block`, `_merge_ok_wait` and the merge-gap pass on the capped head: no merge, no card, no alarm.\n4. `tools/runner/test_6371_approver_cap.py`: a start with no session is not counted, the silent-run retry is; a failed start that answered later is counted.\n5. `tools/runner/test_6371_approver_cap.py`: `end_run` keeps the count, `starts.py reset` gives the runs back and a later cap sends one new line.\n6. LIVE-PROOF: no PR has more than 3 approver starts after the merge, hand resets apart; read from the runner's start log 2 days after the merge and posted as the `LIVE:` line with the numbers.\n\nFix round: `held_merge_ok` reads a hold record that has no `pr` / `issues` (`test_auto_wait.py`, `test_5523_scenarios.py`, `test_5832_project_present.py`), and the new inspector send is in the allowed list of `test_inspector_routes.py`.\n\nhttps://claude.ai/code/session_01USAbYT1Eahfio5aHZ4Vg6J\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-28T06:53:38Z",
+"comments_total": 8,
+"created_at": "2026-12-28T00:03:11Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Approver runs: at most 3 per PR, the 4th goes to the inspector with the reason (#6371)",
+"updated_at": "2026-12-28T06:53:40Z"
+},
+"number": 6382,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6371",
+"head_sha": "e85c3867afd1434127de30db92ced6d5dc2b365f",
+"merge_sha": "c1c16cb38e2188ab23fc664d94e8abccd6df5b5d",
+"merged_at": "2026-12-28T06:53:38Z"
+}
+}

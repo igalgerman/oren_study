@@ -1,0 +1,43 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6110\nCodex run: model gpt-6.2-sol, effort medium.",
+"created_at": "2026-12-26T04:15:57Z",
+"id": 8084316145,
+"updated_at": "2026-12-26T04:15:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Closing gate run by hand (close_gate.py, #5385).\nLIVE: production smoke ok on https://oren-game.pages.dev (2026-12-26): page loads, save round trip, D1 bound, voice status",
+"created_at": "2026-12-26T05:11:06Z",
+"id": 8085253242,
+"updated_at": "2026-12-26T05:11:06Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Leftover review notes about game tests that check less than they say, from rolling lists #5804 and #5569. Test files only. Confirm each on main first; drop a point with a reason if it no longer holds.\n\n## Acceptance\n- [ ] feel.test.js, calm sounds played again the same day: also asserts that the gem count does not change\n- [ ] four.test.js 'no sad sound' check watches the sounds actually played, not only the sound names\n- [ ] routes.test.js 'playing with a parent' check looks for the together screen itself, not just 'left home'\n- [ ] kingwalk.test.js `open()` asserts that the area grid or the picture is really on screen\n- [ ] learn.test.js comment matches the heights the test really samples (fp:224dccc9)\n- [ ] For each tightened check: it fails when the behaviour is broken (said in the PR)\n\nOut of scope: game code, anything not listed.\n\nFiles: oren2/tests/feel.test.js, oren2/tests/four.test.js, oren2/tests/routes.test.js, oren2/tests/kingwalk.test.js, oren2/tests/learn.test.js\n\nשם בעברית: בדיקות משחק: בדיקות שבאמת נכשלות\n\nIf never done: a broken game behaviour passes these tests unnoticed.\n",
+"closed_at": "2026-12-26T05:11:06Z",
+"comments_total": 2,
+"created_at": "2026-12-26T04:11:17Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:game",
+"creator:followup",
+"effort:medium",
+"game",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:fixes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Batch: game tests that check less than they say",
+"updated_at": "2026-12-26T05:11:06Z"
+},
+"number": 6109
+}

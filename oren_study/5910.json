@@ -1,0 +1,152 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T23:04:30Z",
+"id": 8048990775,
+"updated_at": "2026-12-24T23:04:30Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5910 (issue #5830), head 4e3c9d19. Skill mp-code-review: Standards and Spec axes run separately, main findings re-run by probe scripts on the PR head with a fake GitHub.\n\nThe basic path works: `test_auto_wait.py` passes 13 of 13, and the blocker_hygiene, ticket_groom and observer tests pass. CI on this head was still queued at review time, so it is not confirmed green. No game files, no Hebrew text, no privacy issue.\n\n## Spec\nBlocking points, each seen in a probe run:\n\n1. **Tasks that can start are marked blocked.** `auto_wait.tick` uses the raw `doublework.ready_orders`, but the picker uses `waiting_orders(ready_issues(...))`, which drops orders that cannot start. With an owner order at its run cap and another task naming the same file, `pass_choice` picked that task before the tick and nothing after it. The same happens for an order without an Acceptance list, or with `later` or `hand`. An order that has its own open PR and is `Blocked by` the marked task gives a deadlock.\n2. **The mark flips.** `parked.unblockable` does not skip `auto-wait`. A task whose `Blocked by` task closed while its file is still held gets `blocked` removed, `ready-for-agent` added and a comment posted by the parked pass; the next auto-wait pass blocks it again. This repeats until the file is free. (By reading: each round also resets the failed-attempt count.)\n3. **A second hold leaves a bare `blocked` and loses ready.** Add `later`, `manual` or `hand` to a marked task: the mark and the line go, `blocked` stays with no reason. After the hold is lifted and the file is free, the task has neither the mark nor `ready-for-agent`. `needs-orchestrator` ends the same way.\n4. **The board does not name the holder.** For a file wait it shows \"marked blocked, with no open blocker whose name is known\", because it reads only `Blocked by`.\n5. **Ready count: partly met, as the PR body says.** Tasks held by the core limit, run or factory cap, a merge-OK or their own waiting PR still read ready. Point 1 also moves the count the wrong way.\n\nNot blocking: \"an open PR holds a file\" is not marked. An open PR alone does not stop a start (#5670), so such a task can start and reading ready is right.\n\nFINDING: 2 [acceptance] @tools/runner/auto_wait.py:63 Acceptance 1 and 3: a task that can start is marked blocked behind an owner order the picker ignores (run cap, no Acceptance list, later, hand); can deadlock. Fix: use the same order list as the picker (ready_issues, minus orders refused by a start check)\nFINDING: 2 [acceptance] @tools/runner/parked.py:91 Acceptance 1: the mark is not removed only when the file is free: unblockable() lifts it while the file is held and auto_wait sets it again, with a comment each round. Fix: skip `auto-wait` there, add a test\nFINDING: 2 [acceptance] @tools/runner/auto_wait.py:51 Acceptance 2: a marked task that gets later, manual or hand keeps a bare `blocked` with no reason, and is not ready again after the hold ends. Fix: remove `blocked` with the mark for these holds and give ready-for-agent back on release, add a test\nFINDING: 2 [acceptance] @tools/herdr/factory-board/board.py:1075 Acceptance 1 and 2: a file wait shows as blocked with no known blocker instead of naming the task. Fix: show the `Waits for` line, add a test\nFINDING: 2 [acceptance] @tools/runner/auto_wait.py:44 Acceptance 3: the ready count still includes tasks that cannot start (core limit, caps, merge-OK, own waiting PR; also stated in the PR body). Fix: take the count from the picker's own hold rules (ready_hold.split), add a test\nFINDING: 3 [code] @tools/runner/auto_wait.py:47 a promoted polish or follow-up list counts as a task only while it has ready-for-agent; marked, it can get `not-a-task` from tree_check.mark and is then never started, even after release (probe on the pure functions; no repo test shows it yet, so level 3). Worth fixing in the same round\nFINDING: 3 [code] @tools/runner/intake_trace.py:12 by reading: OWNED lacks auto-wait, so a triaged ADD TASK request that waits over 30 min can raise a false no-owner alarm\nFINDING: 3 [code] @tools/runner/auto_wait.py:47 other readers misjudge the mark: stuck.py lists it as missing ready-for-agent after hours, eta.py says not startable, health F5 counts file waits\nFINDING: 4 [code] @tools/runner/auto_wait.py:66 set and release share 10 edits per pass; 20 tasks on one file cost 20 edits to set, 20 to release and 19 to mark again\nFINDING: 4 [code] @tools/runner/watchdog.py:3158 the PR's LIVE-CHECK greps only that the call exists, it does not measure the Acceptance point\n\n## Standards\nNo hard violation found.\n\nFINDING: 4 [code] @tools/runner/auto_wait.py:35 the holder and file are parsed back out of overlap_why's message; a wording change there silently stops all file marks. Return (holder, file) from a shared helper\nFINDING: 4 [code] @tools/runner/blocker_hygiene.py:17 the label text is repeated in five modules; keep one constant and one predicate, e.g. in no_lane.py\nFINDING: 5 [code] @docs/agents/flow-runner.md:122 the groomer and owner-order lines (122, 58) do not mention the new auto-wait exception\n\nSummary: Spec 5 blocking, worst is startable tasks being held; Standards 0 blocking, worst is parsing the wait out of a message text.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=404225 output=36655 cache_read=2669064 model=claude-opus-5-6\nTEST: T0\nVERDICT: FIX use the picker's own owner-order list so startable tasks are not marked blocked (auto_wait.py:63); make parked.unblockable skip auto-wait so the mark does not flip (parked.py:91); do not leave a bare blocked or lose ready-for-agent when a marked task gets later, manual or hand (auto_wait.py:51); board must name the holder of a file wait (board.py:1075); ready count must leave out tasks held by the core limit, caps, merge-OK or own PR (auto_wait.py:44)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T23:09:08Z",
+"id": 8049092628,
+"updated_at": "2026-12-24T23:09:08Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review (round 2) of PR #5910 (issue #5830), head f5efe037. Scope: only the round-1 blocking points, and anything the fix itself broke. Skill mp-code-review; both axes were done in this one session, not in two sub-agents.\n\n## Round-1 points\nPoints 1 and 3 were re-run through the real `watchdog.auto_wait_pass` with a fake GitHub.\n\n1. **Owner order the picker ignores: fixed.** An order at its run cap, with `later` / `hand` / `manual`, or with no Acceptance list no longer blocks the other task. The `Blocked by` deadlock is gone.\n2. **Flipping mark: fixed.** `parked.unblockable` skips `auto-wait`, with a test.\n3. **Second hold: fixed.** With `later`, `blocked` goes with the mark, and the task reads ready again after the hold ends. A test covers `later`, `manual` and `hand`.\n4. **Board: fixed.** It names the holder and the file, with a test.\n5. **Ready count: fixed for the named holds** (core limit, caps, merge-OK, own PR). The core part of this fix brings the two new faults below.\n\n## New faults from the fix (`auto_wait.holds`, core part)\nBoth were run on the real `runner.select` and `runner.core_waiting`, with the core limit full (8 of 8) and 3 more lanes free:\n\n| ready core task | `select` without mark | `select` with mark | `core_waiting` without mark | `core_waiting` with mark |\n|---|---|---|---|---|\n| `P0` + `express` | starts it | nothing | - | - |\n| `canary` | starts it | nothing | - | - |\n| plain | nothing | nothing | the task | empty |\n\n- **Break-glass tasks are held.** `select` lets a `P0` + `express` core task and the canary start above the core limit, in their own slots. `holds` skips only `P0` + `main-red`, so these get `blocked` and wait for a core slot.\n- **The core limit can go down but not up.** The rule (#903) raises the limit only when ready core tasks have waited 30 minutes. Marked tasks are not ready, so `core_waiting` is empty and the limit is never raised again. It can still fall to its minimum of 3.\n\n## Tests\nOn this head, `tools/runner/test_*.py` and `tools/test_*.py` all pass. `test_garden.py` hit my 100 s limit in the parallel run and passed alone. `test_board.py`: 234 OK. No repo test covers the two new faults; I found them with probe scripts, so there is no `repro:` path to give. CI was still partly queued.\n\nFINDING: 2 [acceptance] @tools/runner/auto_wait.py:51 Acceptance 1 and 3: a core task that can start is marked blocked: `P0` + `express` and the canary have their own slots above the core limit in select(), but holds() marks them and the pick then skips them. Fix: leave out of the CORE hold every task select() would start with the limit full (glass_ok with a free express lane, canary slot), add a test\nFINDING: 2 [code] @tools/runner/auto_wait.py:51 marked core tasks vanish from runner.core_waiting, so core_limit_pass never sees a waiting core task and never raises the core limit again, while it can still lower it. Fix: give core_waiting the unmarked list (auto_wait.view), add a test that a marked core task still counts as waiting\n\nSKILLS-USED: mp-code-review\nTOKENS: input=100341 output=10814 cache_read=1151831 model=claude-opus-5-6\nTEST: T0\nVERDICT: FIX [acceptance] @tools/runner/auto_wait.py:51 a P0 + express core task and the canary, which select() starts above the core limit, are marked blocked and not started, fix: leave them out of the CORE hold, add a test; @tools/runner/auto_wait.py:51 marked core tasks vanish from runner.core_waiting so the core limit is never raised again, fix: pass it auto_wait.view(issues), add a test\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T23:37:05Z",
+"id": 8049699075,
+"updated_at": "2026-12-24T23:37:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T23:38:14Z",
+"id": 8049723388,
+"updated_at": "2026-12-24T23:38:14Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review (round 3, delta) of PR #5910 (issue #5830), head 5ddc96fe. The delta I was given ends at 5f884925; the fix for the two open points is the one commit after it, so I reviewed that commit too. Skill mp-code-review loaded; both axes were done in this one session, not in two sub-agents, because the fix is small. Scope: only the two open points and anything the fix broke.\n\n## The two points\n1. **Break-glass and canary core tasks: fixed.** `holds()` now asks the real `select()` which core tasks start above a full limit (`own_slot`) and leaves them out of the core hold.\n2. **Core limit can rise again: fixed.** `core_waiting` judges the list without the marks (`auto_wait.view`).\n\nProbe through the real `watchdog.auto_wait_pass`, `runner.select` and `runner.core_waiting`, with a fake GitHub and the core limit full (8 of 8):\n\n| ready core task | after the pass | `select` starts it | counts as waiting |\n|---|---|---|---|\n| plain | `blocked` + `auto-wait` | no | yes |\n| `P0` + `express` | `ready-for-agent` | yes | no |\n| `canary` | `ready-for-agent` | yes | no |\n| `canary`, its slot taken | `blocked` + `auto-wait` | no | no |\n\n## Tests\n- `test_auto_wait.py`: 26 of 26. With the previous `auto_wait.py` and `runner.py` put back, the 3 new tests fail, so they do cover the two points.\n- The 80 `tools/runner` test files that name the touched rules, and the board's `test_board.py`: all pass on this head. I did not run the full tool suite.\n- CI on this head was still queued, so it is not confirmed green.\n\nNo new findings. None of the open follow-up lines is fixed by this change. No game files, no Hebrew kid text, no privacy issue.\n\nLIVE-PROOF: on the live backlog a ready task with a taken file shows `blocked` + `auto-wait` and loses both when the file is free.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=81704 output=6134 cache_read=889008 model=claude-opus-5-6\nTEST: T0\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T23:50:47Z",
+"id": 8049987287,
+"updated_at": "2026-12-24T23:50:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T23:51:22Z",
+"id": 8049999473,
+"updated_at": "2026-12-24T23:51:22Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5910 (issue #5830), head 5cca08b5. Skill mp-code-review loaded; I did both axes in this one session, not in two sub-agents. I read the whole diff.\n\nSince the last PASS (5ddc96fe) the head only gained a clean merge of main: board files, no conflict edits, nothing in `tools/runner`.\n\n## Spec\n1. **Set and removed by itself, names the holder:** met. A file wait gets `blocked` + `auto-wait` and `Waits for #n: same file x (auto)`, and all three go when the file is free. An open PR alone does not stop a start (#5670), so leaving such a task ready is right.\n2. **Every blocked task names its wait:** met for file, blocker, owner and orchestrator holds. A bare `blocked` label gets no line; the daily groom handles it.\n3. **Ready count:** met for the holds the picker knows (core limit, caps, merge-OK, own PR, files, blockers). When only some core or factory tasks can start, the rest still read ready, because the picker chooses which one goes.\n4. **Test for set and remove:** met.\n\nOne round-1 note, now run end to end on this head with a fake GitHub: a promoted `Polish backlog (pack)` list that waits for a file loses `ready-for-agent`. The tree pass then labels it `not-a-task`, and after release the picker never takes it. It is not lost silently: the tree check reports it as `ready-unpickable` and the orchestrator gets a line. So it does not block, but it needs a hand fix each time.\n\n## Standards\nNo hard violation. No game files, no kid text, no privacy issue.\n\n## Tests\nOn this head these pass: `test_auto_wait`, `test_blocker_hygiene`, `test_ticket_groom`, `test_observer`, `test_parked`, `test_run_cap`, `test_state_formats`, `test_tree_check`, `test_watchdog`, `test_runner`, and the board's `test_board.py` (236). I did not run the full tool suite here; the CI checks `tests` and `tools` are green on this head.\n\nLIVE-PROOF: on the live backlog a ready task with a taken file shows `blocked` + `auto-wait` and loses both when the file is free.\n\nFINDING: 3 [code] @tools/runner/tree_check.py:271 a promoted polish or follow-up list marked auto-wait gets `not-a-task` and is not pickable after release until someone removes it. Fix: judge the list through auto_wait.view() in unmarked() and _still_no_task(), add a test (already noted in round 1, now confirmed)\nFINDING: 3 [code] @tools/runner/intake_trace.py:12 by reading: OWNED lacks auto-wait, so a triaged request that waits over 30 min can raise a false no-owner alarm (already noted in round 1)\nFINDING: 4 [code] @tools/runner/watchdog.py:3158 the PR's LIVE-CHECK only greps that the call exists; it does not measure the Acceptance point (already noted in round 1)\nFINDING: 5 [code] @tools/runner/auto_wait.py:1 the PR body is out of date: it still says 13 tests and that point 3 is only partly met for the core limit, caps and PR holds\n\nSKILLS-USED: mp-code-review\nTOKENS: input=115473 output=7354 cache_read=805668 model=claude-opus-5-6\nTEST: T0\nVERDICT: PASS-NOTES a promoted polish list marked auto-wait gets not-a-task and needs a hand fix after release (tree_check.py:271); intake_trace OWNED lacks auto-wait, possible false no-owner alarm; LIVE-CHECK only greps that the call exists; PR body is out of date on tests and point 3\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T00:34:10Z",
+"id": 8050967858,
+"updated_at": "2026-12-25T00:34:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-25T03:54:57Z",
+"id": 8055217432,
+"updated_at": "2026-12-25T03:54:57Z"
+},
+{
+"author": "igalgerman",
+"body": "הבדיקות האוטומטיות של השינוי נכשלות כרגע בגלל תקלה ידועה שנכנסה לגרסה הראשית ולא בגלל השינוי עצמו, ולכן הוא עוד לא נכנס. אחרי שהתקלה תתוקן, כל משימה שלא יכולה להתחיל תוצג כחסומה עם הסבר למה היא מחכה.\n\napprover PR #5910 head 786d0edb4aff05f25425b8534704178a8b6baa5d REJECT 207846fa5373fffe\nTOKENS: input=95887 output=9450 cache_read=1635371 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=no blockers=ok\nOWNER-ONLY: no\n\nReason: the CI job `tools` is red on this head (step \"Python tool tests\"). Locally on this head 732 of 733 tool test files pass; the one failure is `tools/runner/test_fixlock.py`, and it fails the same way on a clean main (known: #5971, from #5932). I could not read the CI log itself, so that this is also the CI failure is inferred from the local run.\nFix: land #5971, merge main into the branch, wait for green CI, then ask for approval of the new head. I found nothing to change in the code of this PR.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T04:12:37Z",
+"id": 8055581982,
+"updated_at": "2026-12-25T04:12:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-25T04:13:38Z",
+"id": 8055602960,
+"updated_at": "2026-12-25T04:13:38Z"
+},
+{
+"author": "igalgerman",
+"body": "אחת הבדיקות האוטומטיות עדיין נכשלת, בגלל תקלה ידועה בגרסה הראשית שעוד לא תוקנה ולא בגלל השינוי הזה, ולכן הוא עוד לא נכנס. אחרי שהתקלה תתוקן, כל משימה שלא יכולה להתחיל תוצג כחסומה עם הסבר למה היא מחכה.\n\napprover PR #5910 head d3d56036794f067d875a880d68990df3a6d3de68 REJECT 92a3a0a903adc5a2\nTOKENS: input=78125 output=4171 cache_read=651613 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=no blockers=ok\nOWNER-ONLY: no\n\nReason: `tools/runner/test_fixlock.py` fails on this head (AssertionError at line 126), and it fails the same way on a clean main (0eb63a94). This is #5971, still open; the main merged into this head does not have the fix. I ran 733 Python tool and board test files on this head: 732 pass, this is the only failure. CI on this head was still queued when I posted; its `tools` job runs this same test.\nFix: land #5971 first, merge main into the branch, wait for green CI, then ask for approval of the new head. Merging main again before #5971 lands gives the same result. I found nothing to change in the code of this PR.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T04:21:17Z",
+"id": 8055760133,
+"updated_at": "2026-12-25T04:21:17Z"
+},
+{
+"author": "igalgerman",
+"body": "השינוי עוד לא נכנס, כי משימה שמחכה לאישור מיזוג תסומן כחסומה, ומנגנון אחר יבטל את הסימון שוב ושוב וישלח התראות שווא. אחרי תיקון קטן, כל משימה שלא יכולה להתחיל תוצג כחסומה עם הסבר למה היא מחכה.\n\napprover PR #5910 head dd22d18dbea43efc90ea25d4daf3d6575bb68f5d REJECT 9f7edd42bfe7324e\nTOKENS: input=107790 output=7932 cache_read=948457 model=claude-opus-5-6\n\nCHECKS: acceptance=no tests=no blockers=ok\nOWNER-ONLY: no\n\nFINDING: 1 [code] @tools/runner/runner_resume.py:88 auto_resume does not skip `auto-wait`, so it lifts the mark of a task whose reviewed PR waits for a merge decision, and auto_wait sets it again. evidence: probe on this head with a fake GitHub, running the real watchdog.auto_wait_pass and runner.auto_resume in turn (PR with VERDICT: PASS, merge_ok_hold file present, gate closed). Rounds 1 and 2: auto_resume removes `blocked`, adds `ready-for-agent` and comments \"auto-resume 1/2\", then \"2/2\"; auto_wait blocks the task again each time. Round 3: it comments \"still blocked; stays blocked + needs-orchestrator\" and tells the orchestrator to decide. The result is the same for an owner hold and an approver hold.\n\nEffect: each such task gets three false comments and one false orchestrator alarm, and reads ready while it is held (Acceptance 1 and 3). Its two auto-resumes are used up, so a later real stop with an open PR is not resumed by itself. On main the task never gets `blocked` for this wait, so auto_resume does not touch it.\n\nFix: add `\"auto-wait\"` to the skip set in runner_resume.py:88 (`{\"ready-for-human\", \"in-progress\", \"auto-wait\"}`), and add a test that runs both passes on a task with a merge-OK hold. I tried that one-line change in a scratch copy: the mark stays, with no comments and no resumes used, and test_resume, test_auto_wait, test_5279_pr_steps and test_5066_stack_wait pass.\n\nTests: all 735 test files of tools/runner, tools and the factory board pass locally on this head, but none covers this case. tests=no because the CI job `tools` was still queued when I posted; no CI check is red. The earlier review points and the #5971 failure are resolved.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T05:07:54Z",
+"id": 8056718736,
+"updated_at": "2026-12-25T05:07:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-25T05:09:44Z",
+"id": 8056757249,
+"updated_at": "2026-12-25T05:09:44Z"
+},
+{
+"author": "igalgerman",
+"body": "השינוי עוד לא נכנס, כי התקלה מהבדיקה הקודמת לא תוקנה: משימה שמחכה לאישור מיזוג מסומנת כחסומה, ומנגנון אחר מבטל את הסימון ושולח התראת שווא. אחרי תיקון קטן, כל משימה שלא יכולה להתחיל תוצג כחסומה עם הסבר למה היא מחכה.\n\napprover PR #5910 head 97d0c9a7da393c844cd955c35f99a4e703d2f77e REJECT f3baf7441c2229a3\nTOKENS: input=72622 output=5144 cache_read=584028 model=claude-opus-5-6\n\nCHECKS: acceptance=no tests=no blockers=no\nOWNER-ONLY: no\n\nFINDING: 1 [code] @tools/runner/runner_resume.py:88 auto_resume still lifts the auto-wait mark of a task whose reviewed PR is held for a merge OK, and auto_wait sets it again (the blocker from the last REJECT, on dd22d18d). evidence: this head only merges main on top of dd22d18d and does not touch runner_resume.py. Probe on this head with a fake GitHub, running the real watchdog.auto_wait_pass and runner.auto_resume in turn (PASS verdict, merge_ok_hold file, owner gate closed): rounds 1 and 2 auto_resume swaps blocked for ready-for-agent and comments \"auto-resume 1/2\" and \"2/2\", and auto_wait blocks the task again; round 3 it comments \"still blocked\" and alarms the orchestrator.\n\nEffect: false comments, one false alarm, and the task's two auto-resumes are used up. The task also reads ready while it is held (Acceptance 1 and 3).\n\nFix (needs a worker; merging main again will not help): add \"auto-wait\" to the skip set in runner_resume.py:88, so it is {\"ready-for-human\", \"in-progress\", \"auto-wait\"}, and add a test that runs both passes on a task with a merge-OK hold. With that one-line change in a scratch copy, the same probe keeps the mark for all 4 rounds, with no comments and no alarm.\n\nTests: all 737 Python test files of tools/runner, tools and the factory board pass locally on this head, but none covers this case. tests=no because the CI jobs tools and console were still queued at my last check; no CI check was red.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T05:19:25Z",
+"id": 8056962902,
+"updated_at": "2026-12-25T05:19:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-25T06:23:11Z",
+"id": 8058308484,
+"updated_at": "2026-12-25T06:23:11Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review (delta) of PR #5910 (issue #5830), head ef08f944. Scope: the changes since 5cca08b5, the open blocker, and anything the fix broke. Skill mp-code-review loaded; I did both axes in this one session, not in two sub-agents, because the delta is one line plus one test.\n\n## The open blocker\n**`auto_resume` lifted the `auto-wait` mark of a reviewed PR held for a merge OK: fixed.** `runner_resume.py:88` now skips `auto-wait`, so only `auto_wait.py` lifts its own mark. The new test `AutoResumeLeavesTheMark` runs the real `watchdog.auto_wait_pass` and `runner.auto_resume` in turn, 3 rounds: the mark stays, with no comment, no alarm and no resume used up. With the fix taken out in a scratch copy, that test fails, so it covers the fault.\n\nBy reading: the run cap's own holds still reach `auto_resume`. `auto_wait` leaves a task parked by the cap alone and drops its mark, so the PR steps of #5279 are not blocked by the new skip.\n\nThe two blocking points of round 2 were already confirmed fixed at 5ddc96fe. The other commits in this delta are merges of main.\n\n## Tests\n- All 737 Python test files of `tools/runner`, `tools` and the factory board pass on this head, `test_fixlock.py` (#5971) included.\n- CI on this head was still queued when I last looked, so it is not confirmed green.\n\nNo new findings. None of the five open follow-up lines is fixed by this delta. No game files, no kid text, no privacy issue.\n\nLIVE-PROOF: on the live backlog a ready task with a taken file shows `blocked` + `auto-wait` and loses both when the file is free.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=57146 output=3274 cache_read=358149 model=claude-opus-5-6\nTEST: T0\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T06:33:11Z",
+"id": 8058521590,
+"updated_at": "2026-12-25T06:33:11Z"
+},
+{
+"author": "igalgerman",
+"body": "מעכשיו כל משימה שלא יכולה להתחיל תוצג כחסומה, עם הסבר למה היא מחכה, ותחזור לבד למצב מוכנה כשההמתנה נגמרת. במשחק עצמו לא משתנה כלום.\n\napprover PR #5910 head ef08f944b5b6cb3bef5307fc01d81ebd3be52f0a APPROVE a36b48605de0c7e9\nTOKENS: input=125514 output=7647 cache_read=1305547 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\n\nTests: all 737 Python test files of tools/runner, tools and the factory board pass locally on this head. The CI jobs `tools` and `changes` were still queued when I posted, so CI is not confirmed green; no finished check is red, and the required `tests` check still has to pass before a merge.\n\nBlockers: the last REJECT point (auto_resume lifting the mark) is fixed. With that fix taken out in a scratch copy, its new test fails. My own probe with a fake GitHub ran the real watchdog pass on a PR held for a merge OK, and on one held for the approver: the mark stays while the hold lasts and goes within about 5 minutes after it ends.\n\nMerge safety, by reading the whole diff: no new way to merge, no answer written for the owner, no change to trust, keys, money or permissions, and nothing is deleted. It only changes labels and one line in the task text, which can be undone.\n\nNo new findings. The open level 3-5 notes from the reviews stay as follow-ups.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T06:40:40Z",
+"id": 8058680473,
+"updated_at": "2026-12-25T06:40:40Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-25T06:44:10Z",
+"id": 8058754194,
+"updated_at": "2026-12-25T06:44:10Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nA ready task that cannot start now reads as blocked and names what it waits for. When the wait ends it reads as ready again.\n\n```text\nwatchdog.blockers_tick (each minute) -> auto_wait_pass -> auto_wait.tick\n  ready, and (file held by running work or a waiting owner order, or open 'Blocked by')\n      -ready-for-agent +blocked +auto-wait, body line \"Waits for #n: same file x (auto)\"\n  marked and now free      -> ready-for-agent back, mark and line removed\n  marked and now held      -> stays blocked, line names the owner step / the orchestrator\n  blocked for owner/orch, no written reason -> line added\n```\n\nOther passes leave the mark alone: ticket_groom (would remove `blocked`), blocker_hygiene (held-root and blocked-share alarms), the watchdog \"blocked for N h\" alarm, the observer P0 rule. A marked owner order keeps its files.\n\n## Evidence\n\n- **Before:** a task waiting for a file kept `ready-for-agent` and counted as ready.\n- **After:** `tools/runner/test_auto_wait.py` passes (13 tests, one through `watchdog.auto_wait_pass` with gh's argument shape). Full tool suite after merging main: 738 files, 0 failed.\n\nAcceptance:\n1. `tools/runner/test_auto_wait.py`: `test_set_names_the_holder_and_remove_when_the_file_is_free`, `test_marks_and_releases_through_gh`. An open PR alone does not stop a start (#5670), so such a task stays ready.\n2. `tools/runner/test_auto_wait.py`: `EveryBlockedNamesItsWait`, `test_blocked_by_an_open_task_reads_blocked_and_is_released`. A bare `blocked` label gets no line; ticket_groom / stuck_ladder remove it.\n3. `tools/runner/test_auto_wait.py`: `PickerHolds` (core limit, run cap, merge-OK, own PR), `WatchdogCoreHold`, `AutoResumeLeavesTheMark` (auto_resume does not lift the mark of a held PR).\n4. `tools/runner/test_auto_wait.py` (set and remove).\n\nCannot split: every pass that reads `blocked` or ready counts must learn the new mark in the same change, or it lifts or miscounts it.\n\nLIVE-CHECK: grep -n \"auto_wait_pass(c, read, log)\" tools/runner/watchdog.py\n\nLIVE-PROOF: on the live backlog a ready task with a taken file shows `blocked` + `auto-wait` within a few minutes and loses both when the file is free.\n\n## Merge Danger\n\n**Door:** two-way. Revert, then swap any task still labelled `auto-wait` back to `ready-for-agent` (the reverted code would not).\n\n**Blast Radius:** task labels and bodies. A wrong mark keeps a task out of the queue until the next pass that finds it free; at most 10 edits per pass.\n\nRefs igalgerman/oren_study#5830\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-25T07:12:52Z",
+"comments_total": 18,
+"created_at": "2026-12-24T22:37:21Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "#5830: ready or blocked: a task that cannot start names what it waits for",
+"updated_at": "2026-12-25T07:12:53Z"
+},
+"number": 5910,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5830",
+"head_sha": "0da66d1f72b5f2d22bd24c05de17bf14f03adaa5",
+"merge_sha": "028bfae81de3d97d3828e943d430cf3f058c5cf3",
+"merged_at": "2026-12-25T07:12:52Z"
+}
+}

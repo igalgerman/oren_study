@@ -1,0 +1,102 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F8 (worker time, slowest model median 24 h (min)) moved the wrong way (step). Current value 50.675, colour y. Numbers only, no play data.\nChange point 2026-12-25 15:00 UTC: median 3.83 before (24 h), 37.2 after (up to 3 h). Seen in 2 hourly checks.\nSuspect (one relevant infra PR merged within [t - 1 h, t + 30 min]): #6006.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-25 17:00 | 50.5208 | 50.675 | 6 |\n| 2026-12-25 16:00 | 37.2333 | 37.3083 | 7 |\n| 2026-12-25 15:00 | 35.5709 | 37.2333 | 6 |\n| 2026-12-25 14:00 | 17.2 | 17.2 | 7 |\n| 2026-12-25 13:00 | 3.7083 | 4.55 | 7 |\n| 2026-12-25 12:00 | 3.8333 | 3.8333 | 8 |\n| 2026-12-25 11:00 | 4.55 | 5.2667 | 9 |\n| 2026-12-25 10:00 | 3.8333 | 4.55 | 8 |\n| 2026-12-25 09:00 | 3.8333 | 3.8417 | 6 |\n| 2026-12-25 08:00 | 3.8417 | 3.85 | 5 |\n| 2026-12-25 07:00 | 3.8458 | 3.85 | 6 |\n| 2026-12-25 06:00 | 3.8417 | 3.8417 | 5 |\n| 2026-12-25 05:00 | 3.8333 | 3.8417 | 7 |\n| 2026-12-25 04:00 | 3.8333 | 3.8333 | 9 |\n| 2026-12-25 03:00 | 3.85 | 3.85 | 8 |\n| 2026-12-25 02:00 | 3.8333 | 3.8333 | 8 |\n| 2026-12-25 01:00 | 3.925 | 4.0833 | 8 |\n| 2026-12-25 00:00 | 3.9 | 3.9 | 9 |\n| 2026-12-24 23:00 | 3.8333 | 4.0167 | 10 |\n| 2026-12-24 22:00 | 3.8167 | 3.8333 | 9 |\n| 2026-12-24 21:00 | 3.8167 | 3.8333 | 9 |\n| 2026-12-24 20:00 | 3.8 | 3.8417 | 8 |\n| 2026-12-24 19:00 | 3.4833 | 3.8167 | 9 |\n| 2026-12-24 18:00 | 3.6375 | 3.9 | 10 |\n| 2026-12-24 17:00 | 3.7333 | 20.2833 | 9 |\n| 2026-12-24 16:00 | 3.2208 | 3.2667 | 10 |\n| 2026-12-24 15:00 | 3.1667 | 3.3 | 8 |\n| 2026-12-24 14:00 | 3.3333 | 3.3333 | 1 |\n| 2026-12-24 13:00 | 3.2167 | 3.2167 | 1 |\n| 2026-12-24 12:00 | 3.2333 | 3.2333 | 1 |\n| 2026-12-24 11:00 | 3.225 | 3.225 | 1 |\n| 2026-12-24 10:00 | 3.3333 | 3.3333 | 1 |\n| 2026-12-24 09:00 | 3.3 | 3.3 | 1 |\n| 2026-12-24 08:00 | 3.2333 | 3.2333 | 1 |\n| 2026-12-24 07:00 | 3.225 | 3.225 | 1 |\n| 2026-12-24 06:00 | 3.0667 | 3.0667 | 1 |\n| 2026-12-24 05:00 | 2.75 | 2.75 | 1 |\n| 2026-12-24 04:00 | 3.55 | 3.55 | 1 |\n| 2026-12-24 03:00 | 2.8917 | 2.8917 | 1 |\n| 2026-12-24 02:00 | 3.0667 | 3.0667 | 1 |\n| 2026-12-24 01:00 | 3.2167 | 3.2167 | 1 |\n| 2026-12-24 00:00 | 2.9167 | 2.9167 | 1 |\n| 2026-12-23 23:00 | 3.55 | 3.55 | 1 |\n| 2026-12-23 22:00 | 3.2 | 3.2 | 1 |\n| 2026-12-23 21:00 | 3.55 | 3.55 | 1 |\n| 2026-12-23 20:00 | 3.6667 | 3.6667 | 1 |\n| 2026-12-23 19:00 | 3.25 | 3.25 | 1 |\n| 2026-12-23 18:00 | 2.95 | 2.95 | 1 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-25T18:05:11Z",
+"id": 8072999010,
+"updated_at": "2026-12-25T18:05:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-25T18:07:42Z",
+"id": 8073047989,
+"updated_at": "2026-12-25T18:07:42Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added model:sonnet (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-25T18:07:54Z",
+"id": 8073051739,
+"updated_at": "2026-12-25T18:07:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6035\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T18:53:30Z",
+"id": 8073927922,
+"updated_at": "2026-12-25T18:53:30Z"
+},
+{
+"author": "igalgerman",
+"body": "Reopened by the orchestrator: PR 6035 (tests only) closed this by its 'Fixes' line, but the yellow F8 step of 25 Dec (50.7 min, suspect #6006) is not explained yet. Needs that explanation and a CAUSES: line before it closes.",
+"created_at": "2026-12-25T19:21:56Z",
+"id": 8074471460,
+"updated_at": "2026-12-25T19:21:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-25T19:29:47Z",
+"id": 8074618847,
+"updated_at": "2026-12-25T19:29:47Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 25 Dec: the earlier work does not explain the newest rise of 25 Dec in this issue's health report. Worker: find its cause, fix it or show it is expected, then post the one CAUSES: line covering every path (old and new). The health numbers are in the comments here; fuller evidence is in the local .runs/health/rollup.jsonl.",
+"created_at": "2026-12-25T19:30:00Z",
+"id": 8074622975,
+"updated_at": "2026-12-25T19:30:00Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T19:32:47Z",
+"id": 8074676366,
+"updated_at": "2026-12-25T19:32:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T19:38:23Z",
+"id": 8074782189,
+"updated_at": "2026-12-25T19:38:23Z"
+},
+{
+"author": "igalgerman",
+"body": "The F8 rise of 25 Dec is expected: it comes from which runs F8 counts, not from slower workers. This run changed no code and opened no PR.\n\n**What happened.** F8 shows the slowest model's median. Since the evening of 24 Dec (UTC) the owner's temporary setting `smart_until` (#5758, ends 26 Dec 15:00 UTC) starts almost every worker on Opus. The Sonnet group got few new runs, so its many short runs left the 24 h window and a few long ones stayed. F8 follows that small group.\n\nI rebuilt F8 from the public \"Runner: started / resuming / RESULT\" comments (times are approximate; I could not read `.runs/` from the cloud):\n\n| 25 Dec, UTC | F8 rebuilt | Sonnet runs in the window | of them resumes (no worker ran) | Opus median without resumes |\n|---|---|---|---|---|\n| 14:00 | 3.3 | 33 | 8 | 3.4 |\n| 15:00 | 14.9 | 29 | 6 | 3.4 |\n| 16:00 | 23.1 | 21 | 2 | 3.5 |\n| 17:00 | 34.6 | 17 | 1 | 3.5 |\n| 18:00 | 60.1 | 12 | 0 | 3.5 |\n\nThe shape matches the health table (17.2, 35.6, 37.2, 50.5 for the hours 14 to 17). The Sonnet runs that remain all started on 24 Dec, before the rise.\n\n**PR #6006 is not the cause.** It merged at 15:11 UTC, after the rise began (the 14:00 hour already shows 17.2), and it changes only which waiting tasks count as startable.\n\n**What to expect.** F8 can stay yellow or turn red until the Sonnet group has fewer than 5 runs in the window (then it is not counted) or Sonnet starts come back after 26 Dec 15:00 UTC.\n\n**Found on the way, not fixed here** (how `run_table` measures is out of scope in this issue): a resumed run counts as a worker run of about 0 minutes, and a Codex run is timed from an older Claude start. The Codex part did not cause this rise: only 2 such runs were in the window, and F8 needs 5. The 5-a-day limit for new tasks was used up, so this is parked on the rolling list #5880 with its fix and Acceptance, not filed as a task.\n\nAcceptance (tests run again on main c3f5fc6, all pass):\n1. Green step files nothing: `tools/runner/test_health_regress.py` (block #1879), PR #4773\n2. Yellow step still files once: same block\n3. Green drift files nothing: `tools/runner/test_health_regress.py` (block #4037)\n4. Docstring names drift and step: `tools/runner/health_regress.py`\n5. Tests are in that file, extended by PR #6035\n6. Close: with this comment\n\nCAUSES: 4 (a green step or drift was filed as a regression, fixed by #4037 and PR #4773; the usage brake of 3 Dec with one lane, ended, taken from the orchestrator's comment; the owner's temporary all-Opus setting left F8 a small, old Sonnet group on 25 Dec, expected, ends 26 Dec; resumed runs counted as 0-minute workers kept F8 too low, so it jumped when they left the window, parked on #5880)\n\nSKILLS-USED: mp-tdd\nTOKENS: input=130339 output=9638 cache_read=1443657 model=claude-opus-5-6\nRESULT: DONE no change needed: the F8 rise of 25 Dec is expected (all-Opus setting until 26 Dec shrank the Sonnet group), Acceptance 1-5 are on main since PR #4773 and PR #6035\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T19:41:24Z",
+"id": 8074839066,
+"updated_at": "2026-12-25T19:41:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Closed by the orchestrator: cause found and posted with a CAUSES line, no code change needed.",
+"created_at": "2026-12-25T20:09:12Z",
+"id": 8075359537,
+"updated_at": "2026-12-25T20:09:12Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F8 (worker time, slowest model median 24 h (min)) moved the wrong way (drift). Current value 16.7917, colour g. Numbers only, no play data.\nLikely cause: PR #1844.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\nשם בעברית: התראת בריאות מיותרת על מדד שהוא ירוק\n\n## Decision (orchestrator, 2026-12-19 17:58)\nExpected, not a worker slowdown: F8 is green (about 2 min; yellow starts at 45 min). This issue was closed and reopened 3 times by green readings (3 Dec, 13-14 Dec, 18 Dec). #4037 already stops a *drift* on a green metric from filing or reopening, but a *step* on a green metric still files (`health_regress.py`, `file()`: the green gate is only for `kind == \"drift\"`). One fix for the checker, as the 3 Dec Due line asked.\n\n## Acceptance\n1. A `step` on a metric whose colour is `g` files nothing and reopens nothing (same rule as drift, #4037); the hour is not recorded as filed.\n2. A `step` on a yellow or red metric still files exactly as before (the existing red `acts` skip and the 3-a-day cap are unchanged).\n3. A drift on a green metric still files nothing (the #4037 behaviour is unchanged).\n4. The module docstring of `tools/runner/health_regress.py` says the green gate covers both drift and step.\n5. Tests, in `tools/runner/test_health_regress.py`: green step -> `filed == []` and the filer is not called; yellow step -> filed once; green drift -> nothing; run in CI (never on the owner's PC).\n6. After merge, close this issue with the PR link (docs/tooling: close on merge).\n\n## Out of scope\n- Changing the F8 thresholds (45/90) or how `run_table` measures worker time.\n- Whether a median worker time of 2-4 min is a true reading (a separate check of the metric, not this fix).\n- Any other metric's regression issue (F7 and the other open ones).\n- Changing the drift or step detection maths.\n\nBlocked by: none (no open issue names `health_regress.py`).\n",
+"closed_at": "2026-12-25T20:09:12Z",
+"comments_total": 21,
+"created_at": "2026-12-03T21:01:44Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: F8 worker time, slowest model median 24 h (min) (drift)",
+"updated_at": "2026-12-25T20:09:12Z"
+},
+"number": 1879
+}

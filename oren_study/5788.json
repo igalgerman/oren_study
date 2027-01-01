@@ -1,0 +1,110 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T18:20:44Z",
+"id": 8042396930,
+"updated_at": "2026-12-24T18:20:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: tests, tools (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed) (reproduce: python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-24T18:36:27Z",
+"id": 8042785168,
+"updated_at": "2026-12-24T18:36:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T18:36:41Z",
+"id": 8042790545,
+"updated_at": "2026-12-24T18:36:41Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T19:17:56Z",
+"id": 8043784447,
+"updated_at": "2026-12-24T19:17:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T19:29:39Z",
+"id": 8044064068,
+"updated_at": "2026-12-24T19:29:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5788 (issue #5721), head a96d23a6. The skill loaded; I did both axes (Standards, Spec) myself in one session, without its two sub-agents.\n\n## Spec\n- Acceptance 1: met. No recorded question means `blocked` + `needs-orchestrator` and one comment, no card. Owner labels, `OWNER-ACTION:`, a recorded question or an unreadable channel move nothing.\n- Acceptance 2: met. The question text and the card fields are both checked in `post`.\n- Acceptance 3: met for cards, but the way it is done breaks point 4.\n- Acceptance 4: NOT met. A second question asked with `--gates n` is added to the open card, and its gate is dropped: the open card's GitHub comment has no `gates n` marker and nothing records the new one. `merge_state` counts only that marker, so it says `none` (not owner-gated) instead of `closed`.\n\nMeasured with a probe on a fake GitHub, same calls on both sides:\n\n| Open card | Second question | main | this PR |\n|---|---|---|---|\n| `#50`, no gates | `inspector`, gates 50 | 2 cards, #50 `closed` | 1 card, #50 `none` |\n| `review-50` | `inspector`, gates 50 | 2 cards, #50 `closed` | 1 card, #50 `none` |\n| `intake`, gates 50 | `inspector`, gates 50 and 70 | 2 cards, #70 `closed` | 1 card, #70 `none` |\n\n(The same window asking twice, `#50` then `#50` with gates 50, already gave `none` on main: not new, but the same fix covers it.)\n\nConcrete fix: in `_same_decision`, join only when the open card already carries every gate of the new question (`set(gates) <= set(q[\"gates\"])`); otherwise post it as its own card. Do not copy the gate onto the open card: the answer to the first question would then open it. Add a test that `merge_state` stays `closed` for all three rows. The current `test_owner_q.py` case with `gates=(50,)` on a plain `#50` card asserts the unsafe join and must change.\n\n## Standards\nNo hard violation. No unrelated change: the `test_tick_steps.py` fake is explained and needed for CI. Docs are updated with the code.\n\n## Tests\n`python3 tools/run_tool_tests.py` on the head: 728 files, 0 failed. No existing test covers the lost gate. I am read-only, so I added no repro file; the finding is an unmet Acceptance point with its line. The head's three CI checks were still queued when I looked.\n\nFINDING: 2 [acceptance] @tools/runner/owner_q.py:1186 Acceptance 4: a question asked with --gates n that joins an open card without that gate loses its owner gate, so merge_state(n) is none instead of closed and the owner-held work is no longer held; join only when the open card already carries all its gates, else post its own card, and test merge_state\nFINDING: 3 [code] @tools/runner/owner_q.py:1112 an added question loses its own keep kind and its urgent mark: an urgent money question joined to a design card shows as judgment and does not ring\nFINDING: 3 [code] @tools/runner/owner_q.py:837 the whether-to-ask pattern also refuses real owner questions, for example \"May we ask you for the new API key?\", \"Should the agents ask you before paying more than 5 USD a day?\" and \"להעביר את המפתח לסוכנים?\"; they go to the orchestrator alarm, not to the owner\nFINDING: 4 [code] @tools/runner/console_mirror.py:103 an added question with its own numbered options gets no buttons: the card shows only the first question's options, so a button answer leaves the added one unanswered\n\nSKILLS-USED: mp-code-review\nTEST: T0\nTOKENS: input=107130 output=9251 cache_read=1062817 model=claude-opus-5-6\nVERDICT: FIX Acceptance 4 @tools/runner/owner_q.py:1186: a second question asked with --gates n that joins an open card without that gate loses its owner gate (merge_state is none, was closed on main); join only when the open card already carries all its gates, else post its own card, and add a test on merge_state\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T19:36:35Z",
+"id": 8044235134,
+"updated_at": "2026-12-24T19:36:35Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review of PR #5788 (issue #5721), head 19b5a8f7. Only the three round-1 points were checked. The skill loaded; I did both axes (Standards, Spec) myself in one session, without its two sub-agents.\n\n## Spec\n1. Lost gate (Acceptance 4): FIXED. `_same_decision` joins only when the open card already holds every gate of the new question; otherwise the question gets its own card. A `review-n` card does not count as holding gate n, the same as in `merge_state`. The new test covers all three round-1 rows plus the same-window case, and `merge_state` stays `closed` in each. The card holding all the gates still takes the question (one card).\n2. Keep kind and urgent mark: FIXED. `_raise_meta` moves the urgent mark and an owner-only kind onto the open card and never lowers them. Tested with an urgent money question joined to a design card.\n3. Whether-to-ask pattern: FIXED. The three example questions are now asked, and the whether-to-ask wordings are still refused. Tested.\n\nFollow-up: a card with added questions now has no buttons. The first question's choices stay in the text, and the console shows a free-text answer for such a card.\n\n## Standards\nNo violation in the fix. The doc line is updated with the code.\n\n## Tests\n`python3 tools/run_tool_tests.py` on the head: 728 files, 0 failed. `test_owner_q.py` passed 3 more runs of 3. The new test file fails on the previous head's code (it stops at the first point 3 example, so points 1 and 2 were not shown failing separately). When I looked, the `bench` check and one `name-check` run on this head were still queued.\n\nFIXED: fp:1d7339b5\n\nSKILLS-USED: mp-code-review\nTEST: T0\nTOKENS: input=67488 output=3767 cache_read=716773 model=claude-opus-5-6\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T19:52:02Z",
+"id": 8044591448,
+"updated_at": "2026-12-24T19:52:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T19:54:38Z",
+"id": 8044650500,
+"updated_at": "2026-12-24T19:54:38Z"
+},
+{
+"author": "igalgerman",
+"body": "לא תקבל יותר שאלות שרק שואלות אם לשאול אותך: משימה שמחכה לך בלי שאלה רשומה תחזור לבד לסוכנים. שאלה נוספת על נושא שכבר פתוח אצלך תצטרף בדרך כלל לאותה שאלה ותענה על שתיהן יחד בכתב, ומה שדורש את האישור שלך נשאר אצלך.\n\napprover PR #5788 head 9b592e543dd54b57d33c5c49beb33475b08f7b53 APPROVE 6fc3b24e720d0688\nTOKENS: input=68660 output=5903 cache_read=702175 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\n\nTests: the full tool suite was run on this exact head: 728 files, 0 failed. In CI on this head the `tools`, `console`, `changes`, `bench` and `name-check` jobs are green; the final `tests` summary job was still queued at my last look, and the runner checks it before a merge.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:10:52Z",
+"id": 8045022451,
+"updated_at": "2026-12-24T20:10:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5788 (issue #5721), head 9b592e543dd54b57d33c5c49beb33475b08f7b53, whole diff. The skill loaded; I did both axes (Standards, Spec) myself in one session, without its two sub-agents.\n\n## Spec\n- Acceptance 1: met. No recorded question means `blocked` + `needs-orchestrator` and one comment, no card. A failed read changes nothing.\n- Acceptance 2: met. The question text and the card fields are both checked in `post`.\n- Acceptance 3: met, except where the open card lacks a gate the new question carries: then it is its own card, on purpose, to keep the gate.\n- Acceptance 4: met. Owner-only labels, owner steps and recorded questions stay with the owner, and a new gate is never lost. One narrow case is worth tightening, the first finding.\n\n## The gate case, measured on a fake GitHub against main\n- Card gating #50 and #70, plus an ungated question about #50. Answering only the added question opens #50 and #70; on main it opens #50 only.\n- Card gating #50, one text that answers the added question first and refuses the release second: the gate opens. On main, the same two answers in that order, on two cards, leave it closed.\n- Not blocking: any answer about an issue already opens its gate by design (#2114, same on main), and a reply in the card's own order (the refusal first) keeps it closed.\n\n## Standards\nNo hard violation. The `test_tick_steps.py` change is needed for CI and explained. The docs are updated with the code.\n\n## Tests\n`python3 tools/run_tool_tests.py` on this head: 728 files, 0 failed. `test_owner_q.py` and `test_5056_stall.py` passed 3 more runs of 3. CI on this head is green. The LIVE-CHECK line only shows that the refusal code is on main; the give-back is proven by its test.\n\nFINDING: 3 [code] @tools/runner/owner_q.py:1108 an ungated question joins a card that holds a gate, so one written answer covers both: answering only the added question opens all the gates of that card, and a refusal that is not the first word is not seen; join only when both hold the same gates, and test merge_state with a mixed answer\nFINDING: 3 [code] @tools/runner/owner_q.py:1207 the added question's key is not recorded, so after the owner answers the joined card a producer that posts it again (remote.py:333 re-reads old QUESTION lines) makes a new card for a question already answered; record the added keys as posted when the card is answered\nFINDING: 4 [code] @tools/runner/nocard_fix.py:17 any old, already answered QUESTION comment counts as a recorded question, so such a task stays with the owner with no card and only the alarm repeats\n\nSKILLS-USED: mp-code-review\nTOKENS: input=105120 output=8263 cache_read=1087983 model=claude-opus-5-6\nTEST: T0\n\nVERDICT: PASS-NOTES an ungated question should not join a card that holds a gate, one mixed answer can open it; record the added question's key when the card is answered, else it can be asked again; an old answered QUESTION comment keeps a task with the owner\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:33:17Z",
+"id": 8045558854,
+"updated_at": "2026-12-24T20:33:17Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5788 (issue #5721), head 9b592e543dd54b57d33c5c49beb33475b08f7b53, whole diff. The skill loaded; I did both axes (Standards, Spec) myself in one session, without its two sub-agents.\n\n## Spec\n- Acceptance 1: met. No recorded question or owner step gives `blocked` + `needs-orchestrator` and one comment, no card. An unreadable issue or question channel changes nothing.\n- Acceptance 2: met. `post` checks the question text and the card fields; the similar-sounding real questions in the tests are still asked.\n- Acceptance 3: met. The one exception is deliberate: a question with a gate the open card does not hold gets its own card, so the gate is not lost.\n- Acceptance 4: met. Owner-only labels, `OWNER-ACTION:` lines and recorded questions stay with the owner, and a new gate is never dropped. The first finding is a narrow case the other way round. It does not block: the owner sees both questions on that card and answers them in one text.\n\n## Standards\nNo hard violation and no unrelated change. The `test_tick_steps.py` fake keeps the test from posting to the live site. The docs are updated with the code.\n\n## Tests\n- `python3 tools/run_tool_tests.py` on this head: 728 files, 0 failed.\n- `test_owner_q.py`, `test_5056_stall.py`, `test_self_managed.py` and `test_tick_steps.py` passed 3 more runs of 3.\n- CI on this head is green.\n- The LIVE-CHECK pattern is found on this head. It only shows that the refusal code is present; the give-back is proven by its test.\n- Not done: I wanted to compare the gate case with main in a probe, but the guard (#800) blocked that command by mistake (it only looked up the common base commit) and I dropped that step. The findings below come from reading the code. The earlier review on this same head reports measuring the first one.\n\nFINDING: 3 [code] @tools/runner/owner_q.py:1108 a question without gates joins a card that holds gates; `approved` treats any answer that does not start as a refusal as a yes, so an answer meant only for the added question opens every gate of that card; join only when both hold the same gates, and test merge_state with a mixed answer\nFINDING: 3 [code] @tools/runner/owner_q.py:1207 the key of an added question is not recorded, so after the joined card is answered a producer that posts it again (remote.py:333 re-reads old QUESTION lines) makes a new card for a question already answered; record the added keys as posted when the card is answered\nFINDING: 4 [code] @tools/runner/nocard_fix.py:17 an old, already answered QUESTION comment still counts as a recorded question, so such a task stays with the owner with no card and only the alarm repeats\n\nTOKENS: input=82436 output=7262 cache_read=738416 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: PASS-NOTES a question without gates should not join a card that holds a gate, an answer meant only for it opens that gate; record the key of an added question when the card is answered, else it can be asked again; an old answered QUESTION comment keeps a task with the owner\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:59:55Z",
+"id": 8046213315,
+"updated_at": "2026-12-24T20:59:55Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-24T21:00:45Z",
+"id": 8046232396,
+"updated_at": "2026-12-24T21:00:45Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\n```text\nwatchdog WAITS-NO-CARD -> nocard_fix.make_cards\n  open PR with a merge card due      -> merge card (unchanged)\n  ready-for-human\n    owner label / OWNER-ACTION / recorded question -> stays with the owner, no card\n    nothing recorded                 -> blocked + needs-orchestrator, one comment, no card   (was: \"give it back?\" card)\n\nowner_q.post (every producer)\n  asks whether to ask                -> Refused (question text or card fields)\n  open card on the same topic        -> added to it (private state; console shows it), same url; also while the round holds\n```\n\nTopic = the question's issue, else the issues it gates. A merge-OK card is never a target. `post_not_gate` is removed (its only caller was the generic card); old NOTGATE records are still honoured.\n\n## Evidence\n\n- **Before:** the new tests fail: `make_cards() got an unexpected keyword argument 'give_back'`; in `test_owner_q.py` a second session's gated question made a second card (`#c0, #c0, #c1`).\n  **After:** `python3 tools/run_tool_tests.py`: 721 files, 0 failed.\n\nAcceptance:\n1. `tools/runner/test_5056_stall.py` (section 1: returned with no card; `give_back` labels and comment). Caller: `watchdog.nocard_send` -> `nocard_fix.handle`.\n2. `tools/runner/test_owner_q.py` (#5721: five whether-to-ask wordings and the card fields refused; ordinary questions pass).\n3. `tools/runner/test_owner_q.py` (#5721: other window, other session by gate, held round; added once, never on GitHub; console payload).\n4. `tools/runner/test_5056_stall.py` (owner-only labels, `OWNER-ACTION:`, recorded questions, unreadable channel: nothing moves). No gate, approver or merge code changed.\n\nLIVE-CHECK: grep -n \"asks whether to ask\" tools/runner/owner_q.py\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** owner question channel\n\n- A `ready-for-human` task that is really a hand step, but has no `manual` / `owner-action` label, no `OWNER-ACTION:` line and no question, now goes to the orchestrator. It grants no permission.\n- A second, different question on an issue with an open card is answered together with the first; only the first asker's window gets the relay (as before, when the second was dropped).\n- One `test_self_managed.py` ask moved to another issue: on the same issue it now joins the open card.\n\nFixes igalgerman/oren_study#5721\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-24T21:36:27Z",
+"comments_total": 12,
+"created_at": "2026-12-24T17:45:19Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "#5721: never ask the owner whether to ask; one question per topic",
+"updated_at": "2026-12-24T21:36:30Z"
+},
+"number": 5788,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5721",
+"head_sha": "27e63403bda7407e95f08ec949d83b9af2e80901",
+"merge_sha": "c743973692ceb96804785e27b6c8a9d9990e17bc",
+"merged_at": "2026-12-24T21:36:27Z"
+}
+}

@@ -1,0 +1,38 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec 18:50: checked. PR 6579 passed review; its CI job 'tools' started 18:34 and was still in the test step at 18:47 (recent successful runs: 8-16 min). The 20 min deadline passed while CI was running; no refusal and no error seen on the merge step. Re-check when the job ends.",
+"created_at": "2026-12-29T16:48:21Z",
+"id": 8192814020,
+"updated_at": "2026-12-29T16:48:21Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec 19:15: canary #653 went green at 18:52 (watchdog.log 'flow ok', PR 6579 merged, CI green). The merge step was not broken: the CI job ran past the 20 min deadline. Closing.",
+"created_at": "2026-12-29T17:14:54Z",
+"id": 8193576263,
+"updated_at": "2026-12-29T17:14:54Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Opened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nDue: 2026-12-29 19:15 (orchestrator: PR 6579 merged and canary 653 ok? then close)\n",
+"closed_at": "2026-12-29T17:14:54Z",
+"comments_total": 2,
+"created_at": "2026-12-29T16:47:45Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"needs-orchestrator",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Canary: step 'merge' of the flow is broken",
+"updated_at": "2026-12-29T17:14:54Z"
+},
+"number": 6580
+}

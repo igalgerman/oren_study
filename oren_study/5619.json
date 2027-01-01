@@ -1,0 +1,33 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Closed by its filer: issue #4508 was closed while this was being filed (the loop gate stays in shadow), so no worker should build it. The three findings above stay as input if the rules are ever changed in a new task with a new shadow week.",
+"created_at": "2026-12-24T08:12:27Z",
+"id": 8026149181,
+"updated_at": "2026-12-24T08:12:27Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Needed before the `loop-gate` switch can go on (issue #4508). Found by reading the 7-day shadow log (17-24 Dec, 26 would-be FINISH decisions).\n\n1. A FINISH overrides a later red verdict. 13 FINISH decisions were on rung `pass` (an older PASS on the head's own lines + CI not red); in several the red verdict being dropped was newer than that PASS, including an Opus approver REJECT (PR #4744, #5003, #5257, #5534), and real fix commits followed. A known red verdict at the start of a fix round (`rnd == 1 and step == \"fix\"` in runner.py) also goes through `after_review`.\n2. `proven()` in loop_gate.py reads a point that names a file without its folder (`codex_task.py:430`) as unproven, because `git show head:codex_task.py` fails. On PR #4738 that would have merged a real data-loss point; the fix came 4 minutes later.\n3. After a FINISH or the last fix no owner merge card can be posted: `merge_ok.log_verdict` ignores `gate` rows and the PR comment says FIX, so `post_refusal` answers \"not PASS\". An approver reject or an owner-only area waits for ever.\n\nMeasured: 26 would-be FINISH in .runs/loop_gate_log.jsonl; fix commits followed most of them (PR #4738, #5257, #5534).\n\n## Acceptance\n- [ ] A test: a red verdict newer than the head's last PASS (approver REJECT, or a known red verdict of a fix round) is never turned into FINISH; `python3 tools/runner/test_loop_gate.py` exits 0.\n- [ ] A test: a `file:line` point with a bare file name that matches a file in the PR head counts as proof.\n- [ ] A test: after a loop-gate FINISH or last fix the merge card can be posted (or the PR goes to the orchestrator); it never waits with no card and no owner of the next step.\n- [ ] The switch stays shadow; turning it on stays issue #4508.\n\nשם בעברית: לתקן את עצירת לולאת הבדיקות לפני שמפעילים אותה",
+"closed_at": "2026-12-24T08:12:28Z",
+"comments_total": 1,
+"created_at": "2026-12-24T08:11:22Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"core",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Loop gate: a FINISH must not drop a newer red verdict or a bare-file-name point, and must still allow a merge card",
+"updated_at": "2026-12-24T08:12:28Z"
+},
+"number": 5619
+}

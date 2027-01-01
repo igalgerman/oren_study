@@ -1,0 +1,85 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5867 -> lane A (read-only investigation): ETA no time given (basis: #5867: unknown issue)",
+"created_at": "2026-12-24T20:46:32Z",
+"id": 8045894729,
+"updated_at": "2026-12-24T20:46:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort high, reviewer opus).",
+"created_at": "2026-12-24T21:03:35Z",
+"id": 8046296787,
+"updated_at": "2026-12-24T21:03:35Z"
+},
+{
+"author": "igalgerman",
+"body": "## Findings: console site and its worker\n\nRead in full: all 8 named files. Nothing was run and no live site was called: every finding comes from reading the code. Most serious first.\n\n**Duplicate check is only partial.** The guard refused my issue search, so I compared only with the issues I could open by number: 5709, 5728, 5748, 5668, 5125, 5356, 5695, 5818, 4989, 5379, 3965. \"Covered: none of these\" means only that. The inbox must search before filing.\n\n### 1. An old open question can disappear from the console page\n- Where: tools/console/console_part.js:153-158, read by tools/console/console_page.html:234\n- Wrong: the page asks for state=all, which returns the 200 newest questions, answered ones included. An open question older than those is not listed and not in the count made from the cards, and its saved draft is deleted (console_page.html:245). The chat card reads open questions separately, so the two can disagree.\n- Fix: for state=all, read all open questions and the newest answered ones as two indexed branches, as conQuestions does.\n- Acceptance: a test with 1 old open question and 250 newer answered ones shows the open one in state=all and on the page.\n- Covered: none of these.\n\n### 2. Merge data of a card is lost for good if the save fails halfway\n- Where: console_part.js:117-123\n- Wrong: the question, its merge card and its link are separate writes. If the first works and a later one fails, the factory retries, but the retry takes the already-exists path (line 119) and returns before the merge writes and the push. The card stays without its version link and receipt, and no notification is sent.\n- Fix: write the rows in one D1 batch, and on the already-exists path add missing merge rows while the question is open.\n- Acceptance: a test that fails the merge_cards write once, then retries, ends with a full merge card.\n- Covered: none of these.\n\n### 3. Notifications can be dead while the page says they work\n- Where: console_part.js:481-496 and 516-518, console_page.html:1201\n- Wrong: (a) every push error except 404 and 410 is dropped with no log or count. (b) The page shows \"on\" without checking that the site saved the subscription, or that it was made with the current public key. (c) The silent-PC alarm writes its episode row before sending, so a failed send is never retried.\n- Fix: return and log sent and failed counts, check the save status and the key before showing \"on\", and retry the silent-PC push while its episode is open and nothing was delivered.\n- Acceptance: tests show that a 500 on saving does not show \"on\", a 403 from the push service is counted, and a failed silent-PC push is sent again on the next tick.\n- Covered: 3965 (closed) fixed only the first turn-on.\n\n### 4. The console deploy is green when nothing was deployed\n- Where: tools/console/deploy.py:46-51 and 64-66, .github/workflows/console-deploy.yml:33-37\n- Wrong: a missing token or a missing project ends with exit 0. That was right before the site existed, but now an expired or removed secret looks like a good deploy. After an upload nothing checks that the site answers.\n- Fix: with the deploy switch on, fail on a missing token or project. After the upload, read /console and one API route and fail if they do not answer.\n- Acceptance: tests in tools/test_console_deploy.py expect exit 1 for a missing token, a missing project and a site that does not answer. Switch off stays exit 0.\n- Covered: none of these.\n\n### 5. Server errors leave no trace\n- Where: tools/console/worker_part.js:10-12\n- Wrong: every exception becomes a bare 503 and the error is dropped. A full daily database limit looks like any other fault, and the page tells the owner to try again (console_page.html:358) when that cannot help.\n- Fix: log the route and error name, never the body or a key. Return a fixed code for the daily limit, and show a plain line for it.\n- Acceptance: a test with a database that throws the limit error gets that code, and the page shows the matching line.\n- Covered: 5818 covers the limit itself and the preview message, not this.\n\n### 6. Each return to the page loads everything twice\n- Where: console_page.html:1225-1226 and 232-252, 454-471, console_part.js:159 and 550\n- Wrong: visibilitychange and focus can both fire on one return, and each starts a full load. A load is 7 requests one after the other, plus the journal and, when the event list is cut, up to 14 event pages. Each questions read also takes the newest 400 merge cards, whatever is shown.\n- Fix: one shared load for events close together, run the independent reads in parallel, and read merge cards only for the shown keys, as the factory route does (line 456).\n- Acceptance: a page test counts one questions request when both events fire, and an API test shows merge rows read only for shown cards.\n- Covered: 4989 (closed) added the indexes, not this.\n\n### 7. A failed update can empty the project list\n- Where: console_part.js:277-278\n- Wrong: the list is deleted, then written row by row. A failure in between leaves it empty or partial, and new tasks from the chat cannot pick a project until the next good push.\n- Fix: one D1 batch, as the waits list already does (lines 192-194).\n- Acceptance: a test that fails one insert keeps the old list.\n- Covered: none of these.\n\n### 8. A to-do can overwrite a to-do of another repo\n- Where: console_part.js:182-183 and 176, table in line 6\n- Wrong: the to-do key alone is the identity, while questions use repo and key. The same key from a second repo changes the text of the first one, and closing by key closes the wrong one. This matters more with the move to three repos.\n- Fix: refuse a key that belongs to another repo with a 409, and match the repo when closing.\n- Acceptance: a test pushes one key from two repos and the first to-do is unchanged.\n- Covered: none of these.\n\n### 9. A hanging request blocks answers\n- Where: console_page.html:223, 347-351, 1224-1227\n- Wrong: page requests have no time limit. While an answer hangs, the busy flag blocks every other answer and every refresh.\n- Fix: a time limit of about 15 seconds in api(), and clear the flag in a finally block.\n- Acceptance: a page test with a request that never ends shows the not-saved line and accepts a new tap.\n- Covered: none of these.\n\n### 10. Some lists grow forever and are read on every load\n- Where: console_part.js:304 (AI questions on cards) and 230-231, 604 (later rows)\n- Wrong: the first reads every past AI question, including those on closed cards, with no limit or index. Later rows of answered or closed cards are never removed and are read each time.\n- Fix: read only for open cards, and delete the later row when a card is answered or closed.\n- Acceptance: a test shows neither read returns rows of closed cards.\n- Covered: none of these.\n\n### 11. The home-screen icon does not exist on the console site\n- Where: console_page.html:11-12, console_part.js:1289, worker_part.js:13-16\n- Wrong: the page and manifest ask for /icon-192.png and /icon-512.png, but this worker has no route for them and the deploy uploads no other files, so both answer 404. The same kind of miss as /sw.js in 3965.\n- Fix: serve the icons from the worker.\n- Acceptance: tools/test_console_worker.py gets 200 and an image type for every icon in the manifest.\n- Covered: none of these.\n\n### 12. The status card shows unknown as 0\n- Where: console_part.js:914-917 and 1069-1073\n- Wrong: a count missing from the push, or an unreadable row, becomes 0. The rule elsewhere in this file (3397) is that unknown is never 0.\n- Fix: keep null and show a question mark.\n- Acceptance: a test with a missing count shows a question mark, not 0.\n- Covered: none of these.\n\n### 13. The event sentences are kept twice (cleanup)\n- Where: console_part.js:836-876 and console_page.html:493-550\n- Wrong: two tables hold the same Hebrew wording. The current drift test (diary.test.js:80-84) compares the chip only, so the wording can drift. Also, CON_LATE_MS (console_part.js:686) is not used.\n- Fix: let the page use the sentence, chip and icon the server already returns, and keep a local text only for added notes. Remove the constant.\n- Acceptance: one wording table is left and the journal tests pass.\n- Covered: none of these.\n\n### Security\n- tools/console/console_part.js: needs a private report. Check first whether 5709 already covers it.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:07:01Z",
+"id": 8046375808,
+"updated_at": "2026-12-24T21:07:01Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the 13 findings are posted and all 8 files were read, but the guard refused the duplicate search, so that Acceptance point is not met: the inbox must search before filing\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:07:06Z",
+"id": 8046377583,
+"updated_at": "2026-12-24T21:07:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: RESULT: STUCK the 13 findings are posted and all 8 files were read, but the guard refused the duplicate search, so that Acceptance point is not met: the inbox must search before filing\n\nLast log lines:\n```\n\n$ git fetch -q origin\n\n[exit 0]\n```",
+"created_at": "2026-12-24T21:07:19Z",
+"id": 8046382774,
+"updated_at": "2026-12-24T21:07:19Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the 13 findings are posted and all 8 files were read, but the guard refused the duplicate search, so that Acceptance point is not met: the inbox must search before filing\n\nToken numbers are missing: the guard (#1860) refuses tools/runner/run_tokens.py in a lane A read-only order, while the stop hook (#2051) asks for it. Fix: let the lane A guard allow that one script.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:07:43Z",
+"id": 8046391731,
+"updated_at": "2026-12-24T21:07:43Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — ready-for-agent together with blocked: removed the older label ready-for-agent",
+"created_at": "2026-12-24T21:16:44Z",
+"id": 8046594780,
+"updated_at": "2026-12-24T21:16:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Findings handled after the duplicate check: 1-13 are not covered elsewhere and the value gate (#5716) parked each as a line on the followup rolling list #5880 (no worker starts it). Security point: #5882 (blocked by #5709). Closing; not to be rerun.",
+"created_at": "2026-12-24T21:17:26Z",
+"id": 8046610253,
+"updated_at": "2026-12-24T21:17:26Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/console/console_page.html, tools/console/console_part.js, tools/console/console_sw.js, tools/console/worker_part.js, tools/console/ghhook_part.js, tools/console/make_console_worker.py, tools/console/deploy.py, .github/workflows/console-deploy.yml\n\n## Related open issues\n#5709, #5728, #5748, #5668, #5125\n\nשם בעברית: סקירת קוד 19: אתר הקונסולה והשרת שלו\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",
+"closed_at": "2026-12-24T21:17:28Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:45:34Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"blocked",
+"creator:agent",
+"effort:high",
+"model:opus",
+"needs-orchestrator",
+"owner-order",
+"review",
+"sub:console-server"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 19: Console site and its worker",
+"updated_at": "2026-12-24T21:17:28Z"
+},
+"number": 5867
+}

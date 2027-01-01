@@ -1,0 +1,755 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T13:03:55Z",
+"id": 8254745450,
+"updated_at": "2026-12-31T13:03:55Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at review (no new worker).",
+"created_at": "2026-12-31T13:03:56Z",
+"id": 8254745952,
+"updated_at": "2026-12-31T13:03:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T13:20:11Z",
+"id": 8255106943,
+"updated_at": "2026-12-31T13:20:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T13:20:13Z",
+"id": 8255107544,
+"updated_at": "2026-12-31T13:20:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T13:50:54Z",
+"id": 8255782443,
+"updated_at": "2026-12-31T13:50:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T13:50:56Z",
+"id": 8255783003,
+"updated_at": "2026-12-31T13:50:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T14:21:36Z",
+"id": 8256487865,
+"updated_at": "2026-12-31T14:21:36Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T14:21:37Z",
+"id": 8256488516,
+"updated_at": "2026-12-31T14:21:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T14:54:37Z",
+"id": 8257326111,
+"updated_at": "2026-12-31T14:54:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T14:54:38Z",
+"id": 8257326731,
+"updated_at": "2026-12-31T14:54:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T15:31:02Z",
+"id": 8258209567,
+"updated_at": "2026-12-31T15:31:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T15:31:04Z",
+"id": 8258210600,
+"updated_at": "2026-12-31T15:31:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Reason: this blocks the repo switch of #796 (the old check refuses it after a stall that already ended).",
+"created_at": "2026-12-31T15:47:38Z",
+"id": 8258644837,
+"updated_at": "2026-12-31T15:47:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T15:57:54Z",
+"id": 8258880448,
+"updated_at": "2026-12-31T15:57:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T15:57:56Z",
+"id": 8258881027,
+"updated_at": "2026-12-31T15:57:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T16:36:40Z",
+"id": 8259780696,
+"updated_at": "2026-12-31T16:36:40Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T16:36:42Z",
+"id": 8259781194,
+"updated_at": "2026-12-31T16:36:42Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T17:13:07Z",
+"id": 8260604275,
+"updated_at": "2026-12-31T17:13:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T17:13:08Z",
+"id": 8260604833,
+"updated_at": "2026-12-31T17:13:08Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T17:43:36Z",
+"id": 8261282908,
+"updated_at": "2026-12-31T17:43:36Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T17:43:38Z",
+"id": 8261283525,
+"updated_at": "2026-12-31T17:43:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T18:13:52Z",
+"id": 8261947602,
+"updated_at": "2026-12-31T18:13:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T18:13:53Z",
+"id": 8261948081,
+"updated_at": "2026-12-31T18:13:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T18:51:55Z",
+"id": 8262749894,
+"updated_at": "2026-12-31T18:51:55Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T18:51:57Z",
+"id": 8262750378,
+"updated_at": "2026-12-31T18:51:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T19:29:11Z",
+"id": 8263524723,
+"updated_at": "2026-12-31T19:29:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T19:29:13Z",
+"id": 8263525225,
+"updated_at": "2026-12-31T19:29:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T20:06:06Z",
+"id": 8264257491,
+"updated_at": "2026-12-31T20:06:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T20:06:07Z",
+"id": 8264257954,
+"updated_at": "2026-12-31T20:06:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T20:41:27Z",
+"id": 8264950033,
+"updated_at": "2026-12-31T20:41:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T20:41:29Z",
+"id": 8264950501,
+"updated_at": "2026-12-31T20:41:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T21:19:24Z",
+"id": 8265682235,
+"updated_at": "2026-12-31T21:19:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T21:19:25Z",
+"id": 8265682655,
+"updated_at": "2026-12-31T21:19:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T21:56:12Z",
+"id": 8266379248,
+"updated_at": "2026-12-31T21:56:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T21:56:14Z",
+"id": 8266379633,
+"updated_at": "2026-12-31T21:56:14Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T22:34:03Z",
+"id": 8267067665,
+"updated_at": "2026-12-31T22:34:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T22:34:04Z",
+"id": 8267068017,
+"updated_at": "2026-12-31T22:34:04Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T23:08:53Z",
+"id": 8267673218,
+"updated_at": "2026-12-31T23:08:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T23:08:54Z",
+"id": 8267673642,
+"updated_at": "2026-12-31T23:08:54Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the guard (#800) blocked the orchestrator's step that would have parked this task by changing its labels, so nothing changed. The repeated runner starts happen because the owner gate of #796 is closed (recorded answer: not now). Checked again at the Due, 1 Jan 10:45.",
+"created_at": "2026-12-31T23:25:11Z",
+"id": 8267952365,
+"updated_at": "2026-12-31T23:25:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-31T23:37:44Z",
+"id": 8268162580,
+"updated_at": "2026-12-31T23:37:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-31T23:37:45Z",
+"id": 8268162987,
+"updated_at": "2026-12-31T23:37:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-01T00:13:47Z",
+"id": 8268781249,
+"updated_at": "2027-01-01T00:13:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2027-01-01T00:13:49Z",
+"id": 8268781647,
+"updated_at": "2027-01-01T00:13:49Z"
+}
+],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:16Z",
+"event": "labeled",
+"id": 41367037840,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:17Z",
+"event": "labeled",
+"id": 41367038127,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:17Z",
+"event": "labeled",
+"id": 41367038366,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:17Z",
+"event": "labeled",
+"id": 41367038576,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:17Z",
+"event": "labeled",
+"id": 41367038806,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:17Z",
+"event": "labeled",
+"id": 41367039109,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367039387,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367039645,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367039860,
+"label": "area:3-repos"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367040105,
+"label": "sub:move"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367040334,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:01:18Z",
+"event": "labeled",
+"id": 41367040584,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:03:27Z",
+"event": "labeled",
+"id": 41367215017,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:06:25Z",
+"event": "unlabeled",
+"id": 41367459597,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:09:10Z",
+"event": "labeled",
+"id": 41367686583,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:09:11Z",
+"event": "unlabeled",
+"id": 41367688169,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:18:53Z",
+"event": "labeled",
+"id": 41368456852,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:18:54Z",
+"event": "unlabeled",
+"id": 41368458008,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:19:53Z",
+"event": "labeled",
+"id": 41368537666,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:20:32Z",
+"event": "unlabeled",
+"id": 41368589473,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:21:03Z",
+"event": "labeled",
+"id": 41368629307,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:51:16Z",
+"event": "unlabeled",
+"id": 41371052421,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T13:51:47Z",
+"event": "labeled",
+"id": 41371093125,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T14:21:56Z",
+"event": "unlabeled",
+"id": 41373622418,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T14:22:26Z",
+"event": "labeled",
+"id": 41373663831,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T14:54:58Z",
+"event": "unlabeled",
+"id": 41376468371,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T14:56:51Z",
+"event": "labeled",
+"id": 41376630180,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T15:31:24Z",
+"event": "unlabeled",
+"id": 41379743315,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T15:31:52Z",
+"event": "labeled",
+"id": 41379783007,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T15:58:15Z",
+"event": "unlabeled",
+"id": 41382007406,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T15:58:43Z",
+"event": "labeled",
+"id": 41382046025,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T16:37:01Z",
+"event": "unlabeled",
+"id": 41385325878,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T16:37:28Z",
+"event": "labeled",
+"id": 41385362220,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T17:13:24Z",
+"event": "unlabeled",
+"id": 41388390579,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T17:13:52Z",
+"event": "labeled",
+"id": 41388431880,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T17:43:57Z",
+"event": "unlabeled",
+"id": 41390914937,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T17:44:25Z",
+"event": "labeled",
+"id": 41390953038,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T18:14:10Z",
+"event": "unlabeled",
+"id": 41393351463,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T18:14:35Z",
+"event": "labeled",
+"id": 41393383788,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T18:52:15Z",
+"event": "unlabeled",
+"id": 41396252175,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T18:52:39Z",
+"event": "labeled",
+"id": 41396283043,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T19:29:37Z",
+"event": "unlabeled",
+"id": 41399034193,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T19:29:59Z",
+"event": "labeled",
+"id": 41399062588,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T20:06:26Z",
+"event": "unlabeled",
+"id": 41401687226,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T20:06:49Z",
+"event": "labeled",
+"id": 41401716097,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T20:41:44Z",
+"event": "unlabeled",
+"id": 41404148499,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T20:42:07Z",
+"event": "labeled",
+"id": 41404172928,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T21:19:42Z",
+"event": "unlabeled",
+"id": 41406681452,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T21:20:06Z",
+"event": "labeled",
+"id": 41406706596,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T21:56:29Z",
+"event": "unlabeled",
+"id": 41409179840,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T21:56:51Z",
+"event": "labeled",
+"id": 41409203879,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T22:34:21Z",
+"event": "unlabeled",
+"id": 41411596584,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T23:08:41Z",
+"event": "labeled",
+"id": 41413615474,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T23:09:11Z",
+"event": "unlabeled",
+"id": 41413643105,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T23:09:35Z",
+"event": "labeled",
+"id": 41413665301,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T23:38:03Z",
+"event": "unlabeled",
+"id": 41415273554,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T23:38:26Z",
+"event": "labeled",
+"id": 41415295801,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T00:14:05Z",
+"event": "unlabeled",
+"id": 41417460222,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T00:14:30Z",
+"event": "labeled",
+"id": 41417489732,
+"label": "in-progress"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: `deploy_flip.py --check` refuses the repo switch for 24 hours after any GitHub budget stall, also one that ended hours ago. A past stall says nothing about the hour in which the switch runs. And nothing checks what does matter: whether enough GitHub calls are left NOW for the switch and its way back. The switch command itself checks neither.\nSaid openly: this rule is blocking part A of #796 right now (stall 31 Dec 11:18 to 11:48, NO-GO at 11:50, every other line ok). The owner asked at 14:58 why the switch is not moved back to today. The reviewer and the approver decide on the merits whether this is safe. If the answer is no, the switch stays on 1 Jan 11:50 and nobody looks for another way.\nGain: speed and quality: the switch can start when GitHub can carry it, and is refused when GitHub cannot, which today it is not.\nMeasured: the most calls one switch can need, counted in `deploy_flip.py`: about 1,050 on the App and 260 on the owner login. The floor is 2,100 on each.\nStopper: it stops #796.\nTarget: part A of #796 on 31 Dec before 21:00.\nCheck date: 2027-01-02\nIf never done: a stall of half an hour moves the switch by a day each time, and a switch can still start with an almost empty hour.\n\n## Acceptance\n- [ ] Before the switch, a stall that ended does not block. A stall still running, too few calls left on either login, or an unreadable count does block. Tests for each.\n- [ ] The switch command itself refuses in the same cases and changes nothing. The way back (`--back`) is never held by this. Tests.\n- [ ] The 24 hour watch AFTER the switch is unchanged: any stall since the switch still fails it (`cutover_watch.budget` is not touched). Test.\n- [ ] No other precondition changes.\n- [ ] LIVE: the output of `--check` on the server after the merge, posted on #796.\n\nFiles: tools/split/go_line.py, tools/split/deploy_flip.py, tools/split/test_go_line.py, tools/runner/test_cutover_stall.py\nשם בעברית: המעבר בודק אם יש מספיק קריאות ל-GitHub עכשיו, לא אם היתה תקלה אתמול\n\nReason: it stops #796.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2027-01-01 10:45 (orchestrator: the manager released the holds 31 Dec 19:37; check the manager put the game-PR holds back, check governor.py status for usage left, and check the owner yes on card ef52019c4ae4 before merging PR 6830; part A 1 Jan 11:50.)\n\n\n",
+"closed_at": null,
+"comments_total": 44,
+"created_at": "2026-12-31T13:01:15Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:3-repos",
+"bug",
+"creator:agent",
+"effort:medium",
+"express",
+"in-progress",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"showstopper",
+"sub:move",
+"value:stopper"
+],
+"state": "open",
+"state_reason": null,
+"title": "Repo switch: check the GitHub calls left now, not a stall that ended",
+"updated_at": "2027-01-01T00:14:30Z"
+},
+"number": 6829
+}

@@ -1,0 +1,40 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:d2fdde83c082): מאשר מיזוג\nQuote: all as recommended\n<!-- owner-answer:d2fdde83c082 via=inspector-chat -->",
+"created_at": "2026-12-24T05:26:19Z",
+"id": 8021930880,
+"updated_at": "2026-12-24T05:26:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:d2fdde83c082 -->",
+"created_at": "2026-12-24T05:26:45Z",
+"id": 8021943076,
+"updated_at": "2026-12-24T05:26:45Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Found while checking #4076.\n\nIn `.github/workflows/deploy.yml` (the voice pregen job), the step `Restore voice check state (#405)` has no `if: always()`, while `Voice check` and `Save voice check state` do. When a newer deploy cancels `Voice pregen`, restore is skipped, the check starts from an empty cache, skips the sweep, and saves that state. In the recent runs looked at, the pronunciation sweep was effectively not running.\n\nFix: add `if: always()` to the restore step, and make sure the sweep runs somewhere a newer deploy does not cancel it (a cancelled job gets only a short time for its remaining steps, so the first change alone is likely not enough).\n\n## Acceptance\n- [ ] A run whose `Voice pregen` was cancelled never checks with an empty cache and never saves an empty state over a good one.\n- [ ] A real CI run shows the sweep checking the next sentences (not `sweep skipped: first run with an empty cache`), and the checked count grows across two runs.\n- [ ] A test fails if the restore step can be skipped while the check runs.\n\n#4076 waits on this.\n\nMeasured: CI run 51252415783 on d109554 logged \"sweep skipped: first run with an empty cache\"; see #4076.\n\nFiles: .github/workflows/deploy.yml\n\nIf never done: kid sentences with wrong pronunciation or nikud are never found by the automatic check.",
+"closed_at": "2026-12-24T05:30:57Z",
+"comments_total": 3,
+"created_at": "2026-12-23T06:37:50Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Voice pronunciation sweep does not run in CI after a cancelled pregen (state restore is skipped)",
+"updated_at": "2026-12-24T05:30:57Z"
+},
+"number": 5415
+}

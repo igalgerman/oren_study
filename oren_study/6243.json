@@ -1,0 +1,50 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #6243 -> lane C (repo code): ETA no time given (basis: #6243: unknown issue)",
+"created_at": "2026-12-26T14:19:26Z",
+"id": 8095167158,
+"updated_at": "2026-12-26T14:19:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6254\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T15:12:27Z",
+"id": 8096255878,
+"updated_at": "2026-12-26T15:12:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6254\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T16:19:34Z",
+"id": 8097613192,
+"updated_at": "2026-12-26T16:19:34Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: nothing warns before the free daily Workers request or KV limit runs out; the live game then stops answering (#6240).\nGain: the live game stops less often, because we hear of the limit hours before.\nMeasured: 26 Dec, the live game and console answered 404 from about 15:25 Israel time (#6240).\n\n## Acceptance\n- [ ] Daily Workers requests (split per project) and KV operations are read with the existing read-only analytics token (test).\n- [ ] An alarm at 60% and at 80% of each daily limit (test).\n\nFiles: tools/d1_meter.py, tools/runner/d1_meter_tick.py\n\nOwner order (his words): ברור (his yes to running the whole Cloudflare plan, relayed from another session 26 Dec 16:17)\n",
+"closed_at": "2026-12-26T16:37:11Z",
+"comments_total": 3,
+"created_at": "2026-12-26T14:18:25Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-order",
+"pack",
+"ready-for-agent",
+"sub:alarms"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Warn before the Cloudflare daily limit: requests and KV meter with alarms at 60% and 80%",
+"updated_at": "2026-12-26T16:37:11Z"
+},
+"number": 6243
+}

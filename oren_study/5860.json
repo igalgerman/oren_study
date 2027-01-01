@@ -1,0 +1,84 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5860 -> lane A (read-only investigation): ETA no time given (basis: #5860: unknown issue)",
+"created_at": "2026-12-24T20:41:29Z",
+"id": 8045766592,
+"updated_at": "2026-12-24T20:41:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:02:46Z",
+"id": 8046278658,
+"updated_at": "2026-12-24T21:02:46Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:02:57Z",
+"id": 8046282716,
+"updated_at": "2026-12-24T21:02:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:24:44Z",
+"id": 8046774649,
+"updated_at": "2026-12-24T21:24:44Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 14: groomer, backlog upkeep and task links\n\nAll 21 named files were read in full. Findings come from reading the code; nothing was run or reproduced. The live switch states on the server are not visible from here, so \"latent\" means it bites only when the groomer applies actions. The issue search was refused by the guard, so only #5829, #5704, #5703 and #5280 were checked for duplicates; the inbox does the rest. Points already in #5704 are left out.\n\n**1. Tasks the proposer never read are marked as judged.** tools/runner/groom.py:562-567 and 858-859. The packet stops adding full texts at 240000 characters (break), but every task in scope is then written to judged. Tasks are added in number order, so the newest ones are cut, in the weekly full pass too, and the nightly run skips them until they change.\nFix: packet returns the numbers it really included; only those are judged, the rest stay for the next run.\nAcceptance: with a scope over the limit, the cut tasks are not in judged and are in the next run. Covered by: none known.\n\n**2. One unreadable state file silently resets the safety stops.** groom.py:75-82 (also groom_events.py:165-177, groom_ladder.py:26-33). A read error or torn file returns an empty dict, and the next write saves over the real file. Writes are not atomic. Lost: closes_stopped, the owner keep list, holds, checked_closes, and in the ladder file the stop after a protected hit, so closes come back on.\nFix: write through atomic_io.write_text (already in the folder); tell missing from unreadable; on unreadable skip the run, write nothing, raise one alarm.\nAcceptance: a torn groom_state.json or groom_ladder.json is not overwritten and no action is applied. Covered by: none known.\n\n**3. The protected-task alarm cannot fire.** groom.py:1059 calls owner_classes.protected_hit with an empty groups dict. The only other test is the group saved in the log entry, but permit() drops every protected task before it is applied, so that value is never protected. groom_ladder.py:98 reads a protected_hit metric that metrics() never sets. Also, stop_closes (groom_ladder.py:50-54) does nothing while a 7-day thrash stop is active, so a hit in that time would end with the thrash stop and raise no alarm.\nFix: pass the current group of each logged task; let a protected stop replace a timed stop; remove the unused ladder branch.\nAcceptance: a logged action on a task that is protected now stops closes until resume, also during a thrash stop. Covered by: none known.\n\n**4. A groomer close strands the tasks that waited on it (latent).** groom_apply.py:277-288. _release removes the last Blocked-by line but leaves the blocked label. ticket_groom then removes blocked as \"no line\" and does not add ready-for-agent; parked.unblockable needs the line too. blocker_hygiene.clean skips blocked tasks for exactly this reason. release_text (line 61) also drops any other words on that line.\nFix: when the last blocker goes from a task labelled blocked, swap blocked for ready-for-agent under the rules of parked.unblockable; use blocker_hygiene.strip_closed for the line.\nAcceptance: closing the only blocker leaves the waiting task ready-for-agent, with the other words on the line kept. Covered by: none known.\n\n**5. Half-applied actions leave no undo entry (latent).** groom_apply.py:84-100 and 157-161. In a merge or fold, if the target edit works and the close fails, the target stays rewritten with a comment saying the task was folded, and nothing is logged. An exception in _release after a close does the same. The empty id that log_action returns on a failed write is ignored. #5704 asks for \"no log line = no close\" only for the daily upkeep.\nFix: write the snapshot line before the first GitHub write; on failure restore through _restore, as _apply_blocked does.\nAcceptance: a failed close after a target edit restores the target or leaves an entry that undo can use. Covered by: partly #5704 (upkeep only).\n\n**6. The hourly parked check sees only the newest 1000 issues.** parked.py:262-267, used at 329. It lists state all with limit 1000; the cache cannot answer that, so older open issues are missing. Orphaned batch members are not made ready, old polish lists are not promoted, and a blocker outside the window counts as unknown. ticket_groom fixed the same fault in #4897.\nFix: read all open issues in one call and recent closed ones in another; look up a named blocker that is in neither.\nAcceptance: an open batch member older than the newest 1000 issues gets ready-for-agent back when its batch closes. Covered by: same fault as #4897, other file.\n\n**7. Tasks parked for good are released again.** parked.py:91, ticket_groom.py:69-70, stuck_ladder.py:352. None of these three excludes parked-final. A parked-final task whose Blocked-by line names only closed issues gets ready-for-agent and a comment; run_cap.py:388-390 then puts blocked back, so it can repeat every hour. The ladder can do the same to a held root with no written reason. #5703 fixed only the no-line rule.\nFix: exclude parked-final in all three places, from one shared set.\nAcceptance: a blocked + parked-final task with a closed blocker is unchanged after a parked, ticket_groom and stuck ladder pass. Covered by: related to #5703, not in it.\n\n**8. A task that is meant to stay open counts as a reopened close (latent).** groom_review.py:122, 133 and 149. Every split entry counts as a close, and an open task as reopened. But a blocked-task move (groom_apply.py:265-268) and a split that asks the owner (133-138) leave the parent open on purpose. Rule 14 then stops all closes at 5 entries with over 1 in 10 \"reopened\".\nFix: log whether the parent was closed and count only those.\nAcceptance: five applied moves give reopened 0 and do not stop closes. Covered by: none known.\n\n**9. An unreadable reviewer answer is stored as a rejection.** groom_review.py:91-97, groom.py:822. A missing verdict becomes a rejection and is remembered, so the same action on the same facts is never proposed again. It also counts toward the \"rejects over half\" rule that steps the groomer down. A verdict line with a bullet or bold mark does not match VERDICT (line 22).\nFix: put items with no verdict in pending, leave them out of the reject count, and accept simple list or bold marks.\nAcceptance: an empty reviewer answer adds no line to groom_rejections.jsonl and the task is judged again. Covered by: none known.\n\n**10. A 72-hour hold can stay for ever.** groom.py:1073-1080, groom_apply.py:321-325. The hold record is deleted even when the issue could not be read or edited, or when the mode is not on; the Blocked-by line then stays until its target closes. With the switch off, tick returns before holds are checked.\nFix: end_hold returns success; keep the record until the line is gone; expire holds in every mode.\nAcceptance: a failed edit keeps the hold record and the next pass removes the line. Covered by: none known.\n\n**11. A rewrite can drop text outside the Acceptance list (latent).** groom.py:565 and 364-371, groom_review.py:27 and 37. The proposer sees at most 6000 characters of a task and the reviewer 3000 of the old and 4000 of the new text, but the new text replaces the whole body. The script checks only Acceptance points, so Files, Due and Blocked by lines or a long tail can vanish.\nFix: refuse a rewrite or merge of a text that was cut for either model; check that Files, Due, Blocked by and Part of lines are kept.\nAcceptance: a rewrite that loses a Due or Blocked by line, or of a cut body, is dropped with a reason. Covered by: none known.\n\n**12. PR numbers of the two repos are mixed.** hygiene_hooks.py:113-118, groom.py:187 and 224-226. FIX_WORD accepts any repo name before the number, and game PRs are read as if their bare numbers were tasks here. The merged map is keyed by number only, so a game PR can replace an infra PR as evidence. A game repo is set in config.toml. backlog_upkeep already checks the repo name.\nFix: key PRs by repo and number; accept a bare number only from an infra PR and a full reference only when it names this repo.\nAcceptance: a merged game PR with a bare Fixes number, or a reference to another repo, proves nothing about a task here. Covered by: none known.\n\n**13. The script proof rules propose wrong closes.** groom.py:233-237. Rule 1 ignores that a task was reopened after the PR merged (backlog_upkeep checks this). Rule 2 accepts a closed older twin, so a fault that came back under the same title is proposed as a duplicate. The reviewer may stop these, but each costs a review.\nFix: skip rule 1 after a later reopen; use rule 2 only for an open twin.\nAcceptance: a reopened task and a new task with a closed twin give no script proposal. Covered by: none known.\n\n**14. The daily stale close misses most merged PRs.** backlog_upkeep.py:81 and 30. It reads the newest 100 merged PRs and then skips those under 24 hours old. Main took 50 commits in about 8 hours on 24 Dec, so few or none are left. reopened_after (line 37) reads only the first 100 events, so a later reopen on a long task is missed and the task can be closed wrongly.\nFix: fetch PRs by merge date, 24 to 72 hours back; read all event pages.\nAcceptance: a PR merged 30 hours ago behind 150 newer ones is found; a reopen at event 101 prevents the close. Covered by: #5704 touches this function but not these points.\n\n**15. Folding follow-ups can erase a new list header.** fold_followups.py:73-76. After creating a rolling issue, the script remembers only its finding lines as the body. A second fold into it in the same run writes that back, so the intro and the Acceptance section are lost. The undo file is written only at the end of the run, and undo restores the whole old list body, which drops lines added since.\nFix: remember the full created body; save undo after each fold; undo removes only the folded lines. If no old per-PR follow-ups are left, delete the script instead.\nAcceptance: two folds into one new list keep its Acceptance section. Covered by: none known.\n\n**16. The \"wrong too often\" rule is about half as strict as written.** groom_ladder.py:123-124. Applied actions are counted over 30 days, reversals over 14 (groom_review.py:129). At a steady pace the 10 percent line trips near 20 percent.\nFix: use the same 14 days for both.\nAcceptance: 3 reversals of 20 actions in 14 days trip the rule even with 30 older clean actions. Covered by: none known.\n\n**17. Actions can be missing from the owner summary.** hygiene_summary.py:156. It always lists the last 24 hours, not the time since the last sent summary. After a missed day, older actions never get a line or an undo number; after a late send, some are listed twice.\nFix: save the send time and list from there, with a cap of a few days.\nAcceptance: after a missed day the next summary lists both days, each action once. Covered by: none known.\n\n**18. Small items, one cleanup task.**\n- groom.py:709-712: the one-run week allowance is used up before the ladder check that may skip the run. Check the ladder first.\n- groom.py:714 and 979: the lock expires after 12 minutes, but a run can make three 10-minute calls; a run skipped before taking the lock also clears the lock of another run.\n- hygiene_summary.py:59: the machine count never prints, because default_board sets no cap.\n- groom.py:294: the parameter want_line is unused.\n- unblock_overlap.py is a one-time script (#5268); only its test uses it. Delete both if the run is done.\nAcceptance: a run skipped by the ladder keeps the allowance, and a skipped run never clears a lock it did not take. Covered by: none known.\n\n**No separate finding:** groom_health.py, unblock.py, unblock_priority.py, blocker_hygiene.py, stuck.py, stuck_wire.py and hygiene_flags.py. hygiene_log.py is involved only through finding 5.\n\n**Suggested order:** 6, 7 and 14 do not depend on the groomer switch. Fix 1, 2, 3, 4, 5 and 8 before groomer closes are allowed to apply.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:28:34Z",
+"id": 8046859889,
+"updated_at": "2026-12-24T21:28:34Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:28:37Z",
+"id": 8046860924,
+"updated_at": "2026-12-24T21:28:37Z"
+},
+{
+"author": "igalgerman",
+"body": "The findings are in the comment above. The token count is missing: the lane A read-only guard (#1860) refused tools/runner/run_tokens.py, which the stop hook (#2051) asks for. The two rules conflict for read-only owner orders.\n\nTOKENS: unavailable (run_tokens.py refused by the guard)\nRESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:28:53Z",
+"id": 8046866406,
+"updated_at": "2026-12-24T21:28:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:29:19Z",
+"id": 8046876289,
+"updated_at": "2026-12-24T21:29:19Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/groom.py, tools/runner/groom_apply.py, tools/runner/groom_events.py, tools/runner/groom_health.py, tools/runner/groom_ladder.py, tools/runner/groom_review.py, tools/runner/ticket_groom.py, tools/runner/backlog_upkeep.py, tools/runner/blocker_hygiene.py, tools/runner/unblock.py, tools/runner/unblock_overlap.py, tools/runner/unblock_priority.py, tools/runner/stuck.py, tools/runner/stuck_ladder.py, tools/runner/stuck_wire.py, tools/runner/hygiene_flags.py, tools/runner/hygiene_hooks.py, tools/runner/hygiene_log.py, tools/runner/hygiene_summary.py, tools/runner/fold_followups.py, tools/runner/parked.py\n\n## Related open issues\n#5829, #5704, #5703, #5280\n\nשם בעברית: סקירת קוד 14: ניקוי הרשימה וקשרים בין משימות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:29:20Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:40:29Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 14: Groomer, backlog upkeep and task links",
+"updated_at": "2026-12-24T21:29:23Z"
+},
+"number": 5860
+}

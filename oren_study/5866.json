@@ -1,0 +1,77 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5866 -> lane A (read-only investigation): ETA no time given (basis: #5866: unknown issue)",
+"created_at": "2026-12-24T20:45:33Z",
+"id": 8045869765,
+"updated_at": "2026-12-24T20:45:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:08:03Z",
+"id": 8046399569,
+"updated_at": "2026-12-24T21:08:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:08:12Z",
+"id": 8046403063,
+"updated_at": "2026-12-24T21:08:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:31:48Z",
+"id": 8046930792,
+"updated_at": "2026-12-24T21:31:48Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 18: console sync from the runner\n\nBasis: code reading only. Nothing was run and no live state was seen, so sizes and frequencies below are taken from the code and its comments. All 13 files were read in full. Callers in watchdog.py, qwin.py and the console server were read where a finding depends on them.\nDuplicate check: only #5734, #5748, #5668, #5125 and #5818 were read. The guard refused the issue search, so it was not retried. The inbox does that check.\n\n### 1. A question typed back on a card is relayed again on every mirror pass, and the card is lost\n- **Where:** tools/runner/console_mirror.py:391-398 (merge cards: 340 and 386-387)\n- **What goes wrong:** the owner can type free text on a card. When it is a question back, `QW.answer` sends it to the orchestrator AND the inspector, but the row is not added to `pulled`. The next pass (every few minutes) reads the same row and sends both again, for about 24 hours. The spam gate does not drop owner text. The server has already marked the row answered, so the card also leaves the console, although the message says the question stays open. On a merge card the same case returns False each time: the pass counts as failed, the receipts step is skipped, and the 30 minute sync alarm can fire while the sync works.\n- **Fix:** remember the relayed row (key + answered_at) and relay it once. Reopen the row on the server (a small push-key route), so the card is shown again.\n- **Acceptance:** a test pulls the same question-back row in 3 passes: exactly one relay to each role, the pass is not failed, and the card is open again on the console.\n- **Covered by:** none of the issues read.\n\n### 2. The owner commands wait behind the display build\n- **Where:** tools/runner/console_now.py:303-323 (`tick`), 248 and 281\n- **What goes wrong:** freeze, unfreeze, mode, undo and approve are pulled on the last line of `tick`, after the board snapshot is built and pushed. Any exception before it (a bad board file, a payload error) skips the pull. After 10 minutes the command is answered \"too old, nothing done\". So a display fault disables the stop button. Also, an exception inside one command (for example the freeze process cannot start) ends the loop and holds back the commands behind it.\n- **Fix:** pull the commands first, in their own try, and catch errors per command.\n- **Acceptance:** a test with a board builder that raises still runs a queued freeze and acknowledges it, and a command that raises does not stop the next one.\n- **Covered by:** none of the issues read.\n\n### 3. The whole journal history is parsed on every view pass, even when nothing may be pushed\n- **Where:** tools/runner/journal_view.py:225 (`J.read(runs=runs)` with no `since`), 297-301\n- **What goes wrong:** only the newest resolved incident is needed, but every file of the 90 day store is read and parsed. factory_journal.py gives about 1.5 MB a day, so this can grow to about 135 MB per pass. The fast pass starts this step again up to every 20 s. `build` also reads the last 48 h and the last 7 days several more times, and all of it runs BEFORE the check that allows a push at most every 5 minutes. The owner commands share this background step, so they get slower as the journal grows.\n- **Fix:** test the 5 minute gap before `build`. Keep the last resolved incident in journal_state.json when it is resolved (or read only that event type, newest file first). Read the week once and pass it on.\n- **Acceptance:** a test counts reads: a pass inside the 5 minute gap reads no journal file for the snapshot, and a full build never reads files older than 7 days.\n- **Covered by:** none of the issues read.\n\n### 4. The one alarm for a dead console sync can be lost\n- **Where:** tools/runner/console_mirror.py:488-493\n- **What goes wrong:** `alarmed` is set to True before the send, and the result of the send is ignored. If the orchestrator is down or restarting at that moment, nobody is told, and there is no second alarm until a good sync. The log still says ALARM.\n- **Fix:** set `alarmed` only when the send returned 0, or use `alerts.raise_alarm` and retry on \"deferred\".\n- **Acceptance:** a test where the first send fails and the second works: one alarm is delivered on the next failing pass.\n- **Covered by:** none of the issues read.\n\n### 5. scrub.py: needs a private report\n- **Where:** tools/runner/scrub.py (`scrub_cmd` and `sweep`)\n- **What goes wrong:** needs a private report.\n- **Fix:** in the private report.\n- **Acceptance:** the private report is written and its points have tests with a dummy name.\n- **Covered by:** none of the issues read (#5734 is another file).\n\n### 6. The night probe and its hourly D1 check message the owner, and repeat another alarm\n- **Where:** tools/runner/console_probe.py:35, 57 and 62-68\n- **What goes wrong:** each night it sends the owner two \"Console probe ... ok\" lines, also when all is well. It also reads the D1 meter every hour and sends the owner a line for every hour over the limit, while d1_meter_tick.py already has the D1-ROWS-READ alarm for the same number. This breaks the CLAUDE.md rule that watchdog findings do not go to the owner.\n- **Fix:** remove the D1 part from this file. Log a good probe, and raise a failed one through alerts.py to the orchestrator. If the probe was only needed after the D1 reset, remove the file.\n- **Acceptance:** a test: a good probe sends nothing to the owner, a failed one raises one alarm to the orchestrator, and only one module alarms on D1 rows read.\n- **Covered by:** #5818 covers the missing WRITE alarm only, not this.\n\n### 7. The sent-lists forget by hash order, not by age\n- **Where:** tools/runner/console_mirror.py:173 and 397 (`sorted(...)[-500:]`)\n- **What goes wrong:** the entries are hashes or random keys. Above 500, the lowest ones are dropped, also when they are new. A dropped notice is sent again on every pass, and the server inserts a new row each time (no dedupe). A dropped merge answer costs one extra GitHub read per pass for a day. I found no code that still creates notices of this kind, so the notice half may be dead code.\n- **Fix:** keep the lists in insertion order and drop the oldest. If no producer of notes is left, remove the notice half of `push`.\n- **Acceptance:** a test with 501 entries and a new one with the lowest hash: a second pass sends nothing.\n- **Covered by:** none of the issues read.\n\n### 8. A refused notice or close is sent again on every pass\n- **Where:** tools/runner/console_mirror.py:170 and 305\n- **What goes wrong:** after a 4xx, a notice is not remembered, so it is posted and logged on every pass. A refused close of an answered card is posted again by the fast pass, about every 20 s, until a good mirror pass drops the card.\n- **Fix:** remember the refused key with a time and try again at most every 10 minutes, as refused questions already do.\n- **Acceptance:** a test with a console that answers 400: two passes one minute apart make one POST per card.\n- **Covered by:** left over from #5695 (closed), which added the refused handling.\n\n### 9. A refused journal note prints \"noted\" and its text is lost\n- **Where:** tools/runner/journal_events.py:615-623 with 93-104\n- **What goes wrong:** with `--wait`, or when the watchdog is not draining the queue, a note that the privacy filter refuses is stored as an EMPTY event, and the command prints \"noted\" with exit 0. The queued path does refuse it. The check in test_journal_events.py:253 uses \"or\", so it passes either way. A note is also cut to 100 characters without a word.\n- **Fix:** run the same `check_text` before both paths, and say when a note was cut.\n- **Acceptance:** a test: a refused note with `--wait` exits 1 and adds no event, and a 150 character note prints that it was cut.\n- **Covered by:** none of the issues read.\n\n### 10. Console messages: five bad rows can block all others (latent, `console_msgs` is false today)\n- **Where:** tools/runner/console.py:119, 143-146 and 166-167\n- **What goes wrong:** a message whose project is not configured on this PC is never sent and never closed. It uses one of the 5 delivery places on every pass, so five of them stop every later message. The only trace is a log line and the general backoff alert. In `follow`, an alarm that came back \"deferred\" is still marked as raised.\n- **Fix:** count only real sends, raise one alarm for a message that cannot be delivered, and mark an alarm only when it was not deferred.\n- **Acceptance:** a test with 5 undeliverable rows before a good one: the good one is sent in the same pass, and one alarm is raised for each bad row.\n- **Covered by:** none of the issues read. Do this before `console_msgs` is switched on.\n\n### 11. Small items, one batch\n- tools/runner/journal_merges.py:134: when GitHub cannot be read, the time is not saved, so the read is tried on every loop, not every 10 minutes. Fix: save a \"tried\" time.\n- tools/runner/console_state.py:81: a repo outside the cache is read with `first:100`, so its open count stops at 100 with no sign. `totalCount` is fetched and never used. Fix: mark the counts as partial when it is higher.\n- tools/runner/scrub.py:119: a body file that is not UTF-8 raises an error that is not caught. The files in `scrub_tmp` have no cleanup in tools/. Fix: refuse with a clear message, and delete files older than a day.\n- tools/runner/journal_events.py:126: both branches of the inner condition give \"unknown\". Fix: remove the condition.\n- **Acceptance:** one test for each of the first three, and the existing tests pass.\n- **Covered by:** none of the issues read.\n\n### No separate finding\nconsole_copy.py and old_console_hits.py: no bug found. Both are one-time tools of the console move (#3730, #3733). When the old routes are removed, remove these two files with them. journal_items.py and factory_journal.py: no bug found beyond the read cost in point 3.\nThe unscrubbed `recommended` field and the missing star are already #5734 and #5748, so they are not repeated here.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:35:15Z",
+"id": 8047010071,
+"updated_at": "2026-12-24T21:35:15Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:35:18Z",
+"id": 8047011036,
+"updated_at": "2026-12-24T21:35:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:37:32Z",
+"id": 8047064722,
+"updated_at": "2026-12-24T21:37:32Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/console.py, tools/runner/console_copy.py, tools/runner/console_mirror.py, tools/runner/console_now.py, tools/runner/console_probe.py, tools/runner/console_state.py, tools/runner/journal_events.py, tools/runner/journal_items.py, tools/runner/journal_merges.py, tools/runner/journal_view.py, tools/runner/factory_journal.py, tools/runner/scrub.py, tools/runner/old_console_hits.py\n\n## Related open issues\n#5734, #5748, #5668, #5125\n\nשם בעברית: סקירת קוד 18: סנכרון הקונסולה מהמריץ\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:37:33Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:44:31Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:console-screens"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 18: Console sync from the runner",
+"updated_at": "2026-12-24T21:37:36Z"
+},
+"number": 5866
+}

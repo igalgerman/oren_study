@@ -1,0 +1,51 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6518\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T08:17:48Z",
+"id": 8179221399,
+"updated_at": "2026-12-29T08:17:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T07:32:41Z",
+"id": 8213715650,
+"updated_at": "2026-12-30T07:32:41Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 30 Dec: PR #6518 tests green (both Acceptance points are tests). No keep card has been added since the merge, so no live case exists yet.",
+"created_at": "2026-12-30T07:35:46Z",
+"id": 8213783789,
+"updated_at": "2026-12-30T07:35:46Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: tools/runner/owner_count.py of_step guesses the owner-only kind from words in the card's title and steps and ignores the kind given with owner_todo.py add --keep. Seen 29 Dec: card 8526e3b6 (root command on the server, keep privacy) is listed in OWNER ASKS as a fault to fix.\n\n## Acceptance\n- [ ] A card added with --keep <owner-only kind> is counted with that kind and never listed as a fault (test).\n- [ ] A card with no keep kind and no matching words is still a fault (test).\n\nIf never done: the alarm asks the orchestrator to remove steps that only the owner can do.\n\nשם בעברית: מונה השאלות לבעלים מתעלם מסוג הכרטיס ומדווח תקלה בטעות\n\n\nWaits for: the review and merge of PR #6518 (Codex run done 29 Dec); the merge closes this task\n",
+"closed_at": "2026-12-30T07:35:47Z",
+"comments_total": 3,
+"created_at": "2026-12-29T07:22:21Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"bug",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:backlog",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner ask counter ignores a to-do card's keep kind and reports real owner-only steps as faults",
+"updated_at": "2026-12-30T07:35:47Z"
+},
+"number": 6512
+}

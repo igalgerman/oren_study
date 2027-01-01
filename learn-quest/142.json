@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "## Full review of head 2c02594: FAIL, hold the merge (one finding)\n\nFor oren_study #6495, Acceptance points 2 to 4. The head did not move during the review. Auto-merge is off.\n\n**1. Private content: pass**\n- Export verify step on the head tree: 0 problems, with the private names list loaded.\n- Also checked: pattern scans of the added lines (e-mails, phone numbers, keys, local user paths, play data), a read of the new Hebrew strings, data files and comments that mention people, and the file types. No real name, personal e-mail, personal document or play data found. The sound files and icons carry no personal metadata.\n- Limit: the verify step's list of personal files is empty, so that one rule matches nothing.\n\n**2. Deploy and production: no code deploy, but one workflow writes to production**\n`DEPLOY_ENABLED` is not set in this repo.\n\n| workflow | what it does here | reaches production? |\n|---|---|---|\n| `deploy.yml` | plan, deploy and all voice jobs are skipped while the switch is off (last scheduled run confirms it). `preview-main` deploys to the separate preview project with its own database and storage, and the scripts refuse the production ones | reads only |\n| `canary-daily.yml` | daily and manual, no secrets: walks the live site in a browser and answers its API calls locally, except voice reads | reads only |\n| `preview.yml` | on PRs, no secrets: runs the site on localhost with a temporary database | no |\n| `tests.yml` | PRs and pushes to main, no secrets: tests and commit statuses | no |\n| `kidname.yml` | name check, no Cloudflare token | no |\n| `voice-local.yml` (new here) | nightly (cron 01:23 UTC) and manual, uses the Cloudflare token, **no `DEPLOY_ENABLED` check** | **yes, writes** |\n\n**Finding: `voice-local.yml`.** Once on main it runs from this repo every night. Before anything else it writes a temporary voice key into the production database. If its measurement step passes, it can also change production voice data, beside the same job in oren_study and starting from an empty state. In oren_study's latest run those later steps were skipped.\n\nSuggested fix: in oren_study add `if: vars.DEPLOY_ENABLED == '1'` to that job (it stays on there, stays off here until the switch), then take a fresh copy PR.\n\n**3. Guard hook, workflow files, FLOW.md: pass.** The head tree (412 files plus the state file) is identical, content and file modes, to the export of oren_study 625c923b.\n\n**4. PR checks: pass.** All checks are green (`reuse` is skipped, as expected on a PR).\n",
+"created_at": "2026-12-30T18:55:39Z",
+"id": 8231352716,
+"updated_at": "2026-12-30T18:55:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Replaced by a fresh copy: voice-local.yml got its deploy switch (oren_study PR 6727).",
+"created_at": "2026-12-30T20:46:01Z",
+"id": 8234160432,
+"updated_at": "2026-12-30T20:46:01Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits b927fd434525..625c923bff14 (539 commits, 221 files changed).\n\nSynced-From: 625c923bff142acf9f829fe97c7150a111de1070",
+"closed_at": "2026-12-30T20:46:02Z",
+"comments_total": 2,
+"created_at": "2026-12-30T18:41:39Z",
+"is_pr": true,
+"labels": [
+"mirror"
+],
+"state": "closed",
+"state_reason": null,
+"title": "Mirror INFRA b927fd434525..625c923bff14",
+"updated_at": "2026-12-30T22:14:57Z"
+},
+"number": 142,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/625c923bff14",
+"head_sha": "2c0259437347104bf07583995af40724b99afaf6",
+"merge_sha": null,
+"merged_at": null
+}
+}

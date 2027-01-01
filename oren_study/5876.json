@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5876 -> lane A (read-only investigation): ETA no time given (basis: #5876: unknown issue)",
+"created_at": "2026-12-24T20:52:45Z",
+"id": 8046049798,
+"updated_at": "2026-12-24T20:52:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:09:38Z",
+"id": 8046435151,
+"updated_at": "2026-12-24T21:09:38Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 25: voice, sound and pregen\n\nRead in full: oren2/cf/tools/pregen.js, voicecheck.js, voicemissing.js, oren2/help.js, oren2/music2.js. To confirm findings I also read parts of make_worker.py, friend.js, core.html, talents.js, deploy.yml and the voice tests. Found by reading only: nothing was run or reproduced.\n\nDuplicate check: all 15 related issues listed in the task were opened. The guard refused a wider issue search, so the inbox should run it when filing.\n\n### High\n**1. voicecheck.js:212-216: a chosen spelling starts again from the first sentence on every run.** One parent choice re-records every sentence with that word. If the write budget (150 a day in CI) runs out or one call fails, no progress is saved and the choice stays open. The next run records the same first sentences again. A word in more sentences than the daily budget never finishes, and each day uses up the budget and voice characters.\n- Fix: save the finished sentences per choice (choice signature + sentence id), skip them next run, mark the choice applied when none are left.\n- Acceptance: a test with a budget of 3 and 7 sentences finishes over several days, with each sentence re-recorded exactly once.\n- Covered by: none of the listed issues.\n\n**2. voicecheck.js:138, 212-215, 294, 359, 379: voices other than the narrator are handled as the narrator.** fix() sends only the text, so the server uses its default voice. For a friend or trio sentence it re-records the narrator clip, and the wrong clip stays. Also `made` is looked up by plain text, but pregen stores other voices under voice, rate and text. So existing English, friend and trio clips look missing, and each check adds 2 writes to the budget that did not happen.\n- Fix: pass v and r to /api/tts/fix (the server already accepts them), and look up `made` with the pregen id. Use the same voice in rec() and markFix().\n- Acceptance: a test with a friend-voice sentence sees v and r in the fix request, and an existing English clip adds 0 writes.\n- Covered by: none of the listed issues.\n\n**3. voicecheck.js:287: a sentence that was never compared is stored as ok.** If the nikud call fails, or its answer is rejected by sameWords, there is no target reading. check() then returns ok with a note, and todo() never picks that sentence again. One failed call can pass up to 25 sentences.\n- Fix: return a separate state (for example nocheck) that todo() picks again and the report counts as not checked.\n- Acceptance: a test where the nikud call returns nothing leaves the sentences in the to-check list and not in the ok count.\n- Covered by: not directly. #5761 replaces this checker later.\n\n### Medium\n**4. pregen.js:185-191, 227-228: a failed counter read is reported as the monthly cap and hides the real alarm.** For the reason counter, capAlarm still sets capMonth and prints that the cap was reached. A real cap stop later that month then prints no alarm, and voicemissing.js:29 shows the cap as reached all month.\n- Fix: for counter print its own message and do not set capMonth.\n- Acceptance: in pregen-cap.test.js a counter stop leaves capMonth unset, and a cap stop after it still prints the ::error line.\n- Covered by: none of the listed issues.\n\n**5. pregen.js:221: endless retry.** Any failed call waits a minute and repeats the same batch with no limit. If the site is down or always refuses, the job runs until its 120-minute timeout.\n- Fix: stop after about 5 failures in a row, save the state and print one warning.\n- Acceptance: a test server that always answers 500 ends the run after the limit, with the state saved.\n- Covered by: none of the listed issues.\n\n**6. pregen.js:222-232: skipped sentences are reported as done.** On a Google 5xx the server ends the batch early and returns a shorter list, but the client moves on by the full batch. The rest is not tried again in this run or handed to the site queue, and the last line still says that all sentences exist. The daily budget answer has the same false ending, with a one-minute wait per full batch.\n- Fix: collect every text without hit, new or empty, retry once, then queue the rest. Print the real missing count. Stop on budget.\n- Acceptance: a test with one 5xx in the first batch shows the unanswered texts retried or queued, and no all-exist line while any is missing.\n- Covered by: none of the listed issues.\n\n**7. pregen.js:129: a broken screen shortens the sentence list silently.** ev() swallows every error and timeout. If a screen or activity breaks, its sentences drop out, and the shorter list can still mark the build complete.\n- Fix: count failed steps by step name, print the count, and do not set complete if a step failed or the list shrank a lot since the last run.\n- Acceptance: a test with one throwing step reports 1 failed step and leaves complete unset.\n- Covered by: none of the listed issues.\n\n**8. help.js:532-535 with friend.js:370: some help lines are recorded in the wrong voice.** When the friend is on screen, he says help steps 1 and 2. His list has only the clue and offer headings with the elim, again and pack texts. The generic thinking hints and all step 2 lines are prepared only in the narrator voice, so their first use waits for a new recording, or has none when the cap is reached.\n- Fix: add clue and offer + each GEN think, narrow + each GEN narrow, and narrow + elim to FRIEND.voiceList().\n- Acceptance: a test opens help steps 1 and 2 with the friend shown, for the math, read and know topics, and every generic line is in voiceList().\n- Covered by: none of the listed issues.\n\n### Low\n**9. music2.js:209 and 241: holding Space counts as many drum taps.** The piano ignores key repeat, but the two rhythm games do not, so a slightly long press fails the round.\n- Fix: ignore e.repeat in both handlers.\n- Acceptance: a repeated keydown adds no tap in the tap and copy games.\n- Covered by: none of the listed issues.\n\n**10. voicecheck.js:275 and voicemissing.js:21: old sentences stay in the counts.** Results for sentences no longer in the game are never removed, so they stay on the review page and in the bad count.\n- Fix: count and show only sentences in the current list.\n- Acceptance: a bad item outside said.json is not counted or shown.\n- Covered by: partly #5768 (the bad count always shows zero). Add this there. A likely cause of that zero: the pregen job does not restore the voicecheck cache that voicemissing.js reads.\n\n**11. voicecheck.js:389: wrong end message.** Every sweep ends with the reserve-kept line, also after a time limit or a full finish.\n- Fix: print the real stop reason.\n- Acceptance: a time-limit stop does not print the reserve line.\n- Covered by: none of the listed issues.\n\n**12. help.js:38: numbers from 1000 lose their thousands in speech.** nw() has words only up to 999. I did not find a help text that reaches this today.\n- Fix: add thousands, or leave the digits for the server.\n- Acceptance: the spoken form of 1000 and 1250 is complete.\n- Covered by: #5765 (one place for numbers). Add it there.\n\n**13. Dead code:** music2.js:298 (both sides of the n%2 choice are the same) and help.js:429 (3 or 3).\n- Fix: keep one side.\n- Acceptance: both conditions are gone and the music2 and help tests stay green.\n- Covered by: none of the listed issues.\n\n### Already covered, not a new finding\n- Sentence text in the output of the voice tools: #5770.\n\n### Suggested order\nFindings 1 and 2 first: they use up voice characters and database writes, which are already tight (#5789). #5761 and #5769 will replace much of voicecheck.js, so keep fixes 1, 2, 3, 10 and 11 small.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:12:48Z",
+"id": 8046505708,
+"updated_at": "2026-12-24T21:12:48Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:12:50Z",
+"id": 8046506436,
+"updated_at": "2026-12-24T21:12:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:15:21Z",
+"id": 8046563844,
+"updated_at": "2026-12-24T21:15:21Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): oren2/cf/tools/pregen.js, oren2/cf/tools/voicecheck.js, oren2/cf/tools/voicemissing.js, oren2/help.js, oren2/music2.js\n\n## Related open issues\n#5772, #5800, #5789, #5770, #5769, #5768, #5767, #5766, #5765, #5764, #5763, #5762, #5761, #5760, #5759\n\nשם בעברית: סקירת קוד 25: קול וצלילים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:15:22Z",
+"comments_total": 5,
+"created_at": "2026-12-24T20:51:45Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:voice"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 25: Voice, sound and pregen",
+"updated_at": "2026-12-24T21:15:26Z"
+},
+"number": 5876
+}

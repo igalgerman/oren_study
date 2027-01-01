@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:56:49Z",
+"id": 8046144945,
+"updated_at": "2026-12-24T20:56:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T20:57:07Z",
+"id": 8046152077,
+"updated_at": "2026-12-24T20:57:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:19:42Z",
+"id": 8046660916,
+"updated_at": "2026-12-24T21:19:42Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 9: merge gate, pre-checks and merge paths\n\nAll 16 named files were read in full, plus the callers in `runner.py` and `watchdog.py`. 16 findings, most serious first. They come from reading the code: no test was run and nothing was reproduced, so confirm each one first.\n\n**Duplicate check:** compared with the 13 related issues, #5862 and the rolling list #5880 only. No wider issue search was made; the inbox does that when it files. \"Covered by: none known\" means only that.\n\n### High\n\n**1. A PR named once by the merge-gap pass is never tried again on that head, also when the reason was temporary** - `tools/runner/mergegap.py:357`, `:367`, `:384`\n- Wrong: `name()` sets `told` and line 357 then skips the head for good. This also happens after a `blocked` label that is later removed, after an armed auto-merge that is later taken off, and after a failed GitHub read. For normal PRs line 367 tests only `budget_cut`, not `retry_later`, so \"cannot read PR body/labels\" counts as a real refusal. If the lane run is gone, nothing else in this pass merges the PR.\n- Fix: use `retry_later` at line 367, and store the reason with `told`: skip only while the same reason still holds.\n- Acceptance: a test runs two passes on one head for each case (label removed, auto-merge taken off, failed read then good read), and the second pass merges.\n- Covered by: partly #5736 (only the tester case; its report names the `blocked` gap but filed nothing).\n\n**2. A fast-path fix that is live is reverted when the run stops for any reason, not only for a failed check** - `tools/runner/fast_path.py:132`\n- Wrong: `finish` reads every result that starts with BLOCKED or STUCK as a red check and reverts the live commits. The runner also gives BLOCKED when tests are only still pending, when a branch could not be read, or when a cloud worker went silent (`runner.py:3831`, `:4602`, `:6270`). A good urgent fix can be taken out of the running checkout during a slow CI hour.\n- Fix: revert only on a red check or a FIX verdict, passed in as an explicit reason; every other stop is `waiting` plus one message.\n- Acceptance: a test shows that a pending-tests stop reverts nothing, and a red check does.\n- Covered by: none known (#5544 changes only the pending-tests stop itself).\n\n**3. A failed fetch of main counts as \"main is merged in\"** - `tools/runner/mechsync.py:147`\n- Wrong: the result of the fetch is ignored. The branch is then merged with an old copy of main and `sync` returns 0, so the runner goes on as if the PR were up to date. The runner merge step relies on this call instead of the stale-CI check (#5451), so a network fault can let an old combination through.\n- Fix: return an own code when the fetch fails, and let the runner retry on the next pass. `mech_update` (`runner.py:5691`) also returns 0 for \"no worktree\"; treat it the same way.\n- Acceptance: a test where the fetch fails gets a non-zero code, and nothing is merged or pushed.\n- Covered by: none known.\n\n**4. A red PR can be closed although no fix run ever started** - `tools/runner/red_stale.py:50` and `:51`\n- Wrong: the 6 h clock starts when the issue is queued. If the lanes are full or a usage hold lasts 6 h, the PR is closed with the text \"also after a fix resume\". `resume` also ignores the results of its label edits and always reports success.\n- Fix: start the clock at the real start of the fix run (stats event or run record); no start = no close, one message to the orchestrator. Check the result of the label edit.\n- Acceptance: a test with a queued issue that never started stays open after 12 h, and one that ran without a new commit is closed.\n- Covered by: none known.\n\n### Medium\n\n**5. A failed close repeats its comment every 10 minutes** - `tools/runner/red_stale.py:76`\n- Wrong: the comment is posted before the close. When the close fails, no mark is saved, so each pass posts the comment again. The issue gets `blocked` although the PR is still open.\n- Fix: close first; comment and label only after it worked.\n- Acceptance: a test with a close that fails three times leaves no comment and no label.\n- Covered by: none known.\n\n**6. One failed read takes auto-merge off a good PR** - `tools/runner/merge.py:181` and `:183`\n- Wrong: in `sweep_armed` a diff that could not be read, or a guard answer \"cannot read ...\", counts as a refusal and disarms the PR. Together with finding 1 the PR can then stay unmerged.\n- Fix: treat unreadable answers (`runner.unreadable_gate` and the diff text) as \"look again next time\", with one alarm if it lasts.\n- Acceptance: a test with one failed diff read keeps the PR armed; a head with a FIX verdict is still disarmed.\n- Covered by: none known (#5694 rebuilds this sweep but does not name failed reads; best added there).\n\n**7. The stale-CI check has two holes of its own** - `tools/runner/merge.py:47` and `tools/runner/merge_rules.py:66`\n- Wrong: (a) only the newest 30 commits of main are read, so on a busy day an older change to the same file is missed. (b) `ci_started` uses the newest run of each check. When all jobs are run again, the start time is new, but GitHub runs them on the same old commit, so main is still not in it.\n- Fix: read all pages, or treat a full page as \"unknown, merge main in\". Take the start of the first run on the head, not of a rerun.\n- Acceptance: a test with the shared file in commit 31, and a test with all checks rerun after the change in main, are both refused.\n- Covered by: none known (#5451 is about paths that skip the check, #5880 about missing start times).\n\n**8. A git error reads as \"nothing live to revert\"** - `tools/runner/fast_path.py:123`\n- Wrong: `live_shas` returns an empty list when git fails. `settle` then logs \"red (nothing live to revert)\" and nobody is told, while the failed fix may still be live.\n- Fix: return None on a git error and handle it as `revert-failed`.\n- Acceptance: a test with a failing git log gives `revert-failed` and one message.\n- Covered by: none known.\n\n**9. A conflict is reported as blocked although the label was not set** - `tools/runner/conflicts.py:234`\n- Wrong: after two failed rounds the results of the label edit and the comment are ignored, `told` is already saved, and the message says the issue is `blocked`. When the write fails it is never tried again.\n- Fix: save `told` only after the label edit worked; otherwise try again on the next pass.\n- Acceptance: a test with a failing label edit tries again on the next pass and claims no label before that.\n- Covered by: none known.\n\n**10. The \"behind\" rule compares all lanes with only the waiting tasks** - `tools/runner/behind_fix.py:15`\n- Wrong: `lanes` counts running and free lanes together, but `ready` holds only tasks that are not running. With 5 running and 4 ready the cap is 4, so no lane is added although 4 tasks wait.\n- Fix: cap at running + ready.\n- Acceptance: a test with 5 running, 4 ready and a low burn raises the lanes above 5.\n- Covered by: none known.\n\n**11. A merge that fails without a conflict loses its reason** - `tools/runner/mechsync.py:152`\n- Wrong: when git fails for another reason (locked index, full disk), there are no conflict files. The code still returns 2 with an empty CONFLICTS list, so a paid resolve run starts for nothing and the git text is gone.\n- Fix: with no conflict files, return a different code with the end of the git output.\n- Acceptance: a test with a locked index gives no code 2, and the text holds the git error.\n- Covered by: none known.\n\n**12. The old local integrator still writes straight to main** - `tools/integrate.sh:36` and `:43`\n- Wrong: with `ci_merge = false`, or when run by hand, it uploads to main with no PR, review or finished CI. By hand it also closes the issue with \"all tests green\", although line 35 says that no suite was run.\n- Fix: remove the script, the `ci_merge` switch and the fallback at `runner.py:6530`; `git revert` brings them back.\n- Acceptance: a test fails if `integrate.sh` or `ci_merge` comes back.\n- Covered by: none known.\n\n### Low\n\n**13. The dry run can say AUTO for a PR that needs the approver** - `tools/runner/automerge_dry.py:8`\n- Wrong: `decide` leaves out `approver_first_refusal` and the end date of the standing approval, which the real rule (`merge_rules.py:146`) checks.\n- Fix: call the same functions as the real rule.\n- Acceptance: a test with an approver-first file prints APPROVER-FIRST even with an Opus PASS.\n- Covered by: none known.\n\n**14. A failed label command ends as success** - `tools/runner/fast_path.py:174`\n- Wrong: the result code of the label edit is dropped and the command exits 0.\n- Fix: exit 1 when the edit failed.\n- Acceptance: a test with a failing edit gets a non-zero exit.\n- Covered by: none known.\n\n**15. Dead code** - `tools/runner/ci_gate.py:32`, `tools/runner/mainsync.py:79` and `:89`\n- Wrong: `ci_gate.decide` has had no caller outside tests since #2606, and the header still describes its rule. `is_bugfix`, `_subjects` and the `fix` branches in `code_tick` do nothing since #2270, and one log line still says \"not marked bug-fix\".\n- Fix: delete them with their tests and correct both headers.\n- Acceptance: the names are gone and the runner tests are green.\n- Covered by: none known.\n\n**16. `tools/runner/fast_path.py`** - needs a private report.\n\n### Checked, no new finding\n`close_gate.py`, `precheck.py`, `split_blocked.py`. `automerge_check.py` and the merge-in-Actions parts of `merge.py` are to be removed by #5694, so they are not listed again. The missing test for main being red is #5651.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:23:05Z",
+"id": 8046737135,
+"updated_at": "2026-12-24T21:23:05Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:23:07Z",
+"id": 8046737966,
+"updated_at": "2026-12-24T21:23:07Z"
+},
+{
+"author": "igalgerman",
+"body": "The review is complete (findings comment above). The TOKENS line (#2051) is missing: the lane A read-only guard (#1860) refused `python3 tools/runner/run_tokens.py`, and a block is final, so no count is given. The stop hook asks for a script that this lane may not run.\n\nTOKENS: not available (script refused by the guard)\nRESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:23:19Z",
+"id": 8046742210,
+"updated_at": "2026-12-24T21:23:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:23:40Z",
+"id": 8046750433,
+"updated_at": "2026-12-24T21:23:40Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/merge.py, tools/runner/merge_rules.py, tools/runner/mergegap.py, tools/runner/automerge_check.py, tools/runner/automerge_dry.py, tools/runner/ci_gate.py, tools/runner/close_gate.py, tools/runner/behind_fix.py, tools/runner/mainsync.py, tools/runner/mechsync.py, tools/runner/conflicts.py, tools/runner/precheck.py, tools/runner/fast_path.py, tools/runner/red_stale.py, tools/runner/split_blocked.py, tools/integrate.sh\n\n## Related open issues\n#5831, #5806, #5736, #5713, #5694, #5685, #5651, #5593, #5544, #5451, #5425, #5376, #5282\n\nשם בעברית: סקירת קוד 9: שער המיזוג ובדיקות מקדימות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:23:40Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:33:20Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 9: Merge gate, pre-checks and merge paths",
+"updated_at": "2026-12-24T21:23:46Z"
+},
+"number": 5852
+}

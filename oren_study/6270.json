@@ -1,0 +1,43 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #6270 -> lane C (repo code): ETA no time given (basis: #6270: unknown issue)",
+"created_at": "2026-12-26T21:51:28Z",
+"id": 8104133509,
+"updated_at": "2026-12-26T21:51:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6279\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T00:00:40Z",
+"id": 8106953876,
+"updated_at": "2026-12-27T00:00:40Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Under the repo move (#796). The owner said yes (26 Dec 23:50, inspector chat) to changing the switch rule 'no open P0 issue'.\n\nProblem: every open P0 blocks the move, also ones that do not put it at risk.\nGain: speed: the move waits only for what can break it.\nMeasured: 26 Dec: open P0s #5789, #4671, #5772/#5708 block next to the 2 real blockers.\n\n## Acceptance\n- [ ] Of the open P0 issues only the broken end-to-end canary (#5314, #6260) and the live site outage (#6240) block the move (test).\n- [ ] #5789, #4671, #5772 and #5708 stay open P0 and no longer block (test).\n- [ ] All other GO checks are unchanged (test).\n\nOwner order (his words): yes",
+"closed_at": "2026-12-27T00:13:39Z",
+"comments_total": 2,
+"created_at": "2026-12-26T21:50:23Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:3-repos",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-order",
+"pack",
+"ready-for-agent",
+"sub:move"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Repo switch: only the broken end-to-end check and the live site outage block the move, not every open P0",
+"updated_at": "2026-12-27T00:13:39Z"
+},
+"number": 6270
+}

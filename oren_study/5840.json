@@ -1,0 +1,104 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5840 -> lane A (read-only investigation): ETA no time given (basis: #5840: unknown issue)",
+"created_at": "2026-12-24T20:29:31Z",
+"id": 8045465379,
+"updated_at": "2026-12-24T20:29:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:32:01Z",
+"id": 8045525797,
+"updated_at": "2026-12-24T20:32:01Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 5: alarms and notifications\n\n17 findings, most serious first. All 16 named files were read in full, plus the callers in watchdog.py, tools/file.py, skeptic.py and still_true.py. Everything here comes from reading the code. Nothing was run or reproduced.\n\n**Duplicate check is incomplete.** The read-only guard refused the issue list and the issue search. I compared only with the listed related issues (#5818, #5652, #5302, #5281, #5171, #5355) and #5263. None of them covers a finding below, so each line says \"none of the listed\". The inbox must run the full duplicate check before filing.\n\n### High\n\n**1. A failed deploy can go unreported for good.** tools/runner/deploy_watch.py:138-141 and 183-192\n- Wrong: when creating the Deploy failed issue (or the tour bug) fails, apply() only logs it, but tick() still saves the status key as seen. That failure is never filed, only a later one.\n- Fix: return the keys of failed actions from apply() and leave them out of the saved seen list. Do the same for a failed close.\n- Acceptance: a test where the first create returns rc 1 files the issue on the next tick.\n- Covered by: none of the listed.\n\n**2. The still-true check of alarm issues always says no.** tools/runner/alarm_text.py:61\n- Wrong: alarm_active() reads the key sent from alerts.json, but alerts.py stores its alarms under items. The result is always False. So file.py strips ready-for-agent from every issue filed with creator alarm, a second look never makes it ready, and skeptic.py:123 marks open alarm issues as \"the alarm is no longer raised\". The tests miss it because they pass their own dict.\n- Fix: read items. Its entries already have a last time.\n- Acceptance: a test raises a real alarm through alerts.raise_alarm, and alarm_active() on a title naming that rule returns True.\n- Covered by: none of the listed.\n\n**3. An alarm raised while the orchestrator is down stays hidden from it for up to 24 h after it is back.** tools/runner/alerts.py:303-310\n- Wrong: the fallback send stores last and the fingerprint. When the orchestrator is reachable again, the unchanged-alarm hold treats that as already told and suppresses the repeat. It never got the first one.\n- Fix: skip the hold when the previous entry has the attention mark (line 361), and send once.\n- Acceptance: a test raises an alarm with the orchestrator gone, then live 10 min later with the same text, and it is told once.\n- Covered by: none of the listed.\n\n**4. Alarm state can be lost between threads and processes.** tools/runner/alerts.py:21-23 and 184-196, tools/runner/watchdog.py:1933\n- Wrong: flush_digest loads the state, sends (up to 30 s), then saves the old copy with an empty digest. It runs without the watchdog alarm lock, so an alarm queued by another thread meanwhile is erased. alarm_do.py, in another process, can lose its acted mark the same way. The write is also not atomic, and load() turns a cut file into an empty state (digest queue, removed rules and holds gone).\n- Fix: take one cross-process lock around load, change and save, reload after the send and remove only the sent items, and write with atomic_io.\n- Acceptance: a test queues an alarm inside the tell callback of flush_digest, and it is still queued afterwards.\n- Covered by: none of the listed.\n\n**5. One-shot watchers mark an alarm as sent when it was not.** main_idle.py:40-42, p0_watch.py:56-57, nightly_ci_watch.py:25-26, stall_alarm.py:113-119\n- Wrong: watchdog.alarm returns deferred during a planned orchestrator refresh and None when its lock is busy, and it expects the caller to raise again. These callers ignore the result, save the mark and never raise that one again. stall_alarm also ignores the send rc. console_mirror.py:72 already handles deferred correctly.\n- Fix: save the mark only when the outcome is neither deferred nor None (for stall_alarm, rc 0).\n- Acceptance: for each of the four, a test with a deferred or failed first send alarms again on the next tick.\n- Covered by: none of the listed.\n\n### Medium\n\n**6. A second night of failing nightly CI can be dropped.** alerts.py:224-226 with nightly_ci_watch.py:14\n- Wrong: the fingerprint masks the run id in the text and in the link, so two nights look like the same alarm. If the second is seen less than 24 h after the first was sent, it is suppressed, and the watcher has already marked that run as seen.\n- Fix: use the run id as the alarm subject in watchdog.nightly_ci_tick.\n- Acceptance: a test with two failed runs 23 h apart sends two alarms.\n- Covered by: none of the listed.\n\n**7. The main-idle alarm stays silent while merges keep coming.** main_idle.py:23\n- Wrong: only the age of the newest commit counts. With a merge at least every 40 min the head is always young, so main can go for hours with no finished tests run and no alarm.\n- Fix: measure from the last finished main run, or from the oldest commit since it.\n- Acceptance: a test with a new head every 20 min and no finished run for 2 h returns idle.\n- Covered by: none of the listed.\n\n**8. A cancelled check counts as main green.** main_red.py:31-36\n- Wrong: anything completed that is not failure or timed_out is green. A cancelled or startup_failure tests run on a new head closes the open P0 with \"Main is green again\". main_idle.py does not accept cancelled as finished. The read also stops at 100 check runs (line 124), so a red check past the first page would be missed.\n- Fix: green only when every gate check is success, neutral or skipped, otherwise pending. Read all pages.\n- Acceptance: classify() with a cancelled gate check returns pending, and the open issue stays open.\n- Covered by: none of the listed.\n\n**9. A crash that returns after its issue was closed may never be filed again.** crash_issue.py:46 and 147-148\n- Wrong: the new streak gets the same title, and file.py refuses an exact title match with a closed issue too (file.py:142-146, 274). Nothing is remembered, so every later crash starts another filing process that is refused again.\n- Fix: put the date or \"again after #n\" in the title of a new streak, and wait at least an hour after a refused filing.\n- Acceptance: a test with a closed issue of the same title files one new issue, and a refused filing is not retried within the hour.\n- Covered by: none of the listed.\n\n**10. Inspector-only alarms are lost when the send fails.** alerts.py:317-328\n- Wrong: the state is saved before the send, and a failed send still returns inspector and counts as acted. The same alarm is then held, for up to 24 h when unchanged. The owner-wait branch (lines 317-321) does not check the rc at all.\n- Fix: on a failed send restore the previous entry and return a failed outcome.\n- Acceptance: a test with inspector rc 1 sends again on the next raise.\n- Covered by: none of the listed.\n\n**11. A failed login card is not retried for 3 h.** login_watch.py:54-60\n- Wrong: noted is saved before the card and the push. Errors are swallowed and a False from the card (console not reachable) is ignored. Cloud starts are then paused while the owner may not know.\n- Fix: set noted only when the card or the push worked, and retry from the 5 min tick.\n- Acceptance: a test where both fail the first time announces on the next tick.\n- Covered by: none of the listed (#5652 is the login watch of harden.py, a different one).\n\n**12. A damaged deploy_watch.json can refile old failures.** deploy_watch.py:166-169 and 192\n- Wrong: an unreadable file gives an empty set, not None, so tick() treats every cached commit status as new. The write is not atomic, so a cut file is possible.\n- Fix: treat an unreadable file like a first run (record only), log it, and write with atomic_io.\n- Acceptance: a test with a cut state file and one old failure files nothing.\n- Covered by: none of the listed.\n\n### Low\n\n**13. Frozen time counts toward the FACTORY-CAP alarm.** usage_alarms.py:244 and 110\n- Wrong: factory_since is missing from the list of clocks moved forward by a freeze, so the alarm can fire right after unfreeze. An unreadable GitHub read also clears this clock, while the stopped, held and short clocks are kept.\n- Fix: add it to the list on line 244, and clear it only when live is not None.\n- Acceptance: a test with a 1 h freeze raises no FACTORY-CAP on the first tick after it.\n- Covered by: none of the listed.\n\n**14. The no-progress alarm counts time when nothing could start.** progress_alarm.py:58-68\n- Wrong: after a quiet hour with no startable task, the first task that becomes ready triggers the alarm at once, before a lane can take it. The last lines of test_progress_alarm.py pin this behaviour.\n- Fix: keep a ready_since time and count from the later of it and the last progress.\n- Acceptance: ready going from 0 to 1 after 5 quiet hours sends nothing for the next 60 min. Update the old test.\n- Covered by: none of the listed (#5263 is the lanes-idle clock in watchdog.py).\n\n**15. Two alarms for one unlabelled P0.** stall_alarm.py:110-112 and p0_watch.py:37\n- Wrong: both tell the orchestrator after about 2 h about a P0 with no ready-for-agent label, against the one-alarm-per-fault rule (#5068). The merge half of stall_alarm is already a log line only.\n- Fix: remove the P0 half of stall_alarm and keep p0_watch, after finding 5 is fixed.\n- Acceptance: a P0 with no labels for 2 h gives exactly one message.\n- Covered by: none of the listed.\n\n**16. alarm_do reports success when the action was refused.** alarm_do.py:31-33, 74, 79, 83 and 40\n- Wrong: _py drops the exit code, so a refusal by merge.py or runner.py still counts as acted: exit 0, and the alarm is marked acted, which restarts its 30 day clock. Also, only the first 100 PR comments are read, and GitHub returns the oldest first, so on a long PR the newest verdict is missed.\n- Fix: return the exit code with the text and count only rc 0 as acted. Read all comment pages.\n- Acceptance: a test with a refused merge.py gives exit 1 and no acted mark, and a verdict in comment 101 is found.\n- Covered by: none of the listed.\n\n**17. private_alerts.py is not connected to anything.** tools/runner/private_alerts.py\n- Wrong: only its own test imports it, so neither of its two notices is ever sent. Its docstring says it waits for the owner to approve a recipient.\n- Fix: check whether that decision is still open. If not wanted, remove the file and its test, otherwise connect it.\n- Acceptance: the module has a caller, or it is gone.\n- Covered by: none of the listed.\n\n### Checked, nothing to report\nalarm_issue.py, alarm_names.py and usage_alarms.py apart from finding 13. No security or privacy hole was found in the 16 files.\n\n### Suggested order\n1, 2, 3 and 5 are small fixes. 3, 4 and 10 all change alerts.py, so one worker should do them together.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:36:49Z",
+"id": 8045649216,
+"updated_at": "2026-12-24T20:36:49Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:36:51Z",
+"id": 8045650134,
+"updated_at": "2026-12-24T20:36:51Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\nTOKENS: unknown (the read-only guard #1860 refused tools/runner/run_tokens.py in lane A, so no numbers were measured)\n\nNote for the inbox: the stop hook (#2051) asks for this script, but the lane A guard blocks it. Every read-only owner order can hit the same conflict. Possible fix: allow run_tokens.py in lane A, or exempt lane A from the hook.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:37:03Z",
+"id": 8045655208,
+"updated_at": "2026-12-24T20:37:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: rerun — in-progress with no live run-5840 terminal for 11 min",
+"created_at": "2026-12-24T21:28:41Z",
+"id": 8046862165,
+"updated_at": "2026-12-24T21:28:41Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:31:15Z",
+"id": 8046918474,
+"updated_at": "2026-12-24T21:31:15Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 5: second look (no new review)\n\nThe observer restarted this issue after the review was already posted (comment of 2026-12-24T20:36:49Z, RESULT: DONE). I did not write a second list. I checked its 17 findings against the code on this checkout, by reading only; nothing was run.\n\n**Result: all 17 findings hold. No new finding. File tasks from the first report, with these corrections:**\n\n- **Finding 9 (crash_issue.py), narrower than written.** The refusal compares only with the issues in the list that file.py reads: the watchdog cache (open plus last closed), or the last 200 issues and PRs by REST (file.py:112-140). So a returning crash is refused while the old closed issue is still in that list, not for good. The fix stays the same.\n- **Finding 13 (usage_alarms.py), exact place.** The freeze list on line 244 lacks factory_since. The list on line 248 has it, but that one is for PC sleep, so the bug is real.\n- **Finding 6 and finding 5 (nightly CI).** The seen mark is only in memory (watchdog.py:1451), so a watchdog restart raises the same failed run again. If the run id becomes the alarm subject, the 24 h hold still covers that repeat, so the proposed fix is safe.\n- **Finding 3 (alerts.py), softer effect.** When the inspector is up it gets a copy of the alarm, for most rules. The orchestrator itself still does not hear it.\n\n**Still open: the duplicate check.** The guard refused the GitHub search in this run too. The inbox must check each finding against open and closed issues before filing.\n\n**Not read again:** alarm_names.py. The first report covers it. The other 15 files were read in full.\n\n**For the orchestrator:** this restart cost a second run on finished work. The observer line says \"in-progress with no live run-5840 terminal\", although RESULT: DONE was already posted. Likely fix: before a rerun, look for a RESULT line newer than the last start. I did not read the observer code, so the cause is not confirmed.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:56Z",
+"id": 8046956400,
+"updated_at": "2026-12-24T21:32:56Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:32:58Z",
+"id": 8046957118,
+"updated_at": "2026-12-24T21:32:58Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\nTOKENS: unknown (the read-only guard #1860 refused tools/runner/run_tokens.py in lane A, so no numbers were measured)\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:33:10Z",
+"id": 8046961476,
+"updated_at": "2026-12-24T21:33:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:34:36Z",
+"id": 8046993620,
+"updated_at": "2026-12-24T21:34:36Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/alerts.py, tools/runner/alarm_do.py, tools/runner/alarm_issue.py, tools/runner/alarm_names.py, tools/runner/alarm_text.py, tools/runner/stall_alarm.py, tools/runner/progress_alarm.py, tools/runner/private_alerts.py, tools/runner/crash_issue.py, tools/runner/main_red.py, tools/runner/main_idle.py, tools/runner/p0_watch.py, tools/runner/login_watch.py, tools/runner/deploy_watch.py, tools/runner/nightly_ci_watch.py, tools/runner/usage_alarms.py\n\n## Related open issues\n#5818, #5652, #5302, #5281, #5171, #5355\n\nשם בעברית: סקירת קוד 5: התראות והודעות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",
+"closed_at": "2026-12-24T21:34:36Z",
+"comments_total": 11,
+"created_at": "2026-12-24T20:28:26Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:alarms"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 5: Alarms and notifications",
+"updated_at": "2026-12-24T21:34:38Z"
+},
+"number": 5840
+}

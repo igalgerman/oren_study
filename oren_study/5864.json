@@ -1,0 +1,77 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5864 -> lane A (read-only investigation): ETA no time given (basis: #5864: unknown issue)",
+"created_at": "2026-12-24T20:44:31Z",
+"id": 8045843400,
+"updated_at": "2026-12-24T20:44:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:03:16Z",
+"id": 8046289549,
+"updated_at": "2026-12-24T21:03:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:03:28Z",
+"id": 8046294216,
+"updated_at": "2026-12-24T21:03:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:24:54Z",
+"id": 8046778867,
+"updated_at": "2026-12-24T21:24:54Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 17: Dot connector\n\nAll 18 files named in the task were read in full, plus the callers in slack_bridge.py, slack_io.py, watchdog.py, qwin.py and tiers.py. Findings come from reading the code; nothing was run. The guard refused the issue search, so no duplicate check was done: the inbox does it when filing. The one listed related issue, #5171, is not repeated here. Paths are under tools/runner/. Most serious first.\n\n**1. Security: dot_exec.py line 95 (approve)**: needs a private report.\nAcceptance: the private report is handled and a test covers it.\n\n**2. Security: dot_do.py line 208 (_fetch)**: needs a private report.\nAcceptance: the private report is handled and a test covers it.\n\n**3. Security: dot_ops.py line 24 (DENY)**: needs a private report.\nAcceptance: the private report is handled and a test covers it.\n\n**4. A slow Dot request can get the bridge killed in the middle of the work** (dot_do.py line 196, dot_ops.py line 54)\n- Wrong: requests run inside the bridge loop, under its lock, so the heartbeat stands still. DO may take 180 s and most dot_ops calls have no time limit at all, but the watchdog treats a heartbeat older than 120 s as dead (STALE_S in slack_bridge.py) and stops the whole process tree. A DO cut there, or one that hits its own 180 s limit, may already have made its issue, yet the quote and the daily cap are not spent and no result line is recorded. The same quote can then start a second worker.\n- Fix: run DO and the slow ops on a worker thread, as the answerer does; give every dot_ops call a default limit well under 120 s; on a DO timeout keep the quote spent and tell the inspector the outcome is unknown.\n- Acceptance: a test with a DO start that outlasts STALE_S shows the heartbeat still moving, and the same quote refused after a timeout.\n- Covered by: none known.\n\n**5. Real Dot messages are dropped when they mention an ack** (dot_noise.py line 81)\n- Wrong: classify looks for ROY ACK or FACTORY ACK anywhere in the text, also inside the quoted body. A note such as: I got FACTORY ACK r-12 but no answer yet, is classed as an ack and suppressed. The bridge send then returns 0, so dot_inbox and the request record mark it as sent and never retry. A request shows up only through the later slow-answer alarm; a plain note may never show up.\n- Fix: class as ack only when the line itself starts with the ack form, never on quoted body text; let forwarded messages (SLACK-DOT-MESSAGE, SLACK-ROY-REQUEST) skip the filter.\n- Acceptance: a test sends a plain Dot note and a ROY REQUEST that both mention FACTORY ACK, and both reach the inspector.\n- Covered by: none known (test_dot_noise.py tests only real ack lines).\n\n**6. The Dot task reminder is never delivered** (dot_reminder.py line 58)\n- Wrong: the bridge passes it send to the role dot, but slack_io._hc_send returns 1 for every role except inspector. tick ignores that result and saves the reminder as sent, so the 4 h reminder (#2195) is silently lost. The same send is given to intake_trace and ask_registry (slack_bridge.py lines 877 and 880).\n- Fix: decide whether these reminders are still wanted after #5270. If yes, use the Dot post route and mark as sent only on success; if no, delete them.\n- Acceptance: a test through make_bridge with the real _hc_send shows the line posted, or the code is gone; a failed send is never saved as sent.\n- Covered by: none known.\n\n**7. dot_request answers ok when nothing was asked** (dot_request.py line 72)\n- Wrong: a window (ref or key) that once had a card is skipped forever. Since #4467 the Dot side is off too, so a second question with a new text, or the same text after 2 h, makes no card and no Dot post, yet returns ok and is journaled as ok. The comment on line 22 says the owner is asked again; he is not.\n- Fix: skip only while the earlier card is still open; otherwise post a new card. Return duplicate when nothing was posted.\n- Acceptance: a test asks twice on one ref, with the first card closed, and gets a second card; with the first card open the result is not ok.\n- Covered by: none known.\n\n**8. Owner words can wait 3 h in the alarm digest** (dot_noise.py line 57)\n- Wrong: hold_alarm runs before the never-suppress check and matches alarm names anywhere in the text. If the owner writes in Slack and quotes an alarm name such as DOT NO ACK, his message is held for the 3 h digest and cut to 300 characters. FLOW.md says owner text is never filtered.\n- Fix: hold only texts that start with the alarm name, and never one that starts with a SLACK- header.\n- Acceptance: a test sends owner text that quotes DOT NO ACK, and it is delivered at once and whole.\n- Covered by: none known.\n\n**9. A DO result line can be lost** (dot_do.py lines 236-248)\n- Wrong: tick runs in the watchdog, reads the pending file, makes GitHub and Slack calls, then writes the old copy back without the lock. A DO started by the bridge in between is erased and never gets its result line.\n- Fix: after posting, take _lock, read the file again and remove only the posted ids.\n- Acceptance: a test adds a record during fetch, and it is still pending after tick.\n- Covered by: none known.\n\n**10. STATUS answers are cut without a word** (dot_exec.py lines 76-78)\n- Wrong: every answer is cut at 500 characters. The snapshot lists up to 8 PRs before main CI, the usage meters and health, so with roughly 5 or more open PRs those last parts disappear. BUGS, CI and QUESTIONS are cut the same way. The bridge already splits long answers into numbered parts.\n- Fix: drop the 500 cut (the bridge has its own 5000 limit), or put CI and meters before the PR list and mark any cut.\n- Acceptance: a test with 8 open PRs shows main CI and meters in the STATUS answer.\n- Covered by: none known.\n\n**11. ADD TASK with an owner word: the inspector does not learn it was filed** (dot_exec.py lines 125-130)\n- Wrong: the issue is filed, but the request goes to the inspector without its number, and a failed filing is not mentioned either. This path also skips dot_reminder.record, so the tasks most likely to wait for the owner are never tracked.\n- Fix: add the issue link or the failure reason to the forwarded request, and record the task as the normal path does.\n- Acceptance: a test shows the link (or the reason) in the inspector text and the task in the reminder file.\n- Covered by: none known.\n\n**12. Normal sentences are taken as commands** (dot_exec.py line 47)\n- Wrong: a request that starts with CI, BUGS, CARD, USAGE or QUESTIONS in capitals plus other words, for example: CI is red, why, is refused as wrong arguments and closed. It reaches neither the answerer nor the inspector, who gets at most a generic alarm.\n- Fix: for the read verbs, when the arguments do not parse, treat the text as a free question.\n- Acceptance: a test shows that request going on to the answerer or the inspector.\n- Covered by: none known.\n\n**13. Dead approval code** (dot_approve.py, dot_factory.py)\n- Wrong: with CARDS_TO_DOT off the bridge drops every registration, so the ROY APPROVE, one-time code and hard-stop tap flows can act only on old records. Even with the switch on, nothing sets the state confirming, the card field or code_post, so the CONFIRM step, the card reaction and the codes cannot run. In dot_factory.py the ack reposts are closed before use. The command slack_io.py approval still prints queued for an item that is always dropped. Several test suites turn the switch on, so they test a flow production does not use.\n- Fix: remove the unreachable parts now (confirm step, card reaction, codes); then remove the mirror or keep it by a written decision; make the approval command say it is off.\n- Acceptance: no code path waits on a state nothing sets, and the approval command never reports queued for a dropped item.\n- Covered by: none known; #4467 and #5270 switched it off but left the code.\n\n**14. Small ones**\n- dot_answerer.py lines 126-130: a run that times out or exits with an error returns before its usage is recorded, so failed runs are missing from the usage table. Fix: record what is known on every exit. Acceptance: a test with a failing run finds a usage entry marked failed.\n- dot_drop.py line 32: a file that is not UTF-8 ends in a traceback, because only OSError is caught. Fix: catch UnicodeDecodeError too. Acceptance: a test gets the one-line reason and exit 1.\n\nNo separate finding in: dot_delivery.py, dot_inbox.py, dot_latency.py, dot_probe.py, dot_protocol.py, dot_reads.py, dot_snapshot.py, dot_waits.py.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:27:59Z",
+"id": 8046847100,
+"updated_at": "2026-12-24T21:27:59Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:28:02Z",
+"id": 8046848094,
+"updated_at": "2026-12-24T21:28:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:29:05Z",
+"id": 8046870989,
+"updated_at": "2026-12-24T21:29:05Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/dot_answerer.py, tools/runner/dot_approve.py, tools/runner/dot_delivery.py, tools/runner/dot_do.py, tools/runner/dot_drop.py, tools/runner/dot_exec.py, tools/runner/dot_factory.py, tools/runner/dot_inbox.py, tools/runner/dot_latency.py, tools/runner/dot_noise.py, tools/runner/dot_ops.py, tools/runner/dot_probe.py, tools/runner/dot_protocol.py, tools/runner/dot_reads.py, tools/runner/dot_reminder.py, tools/runner/dot_request.py, tools/runner/dot_snapshot.py, tools/runner/dot_waits.py\n\n## Related open issues\n#5171\n\nשם בעברית: סקירת קוד 17: החיבור ל-Dot\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:29:05Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:43:31Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:dot",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:dot-owner"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 17: Dot connector",
+"updated_at": "2026-12-24T21:29:08Z"
+},
+"number": 5864
+}

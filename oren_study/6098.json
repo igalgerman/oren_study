@@ -1,0 +1,43 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6100\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T01:48:34Z",
+"id": 8081713272,
+"updated_at": "2026-12-26T01:48:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Done by PR #6100 (merged 26 Dec, review PASS-NOTES: issue fully met, TEST T0; its body said Refs). Test code only.",
+"created_at": "2026-12-26T02:38:11Z",
+"id": 8082633640,
+"updated_at": "2026-12-26T02:38:11Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Split from the rolling list #5804 (fp:93a05e45, fp:9feeef14). Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. oren2/ci/test_voice_compact.py: the \"fail\" mode of the fake site is never used, so the failed-call line of pregen is not exercised (fp:93a05e45).\n2. oren2/tests/read-bank2.test.js: the facts table keeps a row for a clue that no case uses any more (fp:9feeef14).\n\n## Acceptance\n- [ ] The \"fail\" mode is either used by a short test of the failed-call line (no minute-long wait in CI) or removed\n- [ ] The unused facts row is removed and an unused row makes the test fail\n\nOut of scope: anything not listed above.\n\nIf never done: dead test code stays and looks like coverage that does not exist\n\nשם בעברית: ניקוי בדיקות: קוד בדיקה שלא בשימוש",
+"closed_at": "2026-12-26T02:38:11Z",
+"comments_total": 2,
+"created_at": "2026-12-26T01:45:15Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:game",
+"creator:followup",
+"effort:medium",
+"game",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:voice"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Voice and reading tests: remove unused test code or make it check something",
+"updated_at": "2026-12-26T02:38:11Z"
+},
+"number": 6098
+}

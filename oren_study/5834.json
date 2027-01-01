@@ -1,0 +1,98 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5834 -> lane A (read-only investigation): ETA no time given (basis: #5834: unknown issue)",
+"created_at": "2026-12-24T20:21:14Z",
+"id": 8045268486,
+"updated_at": "2026-12-24T20:21:14Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:50:18Z",
+"id": 8047348402,
+"updated_at": "2026-12-24T21:50:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:50:26Z",
+"id": 8047351181,
+"updated_at": "2026-12-24T21:50:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — no P label: added P2 (default)",
+"created_at": "2026-12-24T22:13:33Z",
+"id": 8047871833,
+"updated_at": "2026-12-24T22:13:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T22:22:18Z",
+"id": 8048068447,
+"updated_at": "2026-12-24T22:22:18Z"
+},
+{
+"author": "igalgerman",
+"body": "## Findings: AI software factory best practices, compared with ours\n\n**Short answer:** the factory already does most of what the sources recommend, and in cost control and stuck handling it has more machinery than any of them describe. The main gap is that we measure the flow well but do not test our own checkers: the reviewer, the tests and the rules themselves. Five tasks below, in order.\n\n**Limits of this report**\n- Lane A is read-only, so **the five tasks are NOT filed yet** (Acceptance point 2 stays open). They are written ready to file.\n- I could not list the open issues from here. `tools/file.py` must do the duplicate check when filing.\n- I read the web sources through search extracts, not the full pages. Items marked (2nd) come from secondary write-ups.\n- \"Not found\" means a text search of the code and docs found nothing.\n\n### Comparison\n| Practice | What we do today | Gap | Gain | Effort |\n|---|---|---|---|---|\n| Small tasks; large agent PRs merge less often [1][2] | Acceptance list, 10-file rule, split planner | The 10-file rule only logs (default `precheck_new: log`) | Low | S |\n| Planner and worker roles apart; workers own a task to the end [3] | Same: orchestrator, workers, runner | None | - | - |\n| No file collisions: simple claims, git as the arbiter [3][4] | One task per file, core limit, resolver | `runner.py` is still 7,114 lines; its split is already under way (plan of #4912) | Known | - |\n| The judge is not the author [5] | Separate Opus reviewer, tester, approver | The judge itself is never tested | **High** | M |\n| Evals: 20-50 tasks from real failures, rerun on each change [6] | Fix rate and escape rate, measured after the fact | No fixed eval set found; `[model_pins]` is empty, so a model can change under us | **High** | M |\n| Hidden scenarios the builder does not see [7] (2nd) | Tester plays the PR; fixed tour | The worker sees every check in advance | Medium | S |\n| Tests must be nearly perfect, or agents solve the wrong problem [4] | Large CI suite, flaky rerun, fuzz | No check found for removed or weakened tests, and no mutation testing | **High** | S |\n| Pin third-party actions to a full commit SHA [8] | Version tags such as `@v4`; read-only default tokens | No SHA pin found in any workflow; one tagged action receives the App key | **High** | S |\n| Each harness part is a guess about model limits; retest it as models improve [5] | Off switches, trial scripts, groomer | Rules mostly get added; no regular \"is this still needed\" test found | Medium | M |\n| Regular clean-up of drift, short map for agents [9] | Groomer, doc checks, short CLAUDE.md with pointers | `flow-runner.md` is very dense | Low | M |\n| Cost and usage control | Governor, run cap, token ceiling, credit cap | None; stronger than the sources | - | - |\n| Observability [10] | Health metrics, stats, journal, stuck ladder | OpenTelemetry would add a service to run; not worth it now | Low | M |\n| Throughput up, stability down with AI [11] | Reverts, reopens and escapes are tracked | Covered | - | - |\n\n### Tasks ready to file\n\n**1. Pin every GitHub Action to a full commit SHA** (P1, pack, S)\n- [ ] Every external `uses:` in `.github/` has a 40-character SHA, with the version in a comment. Local `./` actions are exempt.\n- [ ] Each SHA is checked to belong to the official repository of that action, not a fork.\n- [ ] A test in `tools/` fails and lists any unpinned action.\n- [ ] Test, deploy, preview and merge workflows are green after the change.\n- Out of scope: new actions, permission changes.\n\n**2. Pre-check: a PR may not quietly weaken tests** (P1, pack, S)\n- [ ] `precheck.py` reports a deleted test file, a net loss of checks in an existing test, or a new skip.\n- [ ] A line `Tests removed: <why>` in the PR body allows it, and the reviewer is told to judge the reason.\n- [ ] Moved or renamed tests do not count as removed.\n- [ ] Log mode for 3 days, then on if false alarms are under 1 in 10.\n- [ ] Unit tests cover delete, move, skip and the allowed case.\n\n**3. Reviewer eval set from our own past misses** (P1, pack, M)\n- [ ] 20-30 fixed cases from merged PRs: about two thirds with a known defect (escapes, reverts, reopens), one third clean.\n- [ ] One command runs the current reviewer prompt on the set and prints defects caught and false alarms.\n- [ ] It runs only when the reviewer prompt, model or effort changes, inside the usage budget, never on every PR.\n- [ ] A drop below the saved baseline gives one alarm to the orchestrator.\n- [ ] No play data and no names in the cases (CI check).\n\n**4. Tester writes its scenarios before it sees the code** (P2, pack, S)\n- [ ] The tester prompt says: read only the Acceptance list, write 3-5 scenarios, and only then open the PR.\n- [ ] At least one scenario is a case the Acceptance list does not name.\n- [ ] The scenarios appear in the TEST comment with pass or fail for each.\n- [ ] After 2 weeks: compare tester FAIL rate and escape rate with the 2 weeks before; keep or revert.\n\n**5. Monthly \"do we still need this rule\" trial** (P2, pack, M)\n- [ ] A script lists the switchable rules in `config.toml` and the hygiene flags, with how often each one acted in 30 days.\n- [ ] Once a month ONE low-risk rule is switched off for 7 days, using the pattern of `effort_trial.py`.\n- [ ] If fix rate, escapes and merges per hour do not get worse, a task to delete its code is filed; otherwise it goes back on by itself.\n- [ ] Never on trial: privacy, secrets, money, the merge gate, the guard, kid safety.\n\n### Only the owner\n1. **Access:** check which keys the cloud worker environment holds and remove those that ordinary workers do not need. Rule of Two [12]: a session should not combine untrusted input, private access and the power to act outside without supervision. We already filter issue text by trusted authors, which lowers the risk but does not remove it.\n2. **Setting, after task 1 is merged:** turn on \"Require actions to be pinned to a full-length commit SHA\" in the repository Actions settings.\n3. **Money:** nothing needed. Task 3 uses the existing plan.\n\n### Do not adopt\n- **Merging with no review** [7]: wrong for a kid product.\n- **Hundreds of agents** [3]: our limits are budget and shared files, not the number of agents.\n- **A third-party merge queue** [13]: we already test the merge result, and it would add a vendor.\n\n### Sources\n1. Failed agentic PRs, 33k PRs: https://arxiv.org/abs/2601.15195\n2. DORA 2025, small batches: https://cloud.google.com/blog/products/ai-machine-learning/announcing-the-2025-dora-report\n3. Cursor, scaling agents: https://cursor.com/blog/scaling-agents\n4. Anthropic, C compiler with parallel Claudes: https://www.anthropic.com/engineering/building-c-compiler\n5. Anthropic, harness design: https://www.anthropic.com/engineering/harness-design-long-running-apps\n6. Anthropic, evals for agents: https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents\n7. StrongDM factory, by Simon Willison (2nd): https://simonwillison.net/2026/Feb/7/software-factory/\n8. GitHub, secure use of Actions: https://docs.github.com/en/actions/reference/security/secure-use\n9. OpenAI, harness engineering: https://openai.com/index/harness-engineering/\n10. OpenTelemetry, GenAI: https://opentelemetry.io/blog/2026/genai-observability/\n11. DORA 2025 report: https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf\n12. Meta, Agents Rule of Two: https://ai.meta.com/blog/practical-ai-agent-security/\n13. Mergify, merge queue: https://docs.mergify.com/merge-queue/parallel-checks\n\n**Next step (orchestrator or inbox):** file tasks 1-5 with `tools/file.py`, add the owner items to the to-do list, then close this issue.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T22:24:30Z",
+"id": 8048117695,
+"updated_at": "2026-12-24T22:24:30Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T22:24:32Z",
+"id": 8048118511,
+"updated_at": "2026-12-24T22:24:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T22:25:13Z",
+"id": 8048133759,
+"updated_at": "2026-12-24T22:25:13Z"
+},
+{
+"author": "igalgerman",
+"body": "The five tasks of the report are filed (duplicate check: none existed):\n- #5903 pin every GitHub Action to a commit SHA\n- #5904 pre-check: a PR may not quietly weaken tests\n- #5905 reviewer eval set from past misses\n- #5906 tester writes scenarios before reading the code\n- #5907 monthly trial of whether a rule is still needed\n\nOwner-only items (listed separately; not yet on the owner to-do list):\n1. Access: check which keys the cloud worker environment holds and remove those ordinary workers do not need.\n2. Setting, only after #5903 is merged: require actions to be pinned to a full-length commit SHA in the repository Actions settings.\n3. Money: nothing needed.\n",
+"created_at": "2026-12-24T22:33:10Z",
+"id": 8048309643,
+"updated_at": "2026-12-24T22:33:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Both owner-only items are now on the owner to-do list (#895). The SHA-pin setting is off today and its item waits for #5903. The cloud environment keys cannot be read by API.",
+"created_at": "2026-12-24T22:35:18Z",
+"id": 8048357163,
+"updated_at": "2026-12-24T22:35:18Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Deep web research (many primary sources) on how good AI software factories and agent teams work: task sizing and states, parallel work without file collisions, review and merge gates, evals, cost and usage control, safety guards, observability. Compare with ours, then apply: each worthwhile change becomes a concrete task (no duplicates), filed and ready. Run on Opus. Send nothing private in searches: no names, project details or play data.\n\n## Acceptance\n- [ ] A report with sources: practice, what we do today, gap, gain, effort.\n- [ ] The top gaps filed as ready tasks with acceptance lists.\n- [ ] Owner-only items (money, access, permissions) listed separately.\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\n\n",
+"closed_at": "2026-12-24T22:25:14Z",
+"comments_total": 10,
+"created_at": "2026-12-24T20:20:01Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Deep research: best practices of AI software factories, then apply them",
+"updated_at": "2026-12-24T22:35:18Z"
+},
+"number": 5834
+}

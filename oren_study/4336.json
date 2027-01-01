@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "The merged fix did not move the number (#3338): the symptom of RETRO 6 of 2026-12-15 counted 3 when filed and still counts it on both nights after the merge (2026-12-19: 4, 2026-12-20: 4). Reopened once; the orchestrator decides what happens next (no new issue, no second reopen).",
+"created_at": "2026-12-24T22:13:13Z",
+"id": 8047864175,
+"updated_at": "2026-12-24T22:13:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision 25 Dec: ACCEPT, close. The merged fix met its Acceptance (cause found, test, one alarm). The retro count (4 and 4 on 19-20 Dec, 3 when filed) does not single out this cause. A new runner-pass failure gets a new issue with its own evidence.",
+"created_at": "2026-12-24T22:13:29Z",
+"id": 8047870273,
+"updated_at": "2026-12-24T22:13:29Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the watchdog reported the runner pass failing; ready + express issues (4329, 4330, 4331) were not started by the pass and had to be started by hand (runner.py n --remote, 22:15 15 Dec).\n\n## Acceptance\n- The cause of the failing pass is found in the pass log and fixed.\n- A test or check proves a ready owner-order issue is started by the pass when a lane is free.\n- A failing pass raises ONE alarm with the reason, and the next pass does not repeat the same failure silently.\n\nשם בעברית: הרצת הרץ נכשלת ולא מתחילה משימות מוכנות\n",
+"closed_at": "2026-12-24T22:13:30Z",
+"comments_total": 13,
+"created_at": "2026-12-15T20:36:10Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"blocked",
+"effort:medium",
+"model:sonnet",
+"needs-orchestrator",
+"owner-order",
+"pack",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Runner pass fails: ready owner-order issues 4329-4331 were not auto-started",
+"updated_at": "2026-12-24T22:13:30Z"
+},
+"number": 4336
+}

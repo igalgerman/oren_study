@@ -1,0 +1,62 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 09:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T07:33:02Z",
+"id": 8114931920,
+"updated_at": "2026-12-27T07:33:02Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-31 09:00 Israel time. Read the 7th nightly row, then file the top cause or close with 'none'. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:21Z",
+"id": 8165592737,
+"updated_at": "2026-12-28T21:57:21Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: kept. Build merged in PR #4741 (19 Dec); the label was removed on 22 Dec and set again on 24 Dec. Ends on 31 Dec 09:00: the orchestrator reads the 7th nightly row, then files the top cause or closes with none. This is a dated orchestrator step. No change to labels or body.",
+"created_at": "2026-12-30T02:33:09Z",
+"id": 8207485512,
+"updated_at": "2026-12-30T02:33:09Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read on 2026-12-31 09:03 (Israel time), 7 nightly rows (24-30 Dec) in the server's run state and the 30 Dec report line.\n\n- Point 1 (one line in the nightly report): **met**. The 30 Dec line shows messages by kind (129 in 24 h), replies missing 6, raw sends 2, and `7d ready top=raw 39`.\n- Point 2 (counts only): **met**. The line and the state file hold numbers and kinds only.\n- Point 3 (file the top cause as one issue, or close with none): **not met as written**. The top cause is raw `hc send` (7-row sums: raw 39, missing 37). Duplicate check done (#3345 is closed and does not cover local state files). `file.py` parked it in the rolling list #5805 as nice to have (#5716), so it is not an issue of its own.\n- Point 4 (test with fake journal events): **met**. `tools/runner/test_msg_line_3347.py` is in the CI tool tests; not run again here.\n\nNotes on the number: a recount of the 7-day window found 20 counted calls, of which 12 were real sends (8 from inbox sessions), 4 `--help` and 4 mentions. \"Missing\" is a daily snapshot, so one open message can be counted on more than one day.\n\nCause: the inbox role's local state file still says to use `hc send`. Details and Acceptance are in the #5805 entry.\n\nNext (orchestrator): (1) change that line in the inbox state file to the `msg.py send` form; (2) accept the #5805 entry as the filing of point 3 and close this, or file it as its own issue if it passes the value rule (#5716).\n",
+"created_at": "2026-12-31T07:03:31Z",
+"id": 8247122294,
+"updated_at": "2026-12-31T07:03:31Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: accepted the #5805 entry as the filing of point 3, so this task is done. The cause is also fixed at its source on the server: the inbox state file now says to send with msg.py. Points 1, 2 and 4 are met (see the 09:03 reading above).",
+"created_at": "2026-12-31T07:04:25Z",
+"id": 8247140351,
+"updated_at": "2026-12-31T07:04:25Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2027-01-01 09:00 (orchestrator: top cause is parked in #5805; accept that as the filing and close, or file it as its own issue)\n\nPart of #3316, epic #3309.\n\n## Problem\nWithout one number nobody can tell whether the send command and the single dispatch rule reduced wrong communication.\n\n## Acceptance\n- The nightly report has one line: messages sent by kind, replies missing, raw sends (from the counter of the msg.py roll-out).\n- Counts only, no message text.\n- After 7 days of data, the top remaining cause is filed as one issue (duplicate check first), or this issue is closed with \"none\".\n- Test with fake journal events.\n\n## Out of scope\n- Counting alarms (#2904 does that).\n\nשם בעברית: שורת הודעות לילית: כמה נשלחו ולכמה אין תשובה\n\nWaits for: its 7-day check on the Due date (orchestrator)\n\nNext step: orchestrator: on 31 Dec 09:00 read the 7th nightly row, then file the top cause or close with none\n",
+"closed_at": "2026-12-31T07:04:26Z",
+"comments_total": 13,
+"created_at": "2026-12-10T08:10:55Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:factory",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:roles",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Nightly MSG line: messages by kind, missing replies and raw sends, with a 7-day check",
+"updated_at": "2026-12-31T07:04:26Z"
+},
+"number": 3347
+}

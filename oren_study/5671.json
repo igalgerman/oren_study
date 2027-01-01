@@ -1,0 +1,47 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5076): two open PRs for this issue. Keeping #5400 (it is the older one); this one is marked as draft. Nothing is closed: the code stays here until the kept PR is merged.",
+"created_at": "2026-12-24T15:41:07Z",
+"id": 8038219868,
+"updated_at": "2026-12-24T15:41:07Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #5671 at deb6e25 (issue #5449).\n\n**One must-fix.** The new exception for python heredocs lets through a file move that the guard refuses today. The rest does what the issue asks.\n\n## Spec\nFINDING: 2 [security] @.claude/hooks/guard.py:218 `only_edits_files` refuses `replace` only when it has fewer than 2 arguments, so the unbound call `Path.replace(source, target)` passes and its target path is never checked. input: a `python3 - <<'EOF'` script that writes text holding a push to the protected branch into `tools/a.sh`, then calls `Path.replace('tools/a.sh', '.git/hooks/pre-commit')`. effect: the guard on the base commit answers \"push to the protected branch\", this PR allows it, and the file lands in the git hooks folder (or over `.githooks/pre-push` or `.claude/hooks/guard.py`). A source file that is already executable keeps its mode, so the hook would run at the next commit.\n\n- **How I confirmed it:** I passed the command to both guards as text only. Separately, on Python 3.13 with harmless file names, `Path.replace('a.txt', '.dot/target')` did move the file, then raised an error.\n- **Why it blocks:** the function's own promise is that a script \"can do no more than read and write files whose names are written out in it\". The PR's `BYPASS` list already refuses the one-argument form, `Path('x').replace('.git/hooks/pre-commit')`. This is the same step written another way, so #5076 (\"a real inline script still stops\") is not fully met.\n- **How far it reaches:** the base guard already allows an inline script that writes into `.claude/hooks` when its text holds no blocked words. This is a new gap in the new exception, not the only way round the guard.\n- **No `repro:` path:** no test file in the repo covers this yet, and this review is read-only.\n- **Fix:** in `only_edits_files`, allow `Path`, `pathlib.Path` and `open` only as the thing being called, and return False for any other use. That also covers an alias such as `P = Path`. Add `BYPASS` rows for `Path.replace(a, b)`, `pathlib.Path.replace(a, b)` and the alias. In a scratch copy with only the guard change, the two `Path.replace` forms and the `pathlib` form were refused and `test_guard.py` still passed. I did not run the alias form.\n- **Who applies it:** #5449 says no agent edits the live guard, so the fix has to go through the owner script and the owner's run, not a normal worker fix round.\n\nAcceptance of #5449:\n1. Script: not in this PR, which is only the result of its run. See the level 3 note.\n2. The two holes from the PR 5400 review: their test rows are here and pass. The finding above is a different gap.\n3. #5397 is out of scope, and it is not included.\n4. Independent review: this one does not pass.\n5. No agent run: the closing comment on PR 5471 says the owner ran the script. I cannot check that from here.\n\nThe false stops of #5076, #5118, #5135, #5175 and point 1 of #5311 each have rows that pass now. Point 2 of #5311 belongs to lane/5299 and is not claimed here (`Refs`).\n\nFINDING: 3 [code] @tools/runner/test_guard.py:69 The PR text names `tools/owner_scripts/5449_guard_fixes.py`, but that file is not on main and PR 5471, which holds it, was closed unmerged. After a merge the script, its backup and its undo steps cannot be found from main. Link PR 5471 in the text, or bring the script back.\nFINDING: 4 [code] @.claude/hooks/guard.py:155 #5118 asks that the PR say what changed in the guard. The text says only \"five false stops\". One line for each of the two new exceptions (data heredoc, lane push) would do.\n\n## Standards\n- No hard breach of CLAUDE.md or FLOW.md. Only the guard and its test change.\n- Judgement call, not a request: about 100 dense lines of allow list is a lot for five false stops. Simplicity first would favour dropping the python-heredoc exception if another gap turns up in it.\n- Kid-facing text, nikud, facts and screens: not applicable.\n\n## How this was checked\n- `tools/runner/test_guard.py` passes on a copy of this head. The CI job `tools` was still running when I looked, and the other finished jobs were green or skipped.\n- No attack command was run. They were only given to `check()` as text.\n- The mp-code-review skill loaded. I did its Standards and Spec passes myself, not in two sub-agents.\n- The runner has marked this PR as draft, because PR 5400 is also open for #5076. This PR says it replaces 5400, so the orchestrator should settle which one stays.\n\nTOKENS: input=89590 output=12245 cache_read=740428 model=claude-opus-5-6\nTEST: T0\nSKILLS-USED: mp-code-review\nVERDICT: FIX .claude/hooks/guard.py:218 `only_edits_files` allows the unbound `Path.replace(source, target)`, which can move a file holding a refused push into the git hooks or over the guard, and the base guard refuses that command today (security): allow `Path`, `pathlib.Path` and `open` only as the thing being called, and add BYPASS rows for it, through the owner script\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T15:42:26Z",
+"id": 8038253969,
+"updated_at": "2026-12-24T15:42:26Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 24 Dec: owner approved clearing the guard jam as ONE item (speed report, change 2). PR 5471 is the single carrier of the guard fix; this one is closed, branch kept. Any fix only here (5494, 5633 scripts; the Path.replace hole found on 5671) is to be folded into that one fix. Tracked on issue 5449.",
+"created_at": "2026-12-24T16:21:17Z",
+"id": 8039293769,
+"updated_at": "2026-12-24T16:21:17Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400: the same five false stops, without the two holes its review found.\n\nTest: `tools/runner/test_guard.py` (CI). Undo: close this PR, or revert it after the merge.\n\nFixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5311\nRefs #5449\n",
+"closed_at": "2026-12-24T16:21:17Z",
+"comments_total": 3,
+"created_at": "2026-12-24T15:38:11Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Command guard: five false stops fixed, by the owner's script (#5449)",
+"updated_at": "2026-12-24T16:21:17Z"
+},
+"number": 5671,
+"pr": {
+"base": "main",
+"draft": true,
+"head_ref": "owner/5449-guard-fixes",
+"head_sha": "deb6e25d058c66987c509331fe1c0f3901068a0a",
+"merge_sha": null,
+"merged_at": null
+}
+}

@@ -1,0 +1,111 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — no P label: added P2 (default)",
+"created_at": "2026-12-24T16:50:31Z",
+"id": 8040080176,
+"updated_at": "2026-12-24T16:50:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:21:28Z",
+"id": 8045273901,
+"updated_at": "2026-12-24T20:21:28Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: the fix is finished and tested, but it is **not on GitHub** and there is no PR. The guard hook refused my command as \"forced or mass push\". It held the commit, the checks, a plain upload of `lane/5736` and the API call that opens the draft PR with `-f` fields. Nothing in it was forced: this is the known false stop of #5118 / #5185, which waits on #5449. A block is final, so I did not retry it in another form.\n\n**What it needs:** a session that may upload applies the patch below on `lane/5736` and opens the PR. Whether a plain restart of this worker gets past the guard is not known.\n\n**Root cause:** the `told` mark stops a second note for the same head, but it also skipped the merge. The patch stores why the PR was named; one named as waiting for its tester goes on to the normal merge guard once TEST: PASS is on that head. It also stops a guard refusal that comes after the PASS from being labelled \"waits for its tester\" and named on every pass.\n\nAcceptance:\n1. `tools/runner/test_mergegap.py` (#5736 block) runs both passes, for a tester level from the review and one from the diff. `tools/runner/test_5523_scenarios.py late_tester` does it through the real `watchdog.mergegap_tick`. Both fail without the fix.\n2. `tools/runner/test_mergegap.py`: a refused PR is named once per head, also when the refusal comes after the tester's PASS.\n\nTests: `tools/run_tool_tests.py`: 728 files, 0 failed; the two changed test files were run again on the final commit and pass. `name_guard.py` and `pre_push_rules.py` pass. Not done: merging current main into the branch, CI.\n\nLimits:\n- A PR already named and stuck before this lands has no stored reason, so it stays skipped until its head moves.\n- A PR named as `blocked` has the same gap after the label is removed. That is outside this issue and I filed nothing: I have no incident to measure for the value gate.\n\nFor the PR body: `LIVE-CHECK: grep -n \"why (#5736\" tools/runner/mergegap.py`\n\n<details><summary>Patch (git am / git apply, base 17662157)</summary>\n\n````diff\ndiff --git a/docs/agents/orchestrator-reference.md b/docs/agents/orchestrator-reference.md\nindex 46284203..d7f4645f 100644\n--- a/docs/agents/orchestrator-reference.md\n+++ b/docs/agents/orchestrator-reference.md\n@@ -74,7 +74,7 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or\n |---|---|\n | PR CI running / red / green, then the merge | `runner.ci_merge` (wait for the checks, rerun a red job once, red again -> back to the worker, green -> merge; polls through the gh cache) |\n | Green PR waiting for its review | `watchdog.review_gap_tick` (#1093, starts the review after 5 min) and `watchdog.orch_idle_tick` (#225, nudges an idle orchestrator while green PRs wait) |\n-| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head as a log line (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |\n+| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (one named as `tester` still merges on that head after TEST: PASS, #5736) as a log line (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |\n | Waiting for a merge / the merge lock | `watchdog.lock_tick` / `lock_alarm` (#181, alarm when the lock is held 20+ min) and `watchdog.merges_tick` (#851, records every merge) |\n | Waiting for deploy, deploy result, live tour | `deploy_watch.py` (#815: `Deploy failed` P0, `Live tour failed after deploy` P0, 'fixed' comment on the next green deploy) |\n | PR conflicting with main | `conflicts.py` (#262, a cloud resolve session; two failed rounds -> `needs-orchestrator`) |\ndiff --git a/tools/runner/mergegap.py b/tools/runner/mergegap.py\nindex 55ddf61c..396aa192 100644\n--- a/tools/runner/mergegap.py\n+++ b/tools/runner/mergegap.py\n@@ -8,7 +8,7 @@ Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones d\n - else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';\n - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub\n   auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.\n-State .runs/mergegap.json {pr: {head, told, thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes).\"\"\"\n+State .runs/mergegap.json {pr: {head, told, why (#5736: 'tester' = named as waiting for its tester; merged on the same head once TEST: PASS is there), thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes).\"\"\"\n import json, re, time\n from pathlib import Path\n \n@@ -354,20 +354,20 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where=\"pc\",\n     for r in rows:\n         if r[\"held\"] == \"tier-r\": continue\n         k, told = str(r[\"pr\"]), state.get(str(r[\"pr\"]), {})\n-        if told.get(\"head\") == r[\"sha\"] and told.get(\"told\"): continue            # named for this head already\n-        def name(why):\n-            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in (\"notnow\", \"declined\", \"thead\")}, \"head\": r[\"sha\"], \"told\": True}      # #3952: naming it keeps his 'not now'\n+        if told.get(\"head\") == r[\"sha\"] and told.get(\"told\") and (r[\"held\"] or told.get(\"why\") != \"tester\"): continue      # named for this head already; #5736: its TEST: PASS came since = go on to the merge\n+        def name(why, held=\"\"):\n+            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in (\"notnow\", \"declined\", \"thead\")}, \"head\": r[\"sha\"], \"told\": True, \"why\": held}      # #3952: naming it keeps his 'not now'\n             alarm(\"MERGE-GAP\", f\"pr-{r['pr']}\", f\"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.\")\n-        if r[\"held\"]: name(f\"it {HOLD_TEXT[r['held']]}.\"); continue\n+        if r[\"held\"]: name(f\"it {HOLD_TEXT[r['held']]}.\", r[\"held\"]); continue\n         if where == \"actions\" and not r[\"auto\"]: name(\"the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line.\"); continue\n         if r[\"auto\"]: name(\"GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch).\"); continue\n         if merges >= MERGES_PER_TICK: continue                                    # #3632: the rest waits for the next pass (P0 and the longest wait come first)\n         merges += 1\n         code, line = merge(str(r[\"pr\"]))\n         if code and budget_cut(line): continue                                     # #3632: the step's time ran out before the merge: no refusal, no alarm, the next pass tries again\n-        if code and state.get(k, {}).get(\"thead\") == r[\"sha\"] and r[\"sha\"]:         # #5691: the diff needs the tester\n+        if code and HOLD_TEXT[\"tester\"] in line and state.get(k, {}).get(\"thead\") == r[\"sha\"] and r[\"sha\"]:      # #5691: the diff needs the tester (#5736: not a guard refusal after its TEST: PASS)\n             r[\"held\"], r[\"untested\"] = \"tester\", True\n-            name(f\"it {HOLD_TEXT['tester']}.\"); continue\n+            name(f\"it {HOLD_TEXT['tester']}.\", \"tester\"); continue\n         if code and DIFF_UNREAD in line:                                          # #5691: never merged on an unread diff; named once per head, tried again every pass\n             if told.get(\"dhead\") != r[\"sha\"]:\n                 state[k] = {**state.get(k, {}), \"dhead\": r[\"sha\"]}\ndiff --git a/tools/runner/test_5523_scenarios.py b/tools/runner/test_5523_scenarios.py\nindex 8df36515..7982f22f 100644\n--- a/tools/runner/test_5523_scenarios.py\n+++ b/tools/runner/test_5523_scenarios.py\n@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile\n from concurrent.futures import ThreadPoolExecutor\n from pathlib import Path\n \n-SCENARIOS = (\"plain\", \"pc_sleep\", \"usage_reset\", \"usage_reader_dead\", \"github_down\", \"github_slow\", \"stuck_session\", \"hand_starts\", \"slow_checks\", \"slow_starts\", \"waiting_task\", \"stale_brake\", \"runless_issue\", \"unreadable_list\", \"owner_order_night\", \"groom_waits\", \"groom_comment\", \"net_blip\", \"locked_state_file\", \"park_loop\", \"red_main_same_file\", \"waiting_same_file\", \"server_tab\", \"cut_prompt\", \"flicker_alarm\", \"broken_merge\")\n+SCENARIOS = (\"plain\", \"pc_sleep\", \"usage_reset\", \"usage_reader_dead\", \"github_down\", \"github_slow\", \"stuck_session\", \"hand_starts\", \"slow_checks\", \"slow_starts\", \"waiting_task\", \"stale_brake\", \"runless_issue\", \"unreadable_list\", \"owner_order_night\", \"groom_waits\", \"groom_comment\", \"net_blip\", \"locked_state_file\", \"park_loop\", \"red_main_same_file\", \"waiting_same_file\", \"server_tab\", \"cut_prompt\", \"flicker_alarm\", \"broken_merge\", \"late_tester\")\n \n if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario\n     sheet = (Path(__file__).resolve().parents[2] / \"docs\" / \"agents\" / \"worker-sheet.md\").read_text(encoding=\"utf-8\")\n@@ -476,5 +476,24 @@ def flicker_alarm():\n         W.gov_agent_tick()\n     assert [sum(a in w for w in woken) for a in (\"STOPPED\", \"IDLE\")] == [1, 1], woken\n \n+def late_tester():\n+    \"\"\"#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it.\"\"\"\n+    import merge, mergegap\n+    said = lambda body, t: {\"body\": body, \"createdAt\": iso(t), \"author\": {\"login\": \"igalgerman\"}}\n+    pr = {\"number\": 9, \"headRefName\": \"lane/701\", \"headRefOid\": \"a\" * 40, \"isDraft\": False, \"mergeable\": \"MERGEABLE\", \"autoMergeRequest\": None, \"labels\": [], \"title\": \"t701\", \"body\": \"Fixes #701\",\n+          \"statusCheckRollup\": [{\"conclusion\": \"SUCCESS\", \"status\": \"COMPLETED\"}], \"commits\": [{\"committedDate\": iso(T0 - 7200)}], \"files\": [{\"path\": \"/\".join((\"oren2\", \"talents.js\"))}],\n+          \"comments\": [said(\"TEST: T2\\nVERDICT: PASS\", T0 - 3600)], \"updatedAt\": iso(T0)}\n+    merged, noted = [], []\n+    W._pl_read = lambda fields: (0, json.dumps([pr]))\n+    W.importlib.reload = lambda m: m\n+    W.merge_gap_note = lambda *a: noted.append(a)\n+    merge.merge_pr = lambda k: (merged.append(k), (0, f\"PR #{k}: merged\"))[1]\n+    def step(): CLOCK[0] += 300; W.mergegap_tick()\n+    step(); step()\n+    assert merged == [] and len(noted) == 1 and \"tester\" in noted[0][2], (merged, noted)\n+    pr[\"comments\"].append(said(\"TEST: PASS\", CLOCK[0]))\n+    for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS\n+    assert merged and len(noted) == 1, (merged, noted)\n+\n globals()[sys.argv[1]]()\n print(f\"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}\")\ndiff --git a/tools/runner/test_mergegap.py b/tools/runner/test_mergegap.py\nindex 78d9cc1b..b3114346 100644\n--- a/tools/runner/test_mergegap.py\n+++ b/tools/runner/test_mergegap.py\n@@ -148,6 +148,26 @@ DIFFS[1] = (124, \"skipped: quick budget spent\")\n acts, calls, alarms, _ = run_tick([pr(1, level=\"T1\", files=GAME)]); assert calls == [] and alarms == [], (calls, alarms)\n DIFFS.clear()\n print(\"ok #5691 the diff decides the tester level before a merge\")\n+# ---- #5736: named as held by 'tester', then TEST: PASS on the SAME head: a later pass merges it (told only blocks a repeat of the alarm) ----\n+REFUSED = {1: (1, \"REFUSED: PR #1: touches a merge-gate path\")}\n+for lv, diff in ((\"T2\", None), (\"T1\", SYNC)):                                            # held by the reviewer's level, and held by the diff (#5691 'thead')\n+    def one(test=None, state=True, **k): return run_tick([pr(1, level=lv, files=GAME, test=test, labels=k.pop(\"labels\", ()))], state=state, **k)\n+    def named():                                                                         # pass 1 names it, pass 2 without a TEST: PASS stays silent\n+        DIFFS.clear(); DIFFS.update({1: diff} if diff else {})\n+        acts, calls, alarms, _ = one(state=None); assert calls == [] and len(alarms) == 1 and \"tester\" in alarms[0][2], (lv, calls, alarms)\n+        for t in (None, \"TEST: FAIL no sound\"):\n+            acts, calls, alarms, _ = one(t); assert calls == [] and alarms == [], (lv, t, calls, alarms)\n+    named(); acts, calls, alarms, _ = one(\"TEST: PASS\"); assert calls == [\"1\"] and alarms == [], (lv, calls, alarms)\n+    # the guard refuses it after the TEST: PASS: the refusal (not the tester) is named once for the head, then not asked or named again\n+    named(); acts, calls, alarms, path = one(\"TEST: PASS\", merge_rc=REFUSED)\n+    assert calls == [\"1\"] and len(alarms) == 1 and \"merge-gate path\" in alarms[0][2], (lv, calls, alarms)\n+    assert reasons(path)[1].startswith(\"merge refused: \"), reasons(path)\n+    acts, calls, alarms, _ = one(\"TEST: PASS\", merge_rc=REFUSED); assert calls == [] and alarms == [], (lv, calls, alarms)\n+    # a `blocked` label in between adds no second alarm and does not lose the merge\n+    named(); acts, calls, alarms, _ = one(\"TEST: PASS\", labels=[\"blocked\"]); assert calls == [] and alarms == [], (lv, calls, alarms)\n+    acts, calls, alarms, _ = one(\"TEST: PASS\"); assert calls == [\"1\"] and alarms == [], (lv, calls, alarms)\n+DIFFS.clear()\n+print(\"ok #5736 a PR named as waiting for its tester merges after TEST: PASS on the same head\")\n # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----\n MERGE_RES = [(0, \"merged\")]\n MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh\n````\n\n</details>\n\nSKILLS-USED: mp-tdd, mp-pr\nTOKENS: input=98237 output=13444 cache_read=1629122 model=claude-opus-5-6\nRESULT: STUCK the guard refused the plain upload of lane/5736 as forced (false stop, #5118 / #5185); the tested patch is in this comment\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:30:26Z",
+"id": 8045486439,
+"updated_at": "2026-12-24T20:30:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: rerun — in-progress with no live run-5736 terminal for 24 min",
+"created_at": "2026-12-24T21:41:17Z",
+"id": 8047148230,
+"updated_at": "2026-12-24T21:41:17Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:54:52Z",
+"id": 8047449567,
+"updated_at": "2026-12-24T21:54:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:54:59Z",
+"id": 8047452080,
+"updated_at": "2026-12-24T21:54:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-24T22:18:23Z",
+"id": 8047980601,
+"updated_at": "2026-12-24T22:18:23Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: PR #5902 is pushed (draft), main merged, tool tests for the changed files pass and the local pre-check passed. Waiting for the queued CI checks on the new head; then mark it ready and post the RESULT.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T23:17:52Z",
+"id": 8049286062,
+"updated_at": "2026-12-24T23:17:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Code review findings that relate to this task (read from the code, not reproduced; details in each report): #5852 finding 1.",
+"created_at": "2026-12-24T23:18:55Z",
+"id": 8049309029,
+"updated_at": "2026-12-24T23:18:55Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/5902\n\nTEST: test_5523_scenarios.py and test_mergegap.py pass after merging main\n\nTOKENS: input=32065 output=1796 cache_read=490009 model=claude-sonnet-5-6\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T23:53:30Z",
+"id": 8050044572,
+"updated_at": "2026-12-24T23:53:30Z"
+},
+{
+"author": "igalgerman",
+"body": "PR #5902 is ready: all checks pass on head 48ef5a21, the pre-check passes, no conflict with main.\n\nA merge-gap PR named as waiting for its tester is now merged once TEST: PASS is on the same head; a refused PR is still named once per head. From #5852 finding 1 only the part inside this issue is fixed (a failed GitHub read right after TEST: PASS). Its other cases (`blocked` removed, auto-merge taken off) are not changed.\n\nSKILLS-USED: mp-tdd, mp-pr\nTOKENS: input=94063 output=18057 cache_read=5476846 model=claude-sonnet-5-6\nRESULT: DONE https://github.com/igalgerman/oren_study/pull/5902\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T00:31:24Z",
+"id": 8050902764,
+"updated_at": "2026-12-25T00:31:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main (issue closed by GitHub at merge), deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n \"why (#5736\" tools/runner/mergegap.py` exit 0; output: PASS is there), thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes).\"\"\"",
+"created_at": "2026-12-25T00:49:40Z",
+"id": 8051325467,
+"updated_at": "2026-12-25T00:49:40Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Seen while working on #5691. The watchdog merge-gap pass names a PR held for its tester once and marks its head as told. When TEST: PASS then arrives on that same head, the pass skips the PR because the head was already named (`mergegap.tick`, the `told` check), so it never merges it. If the lane run is gone, nothing merges the PR until its head moves.\n\n## Acceptance\n- [ ] A PR named as held by 'tester' is merged by a later pass once TEST: PASS is on the same head. A test runs both passes.\n- [ ] A PR whose merge the guard refused is still named only once per head.\n\nFiles: tools/runner/mergegap.py, tools/runner/test_mergegap.py\nBlocked by: #5691\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-25T00:48:39Z",
+"comments_total": 12,
+"created_at": "2026-12-24T16:47:22Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:followup",
+"effort:medium",
+"model:opus",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Merge-gap pass never merges a PR it named as waiting for its tester, even after TEST: PASS",
+"updated_at": "2026-12-25T00:49:41Z"
+},
+"number": 5736
+}

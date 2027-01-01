@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Blocked by #5323: all closed, so blocked is removed and ready-for-agent set (#1708).",
+"created_at": "2026-12-25T12:32:44Z",
+"id": 8066224082,
+"updated_at": "2026-12-25T12:32:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: #5323 closed, so removed from the 'Blocked by' line (#5067).",
+"created_at": "2026-12-25T12:36:49Z",
+"id": 8066336596,
+"updated_at": "2026-12-25T12:36:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T12:37:29Z",
+"id": 8066354601,
+"updated_at": "2026-12-25T12:37:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: #5997 closed, so removed from the 'Blocked by' line (#5067).",
+"created_at": "2026-12-25T14:54:37Z",
+"id": 8069224921,
+"updated_at": "2026-12-25T14:54:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6027\nCodex run: model gpt-6.2-sol, effort medium.",
+"created_at": "2026-12-25T18:34:38Z",
+"id": 8073569666,
+"updated_at": "2026-12-25T18:34:38Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: ריצת קודקס שהצליחה לא נזרקת בגלל קבצים זמניים\n\n## Parent\n#5465 (replaces it; first report #5434). Evidence: the lost run on #5321 (23 Dec 10:28, 1.99M cached + 68k input tokens).\n\n## What to build\nThe Codex run prompt says to delete every temp folder its tests make, and the hard-stop rules forbid every delete command. On #5321 the delete was refused and Codex declared the run FAILED although its tests passed.\n\nA Codex run gets one temp folder at the top of its work folder, `.codex-tmp/`, and is told to keep every temp and backup file there and never to delete. The factory removes it. Nothing in it is copied back or committed.\n\nDecided by rule:\n- The runner does not turn Codex's own FAILED into DONE; the prompt says that leftover temp files or a refused cleanup are never a reason for FAILED.\n- The copy back does not enter `.codex-tmp/` at all. Tests leave temp git repos there, and today a `.git` entry, a link or a second name of a file anywhere in the work folder refuses the whole run. The same holds for a stray temp folder. Everywhere else these checks stay as they are.\n- A stray temp folder is a new folder holding no tracked file whose name starts with `.backup` or `.tmp`, or is `tmp` + 8 characters (Python's temp-folder name), also when it can be opened.\n\nMeasured: 1 lost Codex run on #5321 (23 Dec 10:28, 1.99M cached + 68k input tokens).\n\nIf never done: whole Codex runs are lost and the same task is redone.\n\n## Acceptance\n- [ ] The run prompt (fresh and fix run) names `.codex-tmp/` for all temp and backup files, no longer asks Codex to delete anything, and says that leftover temp files or a refused cleanup are no reason for `RESULT: FAILED`. Test on the prompt text.\n- [ ] Nothing under `.codex-tmp/` is copied back or committed, and the run is not refused because of what is in it: a folder that cannot be opened, a `.git` entry, a file with a second name. A `.codex-tmp` that is itself a link still refuses. Test with fakes.\n- [ ] A stray temp folder (as defined above) is left out of the copy back the same way and its path is said in the run's output. A tracked file in such a folder is handled as today. Test with fakes.\n- [ ] The next fix run of the same issue does not refuse its run folder because of temp files left there, including a read-only file and a file only the Codex user can delete. Test with fakes.\n- [ ] The hand-back of an already finished workspace and the save of unfinished work (plan limit) leave out the same folders. Test with fakes.\n- [ ] The hard-stop rules are unchanged (the existing rules test stays green), and `docs/agents/codex.md` says where temp files go.\n\nTests: `tools/runner/test_codex.py`, `tools/runner/test_codex_rules.py`.\n\n## Out of scope\n- The delete guard and the hard-stop rules.\n- Changing what a FAILED, LIMIT or QUESTION result does.\n- Changing where Codex's sandbox lets it write, or temp folders outside the work folder.\n- Redoing the lost #5321 run.\n\nFiles: `tools/runner/codex_task.py`\n\n## Blocked by",
+"closed_at": "2026-12-25T19:02:23Z",
+"comments_total": 7,
+"created_at": "2026-12-23T14:37:18Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:codex"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Codex keeps temp files in .codex-tmp and the copy back leaves them out, so a finished run is not lost",
+"updated_at": "2026-12-25T19:02:23Z"
+},
+"number": 5472
+}

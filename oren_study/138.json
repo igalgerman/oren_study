@@ -1,0 +1,51 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RECOVER after a restart:\n- started orchestrator\n- started inbox\n- started inspector\n- started executor\n- #5111 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5111)\n- #5596 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5596)\n- #5615 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5615)\n- started watchdog",
+"created_at": "2026-12-24T15:14:16Z",
+"id": 8037493683,
+"updated_at": "2026-12-24T15:14:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RECOVER after a restart:\n- cleared 41 stale lock(s): core-0.lock, house.lock, inspector_queue.lock, issue-3382.lock, issue-3557.lock, issue-5203.lock, issue-5323.lock, issue-5425.lock, issue-5562.lock, issue-5666.lock, issue-5668.lock, issue-5672.lock, issue-5674.lock, issue-5680.lock, issue-5682.lock, issue-5687.lock, issue-5688.lock, issue-5690.lock, issue-5698.lock, issue-5706.lock, issue-5711.lock, issue-5715.lock, issue-5717.lock, issue-5721.lock, issue-5725.lock, issue-5728.lock, issue-5734.lock, issue-5736.lock, issue-5760.lock, issue-5777.lock, issue-5794.lock, issue-5796.lock, issue-5829.lock, issue-5835.lock, issue-5836.lock, issue-5837.lock, issue-5838.lock, issue-5840.lock, journal_state.lock, pass.lock, watchdog.lock\n- removed 187 finished terminal(s)\n- removed the empty shell tab of inspector\n- started orchestrator\n- started inbox\n- started inspector\n- started executor\n- #3382 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 3382)\n- #3557 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 3557)\n- #3913 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 3913)\n- #5203 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5203)\n- #5323 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5323)\n- #5425 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5425)\n- #5562 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5562)\n- #5666 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5666)\n- #5668 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5668)\n- #5672 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5672)\n- #5674 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5674)\n- #5680 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5680)\n- #5682 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5682)\n- #5687 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5687)\n- #5688 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5688)\n- #5690 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5690)\n- #5698 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5698)\n- #5706 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5706)\n- #5711 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5711)\n- #5715 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5715)\n- #5717 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5717)\n- #5720 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5720)\n- #5721 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5721)\n- #5725 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5725)\n- #5728 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5728)\n- #5734 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5734)\n- #5736 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5736)\n- #5760 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5760)\n- #5777 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5777)\n- #5794 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5794)\n- #5796 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5796)\n- #5829 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5829)\n- #5835 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5835)\n- #5836 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5836)\n- #5837 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5837)\n- #5838 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5838)\n- #5840 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 5840)\n- started watchdog (FAILED, rc 1)",
+"created_at": "2026-12-24T20:35:27Z",
+"id": 8045614505,
+"updated_at": "2026-12-24T20:35:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RECOVER after a restart:\n- cleared 9 stale lock(s): house.lock, inspector_queue.lock, issue-6427.lock, issue-6619.lock, issue-6624.lock, issue-6650.lock, journal_state.lock, slack_bridge.lock, watchdog.lock\n- removed 18 finished terminal(s)\n- removed the empty shell tab of inspector\n- started orchestrator\n- started inbox\n- started inspector\n- started executor\n- #6619 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6619)\n- #6624 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6624)\n- #6650 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6650)\n- started watchdog (FAILED, rc 1)",
+"created_at": "2026-12-30T07:28:33Z",
+"id": 8213624541,
+"updated_at": "2026-12-30T07:28:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RECOVER after a restart:\n- cleared 2 stale lock(s): inspector_queue.lock, journal_state.lock\n- removed 13 finished terminal(s)\n- #6057 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6057)\n- #6061 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6061)\n- #6619 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6619)\n- #6647 (remote): left alone, its cloud session runs on without this PC (check: python tools/runner/remote.py status 6647)\n- started watchdog",
+"created_at": "2026-12-30T10:44:50Z",
+"id": 8218322680,
+"updated_at": "2026-12-30T10:44:50Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Epic (owner P0, 26 Nov). \"I'm restarting the PC\": one command freezes the system safely; after the restart it comes back by itself.\nOwner decisions (26 Nov): automatic start at Windows logon (Task Scheduler task, no manual step); a real restart test only after the owner approves it at that moment.\nRemote lanes (P0 epic A) keep running in the cloud during a restart; only local state must be frozen/recovered.\n",
+"closed_at": "2026-11-26T12:35:58Z",
+"comments_total": 24,
+"created_at": "2026-11-26T06:29:34Z",
+"is_pr": false,
+"labels": [
+"P0",
+"enhancement",
+"manual",
+"pack"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "P0 epic: freeze before PC restart and recover by itself after it (planned or crash)",
+"updated_at": "2026-12-30T10:44:50Z"
+},
+"number": 138
+}

@@ -1,0 +1,71 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the command guard (#800) refused my step that sends branch lane/5755 to GitHub and opens its pull request, and called it a write to the protected branch. The command named only lane/5755 as the branch to send; my guess is that the base-branch option and the description text set it off (compare #5526). Nothing ran, and I did not try another way. State: all work is done and committed in worktree wt-5755, rebased on the current main branch; the new tests passed. Not on GitHub yet, no pull request. Needed: the orchestrator or the owner sends the branch, or says I may run that step again.",
+"created_at": "2026-12-24T17:18:17Z",
+"id": 8040799134,
+"updated_at": "2026-12-24T17:18:17Z"
+},
+{
+"author": "igalgerman",
+"body": "Owner (24 Dec, inspector chat, 'yes'): one plain, non-forced push of branch lane/5755 may be run; normal review and merge gates apply after.",
+"created_at": "2026-12-24T17:26:21Z",
+"id": 8041006845,
+"updated_at": "2026-12-24T17:26:21Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the command guard (#800) refused my step that sends the two CI fixes to PR 5799 (branch lane/5755-redo) and called it a push of the protected branch. The step named no other branch as a target; my guess is a false match on the name-check range in the same command (compare #5526). I did not try again. State: the fixes are committed locally in worktree wt-5755 (commit c31799aa), not on GitHub; PR 5799 stays red (tools) until that commit is sent. Needed: the orchestrator sends the commit to lane/5755-redo, then CI and the review go on.",
+"created_at": "2026-12-24T18:14:48Z",
+"id": 8042248147,
+"updated_at": "2026-12-24T18:14:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:e58a594a884b): מאשר מיזוג\nQuote: yes\n<!-- owner-answer:e58a594a884b via=inspector-chat -->",
+"created_at": "2026-12-24T20:35:30Z",
+"id": 8045615761,
+"updated_at": "2026-12-24T20:35:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:e58a594a884b -->",
+"created_at": "2026-12-24T20:35:32Z",
+"id": 8045616657,
+"updated_at": "2026-12-24T20:35:32Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: the runner picked Codex as the provider for a local run and a Codex plan usage reading was recorded, 2026-12-24 (server logs). The run itself then stopped on the GitHub call budget, which is a separate item.",
+"created_at": "2026-12-24T21:20:44Z",
+"id": 8046684164,
+"updated_at": "2026-12-24T21:20:44Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Issue 5676: get Codex running on the server (setup script for Linux, alarm when configured but not set up). Note task 5699 is being worked on and also edits tools/owner_scripts/registry.json: rebase after it, do not duplicate. The owner runs one command and logs in to Codex.\n\nOwner order (quote): \"codex put it in owenr task\"\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\n\nDue: 2026-12-24 23:45 (orchestrator: GitHub budget back 23:14; look for \"provider pick: codex\" in runner.log and a codex usage reading; seen = post LIVE: line and close 5755; not seen = find why and move this Due)\n",
+"closed_at": "2026-12-24T21:20:45Z",
+"comments_total": 6,
+"created_at": "2026-12-24T17:03:38Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:owner",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-now",
+"owner-worker",
+"pack",
+"ready-for-agent",
+"sub:codex"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner task: Issue 5676: get Codex running on the server (setup script for Linux, a",
+"updated_at": "2026-12-24T21:20:45Z"
+},
+"number": 5755
+}

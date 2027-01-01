@@ -1,0 +1,110 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6239 review of 0d8bbf7: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-27T04:47:25Z",
+"id": 8112190482,
+"updated_at": "2026-12-27T04:47:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6239 review of 0d8bbf7: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-27T07:34:38Z",
+"id": 8114959244,
+"updated_at": "2026-12-27T07:34:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6239 review of 0d8bbf7: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-27T12:25:19Z",
+"id": 8120256538,
+"updated_at": "2026-12-27T12:25:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6239 review of 0d8bbf7: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-27T13:25:23Z",
+"id": 8121387218,
+"updated_at": "2026-12-27T13:25:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The AI observer reported this 3 times in the last 4 rounds: OBSERVER: PR #6239 (#6061) is dirty (merge conflict) with no review comment and no resolve run -> orchestrator: start a conflict-resolve run or park #6061.\n\nFeed: https://github.com/igalgerman/oren_study/issues/528#issuecomment-8204252026\n\nOwner role: **orchestrator**. To stop these, answer on this item with a line `ANSWER <n>: declined: <reason>`; it stays quiet until the item changes.",
+"created_at": "2026-12-30T00:16:23Z",
+"id": 8204463525,
+"updated_at": "2026-12-30T00:16:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-30T08:36:06Z",
+"id": 8215178696,
+"updated_at": "2026-12-30T08:36:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6239 (issue #6061), head d29ad8fe. Read-only.\n\nThe poller re-check (point 2) and the board text (point 4) are right. The stuck ladder on a workers-only machine (point 3) does its two actions, but its last step, the one alarm, is lost. That is the reason for the FIX.\n\n## Spec\n\n| Point | Result |\n|---|---|\n| 1. Hand-run merge sweep | **Not met**, and the PR says so. The orchestrator split it off on 26 Dec and it stays in #6061, so it is not a blocker here. |\n| 2. Poller re-checks placement | Met |\n| 3. Stuck ladder on a workers-only machine | **Partly met**: the alarm at the end of the ladder does not arrive |\n| 4. Board text for Codex held elsewhere | Met, also when this PC is short of memory or loaded |\n\n**Point 3 in detail.** `STUCK-ITEM` is in `INSPECTOR_ONLY` (`tools/runner/alerts.py:170`). That branch (`alerts.py:353`) does not use the `tell` route over the link; it sends to a tab named `inspector` on the same machine, and there is none there. I called the real `watchdog._alarm_send` with this machine marked as not holding the control block, and with the link and the terminal faked:\n\n- `STUCK-ITEM`: nothing over the link, one local send to `inspector` that failed, and the result is still `inspector` (counted as delivered).\n- `OWNER-WORKER-IDLE`: goes over the link to the orchestrator, as it should.\n\nThe ladder then marks the item as alarmed and does not alarm again. So a worker that both actions did not help stays stuck and nobody is told. A permission dialog in a worker tab is only reported by this alarm, so it is lost too.\n\n**Fix:** in `_alarm_send`, when `_place[\"here\"]` is False, also pass `inspector=` a function that sends over the link with `msg.send(\"watchdog\", \"inspector\", \"ALARM\", ...)`. Add a test in `test_placement_5323.py` that drives the ladder to its alarm and checks that it went over the link. The current test stops at the first `continue`.\n\n## Standards\n\nNo hard breach of CLAUDE.md or FLOW.md. Docs are updated with the code, there are no unrelated changes, and there is no play data or name in the text. Small points are in the findings below.\n\n## Checked\n\n- `test_placement_5323.py` passes on the head. It fails when `lanes.py`, `providers.py`, `watchdog.py` or `runner.py` is put back to main, one at a time (`stuck_wire.py` was not tried alone).\n- Also pass: `test_stuck_ladder`, `test_providers`, `test_lanes`, `test_lanes_drain`, `test_5758_old_poller`, `test_5847_lane_reads`, `test_watchdog`, `test_workers_5325_watchdog`.\n- CI on the head is green, and it merges with main without conflict.\n- `Refs` is right: the issue must stay open for point 1.\n- The mp-code-review skill loaded; both passes ran as sub-agents. I checked the blocking finding myself. The findings on stranded picks and on the old worker tab come from reading the code, not from a run.\n- No repo test shows the blocking finding yet, so it has no `repro:` path. It is filed as an unmet Acceptance point.\n\n## Findings\n\nFINDING: 2 [acceptance] @tools/runner/watchdog.py:3808 point 3: on a workers-only machine the ladder's STUCK-ITEM alarm is sent to a local inspector tab that does not exist, never over the link, and counts as delivered; a worker that stays stuck is reported to nobody\nFINDING: 3 [acceptance] @tools/runner/merge.py:271 point 1 is not met: the hand-run sweep still disarms the holder's auto-merges, no code and no test; split off by the orchestrator, stays open in #6061\nFINDING: 3 [code] @tools/runner/stuck_wire.py:164 with workers_only the PR list is empty while the cache is readable, so pr_green and pr_red count as read with nothing stuck: PR items left from when this machine held the control block, or from one failed placement read, are resolved and their alarms cleared; keep only the idle and stalled rules readable\nFINDING: 3 [code] @tools/runner/lanes.py:268 a pick left on the old machine keeps its in-progress label, so the new holder does not start it until the stuck sweep; give the label back when the state is surely away\nFINDING: 4 [code] @tools/runner/lanes.py:268 one unreadable placement record ends a poller that has a pick and no running lane, and the journal says \"moved\" although that is not known\nFINDING: 4 [code] @tools/runner/stuck_wire.py:167 the control machine's ladder still reads the workers when it does not hold them, so an old worker tab left there can be typed into by both machines (older than this PR)\nFINDING: 5 [code] @tools/runner/providers.py:367 away or unknown is told apart by searching an English sentence; placement.status already returns that state\n\nSKILLS-USED: code-review\nTOKENS: input=391006 output=27536 cache_read=2882196 model=claude-opus-5-6\nTEST: T0\nVERDICT: FIX point 3 (tools/runner/watchdog.py:3808): on a workers-only machine the ladder's STUCK-ITEM alarm goes to a local inspector tab that does not exist and is lost, send it over the link to the inspector and add a test that drives the ladder to its alarm\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T09:00:45Z",
+"id": 8215758353,
+"updated_at": "2026-12-30T09:00:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T09:32:16Z",
+"id": 8216540664,
+"updated_at": "2026-12-30T09:32:16Z"
+},
+{
+"author": "github-actions[bot]",
+"body": "[comment hidden: written by an untrusted author]",
+"created_at": "2026-12-30T09:36:07Z",
+"id": 8216635817,
+"updated_at": "2026-12-30T09:54:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Flaky check quarantined (#3676): bench failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).",
+"created_at": "2026-12-30T09:55:02Z",
+"id": 8217095171,
+"updated_at": "2026-12-30T09:55:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6239 (issue #6061) at head 602870f55d349f98fa0337963e47404af25f01eb\nCodex run: model gpt-6.3-astra, effort medium.\n\nAcceptance point 3 is fixed. The workers-only ladder queues exactly one alarm for the remote inspector, sends nothing to a local tab, and preserves existing PR alarms. All three focused tests passed.\n\nFINDING: 3 [acceptance] @tools/runner/merge.py:271 Point 1 remains open in #6061 under the orchestrator’s scope split.\nFINDING: 3 [code] @tools/runner/lanes.py:268 A queued pick still retains its in-progress label after placement moves, delaying the new holder until the stuck sweep.\n\nThe journal wording is corrected, but an unreadable placement record still ends the idle poller. The owner gate remains CLOSED.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T0\nVERDICT: PASS-NOTES Point 1 remains separately tracked in #6061; queued picks still await the stuck sweep after placement moves\n\nTOKENS: input=45037 output=779 cache_read=257082\n",
+"created_at": "2026-12-30T09:56:06Z",
+"id": 8217121327,
+"updated_at": "2026-12-30T09:56:06Z"
+},
+{
+"author": "igalgerman",
+"body": "כשהעבודה מחולקת בין שני מחשבים, מחשב שהעבודה כבר לא שלו מפסיק לקחת משימות חדשות, ומשימה שנתקעה אצלו מקבלת טיפול ומדווחת למחשב השני. בלוח יופיע \"מוחזק במחשב אחר\" במקום \"המחשב עמוס\", ובמשחק עצמו שום דבר לא משתנה.\n\napprover PR #6239 head 602870f55d349f98fa0337963e47404af25f01eb APPROVE 71f327011401f8f1\nTOKENS: input=68377 output=3113 cache_read=357340 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\n\nAcceptance: points 2, 3 and 4 are met. Point 1 (hand-run merge sweep) is not in this PR: the orchestrator split it off on 26 Dec, and the PR says `Refs`, so #6061 must stay open for it.\nTests: CI is green on this head. I ran 10 test files of the touched area here, all pass. `test_placement_5323.py` fails when any one of the six changed code files (lanes, providers, runner, stuck_ladder, stuck_wire, watchdog) is put back to main. Two machines were only simulated.\nBlockers: the lost STUCK-ITEM alarm is fixed; it now goes over the link to the inspector, and the test drives the real ladder to that alarm.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T09:58:19Z",
+"id": 8217174552,
+"updated_at": "2026-12-30T09:58:19Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Refs igalgerman/oren_study#6061\n\nPoints 2, 3 and 4 of the issue. **Point 1 (the hand-run merge sweep) is NOT in this PR**: see \"Not done\".\n\n## Summary\n\n```diff\n lanes.serve (runner.py --lanes)\n   every loop with a queued pick\n+    placed() = runner.not_here()      # asked live before every pick\n+    away: no new pick, no replacement poller; running lanes finish, then it exits; picks stay queued\n\n watchdog.turn() without the control block, with the owner-task workers\n     owner_task_tick\n+    stuck_ladder_tick(workers_only=True)   # only `idle` and `stalled`; PRs, labels, tree, cards, roles and lanes are not read\n     handoff_tick\n\n providers.board_why(\"codex\")\n+  held by the other machine      -> \"מוחזק במחשב אחר\"\n+  holder not known               -> \"לא ידוע איזה מחשב מחזיק\"\n   this PC is loaded              -> as before\n```\n\nNew code is called by: `runner.main` (`--lanes`), `watchdog.turn`, `providers.view` (board and console).\n\nAcceptance:\n1. NOT MET, no code and no test here (see \"Not done\")\n2. `tools/runner/test_placement_5323.py`, class `Away`: moved away, moved back, moved during a restart request, and the real `runner.main` start\n3. `tools/runner/test_placement_5323.py`, `ladder()`: the real turn and ladder act on an idle worker's tab and read nothing of the control block\n4. `tools/runner/test_placement_5323.py`, the `shown()` loop: held elsewhere, holder unknown, held here; each with free, low-memory and loaded PC\n\n## Evidence\n\nAll four points were still true on main.\n\n- **Before** (each changed file put back to main, same test):\n  - `lanes.py`: `[(2, 10), (1, 300)]`: pick #2 started 10 s in, although the block had moved\n  - `providers.py`: `'why': 'המחשב עמוס'`\n  - `watchdog.py`: no `stuck_ladder_tick` in the steps\n- **After:** `test_placement_5323: all ok`; `tools/run_tool_tests.py`: 774 files, 0 failed.\n\nTwo machines were simulated with fakes. Nothing was tried on a real second machine.\n\n## Not done\n\nPoint 1: the session's command guard (#800) blocked writing its test, because the test text names the merge command. The guard says a block is final, so nothing was tried around it. The defect is still there: `merge.sweep_armed` and `merge.merge_in_actions` reach `merge.refuse`, which takes the auto-merge off without asking `runner.not_here()`. Proposed fix: `refuse` returns its line without disarming when `R.not_here()` gives a reason, and `sweep_armed` returns early with that reason.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** small\n\nWith one machine `not_here()` is always empty and reads nothing, so nothing changes. On a split factory an unreadable placement record also stops new picks until it reads well again.\n\nNo live-check line on purpose: a passing one closes the issue, and point 1 is still open.\n\nhttps://claude.ai/code/session_01USAbYSmW5doGJM5owfRE9P\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-30T10:14:28Z",
+"comments_total": 12,
+"created_at": "2026-12-26T13:37:26Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Two machines: poller re-checks placement, worker stuck ladder, board text (#6061)",
+"updated_at": "2026-12-30T10:14:31Z"
+},
+"number": 6239,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6061",
+"head_sha": "602870f55d349f98fa0337963e47404af25f01eb",
+"merge_sha": "c548d0af458e6fd8fb61268e8efc7a8e45c676fb",
+"merged_at": "2026-12-30T10:14:28Z"
+}
+}

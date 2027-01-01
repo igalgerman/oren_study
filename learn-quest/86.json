@@ -1,0 +1,11 @@
+{
+"number": 86,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/c482ee87b869",
+"head_sha": "9e857da331a5be252ee9e6c0e08e6ef9bfdd044d",
+"merge_sha": "148abbb8e50b3437fad812bdf7c79995ba31387f",
+"merged_at": "2026-12-16T19:27:04Z"
+}
+}

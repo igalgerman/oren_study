@@ -1,0 +1,48 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-24 19:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-24T18:46:32Z",
+"id": 8043028709,
+"updated_at": "2026-12-24T18:46:32Z"
+},
+{
+"author": "igalgerman",
+"body": "Not renewed, 2026-12-24 20:46: the week already reset (week 6% used, 44 h left), and this floor was superseded on 23 Dec. governor status: 13 lanes running, 24 allowed, rule 30 (owner boost 24 until 25 Dec 09:54), no cap. No rule was changed.",
+"created_at": "2026-12-24T18:47:02Z",
+"id": 8043040685,
+"updated_at": "2026-12-24T18:47:02Z"
+},
+{
+"author": "igalgerman",
+"body": "Not renewed: the reset already happened (week 6% used, was aimed at 45% before it), and a higher lane floor is in force (governor rule 30, 24 lanes until 25 Dec 09:54). Proof, governor.py status 2026-12-24 20:46 Israel: lanes 13 running, 24 allowed, cap none, week 6% used, 44 h left. No 3-lane cap set.",
+"created_at": "2026-12-24T18:47:10Z",
+"id": 8043044025,
+"updated_at": "2026-12-24T18:47:10Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: להאריך את 6 העובדים עד 24 בדצמבר בשעה 22:00\n\nOwner 23 Dec ~20:33 (inspector message maf1397): \"why onky one worker.. we have 1 d to get 45%\". This replaces the earlier steady-3-lanes order. Applied 23 Dec 20:34 as `governor.py rule boost 6` (rule 24) and `rule cap 8` (rule 25), both end 24 Dec 20:34.\n\n## Acceptance\n- [ ] At the Due time the executor runs `python tools/runner/governor.py status`.\n- [ ] If the owner has not yet reset (week percent did not drop) and it is before 24 Dec 22:00: run `python tools/runner/governor.py rule boost 6 --for 2.5 --reason \"owner 23 Dec: use the week before the reset\" --quote \"why onky one worker.. we have 1 d to get 45%\"` and the same with `rule cap 8`.\n- [ ] Already reset, or past 24 Dec 22:00: do not renew.\n- [ ] Never set a 3-lane cap from the older order.\n- [ ] A comment here with the status line as proof, or why not renewed; then close.\n\nTests: no code changes; the command output is the proof.\n\n## Out of scope\n- Changing the governor or the gap check.\n- The usage reset itself (the owner presses it).\n\nIf never done: the lane floor ends at 20:34 on 24 Dec, 86 minutes before the planned time.\n\nDue: 2026-12-24 19:45\nDue-task: executor\n\nFiles: none (runtime setting only)\n\nMeasured: #2294; inspector messages m11ef98, maf1397\n",
+"closed_at": "2026-12-24T18:47:03Z",
+"comments_total": 6,
+"created_at": "2026-12-23T05:35:06Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Renew the 6-lane floor on 24 Dec until 22:00 (replaces the steady 3 lanes)",
+"updated_at": "2026-12-24T18:47:10Z"
+},
+"number": 5401
+}

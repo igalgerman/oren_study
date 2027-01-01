@@ -1,0 +1,50 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6095\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T00:46:24Z",
+"id": 8080487445,
+"updated_at": "2026-12-26T00:46:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6095\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T00:52:59Z",
+"id": 8080614268,
+"updated_at": "2026-12-26T00:52:59Z"
+},
+{
+"author": "igalgerman",
+"body": "Done by PR #6095 (merged 26 Dec, review PASS-NOTES, TEST T0; its body said Refs, so it did not close by itself). Tooling only.",
+"created_at": "2026-12-26T02:05:53Z",
+"id": 8082045574,
+"updated_at": "2026-12-26T02:05:53Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Source: rolling list #5804 (fp:2883d216, 23422421, 7aefbd72, 15b3972c). Small cleanup of the voice test tools.\n\n## Acceptance\n- [ ] `SHOTS=1` writes to the documented screenshot folder.\n- [ ] The unused `site: true` and the wrong results comment in blindtest.js are fixed.\n- [ ] The old-page check also catches a second name part after a comma, with a test.\n\nFiles: oren2/cf/tools/blindtest.js, oren2/tests/blindtest.test.js, oren2/ci/test_oldpage_cert.py.",
+"closed_at": "2026-12-26T02:05:54Z",
+"comments_total": 3,
+"created_at": "2026-12-26T00:42:54Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"game",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:voice"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Voice test tools: screenshot folder, stale option and comment, old-page name check",
+"updated_at": "2026-12-26T02:05:54Z"
+},
+"number": 6094
+}

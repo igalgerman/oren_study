@@ -1,0 +1,70 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5870 -> lane A (read-only investigation): ETA no time given (basis: #5870: unknown issue)",
+"created_at": "2026-12-24T20:48:33Z",
+"id": 8045946491,
+"updated_at": "2026-12-24T20:48:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:09:16Z",
+"id": 8046426592,
+"updated_at": "2026-12-24T21:09:16Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 21: handoff, recovery and role sessions\n\nRead-only, on main at cd57b3b. All 21 listed files were read in full, plus the callers in runner.py and watchdog.py that the findings depend on. Everything comes from reading code: no test was run and nothing was reproduced live. The 7 related issues were read and are not repeated here. No wider issue search was done, so the inbox still has to run the duplicate check.\n\n### High: work can be lost\n\n**1. The notes archiver makes an old handoff look freshly saved, so a role can be restarted without saving**\n- Where: `tools/runner/startup.py:115` (called from `watchdog.py:2871`, every 30 min), read by `recover.py:793` and `handoff.py:352`.\n- What: `archive_role` rewrites the live role state file, which changes its file time. `refresh` takes any change of that time after its HANDOFF NOW as the saved handoff and then ends the session. `save_skippable` also takes a time under 15 min old as a fresh save and skips the save turn. In both cases the role may have saved nothing. The archiver also reads and rewrites the file with no lock, so a save made in between is overwritten.\n- Fix: decide \"saved\" from a stamp that only `handoff.py save` writes, not from the file time. Have the archiver skip a role with a pending refresh and write atomically.\n- Acceptance: a test runs `archive_role` between the HANDOFF NOW and the next tick; the session is not ended, and `save_skippable` stays false.\n\n**2. Freeze says \"safe to restart\" when the terminal list could not be read**\n- Where: `tools/runner/runner.py:6741` (`windows` returns an empty list on any error), `freeze.py:111` and `freeze.py:129`.\n- What: a failed or timed-out `hc ls` looks the same as no running work. No worker is asked to push, and the owner is told that a restart is safe.\n- Fix: return None for an unreadable list; `freeze` then keeps the flag, says it could not check, and exits non-zero.\n- Acceptance: a test with a failing `hc ls` never prints \"safe to restart\" and returns non-zero.\n\n**3. Recovery can drop local commits that were never pushed**\n- Where: `tools/runner/recover.py:963` (`reset_merge`).\n- What: for a half-done merge it aborts the merge and then hard-resets the worktree to the remote lane branch. It does not check whether the local branch is ahead, and it ignores a failed fetch. Unpushed commits then remain only in the git reflog.\n- Fix: after the abort, reset only when the local head is an ancestor of the remote branch; otherwise keep it and name it in the recover report.\n- Acceptance: a test with one unpushed commit and a half-done merge still has that commit on the branch afterwards.\n\n### Medium\n\n**4. The loop gate can turn a valid red review into a PASS when the file is named without its folder**\n- Where: `tools/runner/loop_gate.py:175` (`exists_in_head`), used by `proven` at line 69 and `judge_proof` at line 85.\n- What: `runner.py:120` or `voice.test.js` is looked up at the repo root, is not found, and counts as unproven. If every point is like that and CI is not red, the verdict becomes PASS. The default is `shadow`, so this acts only once the switch is `on`, but it already skews the shadow log.\n- Fix: when the exact path is missing, look for the same file name anywhere in the head; a match counts as proof.\n- Acceptance: `FIX runner.py:120 ...` with the file in `tools/runner/` is proven; a file that exists nowhere is not.\n\n**5. A dead watchdog is recorded as \"PC asleep\"**\n- Where: `tools/runner/pc_down.py:96`, with `beatcheck.py:21`.\n- What: the heartbeat thread lives inside the watchdog process. If that process dies, beatcheck restarts it only after two stale reads, about 10 to 15 min later. The first `check` then sees a gap over 10 min and records it as PC off. Stuck timers, health ages and the budget pace leave that time out, so a factory failure looks like sleep.\n- Fix: have beatcheck write its own stamp on every run. A gap in which beatcheck kept running is a watchdog outage, with its own event and no time adjustment.\n- Acceptance: a test with a stale heartbeat and a fresh beatcheck stamp adds no gap to `pc_down.json`; both stale adds one.\n\n**6. The archiver can empty the owner sections of the inspector handoff**\n- Where: `tools/runner/startup.py:98` (`archive_text`), against `handoff.py:78`.\n- What: any bullet whose issues are all closed is moved out, also under OWNER LAST MESSAGE and OPEN QUESTION TO OWNER. The owner message leaves the handoff, and the next save is refused because the section is empty. Only the first line of an entry is checked, so an open issue named on a continuation line is archived too.\n- Fix: never archive inside those two sections, and read issue numbers from the whole entry.\n- Acceptance: tests show that both sections stay unchanged and that an entry naming an open issue on its second line stays.\n\n**7. A failed role start is recorded as a good refresh**\n- Where: `tools/runner/handoff.py:700`, `recover.py:844` and `recover.py:544`.\n- What: `refresh` returns 1 when the new session did not start, but `_tick` handles only 3, 4 and 5. It logs \"refreshed\", writes a refreshed event and clears the failure counters. The new session id is also recorded before the start, so after a failed start the record names a session that never existed, and the real earlier one is excluded from the transcript lookup. The watchdog control check should still start the missing role later.\n- Fix: handle rc 1 as a failure (log, event, alarm) and record the session only after rc 0.\n- Acceptance: a test with a failing start writes no refreshed event and leaves `control_sessions.json` unchanged.\n\n**8. A watchdog that never wrote a heartbeat is never restarted**\n- Where: `tools/runner/beatcheck.py:24`.\n- What: a missing or unreadable `watchdog.beat` gives no action and clears the state. If the first start on a machine fails, or the file is lost, nothing restarts the watchdog and nobody is told.\n- Fix: when there is no beat and no live watchdog lock on two runs in a row, treat it as stale.\n- Acceptance: a test with no beat file and no lock restarts and alarms on the second run; with a live lock it does nothing.\n\n**9. Shared state files are written in place**\n- Where: `handoff.py:312`, `handoff.py:494`, `handoff.py:711`, `recover.py:845`, `sos.py:216`, `control_health.py:29`, `loop_gate.py:49`.\n- What: a reader that meets a half-written file falls back to an empty state and may write that back. Refresh times, backoff, alarm-once marks and the one-last-fix mark can be lost. `handoff.json` and `loop_gate_state.json` can have more than one writer.\n- Fix: use `atomic_io.write_text`, and a short file lock around the read and write of those two.\n- Acceptance: a test with two concurrent writers of `handoff.json` keeps both changes.\n\n### Low\n\n**10. Freeze reports a push that did not happen.** `freeze.py:118`: the answer \"nothing\" is stored as `pushed`, and the issue comment says WIP was pushed. Fix: keep the two answers apart. Acceptance: the comment for \"nothing\" says there was nothing to push.\n\n**11. The live state says \"freeze: off\" on a machine the factory moved away from.** `startup.py:161` checks only the `frozen` file, not `freeze.moved`. Fix: use `freeze.why_off`. Acceptance: with a moved mark the line names the other machine.\n\n**12. Loop cases never get a creator.** `loops.py:378` calls `mark_cases` without `creators`, and no other caller outside the tests exists, so the per-creator count always says unknown. The `learning` switch is off by default. Fix: pass the creators or remove the column. Acceptance: a case marked by `tick` carries its creator.\n\n**13. Recovery removes every finished terminal on the machine.** `recover.py:411` does not check whose terminal it is, so finished terminals unrelated to the factory lose their output. Fix: remove only factory names. Acceptance: a finished terminal with another name stays.\n\n**14.** `tools/runner/tool_update.py:222`: needs a private report.\n\n### To check, not a finding\n`recover.py:104` sets `CLAUDE_CODE_ARTIFACT_AUTO_OPEN` to 1 in order to stop pages from opening by themselves. The name reads as if 1 turns opening on, and the test only repeats the value. Check it against the Claude Code documentation.\n\n### Already covered elsewhere\nMachine local time in `state_packet.py`, `control_health.py` and `findwork.py`: #5688. The herdr-core release address and update hold: #5715.\n\n### No separate finding\n`away.py`, `away_care.py`, `loopclock.py`, `wakeups.py`, `findwork.py`, `idle_kind.py`, `recover.sh`, `orchestrator.sh`, `freeze.sh`.\n\n### Guard blocks in this run\nThe guard refused two shell commands: a combined issue read, and a line count of the files. After the first I ran the two read commands exactly as the order gives them, and they were accepted. The line count was dropped. No repo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:12:16Z",
+"id": 8046493926,
+"updated_at": "2026-12-24T21:12:16Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:12:18Z",
+"id": 8046494676,
+"updated_at": "2026-12-24T21:12:18Z"
+},
+{
+"author": "igalgerman",
+"body": "The review is complete (findings comment above). The token count is missing: the stop hook (#2051) asks for tools/runner/run_tokens.py, but the lane A guard (#1860) refuses to run it, and that block is final, so no numbers are given here. For the orchestrator: the two hooks conflict for every lane A order.\n\nTOKENS: unknown (run_tokens.py refused by the guard)\nRESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:12:32Z",
+"id": 8046499763,
+"updated_at": "2026-12-24T21:12:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:15:21Z",
+"id": 8046563656,
+"updated_at": "2026-12-24T21:15:21Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/handoff.py, tools/runner/startup.py, tools/runner/state_packet.py, tools/runner/recover.py, tools/runner/sos.py, tools/runner/away.py, tools/runner/away_care.py, tools/runner/freeze.py, tools/runner/pc_down.py, tools/runner/control_health.py, tools/runner/tool_update.py, tools/runner/beatcheck.py, tools/runner/loops.py, tools/runner/loopclock.py, tools/runner/loop_gate.py, tools/runner/wakeups.py, tools/runner/findwork.py, tools/runner/idle_kind.py, tools/recover.sh, tools/orchestrator.sh, tools/freeze.sh\n\n## Related open issues\n#5717, #5715, #5702, #5688, #5674, #5323, #5203\n\nשם בעברית: סקירת קוד 21: העברת משמרת והתאוששות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:15:21Z",
+"comments_total": 6,
+"created_at": "2026-12-24T20:47:32Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:roles"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 21: Handoff, recovery and role sessions",
+"updated_at": "2026-12-24T21:15:26Z"
+},
+"number": 5870
+}

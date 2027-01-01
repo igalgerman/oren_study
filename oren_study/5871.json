@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5871 -> lane A (read-only investigation): ETA no time given (basis: #5871: unknown issue)",
+"created_at": "2026-12-24T20:49:34Z",
+"id": 8045971880,
+"updated_at": "2026-12-24T20:49:34Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:09:15Z",
+"id": 8046426540,
+"updated_at": "2026-12-24T21:09:15Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 22: CI workflows - findings\n\nFound by reading the code; nothing was run. All 16 named files were read in full, plus the helpers they call (deploy_ci.py, deploy_watch.py, main_red.py, nightly_ci_watch.py, run.sh, deploy.sh). Most serious first.\n\n**1. HIGH - a failed browser install after a deploy looks like a broken live game**\n- Where: `.github/workflows/deploy.yml:133-143`, `oren2/ci/deploy_ci.py:340-343`\n- Wrong: the tour step installs playwright with no retry and no time cap, and carries on when the install fails. `tour.js` then cannot load playwright and prints no `TOUR:` line, and `tour_result` turns that into `fail`. `deploy_watch.py` opens a P0 tour bug, and also an undo task when the previous tour passed and the merge changed game files. A second path: if the install hangs, the 20 min step limit fails the whole job (this step has no `continue-on-error`, the screens step has), so a healthy deploy is posted as `deploy` = failure and the screens walk is skipped.\n- Fix: use the shared action `./.github/actions/playwright` in its own step with `continue-on-error`. Add a third tour result `error` (no TOUR line = no verdict), as `screens_result` already has. It files no tour bug or undo and does not overwrite the saved previous result. Set `continue-on-error` on the tour step. The bare installs in `canary-daily.yml:27` and `screens-nightly.yml:30` need the shared action too; `tools/test_ci_network_caps.py` checks only the action file.\n- Acceptance: a test shows that a tour log with no `TOUR:` line gives `error` and opens no tour bug or undo, and the network-caps test fails on an uncapped install in any workflow.\n- Existing issue: none of the four listed.\n\n**2. MEDIUM - the build check always passes where there is no git checkout**\n- Where: `oren2/ci/buildcheck.py:12-14`, used by `.github/workflows/game-only.yml:115-133`\n- Wrong: the exit code of `git status` is ignored. The game-only `ci` job unpacks a tar with no `.git`, so git fails, its output is empty, and the check prints \"built files match a fresh build\" whatever the build did. `oren2/ci/test_selfcontained.py:36` runs it in a copy without git too, so that proof is also empty. The check in `tests.yml` has a real checkout and works.\n- Fix: read the bytes of the BUILT files before the build and compare them after it, with no git. A missing file counts as stale.\n- Acceptance: a test runs `check()` in a folder with no `.git` and a stale built file, and it returns False.\n- Existing issue: none of the four listed.\n\n**3. MEDIUM - no dedicated alarm for red canary-daily and game-only runs, and #5694 removes the accidental one**\n- Where: `.github/workflows/canary-daily.yml`, `.github/workflows/game-only.yml:15`, `tools/runner/nightly_ci_watch.py:5`\n- Wrong: `nightly_ci_watch.py` reads only `tests-nightly.yml`. `cutover_watch.py` reads the canary, but only as part of the repo-move watch. Today a red scheduled run is seen only by `main_red.py`, and only while its commit is still the head of main. #5694 limits main-red to `tests` and `kidname`, which closes that path. A voice clip that stops playing on the live site could then stay red with no alarm.\n- Fix: make WORKFLOW a list (tests-nightly, canary-daily, game-only scheduled runs), with one `seen` id per workflow. Do it before or together with the main-red item of #5694.\n- Acceptance: a test with a red canary-daily run gives exactly one alarm, and a red game-only pull request run gives none.\n- Existing issue: related to #5694 item 3, not covered by it.\n\n**4. MEDIUM - a file moved out of the game tree can skip the game tests**\n- Where: `oren2/ci/changes.py:25`, `.github/workflows/tests.yml:198`\n- Wrong: `git diff --name-only` detects renames by default and prints only the new path. A PR that only moves a file from `oren2/` to `tools/` or `docs/` is classified `game=false`, so the 6 shards are skipped; the push to main can then reuse that result (`tests.yml:54-64`). A path with non-ASCII letters is printed in quotes, so it does not match the `oren2/` prefix either. The setup check at line 198 has the same rename gap, and a failed diff there gives `run=0` (skip), the opposite of the safe default in `changes.py`.\n- Fix: add `--no-renames -z` in `changes.py` and split on NUL. At line 198 add `--no-renames` and set `run=1` when the diff fails. `tools/split` and `mechsync.py` already use `--no-renames`.\n- Acceptance: `test_changes.py` has a PR that only moves `oren2/a.js` to `tools/a.js`, and one that changes a game file with a Hebrew name; both give `game=true`.\n- Existing issue: none of the four listed.\n\n**5. MEDIUM - one red tool test on Sunday cancels the weekly full run**\n- Where: `.github/workflows/tests-nightly.yml:78-87`\n- Wrong: the weekly run without the game tree has no `always()` or `!cancelled()`, so any failure in \"All Python tool tests\" skips it until the next Sunday. It is the only run that catches a test reaching the game tree through an import (`run_tool_tests.py:32`).\n- Fix: add `!cancelled()` to its `if`. Both full runs share one 25 min job limit, so check that they fit or give the weekly run its own job.\n- Acceptance: a test reads the workflow and fails when the weekly step depends on the success of the step before it.\n- Existing issue: none of the four listed.\n\n**6. `.github/workflows/bench.yml` - needs a private report**\n- Acceptance: the point is handled through the private report. Check it against #5710 first; that list is private and I could not compare.\n\n**7. LOW - every label change on a runner PR repeats the whole benchmark**\n- Where: `.github/workflows/bench.yml:10`\n- Wrong: `labeled` and `unlabeled` fire for any label, not only `bench-ok`. Each one cancels the current run and measures main and the head again.\n- Fix: remove both triggers. The label is already read live, so re-running the failed job after adding `bench-ok` is enough. Do not use a job-level label filter: a skipped run could cancel a real one or hide its red result.\n- Acceptance: a test reads the workflow and fails on a `labeled` or `unlabeled` trigger, and the bench-ok text says to re-run the failed job.\n- Existing issue: none of the four listed.\n\n**8. LOW - the tool test runner is green when it finds no tests**\n- Where: `tools/run_tool_tests.py:35,105`\n- Wrong: the patterns are relative to the current folder. Started from another folder, or after a folder rename, it prints \"0 files, 0 failed\" and exits 0.\n- Fix: resolve the patterns from the repo root and exit 1 when no file is selected.\n- Acceptance: a test runs it with no matching file and gets exit 1.\n- Existing issue: none. #5600 (time limit retry) and #5694 item 2 (skipped test files) are other points in the same area.\n\n**9. LOW - one marker switches off the date check for a whole test file**\n- Where: `oren2/ci/check_bare_date.py:19`\n- Wrong: any `fixedClock` or `clock-ok:` in a file exempts every bare date in it, also ones added later. All 20 test files that match the main date patterns today carry a marker, so a new bare date in any of them is not reported.\n- Fix: accept `clock-ok:` only on the same line or the line above; keep `fixedClock` as a file-level pass.\n- Acceptance: a fixture with one marked and one unmarked bare date is listed, with the line number.\n- Existing issue: none of the four listed.\n\n**10. LOW - dead code and wrong comments**\n- Where: `oren2/ci/changes.py:3,10,16`, `.github/workflows/tests.yml:143`\n- Wrong: `INFRA_WORKFLOWS` is an empty set with a branch that never runs, and the text above it still speaks of infra workflows \"below\". The tools job comment says the cap stays 20; it is 25.\n- Fix: delete the set and its branch, and correct both comments.\n- Acceptance: `INFRA_WORKFLOWS` no longer exists and `test_changes.py` passes.\n- Existing issue: none.\n\n### Already covered, not repeated\n- `merge.yml`: the unused merge path and its pointless runs are #5694 item 1. Nothing new found there.\n- Test file time limit: #5600. Merging while main is red: #5651.\n\n### No new finding\n`preview.yml`, `fuzz.yml`, `kidname.yml`, `.github/actions/playwright/action.yml`.\n\n### Not checked\n- The guard refused reading the workflow run history, so there are no counts of how often these happen.\n- I compared only with the four listed issues. The inbox does the wider duplicate check when it files these.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:11:28Z",
+"id": 8046476391,
+"updated_at": "2026-12-24T21:11:28Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:11:31Z",
+"id": 8046477455,
+"updated_at": "2026-12-24T21:11:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:15:21Z",
+"id": 8046563646,
+"updated_at": "2026-12-24T21:15:21Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): .github/workflows/tests.yml, .github/workflows/tests-nightly.yml, .github/workflows/merge.yml, .github/workflows/deploy.yml, .github/workflows/preview.yml, .github/workflows/game-only.yml, .github/workflows/fuzz.yml, .github/workflows/bench.yml, .github/workflows/kidname.yml, .github/workflows/canary-daily.yml, .github/workflows/screens-nightly.yml, .github/actions/playwright/action.yml, tools/run_tool_tests.py, oren2/ci/changes.py, oren2/ci/buildcheck.py, oren2/ci/check_bare_date.py\n\n## Related open issues\n#5710, #5694, #5600, #5651\n\nשם בעברית: סקירת קוד 22: תהליכי הבדיקה האוטומטיים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:15:22Z",
+"comments_total": 5,
+"created_at": "2026-12-24T20:48:33Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 22: CI workflows",
+"updated_at": "2026-12-24T21:15:26Z"
+},
+"number": 5871
+}

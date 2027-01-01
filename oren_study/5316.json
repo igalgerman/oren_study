@@ -1,0 +1,36 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Owner, 24 Dec 2026, in the inspector chat, verbatim: \"remove i dont want disk usb back no need\". No USB backup key is wanted. The to-do card for the USB step (from PR #5337) is dropped; do not file it again.",
+"created_at": "2026-12-24T15:37:26Z",
+"id": 8038121569,
+"updated_at": "2026-12-24T15:37:26Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Part of #5303.\r\n\r\nWhat: one command packs what the factory needs and GitHub does not hold into one encrypted file, and one command restores it.\r\n\r\nWhy: the owner asked that a damaged machine can be restored. It is useful on the PC already.\r\n\r\nFiles: new folder tools/backup/, tools/requirements.txt if a library is needed.\r\n\r\n## Acceptance\r\n- [ ] The backup is encrypted with a public key: the machine that makes it holds no recovery key (the private key is kept off it), and restore takes the private key as input. Test.\r\n- [ ] `make` builds one encrypted archive from a list kept in a local settings file: runner state, role handoffs, config, private notes and reports, Claude settings and memory. Test.\r\n- [ ] The play log, anything about the child and session transcripts are never packed, even if a list entry covers them. Test.\r\n- [ ] `size` prints file count and size and writes nothing.\r\n- [ ] `restore` into an empty folder tree gives identical files; it refuses a non-empty target unless told. Round-trip test.\r\n- [ ] A wrong key or a damaged archive fails with one clear line and writes nothing. Test.\r\n- [ ] Secrets travel only inside the encrypted archive or are listed with how to make new ones; the key is never in the archive, the repo or a log. Test.\r\n\r\nOut of scope: upload and schedule (next part).\r\n\r\nMeasured: tools/ has no backup of the factory state (22 Dec).\r\n\r\nIf never done: a damaged machine loses state, notes and settings.",
+"closed_at": "2026-12-23T05:22:26Z",
+"comments_total": 12,
+"created_at": "2026-12-22T19:45:01Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:owner",
+"effort:high",
+"express",
+"model:opus",
+"owner-order",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Backup part 1: one command packs what GitHub does not hold, encrypted, and restores it",
+"updated_at": "2026-12-24T15:37:26Z"
+},
+"number": 5316
+}

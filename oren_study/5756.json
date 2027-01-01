@@ -1,0 +1,183 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5756 -> lane A (read-only investigation): ETA no time given (basis: #5756: unknown issue)",
+"created_at": "2026-12-24T17:05:54Z",
+"id": 8040477019,
+"updated_at": "2026-12-24T17:05:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T17:20:45Z",
+"id": 8040863588,
+"updated_at": "2026-12-24T17:20:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Express limit: #5756 is downgraded to a normal issue (the `express` label is removed). At most 3 express runs at once and 30 percent of the running items; the newest express goes first. The owner is not asked. Set `showstopper` only if the factory or live game is broken or unsafe.",
+"created_at": "2026-12-24T17:22:48Z",
+"id": 8040916362,
+"updated_at": "2026-12-24T17:22:48Z"
+},
+{
+"author": "igalgerman",
+"body": "**Findings for #5756 (read-only, from the code on main)**\n\n**Short answer:** the governor already handles a reset inside the week by itself (#5529, merged 23 Dec), so no lane boost is needed for that. But 100 percent is NOT assured yet. Four things can still leave part of the week unused, and two facts must be checked live. I could not read the live meter, the .runs state, config.local.toml or the issue queue: they are on the PC, or the read-only guard refused the list call.\n\n**1. After the reset**\n- A drop of 10 points or more with the SAME reset time is seen as a reset (`auto_lanes.reset_since`). The 18 percent day limit and the pace cap go off, and the rest is spread evenly to the week end. Lanes climb at most 2 per pass.\n- CHECK: the reset time must still be Sat 26 Dec 17:00. If the reset starts a new 7-day window instead, the governor treats it as a new week and goes back to the daily limit (18 points a day at most). Then there is also no Saturday deadline.\n- 97 percent stop: lifts as soon as the new number is read. It holds again at 97, but from Sat 14:00 the limit is 100 (`week_end_free_h` = 3). No problem on an even pace.\n- Boost ending 25 Dec 09:54: harmless, the automatic plan sets the count itself. A boost only raises the count.\n- budget_zero back on 25 Dec 09:54: should not hold lanes with a fresh week, because its share test then passes easily.\n- Trap: if budget_zero already used its 1 h brake earlier the same day and is active at the reset, it keeps 1 lane until midnight even after the reset (`budget_zero.braked`). With the override really off this cannot happen; confirm it.\n\n**2. What can leave budget unused**\n- **Points kept for the owner:** config keeps 6 for Friday and 6 for Saturday (history may change this), about 10 points from tonight to Sat 17:00. They are released hour by hour, so much of the work moves to the end. He is away, so lower it.\n- **12 cloud slots:** the governor may ask for up to 24 lanes, but `remote_lanes` = 12 caps the real starts. 100 points in about 45 h is 2.2 points/h. With an assumed base burn of 0.3/h, 12 lanes are enough only if one lane costs about 0.16/h or more. At 0.10/h the week ends near 67 percent.\n- **5h window, if the plan has one:** with the code prior (8 points of 5h per 1 week point) a full window is about 12 week points, so about 9 windows give about 109. Little slack: one idle window costs about 12 points.\n- **PC asleep or the usage reader stopped:** after 30 min without a fresh reading lanes drop to 1. This is the biggest unattended risk; the PC and the panel must stay on.\n\n**3. Work supply: NOT CHECKED**\nThe number of startable issues was not readable here. Lanes can never exceed busy + ready, and core work is capped at 3 to 8 at once. The orchestrator must compare startable work (after same-file, blocked and parked) with `need_lanes`.\n\n**4. Merges, reviews, control sessions**\n- With the self-managed switch on, merge-system, FLOW.md wording and restorable deletes go to the Opus approver, not to him. I could not check that the switch is on.\n- Still waiting for him: secrets, logins, money, settings, permissions, hooks, approval rules and `keep-owner` PRs. Start other work first; those PRs will sit until he is back.\n- Busy CI only warns, it does not lower lanes.\n\n**5. Alarms**\n- They exist: LANES-SHORT (30 min), IDLE, UNDERUSE, BEHIND and PROJECTION wake the governor agent; if not fixed in 1 h they go to the orchestrator every hour. WEEK FILL asks the orchestrator for new work after 30 min. None asks the owner.\n- Gap: for up to about 12 h after the reset the burn rate and the average busy lanes are carried from BEFORE the reset. If lanes were busy then, the forecast can look on target while lanes are idle, and WEEK FILL and UNDERUSE stay quiet. LANES-SHORT needs ready work, so an empty queue in that time can go unnoticed.\n\n**6. Forecast for Sat 17:00**\nNo honest number without the live meter and lane cost. The plan aims at 100; the limits in section 2 decide if it gets there. `governor.py status` prints the real forecast.\n\n**Recommended, for the orchestrator (no owner step except the reset and leaving the PC on)**\n1. Right after the reset: `python3 tools/runner/governor.py status`. Expect a low week percent, reset Sat 17:00 and the words `usage reset seen`.\n2. `python3 tools/runner/governor.py param set margin_scale 0.5 --for 44 --reason \"owner away, #5756\"`. It ends by itself. Do not use `away on` for this: it stops new workers at 98 percent.\n3. If status shows more than 12 lanes needed, raise `remote_lanes` to that number, at most 24. This one does NOT end by itself: put it back after Sat 17:00.\n4. Count startable work now, and again Friday morning and evening; fill up to `need_lanes`.\n5. File a fix for the gap in section 5: after a reset, use the busy lanes since the reset for the forecast.\n\n**7. Back to normal:** the boost, the budget_zero override, margin_scale and the reset mode all end by themselves, at the latest at the weekly reset. Only a hand change of `remote_lanes` must be undone.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T17:22:57Z",
+"id": 8040920035,
+"updated_at": "2026-12-24T17:22:57Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK findings are posted above, but two Acceptance points need live data this read-only session cannot reach: the count of startable work (the guard refused the issue list) and the Saturday forecast (the meter and .runs are on the PC). The orchestrator can finish both with governor.py status and recommended steps 1 to 4.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T17:23:00Z",
+"id": 8040921104,
+"updated_at": "2026-12-24T17:23:00Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: RESULT: STUCK findings are posted above, but two Acceptance points need live data this read-only session cannot reach: the count of startable work (the guard refused the issue list) and the Saturday forecast (the meter and .runs are on the PC). The orchestrator can finish both with governor.py status and recommended steps 1 to 4.\n\nLast log lines:\n```\n\n$ git fetch -q origin\n\n[exit 0]\n```",
+"created_at": "2026-12-24T17:23:21Z",
+"id": 8040930124,
+"updated_at": "2026-12-24T17:23:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — ready-for-agent together with blocked: removed the older label ready-for-agent",
+"created_at": "2026-12-24T17:24:38Z",
+"id": 8040963145,
+"updated_at": "2026-12-24T17:24:38Z"
+},
+{
+"author": "igalgerman",
+"body": "The two live points (from the server, 24 Dec 19:30 Israel):\n\n**Startable work.** 183 open, 29 ready after the gate, 3 can start now; 21 wait because a running task names the same file. With the rule change in PR 5771, on the same data: 10 can start, 9 wait for a file. 28 are in progress, 17 of them only wait for a check, a review or a merge.\n\n**Saturday 17:00 forecast** (week at 2 percent, 45.5 h left, yesterday's measured rates carried over: base 0.59 percent an hour, 0.24 per lane-hour): 5 lanes on average end at 83 percent, 7 lanes at 104, 9 lanes at 126. So about 7 lanes on average are needed. At 19:29, 9 worked and 18 were allowed.\n\nSo the reset, the stops and the boost do not hold lanes now; steady supply of startable tasks decides it. Inbox is filing more. Still open here: PR 5771 is not merged, and the supply for the whole window is not proven.",
+"created_at": "2026-12-24T17:31:59Z",
+"id": 8041148670,
+"updated_at": "2026-12-24T17:31:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:dedd0dd6882f): מאשר מיזוג\nQuote: yes\n<!-- owner-answer:dedd0dd6882f via=inspector-chat -->",
+"created_at": "2026-12-24T18:35:57Z",
+"id": 8042772914,
+"updated_at": "2026-12-24T18:35:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:dedd0dd6882f -->",
+"created_at": "2026-12-24T18:36:06Z",
+"id": 8042776251,
+"updated_at": "2026-12-24T18:36:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: the merge the owner approved (#5771) is in. The rest is done by hand by owner-task-5758 (PR #5813), so this is marked manual: no second worker. Open until the Acceptance points are shown.",
+"created_at": "2026-12-24T19:06:49Z",
+"id": 8043516575,
+"updated_at": "2026-12-24T19:06:49Z"
+},
+{
+"author": "igalgerman",
+"body": "Code review findings that relate to this task (read from the code, not reproduced; details in each report): #5843 finding 1.",
+"created_at": "2026-12-24T23:18:51Z",
+"id": 8049307694,
+"updated_at": "2026-12-24T23:18:51Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 02:55). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T03:45:25Z",
+"id": 8055024949,
+"updated_at": "2026-12-25T03:45:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 06:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T04:57:34Z",
+"id": 8056505002,
+"updated_at": "2026-12-25T04:57:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 25 Dec 07:00: week 55 percent, 34 h left, forecast 98 percent; governor not stopped, 6 of 10 lanes working. No change needed.",
+"created_at": "2026-12-25T04:58:11Z",
+"id": 8056517627,
+"updated_at": "2026-12-25T04:58:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 08:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T06:41:23Z",
+"id": 8058695618,
+"updated_at": "2026-12-25T06:41:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 18:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T16:45:37Z",
+"id": 8071449486,
+"updated_at": "2026-12-25T16:45:37Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 25 Dec 18:45: week 64 percent, 22 h left. Boost 3 lanes is already on (rule 33, to 26 Dec 00:04), so nothing to renew. The budget 0 brake still holds 1 lane until the next day (fix: PR 6003, waits for the merge-OK). Next check 26 Dec 00:15.",
+"created_at": "2026-12-25T16:45:50Z",
+"id": 8071453726,
+"updated_at": "2026-12-25T16:45:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 16:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T14:49:04Z",
+"id": 8123028332,
+"updated_at": "2026-12-27T14:49:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 27 Dec 16:49: 2-lane cap renewed for 24 h (rule 37). Next check 28 Dec 17:15.",
+"created_at": "2026-12-27T14:49:22Z",
+"id": 8123034401,
+"updated_at": "2026-12-27T14:49:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 17:15). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T15:38:58Z",
+"id": 8155481506,
+"updated_at": "2026-12-28T15:38:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 28 Dec: closed, the window is over. Result: 85% of the week at the Sat 26 Dec 17:00 reset, not 100%. What held it: too few startable tasks, so lanes followed the ready work down. After the window: the 2-lane cap has ended (governor status: cap none); the only changed parameters now are the governor's own on/off share until 29 Dec 14:19. Not shown: an automatic pace alarm that acts by itself. Reopen if wanted.",
+"created_at": "2026-12-28T15:40:17Z",
+"id": 8155518445,
+"updated_at": "2026-12-28T15:40:17Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "OPEN\nThe owner does the free usage reset tonight and is away tomorrow. The factory must use the whole allowance without him, then behave normally again.\n\n## Acceptance\n- [ ] Facts after a reset checked: what the meter and reset time show, and that the governor, the 97 percent stop, the boost (ends 25 Dec 09:54) and the budget_zero override (switches back 25 Dec 09:54) do not leave lanes idle.\n- [ ] Enough startable work for the whole window (same-file holds, blocked and waiting tasks counted); shortfall fixed.\n- [ ] Merge gate, reviews and control sessions keep moving with nobody answering cards.\n- [ ] A forecast of the week percent at Sat 17:00 and an automatic check with a deterministic alarm when the pace falls behind, acting by itself (not asking him).\n- [ ] After the window everything returns to normal by itself.\n\nOwner order (his words): another thing i want to talk about: tommorw i will not connected and i will do reset, so we will have two days for 100% we need to use it please do investagtion to make sure it will be the case after i will do reset soon it should back to normal but it must use all make sure\n\nBlocked by: #5758\n\n\nDue: 2026-12-28 17:15 (orchestrator: after the plan change, check that cap rule 37, reserve 10 and day_max 10 have ended and that lanes are back to normal; then judge the Acceptance points and close or name what is missing)\n\n\n\n\n\n\n\n\n\n",
+"closed_at": "2026-12-28T15:40:18Z",
+"comments_total": 22,
+"created_at": "2026-12-24T17:04:54Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"manual",
+"model:opus",
+"owner-order",
+"pack",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Use 100 percent of the fresh week between the owner reset (24 Dec) and Sat 26 Dec 17:00, unattended",
+"updated_at": "2026-12-28T15:40:18Z"
+},
+"number": 5756
+}

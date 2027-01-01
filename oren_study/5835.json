@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5835 -> lane A (read-only investigation): ETA no time given (basis: #5835: unknown issue)",
+"created_at": "2026-12-24T20:24:53Z",
+"id": 8045354273,
+"updated_at": "2026-12-24T20:24:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:28:25Z",
+"id": 8045439502,
+"updated_at": "2026-12-24T20:28:25Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 1: findings for tools/runner/runner.py\n\nRead: the whole file, lines 1 to 7114. No named file was left unread. Everything below comes from reading the code; no test was run and nothing was reproduced.\nDuplicates: compared with the 8 related issues listed here only. The wider issue search was refused by the lane A guard, so \"covered by: none\" means none of those 8. The inbox must search before filing.\n\n**1. A merged issue can end as DONE with no live proof and no alarm** (L2452-2454, callers L6614-6621 and L6629-6634)\n- Wrong: when `gh issue view` fails or is unreadable, `finish_issue` returns False with no comment, label or alarm. The caller logs \"not closed (... alarmed)\", which is not true on this path, then removes `in-progress` and the worktree and returns DONE. If GitHub already closed the issue at merge, it stays closed without a LIVE line.\n- Fix: retry the read; if it still fails, call `tell_orchestrator` and add the stuck labels before returning False.\n- Acceptance: a test with an unreadable issue view after a merge sees one alarm and the stuck labels.\n- Covered by: none (#5562 and #5376 are near, other causes).\n\n**2. One failed read can wipe the 8 days of usage samples** (L2205-2213, L2253-2257, L2259)\n- Wrong: `jsonl()` turns any read error into an empty list, and the pass then rewrites `usage_hist.jsonl` with only the new sample. Both this file and `governor.json` are written with a plain `write_text`, so a reader can also see half a file. `governor.json` is read 6 separate times in one pass (L2216-2226), so the values can come from different versions.\n- Fix: tell \"missing\" from \"unreadable\" and skip the rewrite when unreadable; write both files atomically; read `governor.json` once.\n- Acceptance: a test where reading the history raises leaves the file unchanged byte for byte.\n- Covered by: none (#5719 is the same class, but names five other writers).\n\n**3. A failed governor write is silent** (L2273)\n- Wrong: `except Exception: pass` around the whole write block. With a write that keeps failing, other tools go on reading an old lane decision and no log line says so.\n- Fix: log one line with the error (once per cause).\n- Acceptance: a test with a failing write finds one governor error line in `runner.log`.\n- Covered by: none.\n\n**4. A resumed cloud session that dies holds its lane for up to 3 hours** (L4995, call L6236-6237)\n- Wrong: `remote_resume` calls `wait_remote` without `life`, `dead_s` or a nudge. The normal worker start (L6251-6256) passes all of them.\n- Fix: pass the same `life`, `dead_s` and nudge arguments.\n- Acceptance: a test with a silent resumed session ends at the silence limit, not at the 3 h timeout.\n- Covered by: none (#5280 is about no progress, not this wait).\n\n**5. The stored owner answer is deleted before it is delivered** (L5029-5034, used at L6228-6236)\n- Wrong: `take_answer` removes `answer.json` first. If the send and the new start then fail, or the run crashes, the next run no longer knows there is an answer to deliver to that session. The text is still on the issue.\n- Fix: delete the file only after the send or the start succeeded.\n- Acceptance: a test with a failed send and a failed start still finds `answer.json`.\n- Covered by: none.\n\n**6. The runner can overwrite a newer PR text** (L5533-5539; same pattern L4898-4903, L4415, L5131-5139)\n- Wrong: the body is read, changed and written back whole. The read can be answered from the cache (up to 180 s old), which does not know about an edit made by a cloud worker, so a fresh `LIVE-CHECK:` or Acceptance edit can be lost.\n- Fix: read the body live just before the write, and skip the write when nothing needs to change.\n- Acceptance: a test with an old cached body and a newer live body keeps the newer text.\n- Covered by: none.\n\n**7. An error inside the repro checkout is hidden by another error** (L3852-3867)\n- Wrong: the `yield` is inside the `try`, and the `except` yields again. An exception from the `with` body makes the generator yield twice, so Python raises \"generator did not stop after throw()\" in place of the real error, and the log blames the checkout.\n- Fix: do the setup in the `try`, then yield once outside the `except`; keep the cleanup in `finally`.\n- Acceptance: a test that raises ValueError inside the `with` gets that ValueError back.\n- Covered by: none.\n\n**8. \"No checkout for the route\" leaves the in-progress label** (L6246-6249)\n- Wrong: this path returns WAITING without removing `in-progress`, which L6177 added. The other WAITING returns of this function remove it, and the `finally` block (L6692) does not. I did not trace how soon a later pass repairs it.\n- Fix: remove the label before the return.\n- Acceptance: a test of this path sees `in-progress` removed.\n- Covered by: none.\n\n**9. A PR number from another repo can be taken as this one** (L5567)\n- Wrong: `remote.PR_URL` keeps only the number, and `pr_is_open` checks it in the current repo. A RESULT line naming a game PR can match an unrelated open infra PR with that number, and `add_fixes_line` then edits it. It needs `find_pr` to find nothing first, so it is rare.\n- Fix: parse owner/repo with the number and check the PR in that repo.\n- Acceptance: a test with a game URL and an open infra PR of the same number does not pick the infra PR.\n- Covered by: none.\n\n**10. A failed fetch can read as \"already deployed\"** (L5856-5871)\n- Wrong: the return codes of fetch, reset and checkout are ignored. With `deploy_in_ci = false`, a failed fetch leaves the old sha and the function says \"already deployed with an earlier PR\". The caller (L6609) also refreshes this checkout when CI does the deploy.\n- Fix: stop with a clear text when a git step fails; skip the checkout when CI deploys.\n- Acceptance: a test with a failing fetch does not return \"already deployed\".\n- Covered by: none.\n\n**11. State files changed without a lock or an atomic write** (L1815 `cap_skip.json`, L2883-2888 `dead_lanes.json`, L2915-2923 `issue_held.json`)\n- Wrong: read, change, write from more than one process can lose an entry; `issue_held.json` is also never pruned.\n- Fix: use the atomic writer under one lock; drop old entries.\n- Acceptance: a test with two writers keeps both entries in each file.\n- Covered by: same class as #5719 item 3, which does not name these files: extend it, no new task.\n\n**12. CI still pending after the wait is a block, not a wait** (L3827-3832, text at L3943)\n- Wrong: tests still running after 20 minutes raise `Blocked`; the log line says the review starts although it was refused.\n- Fix: return WAITING and correct the text.\n- Acceptance: a test with pending checks gets WAITING and no stuck label.\n- Covered by: #5829 (add this place there).\n\n**13. Private report needed**\n- tools/runner/runner.py: needs a private report (two places).\n- Acceptance: the report reached the orchestrator privately and each place has a decision.\n\n**14. Small cleanups, one task**\n- Dead or double code: second `if dirty` in `sync_decision` (L3692), duplicate `n_lo` key (L1482), duplicate import (L4137 and L4139), unused values in `floor_now` (L1459).\n- `main_red_checks` (L3766-3772) splits check names on a comma, so a check name with a comma never matches, and it hard-codes `main`.\n- `process_locked` (from L6144 to L6695) is one function of about 550 lines; split it by step when one of the fixes above touches it.\n- Acceptance: the dead lines are gone, a check name with a comma is matched, and the runner tests are green.\n- Covered by: none.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:32:17Z",
+"id": 8045533155,
+"updated_at": "2026-12-24T20:32:17Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK findings posted (whole file read, 14 points), but the lane A guard refused the issue search, so the Acceptance point \"no finding repeats another issue found by search\" is checked only against the 8 listed issues; the inbox must search before filing\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T20:32:19Z",
+"id": 8045534156,
+"updated_at": "2026-12-24T20:32:19Z"
+},
+{
+"author": "igalgerman",
+"body": "Findings handled after the duplicate check: 1-11 and 14 are not covered elsewhere and the value gate (#5716) parked each as a line on the followup rolling list #5880 (no worker starts it). 12: comment on #5829. 13 (private report): #5883. Closing; not to be rerun.",
+"created_at": "2026-12-24T21:17:27Z",
+"id": 8046610900,
+"updated_at": "2026-12-24T21:17:27Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/runner.py\n\n## Related open issues\n#5829, #5692, #5719, #5706, #5562, #5280, #5279, #5376\n\nשם בעברית: סקירת קוד 1: ליבת מפעיל המשימות\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:17:35Z",
+"comments_total": 5,
+"created_at": "2026-12-24T20:23:43Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"in-progress",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 1: Runner core pass",
+"updated_at": "2026-12-24T21:17:35Z"
+},
+"number": 5835
+}

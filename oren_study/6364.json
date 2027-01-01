@@ -1,0 +1,52 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-27T21:49:41Z",
+"id": 8131307498,
+"updated_at": "2026-12-27T21:49:41Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6370\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T22:14:21Z",
+"id": 8131782891,
+"updated_at": "2026-12-27T22:14:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6370\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T22:28:26Z",
+"id": 8132050286,
+"updated_at": "2026-12-27T22:28:26Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: two testers start for one head and only the newest TEST line counts, so a later PASS hides a FAIL.\nGain: quality, a found bug cannot be merged past.\nMeasured: PR #6288 testers started 15:26 and 15:30 UTC, FAIL then PASS, merged with the bug (1 incident, retro 2026-12-27, #4346).\nStopper: a known bug reaches main.\nReason: a known bug reaches main.\nשם בעברית: בודק אחד לכל גרסה, וכישלון נשאר עד שהקוד משתנה\n\n## Facts (intake, 27 Dec)\n- The first tester on head 5987b78 was started by hand by the orchestrator (the line in `docs/agents/orchestrator-reference.md`, \"A tester run by hand\"), the second by the runner 4 minutes later. Nothing tells one start about the other.\n- FAIL came at 15:39, PASS at 15:49. `tester.result_from` takes the last line.\n- A third tester then ran on head e3dbf36, which only merged main, and passed. So the FAIL was also lost when the head moved without a fix.\n\n## Decisions\n- Every tester start takes one claim per PR and own diff first, as reviews do (`tools/runner/review_claim.py`, #5578).\n- \"The PR's own code changed\" = the PR's own added or removed lines differ (the helpers behind `mechsync.pr_diff_unchanged`). A merge of main or an empty commit does not change them.\n- No override for a wrong FAIL. It is lifted by a commit that changes the PR's own lines, or the orchestrator closes the PR and redoes the task.\n\n## Acceptance\n- [ ] While a tester runs for a PR, another start through the runner lane, a resume, the Codex pass or the hand command starts no session, and a runner run waits for the running tester's `TEST:` line. Test: two starts for one head give one session.\n- [ ] A head that already has a trusted `TEST:` line, its own or from a head with the same own diff, starts no tester. Test: PASS and FAIL, on the same head and after a merge of main.\n- [ ] A claim ends on a `TEST:` line, a failed start, a timeout or after its time limit, and the one replacement for a dead session (#1396) still starts. Test: one case each.\n- [ ] A tester is started by hand only with `python3 tools/runner/runner.py <n> --cloud-test`, which takes the same claim and says why it refuses. The hand-start line in `docs/agents/orchestrator-reference.md` and the Tester part of `docs/agents/flow-runner.md` say so. Test: refused while running and when answered, started otherwise.\n- [ ] A trusted `TEST: FAIL` is not replaced by a later `TEST: PASS` on the same head: the waiting run, the resume (step `fix`, with the FAIL's repro) and every merge gate (`merge.py`, merge-OK card, merge-gap pass) read FAIL. Test: FAIL then PASS and PASS then FAIL both read FAIL.\n- [ ] The FAIL stands on later heads with the same own diff (merge of main, empty commit) and lifts when the PR's own lines change. Test: the #6288 order (5987b78 FAIL, PASS, then a main-only merge) reads FAIL; a fix commit reads no result.\n- [ ] When the diffs of the two heads cannot be read, the FAIL stays. Test: one case.\n\n## Out of scope\n- A command or line that voids a FAIL.\n- A claim shared between two machines (the claim file is local, as for reviews).\n- Blocking a cloud session started some other way than the hand command.\n- The hand merge path that skips review and test checks (#6041).\n- What the tester plays or how it writes scenarios (#5906).\n\nFiles: tools/runner/tester.py, tools/runner/runner.py, tools/runner/runner_resume.py, tools/runner/codex_auto.py, tools/runner/test_tester.py, docs/agents/orchestrator-reference.md, docs/agents/flow-runner.md\n(`tester.py` is also named by #5842; what is left there is a wording line held by #5787, so there is no `Blocked by` between them.)\n",
+"closed_at": "2026-12-27T23:06:16Z",
+"comments_total": 3,
+"created_at": "2026-12-27T21:14:56Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"bug",
+"creator:retro",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"showstopper",
+"sub:merge",
+"value:stopper"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Tester: one tester per head, and a FAIL stands until the PR code changes",
+"updated_at": "2026-12-27T23:06:16Z"
+},
+"number": 6364
+}

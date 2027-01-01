@@ -1,0 +1,64 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6125\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T05:11:10Z",
+"id": 8085254554,
+"updated_at": "2026-12-26T05:11:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: tester started (T2, PR #6125): https://claude.ai/code/session_01USAbYPumqEpRjB8SWHTeTQ?from=cli&m=0",
+"created_at": "2026-12-26T05:21:30Z",
+"id": 8085430242,
+"updated_at": "2026-12-26T05:21:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T12:37:51Z",
+"id": 8093147938,
+"updated_at": "2026-12-26T12:37:51Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: tester run of PR 6125 (the merged head bf10da41, preview, desktop and phone, 26 Dec): no arcade round left running after leaving, held Space added no extra taps, build scenarios passed; TEST: PASS, scripted tour 14 of 14. Posted by the orchestrator from those results.",
+"created_at": "2026-12-26T12:38:56Z",
+"id": 8093167811,
+"updated_at": "2026-12-26T12:38:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Closing gate run by hand (close_gate.py, #5385).\nLIVE: production smoke ok on https://oren-game.pages.dev (2026-12-26): page loads, save round trip, D1 bound, voice status",
+"created_at": "2026-12-26T12:39:19Z",
+"id": 8093174556,
+"updated_at": "2026-12-26T12:39:19Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Findings of code review #5878 (details and line numbers in its report comment). Findings 4, 9. And review #5876 finding 9. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. An arcade round left without the Back button is only logged as left: the loop can run on, record stars, open a card over another screen, and keep A, D, W and the arrows blocked.\n2. The build skips a listed pack that has neither a js nor a css file (also a missing trials.json or replace token) without an error.\n3. In the two rhythm games a held Space counts as many drum taps.\n\n## Acceptance\n- [ ] A test starts each arcade game, goes home, and finds no running round, no blocked arrow key in an input and no break state left\n- [ ] A listed pack or replace token that is missing makes the build exit non-zero with its name; test\n- [ ] A repeated keydown adds no tap in the tap and copy games; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/arcade.js, oren2/music2.js, oren2/build_talents.py\n\nשם בעברית: משחקוני הארקייד והתופים: עצירה נכונה\n\nIf never done: a card jumps over another screen, and a pack can drop out of the game unnoticed.\n\n\n\n\n",
+"closed_at": "2026-12-26T12:38:57Z",
+"comments_total": 5,
+"created_at": "2026-12-26T05:04:41Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"game",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:fixes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Arcade round keeps running after leaving, rhythm Space repeat, build with a missing pack",
+"updated_at": "2026-12-26T12:39:19Z"
+},
+"number": 6116
+}

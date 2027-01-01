@@ -1,0 +1,34 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator: filed in error. A card for head d5771d5 does exist, held for the daily round (key 4a67ca4c5ea6), so 'already asked' was correct.",
+"created_at": "2026-12-25T22:45:39Z",
+"id": 8078255840,
+"updated_at": "2026-12-25T22:45:39Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: after a PR head changes, card_now.py answers 'its merge-OK card was already asked' while no card is recorded for that head and the watchdog reports no open card, so the PR waits with nobody asked.\nGain: speed.\nStopper: PR 5754 (#5720) is reviewed and green but unmerged, and it blocks a chain of 2 tasks.\nMeasured: 1 case, 26 Dec 00:44: cards recorded up to head 8d4d094, none for head d5771d5.\n\n## Acceptance\n- [ ] A head with no recorded card gets its card or approver run on the next pass, or card_now says why not, with a test.\n- [ ] No second card for a head that already has one.\n\nFiles: tools/runner/card_now.py",
+"closed_at": "2026-12-25T22:45:39Z",
+"comments_total": 1,
+"created_at": "2026-12-25T22:45:14Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:merge",
+"value:stopper"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Merge-OK card for a new head is never posted although card_now says it was already asked",
+"updated_at": "2026-12-25T22:45:39Z"
+},
+"number": 6084
+}

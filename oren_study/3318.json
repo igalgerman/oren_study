@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Closed by the orchestrator, 27 Dec 2026 08:06. Acceptance met: every child task listed in the comments here is closed (#3329, #3330, #3331, #3332, #3348, #3349, #2051; #3324 and #3325 closed as duplicates); no written plan file is required (owner, 16 Dec). Not covered: the follow-up of #2051, the tokens Stop hook (#5044), stays open and held for a supervised session; it was not a child task filed from the plan. Reopen to undo.",
+"created_at": "2026-12-27T06:05:40Z",
+"id": 8113472468,
+"updated_at": "2026-12-27T06:05:40Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nPart of the owner epic #3309 (topic 7, owner order 10 Dec 2026).\n\nPlan how to cut token use without cutting merged work: start-up prompt size, idle waits, repeated reads, role sessions, review costs. Use the usage data in the journal and the daily usage lines; numbers stay local, the plan holds conclusions. Related: 1332 (use the week well).\n\n## Acceptance\n- No written plan file (owner, 16 Dec 2026: not needed). The plan conclusions stay in the comments here.\n- The child tasks filed from the plan (listed in the comments) are closed; then this issue is closed.\n",
+"closed_at": "2026-12-27T06:05:41Z",
+"comments_total": 6,
+"created_at": "2026-12-10T07:23:41Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:credit",
+"effort:high",
+"epic",
+"model:sonnet",
+"not-a-task",
+"owner-order",
+"pack",
+"sub:tokens"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Epic 3309 topic 7: improve token consumption",
+"updated_at": "2026-12-27T06:05:41Z"
+},
+"number": 3318
+}

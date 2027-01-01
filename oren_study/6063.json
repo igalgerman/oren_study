@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6074\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T21:48:51Z",
+"id": 8077216641,
+"updated_at": "2026-12-25T21:48:51Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Split from the rolling list #5989 and #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. One missing executor_queue file stops the whole backup (backup.py).\n2. It is ignored without a word.\n3. It is not caught (drive.py).\n4. `pick` restores the small one silently.\n5. It says 3.11; wt_clean needs 3.12.\n\nFiles: tools/backup/backup.py, tools/backup/drive.py, tools/backup/backup.example.toml, docs/setup.md\n\n## Acceptance\n- [ ] A listed queue file that does not exist is skipped with a line, and the example no longer lists it; test\n- [ ] An ignored public_key line in an old config is reported\n- [ ] An HTTP client exception in the Drive upload is caught and recorded\n- [ ] A held copy with no held mark is not restored silently\n- [ ] The setup doc asks for the python version the tools need\n\nOut of scope: anything not listed above.\n\nIf never done: backups can stop or restore a partial copy without anyone knowing\n\nשם בעברית: גיבוי: לא נעצר ולא משחזר חלקי בשקט\n",
+"closed_at": "2026-12-25T22:21:52Z",
+"comments_total": 1,
+"created_at": "2026-12-25T21:00:23Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:groomer",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Backup: one missing file or a network error must not silently stop it",
+"updated_at": "2026-12-25T22:21:52Z"
+},
+"number": 6063
+}

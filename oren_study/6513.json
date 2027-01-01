@@ -1,0 +1,97 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the command guard (#800) blocked the push of branch lane/6513 as a push to the protected branch. The work is done and committed on the factory machine only (worktree wt-6513, commit 8d95cd58, tests pass). Likely cause: the branch was made from origin/main, so its upstream is main. Not retried, the block is final. Needed: the orchestrator decides how the branch gets pushed. Its PR stays a draft until #5709 is merged and live.",
+"created_at": "2026-12-29T07:32:26Z",
+"id": 8178165397,
+"updated_at": "2026-12-29T07:32:26Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec, guard change (#6593) check, judged by reading the guard code, nothing was run or retried: stays held. The exact refused command is not recorded, so we cannot say it would pass; the question about it is still open.",
+"created_at": "2026-12-29T20:39:53Z",
+"id": 8199193968,
+"updated_at": "2026-12-29T20:39:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-30 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-30T10:07:37Z",
+"id": 8217406126,
+"updated_at": "2026-12-30T10:07:37Z"
+},
+{
+"author": "igalgerman",
+"body": "Executor, 2026-12-30 12:08 Israel time, due check: not met, nothing was run or pushed.\n- #5709 is closed; its PR #6502 is merged and recorded live, so that condition is met.\n- lane/6513 is not on GitHub and has no PR. Commit 8d95cd58 is still only in the worktree on the server (4 files: the script, its registry entry, the to-do card, its test). A read-only trial merge with the local origin/main shows no conflict. Tests were not re-run.\n- The one ask to the owner (mceaffc) still shows as waiting on the owner; no answer is recorded. Not asked again.\n- Still missing for Acceptance: the push, the draft PR with its review and CI, and the owner's decision on the merge.\nDue moved to 2026-12-31 12:00.\n",
+"created_at": "2026-12-30T10:08:41Z",
+"id": 8217432241,
+"updated_at": "2026-12-30T10:08:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: inbox, 2026-12-30 20:55 Israel time. Last release: 30 Dec 04:36, blocked again 20:52. No PR or merge; commit 8d95cd58 is only on the factory server. Current holds, both stay: waits for #6613 (guard change, PR #6720, open), and the owner step on allowing or running the push (asked once on 29 Dec, no answer recorded, not asked again). Check 31 Dec 12:00. After that the refused push is tried once, then a draft PR; merge is the owner decision. Labels not changed by this review.\n",
+"created_at": "2026-12-30T18:55:24Z",
+"id": 8231346363,
+"updated_at": "2026-12-30T18:55:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: inbox, 2026-12-30 21:03 Israel time: the blocked label now shows as stuck; the reasons are the same. Waits for #6613 (PR #6720, open) and the owner step on the push (asked once, not asked again); check 31 Dec 12:00.",
+"created_at": "2026-12-30T19:03:52Z",
+"id": 8231561990,
+"updated_at": "2026-12-30T19:03:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec. Decision: PR #6720 found that the literal task-branch push already passes. Next step: orchestrator tries that push once, in its plain form, then opens the draft PR. Refused = stays held, no other route. Time: 31 Dec 10:00.",
+"created_at": "2026-12-30T19:10:21Z",
+"id": 8231729241,
+"updated_at": "2026-12-30T19:10:21Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: inbox, 2026-12-30 21:12 Israel time: the guard change PR #6720 merged on 30 Dec 21:09. No PR for this task yet; the 'Blocked by: #6613' line is still there. Ends when the orchestrator tries the plain task-branch push once and opens the draft PR, 31 Dec 10:00; blocked again = stays held. No label changed by this review.",
+"created_at": "2026-12-30T19:12:39Z",
+"id": 8231788450,
+"updated_at": "2026-12-30T19:12:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec. The retry passed under the changed command guard (#6720): draft PR #6737 is open. Left: CI, review, then the normal merge rules. It stays a draft until #5709 is live.",
+"created_at": "2026-12-30T19:17:16Z",
+"id": 8231905121,
+"updated_at": "2026-12-30T19:17:16Z"
+},
+{
+"author": "igalgerman",
+"body": "Executor, 2026-12-31 10:05 Israel time, due check: not met, stays open. Nothing was run, pushed or merged by this check.\n- Changed since yesterday: lane/6513 is pushed (8d95cd58) and draft PR #6737 is open, mergeable, CI green. It has no review yet.\n- Point 1 (command and fake-site test): met on the PR branch, not on main.\n- Point 2 (owner-only entry and Hebrew card): written on the branch; takes effect only at merge.\n- Point 3 (owner decides the merge; agents never run it): no merge decision yet.\n- The reason to keep it a draft is gone: #5709 is live (PR #6502, 29 Dec 09:53).\nDue moved to 2026-12-31 16:00.",
+"created_at": "2026-12-31T08:04:53Z",
+"id": 8248348082,
+"updated_at": "2026-12-31T08:04:53Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nSplit from #5709 (PR 6502) by the approver's decision of 29 Dec 2026: the fix merges alone, and the part that deletes for good is decided by the owner.\n\nAfter the #5709 change is live, the console site keeps one secret that nothing uses, its local copies, and older copies of the site. One owner script removes them. It is written and tested already; this task is its own PR.\n\nGain: nothing unused stays behind. Cost of waiting: small, the fix itself does not depend on it.\n\n## Acceptance\n- [ ] One owner command with `--check`, a backup first, exit 2 on unknown flags; it refuses while the #5709 version is not live. Test with a fake site.\n- [ ] Registered as owner-only, with one to-do card in Hebrew that says the older copies cannot be brought back.\n- [ ] The owner decides the merge; agents never run the script.\n\n\nשם בעברית: ניקוי בקונסולה: מפתח שלא בשימוש ועותקים ישנים של האתר\n\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2027-01-02 18:00 (orchestrator: after the 2 Jan 17:00 quota reset; before marking PR 6737 ready make sure a review PASS cannot merge it without the owner's recorded yes; then start the cloud review)\nNext step: orchestrator: owner-merge guard on PR 6737, mark ready, cloud review, then the merge question to the owner through the inspector\n\n",
+"closed_at": null,
+"comments_total": 10,
+"created_at": "2026-12-29T07:31:19Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"creator:followup",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:console-screens"
+],
+"state": "open",
+"state_reason": null,
+"title": "Owner console: one owner command that removes an unused secret and older site copies (after #5709)",
+"updated_at": "2026-12-31T08:05:44Z"
+},
+"number": 6513
+}

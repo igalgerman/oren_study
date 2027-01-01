@@ -1,0 +1,78 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5862 -> lane A (read-only investigation): ETA no time given (basis: #5862: unknown issue)",
+"created_at": "2026-12-24T20:42:29Z",
+"id": 8045791850,
+"updated_at": "2026-12-24T20:42:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:02:59Z",
+"id": 8046283433,
+"updated_at": "2026-12-24T21:02:59Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 15: GitHub access, caching and webhooks\n\nAll 18 files were read in full. 14 findings, most serious first. They come from reading the code and its callers; no test was run and nothing was reproduced live.\n\n**Not done: the search for existing issues.** The read-only guard refused it. I compared only with #5802, #5777, #5785, #5283 and the issue numbers named in the code, so the inbox must run the duplicate check on every item. \"Covered by: none known\" below means only that.\n\n### High\n\n**1. The stale-CI merge guard (#3809) does nothing on the PC merge path** - `tools/runner/pr_rest.py:42`\n- Wrong: `_checks` builds each check without its start time. `merge.py:107` reads `files,statusCheckRollup`, which goes through this builder, so `merge_rules.ci_started` returns an empty string and `stale_ci_refusal` always lets the PR through. Two PRs on the same file, each green alone, can break main again. Also, `latest_checks` (#2893) then has no time to compare and takes the last entry in the list as the newest run. The one-entry rollup from the cache has no start time either.\n- Fix: add `startedAt` and `completedAt` from `started_at` and `completed_at`; for this guard, treat a rollup without any start time as unknown and read the checks live.\n- Acceptance: a test runs `merge_pr` with checks built by `pr_rest.view` and a later main change to the same file, and the PR is refused.\n- Covered by: none known (#3809 and #2893 built the rules; this is a gap in their input).\n\n**2. A red PR list is still answered with one nameless check (#4359 is bypassed)** - `tools/runner/ghcache.py:1143` and `:1506`\n- Wrong: `answer()` refuses a list with a collapsed red rollup so that a real read names the checks. `_call` then asks `snapshot_list`, which has no such test and returns the same nameless entry. `runner.run` sets `FRESH` on every gh call, so this is the normal path. The #4359 test calls only `answer()`.\n- Fix: return None from `snapshot_list` when `_collapsed_red(got, fields)` is true.\n- Acceptance: with `FRESH` set and one red PR in the cache, `call()` of a PR list with `statusCheckRollup` reaches the real read.\n- Covered by: none known.\n\n**3. The owner login is judged by the budget of the app** - `tools/runner/ghcache.py:305`\n- Wrong: `_real_rate(who)` ignores `who` in its real read: `remote.sh` runs as the app whenever an app token exists. When the owner login is limited and the app is healthy, `limited_for(\"owner\")` says not limited, so calls keep going to a login that GitHub refuses. The tests use a fake probe and cannot see it.\n- Fix: for `owner`, run the probe with the `ghauth.OWNER` marker in the environment.\n- Acceptance: a test with a fake runner shows that the owner probe runs without the app token.\n- Covered by: none known (#2249 added the probe).\n\n**4. A write mark can be lost, so a read after our own write can be old** - `tools/runner/ghcache.py:996`\n- Wrong: the refresh reads `gh_dirty.log` and writes it back without a lock. A mark that another process or thread adds in between is erased, and the old label or state is served until the next refresh. `gh_calls.log` (line 995) loses counts the same way.\n- Fix: take one short lock for append and trim, or start a new file per refresh and read the last two.\n- Acceptance: a test adds a mark between the read and the write of the trim, and the mark is still there afterwards.\n- Covered by: none known.\n\n### Medium\n\n**5. A failed read clears a real access block** - `tools/runner/repo_access.py:160`\n- Wrong: `tick` builds the new state only from `missing`. When the read of a blocked repo fails (rate limit, timeout), the result is unverified with no items, so the repo is logged as recovered and `blocked()` becomes false. The next good read sends the same alarm again.\n- Fix: keep the earlier items of a path that is unverified in this check.\n- Acceptance: missing, then an unreadable check, then missing again gives one alarm, and the repo stays blocked throughout.\n- Covered by: none known (#1236 covers only the case with no earlier block).\n\n**6. A half-done issue edit leaves the cache wrong** - `tools/runner/ghcache.py:1406`\n- Wrong: one issue edit becomes several REST calls, and their own marks are switched off. The edit is marked only when all of them succeed. If the title or one label is changed and a later call fails, nothing is marked, and readers get the old labels until the next refresh.\n- Fix: mark the issue whenever a write was sent, also on failure, as the plain path does.\n- Acceptance: a test where the added label succeeds and the removed label fails finds the issue marked.\n- Covered by: none known (#2290 added the path).\n\n**7. The budget guard is off for every thread while the cache refreshes** - `tools/runner/ghcache.py:914` and `:934`\n- Wrong: `_refreshing` is one global flag, but the refresh runs in its own watchdog thread. Until it ends, `read_allowed` also lets every read of the other steps through, even at a critical budget.\n- Fix: keep the flag per thread, like `_MERGE`.\n- Acceptance: during a refresh in thread A, a background read in thread B at critical level is refused.\n- Covered by: none known.\n\n**8. Removing a label reports success when the issue was not reachable** - `tools/runner/issue_rest.py:129`\n- Wrong: every 404 counts as \"the label was not there\". A 404 also comes for a wrong issue number, a wrong repo or missing access, so the edit returns 0 and nobody learns that nothing changed.\n- Fix: accept only the answer `Label does not exist`; return any other 404 as an error.\n- Acceptance: a plain `Not Found` answer returns a non-zero code, and `Label does not exist` returns 0.\n- Covered by: none known.\n\n**9. Only the first page of the Claude app repositories is read** - `tools/runner/repo_access.py:49`\n- Wrong: the read has no page size, and GitHub gives 30 per page. With more than 30 selected repositories a plan repo can be reported as missing, and cloud starts for it are blocked. Line 76 of the callers has the same exact-case compare, while the rename check ignores case.\n- Fix: ask for 100 per page, read all pages, compare names without case.\n- Acceptance: a test with the plan repo on page 2 reports nothing missing.\n- Covered by: none known.\n\n**10. `tools/runner/view.py:12`** - needs a private report.\n\n### Low\n\n**11. A missing log looks like a met goal** - `tools/runner/gh_calls_2h.py:54`\n- Wrong: an unreadable or empty rate log prints 0 calls and exits 0, the same as success.\n- Fix: print \"no data\" and exit with its own code.\n- Acceptance: a missing log never exits 0.\n- Covered by: none known.\n\n**12. Back-off state can be lost** - `tools/runner/backoff.py:17` (same pattern in `gate_backoff.py:18`)\n- Wrong: the state is read, changed and written in place with no lock and no atomic replace, while the refresh thread and other watchdog steps share the file. A half-written file reads as empty, and the next save then drops the waits of all jobs.\n- Fix: one lock around read and write, and `atomic_io.write_text`.\n- Acceptance: two threads that fail different jobs many times leave both jobs in the file.\n- Covered by: none known.\n\n**13. A broken config gives an empty repo name in silence** - `tools/runner/repos.py:13`\n- Wrong: when `config.toml` cannot be read, `INFRA` becomes an empty string and later calls fail with unclear errors.\n- Fix: print the reason to stderr, or raise.\n- Acceptance: a broken config names the file and the error.\n- Covered by: none known.\n\n**14. A late retry can file an issue twice** - `tools/runner/jobq.py:77`\n- Wrong: the check for an issue that was already posted reads only the 100 newest issues and PRs. A job retried by hand days later can miss its first post.\n- Fix: add `since` and read pages until the job time is passed.\n- Acceptance: a test with the first post on page 2 does not post again.\n- Covered by: none known (#5283 and #5309 are about the same file).\n\n### Checked, no finding\n`ghauth.py`, `gh_http.py`, `ghwebhook.py` (with its receiver), `restread.py`, `pr_read.py`, `pr_list.py`, `gitid.py`, `actions_health.py`. The empty comments in the cache are already #5802, and the repeated reads of unchanged PR data are already #5777; neither is repeated here.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:06:34Z",
+"id": 8046365501,
+"updated_at": "2026-12-24T21:06:34Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the review is finished and posted above (18 files read, 14 findings), but the read-only guard refused the search for existing issues, so Acceptance point 3 is only checked against the four related issues. Left to do: the inbox runs its normal duplicate check when it files the findings.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:06:38Z",
+"id": 8046366835,
+"updated_at": "2026-12-24T21:06:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: RESULT: STUCK the review is finished and posted above (18 files read, 14 findings), but the read-only guard refused the search for existing issues, so Acceptance point 3 is only checked against the four related issues. Left to do: the inbox runs its normal duplicate check when it files the findings.\n\nLast log lines:\n```\n\n$ git fetch -q origin\n\n[exit 0]\n```",
+"created_at": "2026-12-24T21:07:20Z",
+"id": 8046383064,
+"updated_at": "2026-12-24T21:07:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — ready-for-agent together with blocked: removed the older label ready-for-agent",
+"created_at": "2026-12-24T21:16:47Z",
+"id": 8046595768,
+"updated_at": "2026-12-24T21:16:47Z"
+},
+{
+"author": "igalgerman",
+"body": "Findings handled after the duplicate check: 1-9 and 11-14 are not covered elsewhere and the value gate (#5716) parked each as a line on the followup rolling list #5880 (no worker starts it). Finding 10 (private report): #5881. Finding 1 is also noted on #5451. Closing; not to be rerun.",
+"created_at": "2026-12-24T21:17:27Z",
+"id": 8046610584,
+"updated_at": "2026-12-24T21:17:27Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue or another issue found by search.\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/ghcache.py, tools/runner/ghauth.py, tools/runner/gh_http.py, tools/runner/ghwebhook.py, tools/runner/restread.py, tools/runner/issue_rest.py, tools/runner/pr_read.py, tools/runner/pr_rest.py, tools/runner/pr_list.py, tools/runner/repo_access.py, tools/runner/repos.py, tools/runner/gitid.py, tools/runner/jobq.py, tools/runner/backoff.py, tools/runner/gate_backoff.py, tools/runner/gh_calls_2h.py, tools/runner/actions_health.py, tools/runner/view.py\n\n## Related open issues\n#5802, #5777, #5785, #5283\n\nשם בעברית: סקירת קוד 15: גישה ל-GitHub ומטמון\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system",
+"closed_at": "2026-12-24T21:17:34Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:41:30Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"needs-orchestrator",
+"owner-order",
+"review",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 15: GitHub access, caching and webhooks",
+"updated_at": "2026-12-24T21:17:34Z"
+},
+"number": 5862
+}

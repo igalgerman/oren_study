@@ -1,0 +1,48 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q2 (CI fail rate on PRs, 24 h) moved the wrong way (drift). Current value 0.1528, colour y. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-26 23:00 | 0.1408 | 0.1449 | 11 |\n| 2026-12-26 22:00 | 0.1528 | 0.1714 | 11 |\n| 2026-12-26 21:00 | 0.1757 | 0.2083 | 11 |\n| 2026-12-26 20:00 | 0.1831 | 0.1857 | 10 |\n| 2026-12-26 19:00 | 0.1549 | 0.1549 | 11 |\n| 2026-12-26 18:00 | 0.1642 | 0.1746 | 11 |\n| 2026-12-26 17:00 | 0.1017 | 0.1034 | 10 |\n| 2026-12-26 16:00 | 0.0833 | 0.1053 | 11 |\n| 2026-12-26 15:00 | 0.0227 | 0.0625 | 11 |\n| 2026-12-26 14:00 | 0.0526 | 0.1351 | 11 |\n| 2026-12-26 13:00 | 0.1667 | 0.2273 | 11 |\n| 2026-12-26 12:00 | 0.3333 | 0.375 | 10 |\n| 2026-12-26 11:00 | 0.3171 | 0.3333 | 11 |\n| 2026-12-26 10:00 | 0.25 | 0.5 | 11 |\n| 2026-12-26 09:00 | 0.4643 | 0.6 | 10 |\n| 2026-12-26 08:00 | 0.1818 | 0.2895 | 11 |\n| 2026-12-26 07:00 | 0.0472 | 0.0517 | 10 |\n| 2026-12-26 06:00 | 0.0492 | 0.05 | 12 |\n| 2026-12-26 05:00 | 0.0167 | 0.0339 | 11 |\n| 2026-12-26 04:00 | 0.0156 | 0.0159 | 10 |\n| 2026-12-26 03:00 | 0.0156 | 0.0161 | 11 |\n| 2026-12-26 02:00 | 0.0308 | 0.0312 | 11 |\n| 2026-12-26 01:00 | 0.0159 | 0.0312 | 11 |\n| 2026-12-26 00:00 | 0.0308 | 0.0476 | 10 |\n| 2026-12-25 23:00 | 0.0469 | 0.0492 | 11 |\n| 2026-12-25 22:00 | 0.0462 | 0.0469 | 11 |\n| 2026-12-25 21:00 | 0.0369 | 0.0469 | 10 |\n| 2026-12-25 20:00 | 0.0533 | 0.0972 | 5 |\n| 2026-12-25 19:00 | 0.0845 | 0.1014 | 7 |\n| 2026-12-25 18:00 | 0.0986 | 0.1 | 5 |\n| 2026-12-25 17:00 | 0.0806 | 0.0833 | 6 |\n| 2026-12-25 16:00 | 0.0658 | 0.0676 | 7 |\n| 2026-12-25 15:00 | 0.0395 | 0.0533 | 6 |\n| 2026-12-25 14:00 | 0.0256 | 0.027 | 7 |\n| 2026-12-25 13:00 | 0.027 | 0.0278 | 7 |\n| 2026-12-25 12:00 | 0.027 | 0.0274 | 8 |\n| 2026-12-25 11:00 | 0.027 | 0.0282 | 9 |\n| 2026-12-25 10:00 | 0.0208 | 0.0274 | 8 |\n| 2026-12-25 09:00 | 0.0138 | 0.0141 | 6 |\n| 2026-12-25 08:00 | 0.0137 | 0.0145 | 5 |\n| 2026-12-25 07:00 | 0.0185 | 0.0303 | 6 |\n| 2026-12-25 06:00 | 0.0328 | 0.1452 | 5 |\n| 2026-12-25 05:00 | 0.3696 | 0.6087 | 7 |\n| 2026-12-25 04:00 | 0.6304 | 0.6667 | 9 |\n| 2026-12-25 03:00 | 0.0147 | 0.0882 | 8 |\n| 2026-12-25 02:00 | 0.027 | 0.0606 | 8 |\n| 2026-12-25 01:00 | 0.0645 | 0.0645 | 8 |\n| 2026-12-25 00:00 | 0.0645 | 0.069 | 9 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-27T00:01:47Z",
+"id": 8106975672,
+"updated_at": "2026-12-27T00:01:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-27T00:06:06Z",
+"id": 8107060123,
+"updated_at": "2026-12-27T00:06:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6290\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T00:42:05Z",
+"id": 8107750537,
+"updated_at": "2026-12-27T00:42:05Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q2 (CI fail rate on PRs, 24 h) moved the wrong way (step). Current value 0.2958, colour y. Numbers only, no play data.\nChange point 2026-12-13 16:00 UTC: median 0.0968 before (24 h), 0.25 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #3926, #3929, #3934, #3818, #3624, #3558, #3823.\nLikely cause: config.toml changed.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n## Acceptance\n- The failed PR test runs of the 24 h from 13 Dec 16:00 UTC are read from GitHub Actions (the local rollup is not readable from a cloud run) and each is grouped: the PR's own code, a flaky test, or a shared cause (main red, infra, a config change in git history).\n- Every shared or flaky cause is fixed in the PR, or has an open issue named in a comment.\n- No such cause found: a comment says the rise is expected, with the counts per group, and the issue is closed.\n\n## Out of scope\n- Changing the metric or its thresholds to hide the rise.\n\n## Remaining cause (orchestrator 27 Dec)\nMost shared causes are fixed (#5146, #5029, 2bd2f3a2, #5965, #5620, #6220, #6198); red-main handling is open in #6057. Still open: the repo-rule list run before push (tools/pre_push_rules.py) does not run test_machine_paths, which failed 6 PR runs on 2 branches.\n\n- [ ] The pre-push rules run test_machine_paths (test).\n- [ ] The PR adds a comment on this issue: CAUSES: 4 (repo-rule tests not run before push; main red from broken tests, handling open in #6057; flaky or time-dependent tests; PRs' own code defects, expected)",
+"closed_at": "2026-12-27T02:32:51Z",
+"comments_total": 14,
+"created_at": "2026-12-13T23:10:48Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"effort:high",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: Q2 CI fail rate on PRs, 24 h (step)",
+"updated_at": "2026-12-27T02:32:51Z"
+},
+"number": 3985
+}

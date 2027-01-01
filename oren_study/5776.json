@@ -1,0 +1,40 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Hold: do not mark ready. To be folded into the tasks from the newer prompt audit (after its Fable review), then closed as duplicate.",
+"created_at": "2026-12-24T17:33:34Z",
+"id": 8041189077,
+"updated_at": "2026-12-24T17:33:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Duplicate: every point is now in #5793, #5796 (review word caps) and #5797 (from the reviewed prompt audit). Closing; reopen to undo.",
+"created_at": "2026-12-24T17:54:48Z",
+"id": 8041739571,
+"updated_at": "2026-12-24T17:54:48Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Instruction files state outdated facts or contradict each other. Prompt audit of 24 Dec, findings 6-11, 13, 14, 17, 18, 19.\n\n## What\n- `CLAUDE.md`: the build command is `python3 oren2/build_talents.py` (6); 'Talk to the user in English' gets the exception that question cards are in Hebrew (7); give a sub-agent only an independent, sizeable part (13); remove the ETA formula in prose, `eta.py` does it (14).\n- `batch`: batch size is 3-8, as `batch_plan.py` uses (8).\n- `owner-task`: the restart size is `handoff_owner_task_tokens` (9).\n- `three-repos`: inbox and workers read it only when an issue touches the move (10); drop the history notes (18).\n- `play-review`: point to the section 'Play data never goes to GitHub' (11).\n- `mp-code-review`, `status.md`: replace the word and line caps with 'report every finding briefly' / 'one screen' (17).\n- `flow-upkeep`, `flow-inspector`, `flow-tester`, `owner-round`: drop the history notes (19).\n\n## Acceptance\n- [ ] Each point above is done and no rule's meaning changes beyond what it names; `CLAUDE.md` stays under its size cap.\n- [ ] `test_three_repos.py`, `test_play_review_skill.py`, `test_role_skills.py` and `test_5108_model_named.py` pass.\n- [ ] Wording-only instruction edits: an Opus review and a backup (self-managed). If the merge gate keeps `CLAUDE.md` as the owner's card, move that file's edits to their own PR so the rest is not held.\n\nMeasured: 6 stated facts that do not match the code or files (findings 6, 8, 9, 10, 11 and the language rule against the card checker).\nIf never done: agents run a command that fails and follow outdated limits.\nCannot split: one-line text edits.\nFiles: CLAUDE.md, .claude/skills/batch/SKILL.md, .claude/skills/owner-task/SKILL.md, .claude/skills/three-repos/SKILL.md, .claude/skills/play-review/SKILL.md, .claude/skills/mp-code-review/SKILL.md, .claude/commands/status.md, .claude/skills/flow-upkeep/SKILL.md, .claude/skills/flow-inspector/SKILL.md, .claude/skills/flow-tester/SKILL.md, .claude/skills/owner-round/SKILL.md\n\nשם בעברית: לעדכן עובדות ישנות בקובצי ההוראות",
+"closed_at": "2026-12-24T17:54:49Z",
+"comments_total": 2,
+"created_at": "2026-12-24T17:31:28Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:cleanup"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Prompt audit: outdated facts and history notes in CLAUDE.md, commands and skills",
+"updated_at": "2026-12-24T17:54:49Z"
+},
+"number": 5776
+}

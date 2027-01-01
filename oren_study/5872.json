@@ -1,0 +1,85 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5872 -> lane A (read-only investigation): ETA no time given (basis: #5872: unknown issue)",
+"created_at": "2026-12-24T20:50:35Z",
+"id": 8045997266,
+"updated_at": "2026-12-24T20:50:35Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:09:25Z",
+"id": 8046429909,
+"updated_at": "2026-12-24T21:09:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:09:38Z",
+"id": 8046434828,
+"updated_at": "2026-12-24T21:09:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:31:59Z",
+"id": 8046934947,
+"updated_at": "2026-12-24T21:31:59Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 23: deploy, canary and live checks\n\nAll 14 named files were read in full, plus deploy.yml, canary-daily.yml, walk.js and the call sites. Findings come from reading the code; nothing was run. The guard refused the issue search, so I did not retry it: only #5314, #5666 and #5376 were checked for overlap, and the inbox does the full duplicate check. No finding repeats those three.\n\n### High\n\n**1. A build that fails the live smoke check stays live.** oren2/cf/tools/deploy.sh:50, oren2/ci/deploy_ci.py:98-109, deploy.yml:110-119\nThe upload goes straight to production and the smoke check runs after it. The one recovery step uploads the same commit again, so a real code fault fails twice and stays on the site. FLOW.md says that on any failure nothing goes live, which is not true here.\nFix: remember the previous good deployment id before the upload. If the smoke still fails after the recovery, call the Cloudflare Pages rollback for that id, then smoke again.\nAcceptance: with a fake API and a smoke that fails twice, the rollback is called once with the previous deployment id and the output line says which build is live.\n\n**2. A slow tour marks a good deploy as failed.** deploy.yml:133-143, oren2/ci/tour.js:45-46\nThe tour step has a 20 min limit and no continue-on-error. Its 7 checks may take 90 s each on 2 viewports, 21 min in the worst case, before the browser install. On a timeout the job fails: the deploy status says deploy or smoke failed (a false Deploy failed P0), no deploy-tour status is posted, the screen walk is skipped, and the voice pregen job does not run.\nFix: give tour.js its own total time budget below the step limit so it always prints a TOUR line, and put continue-on-error on the step, as the screens step has.\nAcceptance: a tour that hangs gives deploy = success and deploy-tour = failure, and pregen still runs.\n\n**3. Private reports (no details here, as the task asks).**\n- oren2/ci/tour.js: needs a private report.\n- oren2/ci/canary.js: needs a private report.\n- tools/runner/live_cmd.py: needs a private report.\n- oren2/ci/kidname_check.py: needs a private report (low, no current case found).\n\n### Medium\n\n**4. LIVE-CHECK accepts an error page as proof.** tools/runner/live_cmd.py:42-47\nThe help text says to use -f, but the allow-list does not require it. curl without -f exits 0 on HTTP 404 or 500, so the runner posts a LIVE line and closes the issue.\nFix: refuse a curl line with neither -f nor --fail.\nAcceptance: in test_live_cmd.py, curl -s of an https URL is refused with a reason naming -f, and curl -sf is accepted.\nRelated: #5376 (same feature, another fault: checkout behind the merge).\n\n**5. Refused GitHub reads can raise a false canary P0 after the start step.** tools/runner/canary.py:310-338\nThe #4128 hold covers only the start clock. When the PR or verdict read is refused later, the PR counts as missing, but the deadline check still runs: it can alarm on pr, review or merge and open a P0. At 3 h the give-up closes the issue and leaves an open PR behind, because the PR is unknown.\nFix: when any read was refused, skip the deadline and give-up checks for that tick and move the current step clock forward.\nAcceptance: in test_canary.py, a run past start with a refused PR read past the deadline gives no alarm, no P0 and no close; the same case with answered reads still alarms.\nRelated: #5314 is a real merge-step fault, not this one.\n\n**6. The daily canary walk can hardly fail on a broken screen.** oren2/ci/canary.js:68-72 and 79\nA screen passes when the page body has any text, which the hub or top bar already gives. Script errors are only a note. An activity that opens nothing, or fails a moment later, stays green.\nFix: per activity, require that its own screen is visible and that no new page error came up during it (screens.js already has isOpen and an error check).\nAcceptance: in walk.test.js, one seeded activity that opens nothing and one that throws late each make the canary red with its id.\n\n**7. A skipped preview comparison is posted as green.** oren2/ci/deploy_ci.py:432 and 440-447, deploy.yml:234-243\nIf a page cannot be fetched, compare returns 0 and the workflow posts preview-compare = success. tools/split/deploy_flip.py:145 accepts that as a green comparison, although the step name says no comparison is not green. Also, fetch ignores the HTTP code, so a live 5xx page is compared as if it were the game and reads as a real difference.\nFix: treat any code other than 200 as unreadable, and report a skip as its own state, not success.\nAcceptance: an unreadable or 5xx live page never gives a success status, and the text says skipped.\n\n**8. Failed database migrations are silent.** oren2/cf/tools/deploy.sh:34-43\nEach migration result is thrown away. The later count (n of 7 parts) is only printed, so a deploy can go live without the save-history tables and triggers, the safety copy of the saves. The console migrations are not checked at all.\nFix: read the success field of each answer, print the failed file name, and stop a production deploy when the count is not 7.\nAcceptance: with a fake API that refuses 0009_save_hist.sql, the output names the file and nothing is uploaded.\n\n### Low\n\n**9. The live_check command can say ok without checking.** tools/runner/live_check.py:29-32, 43 and 99\nThe command line passes an empty seen list, so every commit looks new. The voice problem can never be reported, and while the newest commit has no deploy status the build is never compared; both print live check ok. The watchdog path keeps its state and is not affected.\nFix: load the saved seen times read-only, and print no verdict yet when nothing was compared.\nAcceptance: the command prints no verdict yet (exit 2) when the newest commit has no deploy status, and reports a voice step that is over 3 h late.\n\n**10. One unreadable page makes live_check forget a known mismatch.** tools/runner/live_check.py:76\nWhen the page read fails, the build problem is not found, so it is dropped as fixed and announced again on the next good read.\nFix: keep build entries when html is None.\nAcceptance: mismatch, unreadable, mismatch gives one alarm call.\n\n**11. The daily health probe can use up its tries in one short outage.** tools/runner/game_canary.py:21 and 40-48\nThe 3 tries have no wait between them and the watchdog step calls it every pass. A short outage ends the probe for the day, which then reads as logging broken.\nFix: store the time of the last try and wait, for example, 1 h between tries.\nAcceptance: after a failed send, a call 1 min later sends nothing and a call 1 h later tries again.\nNote: PR 5817 and PR 5733 touch this file.\n\n**12. One viewport that does not load hides broken screens on the other.** oren2/ci/screens.js:109 and 118\nIf the phone page does not load, the result is SCREENS: ERROR even when the desktop walk found a screen broken twice, so the failure gets no verdict.\nFix: print FAIL with the ids when any walk found some, and ERROR only when none did.\nAcceptance: desktop with one broken id plus phone not loading prints SCREENS: FAIL with that id.\n\n**13. --check together with --set still writes the secret.** tools/kid_name_secret.py:36-44\nThe check flag is parsed but never used, so the dry run is not honoured when both are given.\nFix: make the two flags mutually exclusive.\nAcceptance: --check --set exits 2 and gh is never called.\n\n**14. Two misleading deploy messages.** oren2/ci/deploy_ci.py:38 and 42, oren2/cf/tools/deploy.sh:11\nThe summary line D1 bound looks for a text that deploy.sh no longer prints, so it always says yes (the smoke check does test it for real). The branch guard hides its own errors, so a crash of the helper is reported as deploy off in this repo.\nFix: remove the dead D1 field, and print the guard output when it fails.\nAcceptance: the summary has no D1 line, and a crashing helper shows its own error.\n\n### Checked, no finding\noren2/ci/universe.js, oren2/ci/kidname_gate.py, oren2/kidname.py.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:34:57Z",
+"id": 8047002371,
+"updated_at": "2026-12-24T21:34:57Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:34:59Z",
+"id": 8047003467,
+"updated_at": "2026-12-24T21:34:59Z"
+},
+{
+"author": "igalgerman",
+"body": "The review is complete (findings comment above). The token count is missing: the lane A guard (#1860) refused tools/runner/run_tokens.py, which the #2051 stop hook asks for. I did not retry it another way. The two rules conflict for read-only owner orders.\n\nTOKENS: unavailable (guard #1860 refused run_tokens.py)\nRESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:35:12Z",
+"id": 8047008921,
+"updated_at": "2026-12-24T21:35:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:37:32Z",
+"id": 8047064577,
+"updated_at": "2026-12-24T21:37:32Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): oren2/ci/deploy_ci.py, oren2/ci/canary.js, oren2/ci/tour.js, oren2/ci/screens.js, oren2/ci/universe.js, oren2/cf/tools/deploy.sh, tools/runner/canary.py, tools/runner/game_canary.py, tools/runner/live_check.py, tools/runner/live_cmd.py, tools/kid_name_secret.py, oren2/ci/kidname_gate.py, oren2/ci/kidname_check.py, oren2/kidname.py\n\n## Related open issues\n#5314, #5666, #5376\n\nשם בעברית: סקירת קוד 23: פרסום ובדיקות באתר החי\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:37:32Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:49:35Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"game",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 23: Deploy, canary and live checks",
+"updated_at": "2026-12-24T21:37:34Z"
+},
+"number": 5872
+}

@@ -1,0 +1,51 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The AI observer reported this 3 times in the last 4 rounds: OBSERVER: PR #6022 (#6019) and draft PR #5991 (#5713) are still dirty with no comment since 25 Dec, and #6068 (#6057) has had no move since 26 Dec -> orchestrator: resolve, send back or close each one.\n\nFeed: https://github.com/igalgerman/oren_study/issues/528#issuecomment-8119910206\n\nOwner role: **orchestrator**. To stop these, answer on this item with a line `ANSWER <n>: declined: <reason>`; it stays quiet until the item changes.",
+"created_at": "2026-12-27T12:06:55Z",
+"id": 8119912310,
+"updated_at": "2026-12-27T12:06:55Z"
+},
+{
+"author": "igalgerman",
+"body": "Closed unmerged by the orchestrator, 2026-12-31 (executor report on #6019): the setup-tool part is on main through #5980; the remaining game-worker part had a refused upload and is not being retried or re-filed. The branch is kept; reopen to undo. The task #6019 stays open.",
+"created_at": "2026-12-31T10:11:34Z",
+"id": 8251031173,
+"updated_at": "2026-12-31T10:11:34Z"
+}
+],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T10:11:35Z",
+"event": "closed",
+"id": 41353932685,
+"label": null
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Closes #6019\n\n## Summary\n\nSmall upkeep of the game worker and of one server setup tool.\n\n```diff\n POST /api/log\n   size and shape checks (as before)\n+  not a connected device: take the size from a shared hourly budget\n+    budget full -> 429, nothing written (the game keeps its events and sends them later)\n   store the batch\n```\n\n```diff\n tools/move/data_user.py\n-  every job run fetches the newest code first\n+  the jobs run the version put there at setup\n+  --update moves it to the newest main; --check --update only says from which version to which\n```\n\n## Evidence\n\n- `tools/move/test_data_user.py` covers: no job fetches code, a newer main changes nothing without `--update`, `--check --update` changes nothing, an older unit is replaced. It passes locally.\n- `oren2/tests/famdev.test.js` (block #6019) covers the budget: inside it, over it, a connected device, a bad cookie, a big upload, clean-up of past hours. The game suites were not run locally (CI only).\n- `eventlog.test.js` and `shots.test.js` count one write per batch; the budget's own small write is left out of that count.\n- Known local failure, not from this change: `tools/runner/test_repos.py` fails on this server because the shared machine record cannot be read there. It fails the same way on a clean `origin/main`.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** small\n\nOne more small database write per log upload from a device that is not connected. The server's timers change only when the owner runs the setup command again.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+"closed_at": "2026-12-31T10:11:35Z",
+"comments_total": 2,
+"created_at": "2026-12-25T17:49:57Z",
+"is_pr": true,
+"labels": [
+"pack"
+],
+"state": "closed",
+"state_reason": null,
+"title": "Worker and server tool upkeep (#6019)",
+"updated_at": "2026-12-31T10:11:35Z"
+},
+"number": 6022,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6019",
+"head_sha": "a02b6754aea5644bb18a50ad892a3ef353dcd6b0",
+"merge_sha": null,
+"merged_at": null
+}
+}

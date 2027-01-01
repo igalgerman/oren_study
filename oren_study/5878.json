@@ -1,0 +1,64 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5878 -> lane A (read-only investigation): ETA no time given (basis: #5878: unknown issue)",
+"created_at": "2026-12-24T20:54:47Z",
+"id": 8046097764,
+"updated_at": "2026-12-24T20:54:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:17:20Z",
+"id": 8046608094,
+"updated_at": "2026-12-24T21:17:20Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 27: findings (game client core and build)\n\nMethod: by reading only. No test, build or browser run was made, so nothing here is reproduced; each item says what the code does. Most serious first. \"Covered by: none known\" means only that it is not #5828 or #5706: **no issue search was run, the inbox does the duplicate check.**\n\n**1. A parent reset of one math world or one building is undone by the family sync**\n- Where: oren2/talents.js:1646 and 1649 (reset), oren2/core.html:1204, 1206, 1213, 1217 (merge), 1588 (every upload merges first).\n- Wrong: the reset deletes stars and story marks (and for some buildings the code and writing records) from the save. The merge takes the maximum or the union of those same fields, so the next upload reads the old family copy and puts them back. With family sync on, the button looks done and then does nothing. The full reset is a different path (#5828).\n- Fix: store a reset stamp per world and per building, and in the merge ignore entries of that world or building from a copy with an older stamp.\n- Acceptance: a two-device sync test resets one world and one building on device A, syncs both devices, and both still show 0 stars there.\n- Covered by: none known (#5828 is only the full reset).\n\n**2. Delayed steps pull the kid back after he left the activity**\n- Where: oren2/talents.js:628 (typing invite), 610, 676-679, 704, 738, 750, 866, 895; the cause is oren2/core.html:2132.\n- Wrong: these timers use isConnected as \"still on this screen\" (704 checks nothing). setScreen only hides #sTal, it does not empty it, so after going home the check is still true. Example: the typing invite clears its flag on Back, but the home button calls showMap directly, so about 2 s later the typing level opens over home. In a path step, Back goes home too, so the plant and circuit quizzes, the rhythm rounds and the piano result card can open over home.\n- Fix: use the existing O.sameScr() (core.html:2925) in every one of these timers instead of isConnected.\n- Acceptance: a test opens each of these activities, goes home while its timer is pending, waits, and fails with the list of activities that changed the screen or opened a card.\n- Covered by: none known.\n\n**3. Privacy: oren2/core.html needs a private report.**\n- Fix and details: in the private report only.\n- Acceptance: the private report is closed by its reviewer.\n- Covered by: none known.\n\n**4. An arcade round left without Back is never stopped**\n- Where: oren2/arcade.js:35-38, 76, 175, 264, 256-259, 303-305.\n- Wrong: leaving through another screen change (for example the home button of the parent try-out bar, talents.js:1445) only logs the round as left; cur.stop() is not called. The loops check isConnected (see 2), so the round runs on and finish() can record stars and open a card over another screen. In the tower game the window key listeners stay, and A, D, W and the arrows stay blocked in text fields. In a story break, brk also stays set, so the next hall game runs at the break level and ends by calling the old next().\n- Fix: in roundCheck, when the round is gone, call cur.stop(), set cur to null and brk to null; make stop() of every game remove its listeners.\n- Acceptance: a test starts each arcade game, calls showMap, and finds no running round, no blocked arrow key in an input, and inBreak false.\n- Covered by: none known.\n\n**5. The parent panel says notifications are on when the server refused**\n- Where: oren2/health.js:253-257 and 261.\n- Wrong: the answer of the subscribe request is not checked, the local \"on\" mark is saved anyway and true is returned; line 261 swallows errors. A parent can rely on alerts that never come.\n- Fix: check r.ok, save the mark only then, and show a short failure line.\n- Acceptance: with the subscribe request answering 500, the panel shows a failure and the \"on\" mark is not stored.\n- Covered by: none known.\n\n**6. Holding Enter reveals the answer and costs the stars**\n- Where: oren2/core.html:2664-2665, 2764-2771.\n- Wrong: the key handler ignores e.repeat, and submit() does not lock during the 600 ms before a wrong answer is cleared. A held or double Enter counts the same wrong answer again, up to 3 tries, and then the answer is shown. The on-screen keys are guarded by tapTooSoon, the keyboard is not.\n- Fix: return on e.repeat, and ignore the check key until the wrong answer is cleared.\n- Acceptance: a test sends one wrong answer and then 5 repeated Enter events, and errors is 1.\n- Covered by: none known.\n\n**7. A skipped math question counts as perfect**\n- Where: oren2/core.html:2680 and 2799.\n- Wrong: a skip adds nothing to errors or hints, and the stars are counted only from those two. The first question and two skips in a row end the activity, but skipping every other question still gives 3 stars and the full bonus, although the skip is documented as \"no stars\" (tests/kidskip.test.js checks only the moment of the skip).\n- Fix: count skipped questions in the level and give at most 2 stars when there is one (no error counted, as today).\n- Acceptance: a test answers questions 1, 3 and 5 right, skips 2 and 4, and the level ends with fewer than 3 stars.\n- Covered by: none known.\n\n**8. The plant experiment never shows why the plant did not grow**\n- Where: oren2/talents.js:737 with 735.\n- Wrong: the line \"the plant is thirsty\" or \"no sun\" is written and then draw() overwrites it in the same tap. The setTimeout after it only assigns the text to itself.\n- Fix: call draw() first, then write the reason; delete the setTimeout.\n- Acceptance: a test taps \"next day\" without water and reads the thirsty line on the screen.\n- Covered by: none known.\n\n**9. The build is green when a listed pack is missing**\n- Where: oren2/build_talents.py:14-16.\n- Wrong: a pack in the list with no js and no css file is skipped silently; a missing trials.json or a missing replace token is silent too. A typo or a lost file ships a game without that pack.\n- Fix: stop with an error that names the pack or token.\n- Acceptance: a test adds an unknown pack name to the list and the build exits non-zero with that name.\n- Covered by: none known.\n\n**10. Mission durations in the day log include hidden-tab time**\n- Where: oren2/daylog.js:38-44.\n- Wrong: the end event sends wall time since the start, while the log line itself and the arcade subtract the time the tab was hidden. The two numbers disagree and the event is too long.\n- Fix: send the same visible seconds in the event.\n- Acceptance: a test hides the tab during a mission and the event seconds equal the line seconds.\n- Covered by: none known.\n\n**11. The \"again\" list can offer missions he did not play**\n- Where: oren2/again.js:18.\n- Wrong: only one kind of log line is filtered out, so a mission the parent skipped can be offered as \"again\". It also builds the whole daily pool once per log line, on every home draw.\n- Fix: accept only finished lines, and compute the pool once per call.\n- Acceptance: a test with a parent-skipped line gets an empty list, and dailyPool is called once.\n- Covered by: none known.\n\n**12. Sending a \"bad voice\" mark fails silently when offline**\n- Where: oren2/talents.js:1587.\n- Wrong: a network error only enables the button again, with no message. On a server error the message says to try again, but the form with the picked words is already gone.\n- Fix: show the failure line in both cases and keep the form.\n- Acceptance: with the request failing or answering 500, the failure line is visible and the send button still works.\n- Covered by: none known.\n\n**13. Dead or duplicate code (no behaviour change)**\n- Where: core.html:2694-2697 showHint has no caller; talents.js:1535 byTasks is always false, so its branches in 1541-1544 never run; daylog.js:61 listens to a help event nobody emits; goals.js:45 and 49 repeat the key games-hub, so the first text is lost; arcade.js:299-310 has three registration calls and sets arcKit twice, and arcReg, unlike the others, does not add the cabinet name to the voice list.\n- Fix: delete the dead parts, keep one goal text, keep one arcade registration call.\n- Acceptance: the listed names are gone, one registration call is left, and the test run is green.\n- Covered by: none known.\n\n### What was read\n- In full: build_talents.py, talents.css, arcade.js, arcade.css, wire.js, story.js, goals.js, again.js, daylog.js, health.js. No finding in wire.js, story.js, talents.css and arcade.css.\n- In part, so this review is not complete for two files: **core.html** lines 641-1129 (rest of the sprites, question generators, most world data) and **talents.js** lines 901-1339 (rest of the art building up to the parent login) were not read. Why: both ranges were over the read size limit of this session, and the read-only guard refused helper agents. They need a short follow-up.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:21:29Z",
+"id": 8046701097,
+"updated_at": "2026-12-24T21:21:29Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:21:33Z",
+"id": 8046702731,
+"updated_at": "2026-12-24T21:21:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:22:42Z",
+"id": 8046728823,
+"updated_at": "2026-12-24T21:22:42Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): oren2/core.html, oren2/build_talents.py, oren2/talents.js, oren2/talents.css, oren2/arcade.js, oren2/arcade.css, oren2/wire.js, oren2/story.js, oren2/goals.js, oren2/again.js, oren2/daylog.js, oren2/health.js\n\n## Related open issues\n#5828, #5706\n\nשם בעברית: סקירת קוד 27: ליבת המשחק ובנייתו\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:22:43Z",
+"comments_total": 5,
+"created_at": "2026-12-24T20:53:45Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"game",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:fixes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 27: Game client core and build",
+"updated_at": "2026-12-24T21:23:35Z"
+},
+"number": 5878
+}

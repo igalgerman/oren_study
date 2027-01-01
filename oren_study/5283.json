@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Point 7, interim reading (2026-12-25 09:29 Israel). Not closing yet: the call times on this server cover only 24 Dec 17:14 to 25 Dec morning, not 2 days.\n\nMethod: time from the shell call to its result in the local session records, calls after the merge, dry runs and help calls left out.\n\n| command | sample | n | median | 90th percentile |\n|---|---|---|---|---|\n| msg.py send | the command alone | 96 | 0.5 s | 1.5 s |\n| msg.py send | all real sends, also chained with other commands (upper bound) | 457 | about 1.5 s | about 9 s |\n| file.py | the command alone, real posts | 10 | about 2 s | about 5 s |\n| file.py | real posts with --wait, including chained | 70 | 5.4 s | 23 s |\n| file.py | real posts without --wait, including chained | 33 | 2.9 s | 12 s |\n\nSo far: msg.py send meets the target (2 s / 5 s) when run alone. file.py is not shown to meet it: about two thirds of the real filings pass --wait and so still wait for GitHub, and the alone sample is small. Before the merge (22 Dec, other method window): file.py 11 s / 35 s, msg.py 6 s / 31 s.\n\nNext: the Due line is moved to 26 Dec 18:00, when 2 full days of records exist; read the same numbers, post the LIVE line, decide on --wait use, close.\n",
+"created_at": "2026-12-25T07:29:19Z",
+"id": 8059736990,
+"updated_at": "2026-12-25T07:29:19Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: point 7 read on 2026-12-26 18:29 Israel, window 24 Dec 17:00 to 26 Dec 18:00. Method: time from the shell call to its result in the local session records; successful calls only; dry runs, help and background calls left out.\n\n| command | sample | n | median | 90th percentile |\n|---|---|---|---|---|\n| msg.py send | run alone | 204 | 0.5 s | 1.7 s |\n| msg.py send | all, chained included (upper bound) | 755 | 1.2 s | 8.0 s |\n| file.py | run alone | 31 | 1.8 s | 13.3 s |\n| file.py | all, chained included (upper bound) | 177 | 3.8 s | 18.4 s |\n\nResult (target 2 s / 5 s): msg.py send meets it when run alone. file.py does not meet the 90th percentile. Queued filings, chained included (30): median 2.6 s, 90th percentile 12.4 s, so something before the queue write is slow; cause not measured. 93 of the 177 file.py calls passed `--wait`, which posts at once by design; left as is.\n\nFollow-up for file.py: not opened today, the filing was parked by the 5-a-day cap (#5716) on the rolling list #5805. This issue stays open until the follow-up exists: the Due line brings it back on 27 Dec 18:00.\n",
+"created_at": "2026-12-26T16:30:44Z",
+"id": 8097834984,
+"updated_at": "2026-12-26T16:30:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 18:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T16:16:09Z",
+"id": 8124768976,
+"updated_at": "2026-12-27T16:16:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 27 Dec: the file.py speed follow-up still cannot be filed, today's 5 tasks are used up (#5716). Not closing. Due moved to 28 Dec 18:30.",
+"created_at": "2026-12-27T16:16:24Z",
+"id": 8124774300,
+"updated_at": "2026-12-27T16:16:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Closing. PR #5301 is merged and point 7 is read (LIVE comment of 26 Dec): msg.py send meets the target when run alone; file.py does not meet the 90th percentile. That gap is now its own task, #6348.",
+"created_at": "2026-12-27T16:18:08Z",
+"id": 8124809380,
+"updated_at": "2026-12-27T16:18:08Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Measured: 22 Dec, sessions of the last 7 days: file.py issue takes 11 s at the median and 35 s at the 90th percentile; msg.py send 6 s and 31 s. A dry run of file.py took 9.7 s, of which 6.4 to 6.9 s were three reads of the same issue list and about 3 s was Python. msg.py loads the whole runner module only to reach the send function; that import took 2.5 s.\n\nOwner, 22 Dec: \"this command is slow and all tools are slow\", and all of it should run in the background so that he does not wait.\n\n## Re-spec (planner, 2026-12-22, after the token cap)\nWhy the runs did not finish: the task is not too big and nothing is flaky. The queue is built in PR #5301 (branch `lane/5283`). Its first full review found one real blocker plus a few small faults, and that one review took more than half of all tokens used (362,118 of 663,408), so the ceiling was reached before the fix round could start.\n\nThis round is ONLY: fix the 5 points below in PR #5301 and get it merged. Continue on `lane/5283`; no new PR, no redesign, no other findings.\n\nFor the reviewer: commit 5dffa5c3 was fully reviewed. The first Acceptance list was found met there except for points 1 to 4 below and the live measurement. After it came only a merge of main. Review the commits made after that and these points, not the whole PR again.\n\n## Acceptance\n- [ ] 1. `tools/runner/jobq.py`: a message that was never sent because herdr had timed out earlier in the same watchdog tick (`term_adapter.raw`: rc 124, text \"skipped: ...\") goes back to `queued`, no failure is counted, no alarm is raised, and the pass ends. A real timeout stays \"may have arrived\". Test in `test_jobq_5283.py`: 3 queued messages, the fake herdr times out on the first only; the other 2 are sent on the next pass, in order, and only the first raises an alarm.\n- [ ] 2. Two drains never run at once, also when the watchdog reloads itself in the middle of a post (`_bg` is reset by a reload; `_fast` shows how to survive it). Test: a second drain started during a post does nothing, and the job is posted once.\n- [ ] 3. `_posted_already` compares with the same scrub that the post uses (`scrub.scrub_all`), for titles and comments. Test: a retried comment that holds a private project name is not posted twice.\n- [ ] 4. `msg.py send` to an unknown receiver is told at once with exit 1, as before the PR. Simplest way: queue only messages to the fixed control roles and send every other receiver directly. Test included.\n- [ ] 5. The 6 owner scripts that open a PR with `file.py pr` pass `--wait`: `2422_script_gate_rule.py`, `3295_owner_load.py`, `3972_owner_scripts_rule.py`, `4112_wording_gate_rule.py`, `4119_pc_setting_rule.py`, `install_tokens_stop_hook.py` (all in `tools/owner_scripts/`).\n- [ ] 6. PR #5301 is merged with CI green. Its body keeps `Refs #5283`.\n- [ ] 7. LIVE, after the merge, no worker run needed: median and 90th percentile of both commands over 2 days are posted here (target: under 2 s and under 5 s).\n\nNot this task: the other review findings are in the follow-up issue #5309.\n\nIf never done: every role, and the owner behind it, waits 10 to 60 seconds for each filed issue or message.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nDue: 2026-12-28 18:30 (file the file.py speed follow-up once the 5-a-day cap frees, with Repeated, Target and Check date lines; then close)\n\nWaits for: its Due date, timing reading (orchestrator)\n\n\n",
+"closed_at": "2026-12-27T16:18:08Z",
+"comments_total": 29,
+"created_at": "2026-12-22T17:12:55Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "file.py and msg.py return at once: local cache for the checks, a queue the watchdog posts",
+"updated_at": "2026-12-27T16:18:08Z"
+},
+"number": 5283
+}

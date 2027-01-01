@@ -1,0 +1,84 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T08:06:54Z",
+"id": 8088290261,
+"updated_at": "2026-12-26T08:06:54Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: 0 tasks found held by a limit while their PR was open, read 26 Dec 2026 from the runner log (merge: PR 5297, 23 Dec). Coverage: the log reaches back only to 24 Dec 16:14, so 23 Dec was not checked.",
+"created_at": "2026-12-26T08:09:39Z",
+"id": 8088343291,
+"updated_at": "2026-12-26T08:09:39Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE count for Acceptance 5, read 2026-12-26 10:10 Israel. Window: from the merge of PR #5297 (23 Dec 03:44) to now.\n\n- Resolve, review, approver or test steps refused by the starts limit, day limit or token ceiling: **0 found**. Sources: stats.jsonl (whole window), runner and watchdog logs (they start 24 Dec 16:14), runner park comments on issues.\n- Tasks held by a limit while a PR was open: **17** (target 0). Every one was a refused worker or fix start, mostly the daily limit of #4957, which this task did not change. Tasks: #2294 #3600 #5260 #5281 #5323 #5449 #5494 #5520 #5527 #5593 #5711 #5720 #5761 #5832 #5889 #5907 #5928. The PRs of 9 of them were merged later.\n- The same-step brake (Acceptance 2) is not counted: it is the designed stop.\n\nResult: the steps this task is about are no longer refused, but the target as written is not met, so the task stays open. No new follow-up: #5280 (PR #5372, merged 23 Dec) covers holds of worker and fix runs and reads held hours on 30 Dec 10:00. Next look here after that reading; decide then whether this target means refused PR steps (0) or every held task with an open PR.\n",
+"created_at": "2026-12-26T08:10:05Z",
+"id": 8088350811,
+"updated_at": "2026-12-26T08:10:05Z"
+},
+{
+"author": "igalgerman",
+"body": "Reopened: the close at 26 Dec 10:09 rested on a count of 0 held tasks. runner.log itself shows parks of tasks with an open PR (for example #5761 on 25 Dec, PR #5994, a refused fix start). The count of 0 holds only for refused resolve, review, approver and test steps; see the comment above for the full numbers.",
+"created_at": "2026-12-26T08:10:40Z",
+"id": 8088361289,
+"updated_at": "2026-12-26T08:10:40Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-30 10:30 Israel time. Count again after the #5280 reading. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:35Z",
+"id": 8165598563,
+"updated_at": "2026-12-28T21:57:35Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: kept. PR #5297 merged 23 Dec; the label was removed on 23 Dec and set again on 24 Dec. Ends on 30 Dec 10:30: the executor counts again after the #5280 reading (10:00), then closes or keeps with a named reason. No change to labels or body.",
+"created_at": "2026-12-30T02:33:16Z",
+"id": 8207487734,
+"updated_at": "2026-12-30T02:33:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-30 10:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-30T08:34:37Z",
+"id": 8215143716,
+"updated_at": "2026-12-30T08:34:37Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: second count, read 2026-12-30 10:35 Israel time. Window: 26 Dec 10:10 (the last count) to now, from the runner log, checked against PR open and close times.\n\n- Resolve, review, approver or test steps refused by the starts limit, day limit or token ceiling: **0 found**.\n- One review step was stopped by the same-step brake (#5285, 29 Dec: already started 2 times on one head). That is the designed stop of Acceptance 2, not counted.\n- Worker or fix runs held by a limit while a PR was open: **10** tasks (token ceiling, starts limit, day limit or no progress): #5714 #5762 #5847 #5888 #6139 #6145 #6148 #6242 #6257 #6411. All their PRs are merged by now.\n\n**Decision (the Due line left it to the executor): the target 0 covers the refused PR steps.** Reasons: the title, the cause and Acceptance 1 are about the resolve, review, approver, test and merge steps of an open PR; worker and fix runs still count by design (Acceptance 3, and the day limit was not changed here). Holds of worker and fix runs belonged to #5280, closed today with its reading (held hours did not go down there; that is not covered by closing this one).\n\nAcceptance 1-4: merged in PR #5297. Acceptance 5: posted on 26 Dec and again here, target met as defined above. Closing.\n",
+"created_at": "2026-12-30T08:35:37Z",
+"id": 8215167554,
+"updated_at": "2026-12-30T08:35:37Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Measured: 22 Dec, runner log and state files, 7 days: the token ceiling held 10 tasks (7 of them today) and the limit of 6 starts held 35; 17 of those 35 were merged later. Today the conflict resolve of task 5110 (its PR is open and conflicts) was refused by the token ceiling. Resolve runs use about 3% of all tokens, reviews 46%.\n\nCause: in starts.py, take() does not count a resolve, review, approver or test start, but the token ceiling and an existing park still refuse it. The ceiling in run_cap.py also counts the reviewer's tokens, so a task can be parked because it was reviewed a lot.\n\nRelated: issue 5094 (a review started by hand counts as a worker start) stays its own small fix.\n\n## Acceptance\n- [ ] A task with an open PR: resolve, review, approver, test and merge steps are never refused by the starts limit, the day limit or the token ceiling. A test covers each step.\n- [ ] These steps have their own brake: the same step on the same head runs at most twice, then the orchestrator gets one line.\n- [ ] The token ceiling counts only worker and fix tokens. A test shows that many reviews alone do not park a task.\n- [ ] No money or plan limit changes (API credit caps, Codex week lines, weekly stop); a test or the PR text shows they are untouched.\n- [ ] LIVE: 3 days after the merge, the number of tasks held by a limit while their PR is open is posted here (before: at least 2 on 22 Dec, tasks 5110 and 5123; target 0).\n\nIf never done: finished work stays parked for the cheapest step, and the owner is asked to lift limits by hand.\n\nDue: 2026-12-30 10:30 (executor: after the #5280 reading, count again and decide what the target 0 covers, then close or keep)\n\nWaits for: its Due date, live count (owner worker 5758 / executor)\n\nNext step: executor: on 30 Dec 10:30, after the #5280 reading, count again and close or keep\n",
+"closed_at": "2026-12-30T08:35:38Z",
+"comments_total": 16,
+"created_at": "2026-12-22T17:11:06Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:merge",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Limits stop finished work: the token ceiling and parks refuse resolve, review and test steps of an open PR",
+"updated_at": "2026-12-30T08:35:38Z"
+},
+"number": 5279
+}

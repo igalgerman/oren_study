@@ -1,0 +1,21 @@
+{
+"issue": {
+"author": "igalgerman",
+"body": "All P2 items of oren2/docs/simplicity-spec.md. Skip ones already done in packs. Screenshots phone + desktop.\n\n\n\n## Acceptance\n- [ ] Every P2 item in oren2/docs/simplicity-spec.md is done, or listed in the PR as already done in a pack, or not needed (with a reason).\n- [ ] Items that overlap the G-rules batch #216 are left to #216 and noted in the PR.\n- [ ] Screenshots before/after on phone + desktop for each changed screen; run.sh green.\n",
+"closed_at": "2026-11-26T16:26:59Z",
+"comments_total": 1,
+"created_at": "2026-11-25T17:20:27Z",
+"is_pr": false,
+"labels": [
+"P2",
+"blocked",
+"core",
+"hand"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Simplicity P2 (core + parent panel)",
+"updated_at": "2026-12-24T10:08:34Z"
+},
+"number": 7
+}

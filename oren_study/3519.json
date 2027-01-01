@@ -1,0 +1,62 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric C6 (usage per merged PR (week-% per merge, 24 h)) moved the wrong way (drift). Current value 0.3636, colour r. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-29 09:00 | 0.3636 | 0.3692 | 10 |\n| 2026-12-29 08:00 | 0.3607 | 0.3667 | 11 |\n| 2026-12-29 07:00 | 0.3559 | 0.3621 | 11 |\n| 2026-12-29 06:00 | 0.3448 | 0.3559 | 11 |\n| 2026-12-29 05:00 | 0.3393 | 0.3571 | 11 |\n| 2026-12-29 04:00 | 0.3462 | 0.36 | 12 |\n| 2026-12-29 03:00 | 0.34 | 0.36 | 10 |\n| 2026-12-29 02:00 | 0.3333 | 0.3529 | 11 |\n| 2026-12-29 01:00 | 0.34 | 0.34 | 10 |\n| 2026-12-29 00:00 | 0.3 | 0.3137 | 11 |\n| 2026-12-28 23:00 | 0.3009 | 0.3077 | 10 |\n| 2026-12-28 22:00 | 0.2545 | 0.2679 | 11 |\n| 2026-12-28 21:00 | 0.25 | 0.26 | 11 |\n| 2026-12-28 20:00 | 0.22 | 0.24 | 11 |\n| 2026-12-28 19:00 | 0.1667 | 0.18 | 11 |\n| 2026-12-28 18:00 | 0.16 | 0.1633 | 11 |\n| 2026-12-28 17:00 | 0.1633 | 0.1731 | 10 |\n| 2026-12-28 16:00 | 0.1579 | 0.1698 | 11 |\n| 2026-12-28 15:00 | 0.1509 | 0.1579 | 11 |\n| 2026-12-28 14:00 | 0.1321 | 0.1538 | 11 |\n| 2026-12-28 13:00 | 0.1481 | 0.1579 | 11 |\n| 2026-12-28 12:00 | 0.1552 | 0.1724 | 10 |\n| 2026-12-28 11:00 | 0.1695 | 0.1746 | 11 |\n| 2026-12-28 10:00 | 0.1571 | 0.1594 | 10 |\n| 2026-12-28 09:00 | 0.1667 | 0.1714 | 11 |\n| 2026-12-28 08:00 | 0.1558 | 0.1644 | 10 |\n| 2026-12-28 07:00 | 0.1646 | 0.1667 | 11 |\n| 2026-12-28 06:00 | 0.1709 | 0.1772 | 10 |\n| 2026-12-28 05:00 | 0.1625 | 0.1728 | 11 |\n| 2026-12-28 04:00 | 0.1687 | 0.1707 | 11 |\n| 2026-12-28 03:00 | 0.1647 | 0.1687 | 10 |\n| 2026-12-28 02:00 | 0.1609 | 0.1667 | 11 |\n| 2026-12-28 01:00 | 0.1522 | 0.1556 | 11 |\n| 2026-12-28 00:00 | 0.1538 | 0.1562 | 10 |\n| 2026-12-27 23:00 | 0.1458 | 0.1546 | 11 |\n| 2026-12-27 22:00 | 0.1515 | 0.1546 | 10 |\n| 2026-12-27 21:00 | 0.15 | 0.16 | 11 |\n| 2026-12-27 20:00 | 0.16 | 0.1616 | 11 |\n| 2026-12-27 19:00 | 0.16 | 0.1633 | 10 |\n| 2026-12-27 18:00 | 0.1531 | 0.1616 | 11 |\n| 2026-12-27 17:00 | 0.1546 | 0.1649 | 11 |\n| 2026-12-27 16:00 | 0.1531 | 0.1613 | 11 |\n| 2026-12-27 15:00 | 0.1684 | 0.172 | 11 |\n| 2026-12-27 14:00 | 0.1702 | 0.1809 | 11 |\n| 2026-12-27 13:00 | 0.1693 | 0.1789 | 10 |\n| 2026-12-27 12:00 | 0.172 | 0.1828 | 11 |\n| 2026-12-27 11:00 | 0.1789 | 0.1882 | 11 |\n| 2026-12-27 10:00 | 0.1954 | 0.1977 | 11 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-29T10:00:18Z",
+"id": 8181736565,
+"updated_at": "2026-12-29T10:00:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-29T10:05:09Z",
+"id": 8181859225,
+"updated_at": "2026-12-29T10:05:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric C6 (usage per merged PR (week-% per merge, 24 h)) is red: 0.3582 pts, red since 2026-12-29 02:42 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.",
+"created_at": "2026-12-29T10:05:50Z",
+"id": 8181876569,
+"updated_at": "2026-12-29T10:05:50Z"
+},
+{
+"author": "igalgerman",
+"body": "דוח #3519 (קריאה של 29 בדצמבר), לבעלים:\n\nממצאים:\n• המדד C6 (כמה מהמכסה השבועית עולה כל PR שמוזג) עלה מכ-0.17 לכ-0.36.\n• הסיבה העיקרית: אחוז אחד מהמכסה השבועית קונה עכשיו הרבה פחות טוקנים. ב-28.12 המד השבועי ירד באמצע השבוע, ולפי #6455 התוכנית קטנה יותר (עם הכפלה זמנית עד 3.1).\n• מספר המיזוגים דווקא עלה, סבבי התיקון והביקורות ל-PR ירדו, וטוקנים ל-PR עלו רק בכ-18%.\n• זה לא בגלל config.toml.\n\nהמלצה: צפוי. בלי PR ובלי להוריד בדיקות. ב-3.1 נגמרת ההכפלה, ואז המדד צפוי לקפוץ שוב (אותה צריכה תעלה בערך פי 2 באחוזים). הצעות שלא נפתחו: אין.\n\n---\n\n## Fourth reading (29 Dec): drift from 28 Dec 20:00 UTC\n\nSources: the hourly table above, `git log` of main (merged PRs, sizes), `VERDICT:` and `TOKENS:` lines on those PRs and their issues, and the meter readings posted in #6455. Times are UTC. `TOKENS:` lines cover only the runs that posted them, so token sums are a lower bound. `.runs/health` and `usage_hist` were not readable here.\n\n| 24 h ending | 27 Dec 19:00 (earlier normal) | 28 Dec 19:00 (just before) | 29 Dec 10:00 (drift) |\n|---|---|---|---|\n| merged PRs | 98 | 50 | 67 |\n| median size (changed lines) / PRs of 300+ | 98 / 21 | 74 / 11 | 114 / 19 |\n| fix rounds per PR | 0.61 | 0.66 | 0.52 |\n| reviews per PR | 3.60 | 2.18 | 1.91 |\n| tokens per worker run (in+out, mean) | 110k | 130k | 150k |\n| tokens per review run | 118k | 98k | 121k |\n| tokens per other run | 121k | 100k | 101k |\n| run tokens per merged PR | 784k | 404k | 478k |\n| run tokens in the window | ~77M | ~20M | ~32M |\n| C6 (table; 09:00 for the last) | ~0.16 | 0.17 | 0.36 |\n| week points (C6 x merges, approximate) | ~16 | ~8 | ~24 |\n| run tokens per week point | ~4.8M | ~2.5M | ~1.3M |\n\n**What moved**\n- The usage in week points moved (about 8 to 24). The merge count did not cause it: it went up (50 to 67), which lowers C6.\n- Fix rounds and reviews per PR went down. Tokens per PR went up about 18% and tokens per worker run about 15% (larger PRs). That explains only a small part of a 2.2x rise in C6.\n- The rest is the unit. Per #6455, the week meter fell from 23% to 2% on 28 Dec 13:58 (the reset time unchanged), after a move to a smaller plan, with both limits counting double until 3 January. The measured climb went from about 0.65 to about 1 point an hour. C6 adds only the increases, so as the 24 h window fills with readings from after the fall (and the flat hours of 28 Dec morning leave it), the value climbs hour by hour, as the table shows.\n- The same merged work in the 27 Dec window cost about a quarter of the week points per token. Not separable from GitHub: usage outside the factory (the meter counts it too).\n\n**config.toml:** it does not explain the drift. Changes since 28 Dec 19:00: `express_lanes` 4 -> 3 (20:59), a comment (21:22), `usage_double_until` / `usage_double_factor` (22:08), a comment (29 Dec 06:32). The first step (20:00) is before all of them, C6 reads no config, and the two `usage_double` keys are used only for lane planning. `config.local.toml` on the server was not readable.\n\nCAUSE: the week meter's unit changed on 28 Dec (smaller plan; the meter fell mid-week), so the same tokens now cost more week points; not config.toml, not more fix rounds or reviews, and only a small part is more tokens per PR.\n\nEXPECTED: a plan change, not a defect in the factory. No PR, no review or test removed, C6 and its thresholds unchanged. It can stay red until the baseline has only post-change readings; after 3 January (end of the double period) the same usage will count about double again, so another C6 alarm is expected then.\n\nTOKENS: input=82085 output=11462 cache_read=990555\nSKILLS-USED: mp-tdd\nRESULT: DONE EXPECTED (no PR; numbers above)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T10:10:45Z",
+"id": 8182001982,
+"updated_at": "2026-12-29T10:10:45Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec: EXPECTED accepted. The reading covers the four points (earlier normal window, one CAUSE line, config.toml ruled out, no PR). The cause is the changed week-meter unit, not the factory. A new alarm after 3 January is expected for the same reason.",
+"created_at": "2026-12-29T10:16:46Z",
+"id": 8182153676,
+"updated_at": "2026-12-29T10:16:46Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric C6 (usage per merged PR (week-% per merge, 24 h)) moved the wrong way (drift). Current value 0.241, colour r. Numbers only, no play data.\nLikely cause: PR #3508.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n## What we know (11 Dec)\n- C6 rose from about 0.15 to 0.25 during 10 Dec (Israel time). PR #3508 merged on 11 Dec at 00:39, after the rise, so it is **not** the cause (the wrong blame is #3522).\n- Usage per merged PR, in millions of weighted (Sonnet-equivalent) tokens, per 24 h. Read from PC-only files, so it is copied here; cloud runs are partly estimated.\n\n| 24 h ending 23:00 on | 8 Dec | 9 Dec | 10 Dec |\n|---|---|---|---|\n| merged PRs counted | 87 | 56 | 94 |\n| fix rounds | 0.30 | 0.46 | **0.77** |\n| reviews | 0.49 | 0.40 | **0.76** |\n| workers | 0.41 | 0.47 | **0.67** |\n| executor session and its sub-agents | 0.10 | 0.06 | **0.33** |\n| orchestrator | 0.23 | 0.21 | 0.29 |\n| everything else | 0.35 | 0.33 | 0.34 |\n| **total** | **1.89** | **1.93** | **3.16** |\n\nOn 10 Dec the models were Sonnet 165M, Opus 118M, Fable 14M (no Fable in the two earlier windows).\n\n## Reading of 29 Dec (reopened; this round)\nThe metric drifted up again; the hourly table is in the comment of 29 Dec. The named likely cause (a config.toml change) is not verified. The 10 Dec and 21 Dec rounds are done; their results below and in the comments are history.\n\n## Acceptance\n- [ ] A comment here compares the merged PRs of the drift window with an earlier normal window, from GitHub data and the hourly table: fix rounds, reviews and tokens per run, and whether the merge count or the usage moved.\n- [ ] The same comment has one `CAUSE:` line, and says whether the config.toml change named as likely cause explains it.\n- [ ] The issue ends with one outcome: a PR that fixes the cause with a test that fails without it, or a line `EXPECTED: <reason>` and no PR.\n- [ ] No review or test is removed, and how C6 is computed and its thresholds stay as they are.\n\n## Earlier round: points of 10 Dec (done)\n- [ ] A comment here compares the PRs merged on 10 Dec with those merged on 8-9 Dec: fix rounds per merged PR, reviews per merged PR, and tokens per worker / fix / review run (from the `TOKENS:` lines and review verdicts on those issues and PRs).\n- [ ] The same comment has one `CAUSE:` line that says what moved: more rounds per PR, more tokens per run, a different model mix, or the executor session.\n- [ ] The issue ends with exactly one outcome: a PR that fixes that cause, or a line `EXPECTED: <reason>` and no PR.\n- [ ] With a PR: a new or changed test in `tools/runner/` fails without the fix and passes with it.\n- [ ] With a PR: every PR is still reviewed and tested as before; no check is removed to save usage.\n\nTests: the test named in the PR, plus `tools/runner/test_health.py` (C6 cases) still green in CI. For `EXPECTED`, the proof is the numbers in the comment.\n\n## Out of scope\n- Changing how C6 is computed, or its thresholds, to silence the alert.\n- The wrong \"Likely cause\" line (#3522).\n- The budget-0 rule of PR #3508.\n\n\n\nשם בעברית: צריכת המכסה לכל מיזוג שוב עלתה\n\n\nWaits for: the orchestrator to check the worker's EXPECTED result of 29 Dec (no PR): accept it and close, or send one new round with the missed point.\n",
+"closed_at": "2026-12-29T10:16:46Z",
+"comments_total": 21,
+"created_at": "2026-12-11T02:01:30Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:high",
+"express",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: C6 usage per merged PR (week-% per merge, 24 h) (drift)",
+"updated_at": "2026-12-29T10:16:46Z"
+},
+"number": 3519
+}

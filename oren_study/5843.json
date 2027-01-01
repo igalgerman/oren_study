@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5843 -> lane A (read-only investigation): ETA no time given (basis: #5843: unknown issue)",
+"created_at": "2026-12-24T20:30:44Z",
+"id": 8045493467,
+"updated_at": "2026-12-24T20:30:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T20:56:56Z",
+"id": 8046147620,
+"updated_at": "2026-12-24T20:56:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T20:57:09Z",
+"id": 8046152755,
+"updated_at": "2026-12-24T20:57:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:19:35Z",
+"id": 8046658175,
+"updated_at": "2026-12-24T21:19:35Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 6: usage governor and budgets (read-only)\n\nAll 17 listed files were read in full. Callers in runner.py, watchdog.py and ready_hold.py were read only where a finding needed them. Findings come from reading the code, no test or script was run. The guard refused the issue search, so I did not check for duplicates beyond #5756, #5714 and #5608: the inbox does that when filing.\n\n### High\n**1. The used-up budget 0 brake carries into a new week, or past a usage reset on the same day.** tools/runner/budget_zero.py:82-99, runner.py:2224-2246\n- Wrong: braked() only compares the Israel day. governor_pass works out newwk, but clears only prev, not bz_mem or prev_zero. If the brake was used up on the day of the weekly reset, the fresh week stays at 1 lane until midnight. A usage reset on the same day does the same.\n- Fix: in governor_pass, drop bz_mem and prev_zero when newwk is true or auto_lanes.reset_since finds a reset after the brake began.\n- Acceptance: a test with capped set 2 h before the weekly reset gives the planned lanes, not 1, on the first pass after it. Same test for a usage reset.\n- Covered: partly #5756 (it asks that budget_zero leaves no lanes idle after a reset, but does not name this cause).\n\n**2. One bad low week reading corrupts the measured burn for up to a day.** forecast.py:43-55, same pattern in pace.py:45-55 and 72-86\n- Wrong: burned() keeps only samples from the last drop on. After a reading such as 60, 5, 60 it starts at the 5 and counts the return to 60 as 55 points burned. Once 12 h of samples exist this is saved as a measured rate, which can force budget 0 or 1 lane. auto_lanes.reset_since already ignores such a reading (GLITCH_S), these functions do not.\n- Fix: one shared helper that removes a drop undone within GLITCH_S, used by all three.\n- Acceptance: a test with one low sample 13 h ago gives the same rates as without it.\n- Covered: none known.\n\n**3. WEEK FILL asks for new work while all lanes are busy.** week_fill.py:41-45, watchdog.py:3323\n- Wrong: starved means startable below allowed. Running issues are not in startable, so 4 allowed, 4 running and 3 waiting counts as starved. The running argument is never used and the watchdog does not pass it. The orchestrator gets a false request every hour, saying no work can start.\n- Fix: compare startable with max(0, allowed - running), use the same free count in reason(), and pass the working count from the watchdog.\n- Acceptance: a test with allowed 4, running 4, startable 3 sends no fill request. With running 0 it does.\n- Covered: none known.\n\n### Medium\n**4. An owner pause is reported as a fault.** gov_agent.py:187-193, runner.py:1987-1999\n- Wrong: off_since() exempts an override and a stop, but not a pause (pause_until). In the last 72 h of the week, a pause over 3 h raises GOV-WORKERS-OFF, telling the orchestrator to lower the dials. zero_note() also calls the pause \"0 lanes with NO REASON: a bug\".\n- Fix: treat an active pause_until as intended in both places.\n- Acceptance: a test with a 6 h owner pause near the reset raises no alarm, and the note names the pause and its end.\n- Covered: none known.\n\n**5. GitHub refusals are hidden when the budget reading is unknown.** budget_watch.py:28-32 and 113-123\n- Wrong: tick() sets the level to critical when calls are refused, but next_level() returns normal when the percent is unknown. In a long outage the reading goes stale, so the stall is missed or reported as over.\n- Fix: return normal only if the percent is unknown and raw is normal.\n- Acceptance: a test with an unknown percent and a live refusal line reaches critical and sends one stall event.\n- Covered: none known.\n\n**6. Two different scales in the GitHub budget watch.** budget_watch.py:18-32 and 41-49, budget.py:85-111\n- Wrong: since #5758 level() is scaled by the time left to the reset, but the recovery limit of 45 uses the raw pct(). The guard can be normal while the watch still shows slow, and a stall ends only when raw percent recovers, so minutes lost are too high.\n- Fix: give the watch the same paced percent that level() uses.\n- Acceptance: a test with 30 percent raw and 10 min to the reset leaves slow at once.\n- Covered: none known (regression after #5758).\n\n**7. The governor agent overwrites newer state.** gov_agent.py:388-408 and 446-457\n- Wrong: run() loads gov_agent.json, waits up to 10 min for the model, then writes the old copy back. Changes the watchdog made meanwhile (off_since, off_alarmed, alarm_last) are lost, so the daily alarm can repeat or the off clock can restart.\n- Fix: reload the file after the model answers and merge only the keys the run owns.\n- Acceptance: a test whose asker changes off_alarmed in the file still finds it after run().\n- Covered: none known.\n\n**8. Crashed governor agent runs do not count toward the daily limit.** gov_agent.py:206-211, 339-355, 393-408\n- Wrong: runs is updated only when run() finishes. An error after the model call (for example a list as a param name, which raises TypeError in set_param) leaves it uncounted, so the hourly gap is the only brake: up to 24 paid-for runs a day instead of 8.\n- Fix: record the run before calling the model, and refuse a non-text name or kind.\n- Acceptance: a test where applying the answer raises still adds one entry to runs.\n- Covered: none known.\n\n**9. Alarms that go on and off never reach the orchestrator.** gov_route.py:22-38\n- Wrong: a kind missing from one check is deleted at once. A flapping PACE or IDLE (#5700 says they flap) restarts its 1 h clock each time, so GOV-UNFIXED is never raised. The saved text is also never refreshed.\n- Fix: keep the entry until it has been quiet for a set time, and update the text on each sighting.\n- Acceptance: a test with an alarm on, off for one check, then on for 1 h in total raises one GOV-UNFIXED.\n- Covered: none known.\n\n**10. A failed GitHub read counts as no express work, and failed label edits are ignored.** express_cap.py:95-104 and 121-130, watchdog.py:3804-3806\n- Wrong: _running() returns an empty list on error, so tick() clears the 2 h clock and the show stopper memory, and the alarm repeats. The downgrade ignores the result of the label removal but still comments that it was removed, and repeats this every 10 min. The label command exits 0 even when the edit failed.\n- Fix: return None on error and skip the tick. Comment only after a successful edit. Return the real exit code.\n- Acceptance: tests show a failed read leaves the state file unchanged, a failed edit posts no comment, and the command exits non-zero.\n- Covered: none known.\n\n**11. The governor log can lose lines, and is rewritten on every write.** governor.py:95-123\n- Wrong: write() reads up to 20000 lines and rewrites the file with no lock and no atomic replace. The runner, watchdog and command line all write it, so lines (including the owner-quote audit) can be lost, and a kill mid-write truncates it. One bad byte makes every later write fail silently, and read() raises.\n- Fix: append one line, trim once a day through atomic_io, and read with errors=replace.\n- Acceptance: a test with two parallel writers of 100 lines each keeps 200 lines, and a bad byte does not stop the next write.\n- Covered: none known.\n\n**12. One old conflict lowers the core limit again every hour.** core_limit.py:31-41\n- Wrong: with no merged core PR in 24 h, a single conflict round counts as an infinite rate, and the same event causes another -1 every hour down to the minimum.\n- Fix: count only conflicts newer than the last step, or need a minimum number of rounds.\n- Acceptance: a test with one conflict and no merges lowers the limit once, not again 1 h later.\n- Covered: none known.\n\n### Low\n**13. The budget 0 text gives the wrong end time.** budget_zero.py:71-80 and 114-118\n- Wrong: it says workers wait until the weekly reset or a later start, but the 1 h brake ends the 0 earlier.\n- Fix: cap until at since + BRAKE_S and say the floor worker then runs.\n- Acceptance: a test shows until is never later than since + 1 h.\n- Covered: none known.\n\n**14. Failures in the budget steps are silent.** auto_lanes.py:156, budget_zero.py:119, run_cap.py:231\n- Wrong: any error returns the earlier decision with no trace, so a broken budget step looks normal.\n- Fix: keep the fallback, but add a step_error field and log it once.\n- Acceptance: a test with a broken input shows step_error in the decision.\n- Covered: none known.\n\n**15. The hourly D1 read has no retry limit.** d1_meter_tick.py:50-61, watchdog.py:3592-3598\n- Wrong: when the read fails nothing is stored, so the next watchdog tick asks again, instead of once an hour.\n- Fix: store the last attempt and wait (for example 15 min) before retrying.\n- Acceptance: a test with a failing reader and two calls 1 min apart makes one read.\n- Covered: none known.\n\n**16. The interaction limit alarm is marked sent before the push.** interaction_limit.py:95-104\n- Wrong: the 24 h clock is saved first and a push error is swallowed, so the owner may hear nothing that day.\n- Fix: set the clock only after a delivered push, and log a failure.\n- Acceptance: a test with a failing push tries again on the next tick.\n- Covered: none known.\n\n**17. Stalled tasks park 1 h early in summer time.** run_cap.py:405-407 (same conversion in interaction_limit.py:31)\n- Wrong: mktime minus timezone is off by 1 h during daylight saving, so 6 h becomes 5 h.\n- Fix: use calendar.timegm.\n- Acceptance: a test under Israel time with a July timestamp returns the exact UTC epoch.\n- Covered: none known.\n\n**18. The D1 budget note does not match its value.** d1_budget.json:2 and 60\n- Wrong: the note says factory_api_read is 66000, the entry is 53280.\n- Fix: correct the note.\n- Acceptance: the note and the entry show the same number.\n- Covered: none known.\n\n### Other notes\n- Suggested first: 1, 2 and 3, because they waste lanes or budget directly.\n- #5714 rewrites the lane decision, so 1, 13 and 14 should be checked against it before building.\n- No separate finding for gov_rules.py, budget.py alone or pace.py alone. No security or privacy hole was found in the files read.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:22:51Z",
+"id": 8046731879,
+"updated_at": "2026-12-24T21:22:51Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:22:53Z",
+"id": 8046732663,
+"updated_at": "2026-12-24T21:22:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:23:40Z",
+"id": 8046750502,
+"updated_at": "2026-12-24T21:23:40Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/runner/governor.py, tools/runner/gov_rules.py, tools/runner/gov_route.py, tools/runner/gov_agent.py, tools/runner/budget.py, tools/runner/budget_watch.py, tools/runner/budget_zero.py, tools/runner/auto_lanes.py, tools/runner/core_limit.py, tools/runner/express_cap.py, tools/runner/run_cap.py, tools/runner/pace.py, tools/runner/forecast.py, tools/runner/week_fill.py, tools/runner/interaction_limit.py, tools/runner/d1_meter_tick.py, tools/runner/d1_budget.json\n\n## Related open issues\n#5756, #5714, #5608\n\nשם בעברית: סקירת קוד 6: ויסות שימוש ותקציבים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:23:41Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:29:35Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 6: Usage governor and budgets",
+"updated_at": "2026-12-24T21:23:46Z"
+},
+"number": 5843
+}

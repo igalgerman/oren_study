@@ -1,0 +1,24 @@
+{
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits 2339ec540a8d..86425052aa76 (10 commits, 6 files changed).\n\nSynced-From: 86425052aa7685aae7c487e636434092836c8ceb",
+"closed_at": "2026-12-24T05:55:54Z",
+"comments_total": 0,
+"created_at": "2026-12-24T05:38:52Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Mirror INFRA 2339ec540a8d..86425052aa76",
+"updated_at": "2026-12-24T05:55:56Z"
+},
+"number": 139,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/86425052aa76",
+"head_sha": "ecb0d68a3c8e0651cf794e04ccc58847422f71cb",
+"merge_sha": "df55eb7523677e59906be18b327afc722fc6fa96",
+"merged_at": "2026-12-24T05:55:54Z"
+}
+}

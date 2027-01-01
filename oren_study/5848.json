@@ -1,0 +1,83 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5848 -> lane A (read-only investigation): ETA no time given (basis: #5848: unknown issue)",
+"created_at": "2026-12-24T20:33:16Z",
+"id": 8045558557,
+"updated_at": "2026-12-24T20:33:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort high, reviewer opus).",
+"created_at": "2026-12-24T20:56:49Z",
+"id": 8046145199,
+"updated_at": "2026-12-24T20:56:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T20:56:58Z",
+"id": 8046148518,
+"updated_at": "2026-12-24T20:56:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort high, reviewer opus).",
+"created_at": "2026-12-24T21:18:31Z",
+"id": 8046634545,
+"updated_at": "2026-12-24T21:18:31Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 8: command guards and hooks (read-only)\n\nAll 12 files were read in full, plus owner_order.py, which holds the lane A rules the guard calls. Findings come from reading the code and its tests; no code was run. No file was changed.\n\n**1. Owner messages can be dropped from the asks ledger without a trace**\n- Where: .claude/hooks/guard.py line 221 (AUTO_HEAD), used in record_ask, line 227.\n- Problem: any message that starts with 6 or more capitals, digits, spaces or # : ( ) _ / - counts as automatic. A real owner message such as \"PR 5471 why is it stuck\" or \"URGENT fix the map\" matches, and so does one that starts with a square bracket. It is not recorded, so the Stop check never asks for an answer.\n- Fix: match only the known automatic heads (REPORT #n:, the msg.py header, the alarm heads, task-notification), not a general capitals pattern.\n- Acceptance: test_owner_asks_3310.py records both example messages, and every automatic head in it is still skipped.\n- Covered by: none of the listed issues. #5702 (hooks not wired for the inspector) is a different cause of the same loss.\n\n**2. Recreating a lane folder can drop local commits that were never pushed**\n- Where: tools/runner/wt_guard.py line 14.\n- Problem: when the folder is gone but the local lane branch still has unpushed commits, worktree add with -B resets that branch to the remote head. The commits stay only in the reflog, and nothing is logged. codex_task.py lines 402-404 already refuses in the same situation.\n- Fix: before the add, check for local commits that are not on the remote branch. If there are any, keep the branch, log it and use the fallback.\n- Acceptance: test_4727_missing_wt.py has a case with an unpushed local commit; after ensure() the branch still holds it and the log says so.\n- Covered by: none of the listed issues.\n\n**3. An approved owner script that runs over 5 minutes is killed with no record**\n- Where: tools/runner/script_gate.py line 266 (the limit is in _exec, line 95).\n- Problem: the two --check runs catch a timeout, the real run does not. The script is stopped partway, the error leaves the gate, and there is no audit line, no read-back and no owner card.\n- Fix: catch TimeoutExpired and OSError there, write a FAILED audit line, do the read-back, and return failed with the reason.\n- Acceptance: test_script_gate.py makes the real run time out and gets status failed plus one FAILED audit row.\n- Covered by: none of the listed issues.\n\n**4. The pre-push rules pass silently when the diff cannot be read, and run when they need not**\n- Where: tools/pre_push_rules.py lines 46-48 and 66-67.\n- Problem: (a) if git diff fails (for example, no origin/main in the clone), the list is empty, it prints \"nothing to run\" and exits 0. A mistyped flag with one dash is taken as a range and ends the same way. (b) The two-dot range compares the two tips, so a game-only branch that is behind main also lists the tools files changed on main, and all 20 rule tests run for nothing.\n- Fix: exit non-zero with a clear line when git diff fails, refuse any unknown flag that starts with a dash, and diff from the merge base (three dots).\n- Acceptance: test_pre_push_rules.py shows a bad range does not exit 0, and a game-only branch behind a tools change on main runs nothing.\n- Covered by: none of the listed issues.\n\n**5. The conflict check skips its comparison with main without saying so**\n- Where: tools/runner/resolve_guard.py lines 49 and 62.\n- Problem: if main cannot be read, the comparison is None, the lost FULL=1 line is not looked for, and the exit code is 0. The budget check catches the loss only if the budget file names that suite.\n- Fix: when the base cannot be read, print BLOCK with the reason and exit 1.\n- Acceptance: test_resolve_guard.py calls it with a base that does not exist and gets exit 1.\n- Covered by: none of the listed issues.\n\n**6. The full session transcript is parsed on every reply, although a cached role exists**\n- Where: .claude/hooks/ask_gate.py lines 10-16 and 21; .claude/hooks/guard.py line 229.\n- Problem: role_of reads and parses the whole transcript at the end of every reply of every session, and on every prompt. guard.py line 331 already caches the role because this is slow, but these two callers do not use the cache. Both hooks have a 10 second limit, so on a very long transcript the ask may go unrecorded or the check may not run. I did not measure the time.\n- Fix: use the cached role in both places, and look in control_sessions.json before opening the transcript.\n- Acceptance: a test shows that a second Stop event of the same session does not open the transcript.\n- Covered by: none of the listed issues. #5285 covers only the Python start time.\n\n**7. Lane A refuses two joined reads, and the message gives the wrong reason**\n- Where: .claude/hooks/guard.py line 256; tools/runner/owner_order.py lines 41-45 and 117-119.\n- Problem: in this run, view.py and the comments read joined in one call were refused with \"Bash writes\" and \"this block is final\". Each read passed when sent alone, exactly as the task words it. A worker that takes the message literally stops with nothing read. Words such as time, make or install inside a git log search are refused the same way.\n- Fix: say in the message and in lane_a_prompt: one plain command per call, no joining; sending the same reads one by one is allowed.\n- Acceptance: test_owner_order.py checks that the refusal of two joined reads names the one-command rule, and a joined write is still refused.\n- Measured: 1 refused call in this run.\n- Covered by: none of the listed issues. #5134 (closed) is related.\n\n**8. A branch command that only starts from main is refused as \"rewriting main\"**\n- Where: .claude/hooks/guard.py lines 93 and 95.\n- Problem: the check looks for main in any argument, so moving or creating a lane branch with main as its start point is refused, although main does not change.\n- Fix: check only the branch or ref that is written, not the start point.\n- Acceptance: test_guard.py allows a lane branch reset to main, and every present row that rewrites main is still refused.\n- Covered by: none of the listed issues. It goes through the #5449 path, like every guard change.\n\n**9. Smaller points**\n- tools/runner/wording_gate.py lines 128-131: a --diff run that fails is reported as \"empty diff\", and a timeout leaves no audit line. Fix: return the exit code and the last error line, and audit it. Acceptance: test_wording_gate.py gets the real reason for a script that exits 1.\n- tools/runner/testguard.py line 34, through ghcache.is_write lines 367-376: the joined forms -XPOST, --method=POST and --field=x, and gh secret, repo, release and workflow commands, are not seen as writes, so the test guard would let them through. I found no caller in tools/ that uses the joined forms today. Acceptance: test_gh_write_guard.py refuses each form.\n- tools/runner/executor_guard.py line 55: any mention of Fable in the body of an owner-labelled issue counts as the order, also \"do not use Fable\". Fix: ask for a fixed line such as \"Model: Fable\". Acceptance: test_executor_guard.py denies the negative wording.\n- script_gate.py lines 144-156 and wording_gate.py lines 88-97 hold nearly the same approver call and verdict reader. Fix: one shared helper. Acceptance: both gate tests pass with a single definition.\n\n**10. Security points, no details here on purpose**\n- .claude/hooks/guard.py: needs a private report.\n- .claude/settings.json: needs a private report.\n- tools/runner/script_gate.py: needs a private report.\n- These may already be among the points of #5710. I cannot read its private report, so please compare before filing.\n\n**Seen next to the named files**\n- tools/runner/ask_ledger.py lines 20-26: a ledger file that cannot be parsed is read as empty, and the next save overwrites it, so all open asks are lost. The save is also not atomic, while a hook and the watchdog both write it. Fix: write through atomic_io and keep a bad file aside instead of overwriting it. Acceptance: a test with a broken ledger file keeps a copy and raises an alarm.\n\n**Checked, nothing new**\n- tools/runner/trust.py: no findings.\n- .githooks/pre-push: no findings; that it is not switched on is #5702.\n- The false stops on heredoc and quoted text are known (#5449, #5397, #5499, #5526, #5787 and the others listed), so they are not repeated.\n\n**Limits**\n- I read the 18 related issues, and #5076, #5134 and #5290. I did not run a wider issue search, so the inbox should do the duplicate check when filing.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:22:06Z",
+"id": 8046715077,
+"updated_at": "2026-12-24T21:22:06Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:22:09Z",
+"id": 8046716076,
+"updated_at": "2026-12-24T21:22:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Note on this run: the TOKENS line is missing. The Stop hook (#2051) asks for it and names tools/runner/run_tokens.py, but the lane A guard (#1860) refuses that command as a write. I tried it once, as the hook words it, and stopped. The review itself is complete and its result stands.\n\n**Extra finding: two hooks contradict each other in lane A**\n- Where: .claude/hooks/tokens_gate.py and tools/runner/owner_order.py (refuses_write).\n- Problem: a lane A worker that posts its result is told to run a command that lane A refuses, so it can never meet the Stop check.\n- Fix: let lane A run exactly that one command with no arguments, after checking that it only reads, or have the Stop hook skip lane A sessions.\n- Acceptance: a test runs both hooks for a lane A session that posted its result, and the session can end without a refused step.\n- Measured: 1 refused call in this run. I did not search for an existing issue.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:22:26Z",
+"id": 8046722759,
+"updated_at": "2026-12-24T21:22:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:22:42Z",
+"id": 8046728538,
+"updated_at": "2026-12-24T21:22:42Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): .claude/hooks/guard.py, .claude/hooks/ask_gate.py, .claude/settings.json, .githooks/pre-push, tools/runner/executor_guard.py, tools/runner/wt_guard.py, tools/runner/resolve_guard.py, tools/runner/testguard.py, tools/runner/trust.py, tools/runner/script_gate.py, tools/runner/wording_gate.py, tools/pre_push_rules.py\n\n## Related open issues\n#5710, #5702, #5787, #5633, #5623, #5526, #5499, #5494, #5449, #5397, #5370, #5311, #5242, #5185, #5175, #5135, #5118, #5285\n\nשם בעברית: סקירת קוד 8: שומרי פקודות\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:22:42Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:32:05Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:agent",
+"effort:high",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:roles"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 8: Command guards and hooks",
+"updated_at": "2026-12-24T21:22:43Z"
+},
+"number": 5848
+}

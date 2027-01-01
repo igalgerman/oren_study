@@ -1,0 +1,84 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5877 -> lane A (read-only investigation): ETA no time given (basis: #5877: unknown issue)",
+"created_at": "2026-12-24T20:53:44Z",
+"id": 8046073206,
+"updated_at": "2026-12-24T20:53:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort high, reviewer opus).",
+"created_at": "2026-12-24T21:09:40Z",
+"id": 8046435602,
+"updated_at": "2026-12-24T21:09:40Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:09:51Z",
+"id": 8046439722,
+"updated_at": "2026-12-24T21:09:51Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort high, reviewer opus).",
+"created_at": "2026-12-24T21:31:56Z",
+"id": 8046934040,
+"updated_at": "2026-12-24T21:31:56Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 26: play data, privacy and parent tools\n\nAll 19 named files were read in full, plus their callers and tests where a finding needed it. Nothing was run or changed: the findings come from reading the code. The guard refused the issue search, so the inbox must do the duplicate check. The two listed related issues (5698, 5710) were read and are not repeated.\n\n### High\n\n**F1. A crash or a full disk during a save can wipe the session history.** tools/game_health_sessions.py:165 and 176-177. Every run that gets past the fetch rewrites the whole of sessions.jsonl and rollup.jsonl (up to 400 days) in place. The file is emptied first, so a cut write loses rows, and read_rows skips broken lines silently. The engine only sees 24 h of events, so it cannot rebuild the old rows.\n- Fix: write to a temp file in the same folder, then os.replace. Skip the write when nothing is new or pruned. Use the same helper in game_health.jsave.\n- Acceptance: a test makes the write fail half way and the old file is still complete.\n- Covered by: none known.\n\n**F2. After an outage of more than 24 h, play sessions are never analysed.** tools/runner/game_health_tick.py:18 and 70. The read always starts at now minus 24 h, even when the saved row id is older. Sessions before that never reach the store, coverage or the last real play day, so the presence check can turn red wrongly.\n- Fix: start the read at the last successful tick when that is older than 24 h, with a fixed maximum, and analyse that whole range.\n- Acceptance: a test with a 3 day gap stores the sessions of all 3 days once.\n- Covered by: 5698 covers the jobs not running, not this loss when they start again.\n\n**F3. The finished story-gate trial will never become a task.** tools/game_health_file.py:155 and 222-227, tools/game_health_trials.py:131. The trial window in oren2/trials.json ended on 23 Dec. The verdict goes to a private file, but only the command line of game_health_file.py files it, and nothing in the repo runs that. There is also no filed mark.\n- Fix: call file_trials from the game health step after the engine, and mark each verdict as filed.\n- Acceptance: a test with one finished trial files exactly one task over two ticks.\n- Covered by: 1226 was meant to wire this, the code does not have it.\n\n**F4. A silent game health job raises no alarm.** tools/runner/game_health_tick.py:7, 108-112. The text says a dead-man rule reads game_health.beat, but no code reads it: beatcheck.py reads only health.beat. A failed page upload also counts as a good tick and is not logged. A missing read key is a silent skip.\n- Fix: check the age of game_health.beat in beatcheck.py, and return and log the upload status.\n- Acceptance: a stale beat gives one alarm, and a failed upload gives one log line.\n- Covered by: 5698 in part (timers not enabled on the server), not the unread beat.\n\n### Medium\n\n**F5. The alarm for a report nobody read almost never fires.** tools/runner/report_registry.py:76. The read marker is checked only when the newest report is at least one full period old. A report that arrives on time resets that age, so an unread daily or weekly report is missed. The tests use only late reports (26 h and 30 h).\n- Fix: remember the time of the previous report and require a marker newer than it once the next one arrives.\n- Acceptance: a test with two on-time daily reports and no marker gives one REPORT-UNREAD.\n\n**F6. Action lines from the paid reviews get lost.** tools/game_health_file.py:196 and 201. Lines over the daily cap are counted as waiting but stored nowhere, so they are never filed. Exit code 2 is treated as a duplicate, but file.py also uses it for refusals, and a closed duplicate is not reopened. None of these is counted.\n- Fix: keep the waiting lines in act.json and file them on the next day. Use the duplicate handling of game_health_act.on_duplicate and count refusals.\n- Acceptance: a fourth valid line is filed the next day, and a refused line is counted as dropped.\n\n**F7. Two writers can overwrite each other in act.json.** tools/game_health_file.py:189-204, tools/runner/game_health_act.py:204-222. The review thread and the hourly ladder both load the file, do slow GitHub work, then write the whole file back. The later write drops the other one, which can repeat comments or break the caps. The ladder also saves only at the end, so an alarm that raises loses the whole pass.\n- Fix: one lock around load and save, change only the own keys, and save in a finally block.\n- Acceptance: a test with interleaved writers keeps both changes, and a raising alarm still saves the state.\n\n**F8. A failed upload throws away a paid Opus report.** tools/runner/game_retro.py:89-91, tools/runner/game_health_weekly.py:116-118. When the private drop refuses the report, the text is not saved. The full model run is repeated 6 h later.\n- Fix: save the report privately before the upload, and retry only the upload.\n- Acceptance: with a drop that fails once, the model runs once and the report arrives.\n\n**F9. Opening only the parent screen counts as real child play.** tools/game_health_presence.py:35 and 40-44. The check leaves out automated and adult try-out sessions, but not parent-only ones, although playlog.parent_only exists. It can hide a no-play red and send a false note that play is back.\n- Fix: do not count parent-only sessions as real days. They still prove that logging works.\n- Acceptance: a test with only a parent-only session does not move the last real day.\n- Covered by: 3130 (done) fixed the play log summary only.\n\n**F10. One waiting red can read the whole issue list every hour.** tools/runner/game_health_act.py:49-54 and 156-171. The search for an earlier issue runs before the cap check and pages through all issues and PRs, about 60 reads at the present size. It repeats each hour for every waiting confusion red.\n- Fix: read the list once per pass and share it, and remember the found issue number in the ladder state.\n- Acceptance: a test with three waiting reds reads the list at most once per pass.\n\n**F11. One incomplete event can stop the whole engine for a day.** tools/game_health_sessions.py:83. A mission-left event with no mission id raises an error, because m is None. The event stays in the 24 h window, so every hourly run fails before anything is stored.\n- Fix: use str(m or \"\") as line 129 does, and isolate each session so that one bad session is skipped and counted.\n- Acceptance: a test with one such event still stores the other sessions.\n\n**F12. The rule for a new error after a deploy never runs.** tools/game_health.py:81, tools/runner/game_health_tick.py:104. The tick never passes deploy_ms, so only the tests use this rule. A new script error seen in one session stays yellow.\n- Fix: pass the time of the latest deploy, or remove the rule.\n- Acceptance: a tick test with a deploy time turns a new error red, or the parameter is gone.\n\n### Low\n\n**F13. The newest report issue can be missed.** tools/runner/report_registry.py:43, tools/runner/game_retro.py:182. The GitHub search has no sort and reads only the first page (30 results, best match), then sorts those.\n- Fix: add sort=created, order=desc and per_page=100.\n- Acceptance: a test checks the query and finds the newest of 40 issues.\n\n**F14. A finished one-time tool is still in the tree.** tools/privacy_cleanup.py. Issue 787 records the job as finished on 2 Dec. The tool can delete permanently, and a run with no arguments posts a new owner question.\n- Fix: remove the tool and its test, or make the bare run print only the usage.\n- Acceptance: the tool is gone, or a bare run makes no owner question.\n\n**F15. The parent action model is not used, and its undo is wrong.** tools/parent_actions.py:389-405. Only tests import it, while dot_approve.py:19 says it runs approved actions. Undoing an older action restores an old copy, so it also removes later changes: undoing a time grant removes a pause made after it.\n- Fix: remove the unused routes, or refuse an undo when a later action changed the same value.\n- Acceptance: a test with grant, pause, undo grant keeps the pause, or the unused code is gone.\n\n**F16. Small points, one batch.**\n- tools/game_health.py:309: replay skips the session count when the summary line has a part in brackets. Its silent-wait count also uses a different rule from the engine, so it reports false differences.\n- tools/parent_digest.py:39: a day with questions but no mission prints a question mark in place of the mission.\n- tools/runner/logkey_check.py:74-93: it uses gh issue commands, which cloud sessions refuse. The failure is silent, so the issue state is not updated from there.\n- tools/runner/report_registry.py:112: the check command ignores pending reports and the server rule that tick follows.\n- tools/runner/game_health_tick.py:56: the weekly page can be stored only on Sunday from 20:00 to midnight. A miss is not made up.\n- tools/game_health_presence.py:81: the automated-session scan runs again for every session. Compute it once.\n- Acceptance: one test per point, and the presence scan runs once per update.\n\n### Privacy\n- tools/name_guard.py: needs a private report.\n- tools/privacy_cleanup.py: needs a private report.\n\nNo separate finding in seen_in_play.py, private_jobs.py or reports.toml.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:36:18Z",
+"id": 8047036184,
+"updated_at": "2026-12-24T21:36:18Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:36:21Z",
+"id": 8047037475,
+"updated_at": "2026-12-24T21:36:21Z"
+},
+{
+"author": "igalgerman",
+"body": "TOKENS: unknown (the lane A guard refused tools/runner/run_tokens.py, so no numbers were measured)\nRESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:36:39Z",
+"id": 8047044252,
+"updated_at": "2026-12-24T21:36:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:37:32Z",
+"id": 8047064560,
+"updated_at": "2026-12-24T21:37:32Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/playlog.py, tools/privacy_cleanup.py, tools/name_guard.py, tools/parent_actions.py, tools/parent_digest.py, tools/seen_in_play.py, tools/game_health.py, tools/game_health_file.py, tools/game_health_presence.py, tools/game_health_sessions.py, tools/game_health_trials.py, tools/runner/private_jobs.py, tools/runner/report_registry.py, tools/runner/reports.toml, tools/runner/logkey_check.py, tools/runner/game_health_tick.py, tools/runner/game_health_act.py, tools/runner/game_health_weekly.py, tools/runner/game_retro.py\n\n## Related open issues\n#5710, #5698\n\nשם בעברית: סקירת קוד 26: נתוני משחק, פרטיות וכלים להורים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:37:32Z",
+"comments_total": 8,
+"created_at": "2026-12-24T20:52:46Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:high",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 26: Play data, privacy and parent tools",
+"updated_at": "2026-12-24T21:37:35Z"
+},
+"number": 5877
+}

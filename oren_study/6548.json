@@ -1,0 +1,82 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Review of PR #6548 for #6545, head e710bd8d. The `mp-code-review` skill loaded; I reviewed both axes myself in this session, without its two sub-agents.\n\nThe idea is right: record who set `hand`, remove only our own, retry when the process died. But as built it stops a Codex run from starting, and two existing tests are red.\n\n## Tests I ran\nHead against base ced3d2d0, 3 runs each, same machine:\n- `test_codex_auto.py`: head fails 3 of 3, base passes 3 of 3.\n- `test_codex_linux.py`: head fails 3 of 3, base passes 3 of 3.\n- Pass on head: `test_codex_handoff`, `test_codex`, `test_codex_role`, `test_codex_gate`, `test_providers`, `test_provider_run`, `test_inbox_waits`, `test_groom`, `test_4181_codex_tester`.\n- The CI job `tools` was still running when I wrote this.\n\n## Spec (Acceptance of #6545)\n1. Not met: the start itself breaks (findings 1 and 2), and the cause (why #6542 got through and #6532 did not) is not written in the issue.\n2. The code path and a test exist, but only for a run that has a claim record, and that record is what fails to be written.\n3. Met by the code and a test, once findings 1 and 2 are fixed.\n4. Met: running and open-PR tasks are left out of INBOX WAITS, with a test.\n5. Not met: no list in the issue, and the retry skips every task from before this change.\n\n## Standards\nNo kid-facing screen, Hebrew text or play data is touched. No unrelated changes.\n\n## Findings\nFINDING: 1 [code] @tools/runner/codex_task.py:505 `claim_hand` calls `gh api user`, but the factory's gh runs as the GitHub App (runner.run -> ghauth.apply), and GitHub refuses that endpoint to an App installation token (403). `_sh` then raises, so every Codex run or fix on a task without `hand` ends in RESULT: FAILED before it starts. If the App token is missing and the owner login answers instead, the recorded id can differ from the one that sets the label (the label events on #6545, #6536, #6527 are all by the kid-study-bot[bot]), so `hand` would never come off and the record is deleted. Fix: do not ask who we are; read the actor from our own `labeled` event right after adding the label, and store that event id. I did not call the endpoint with the App token; the test shows the failure when this call gives no usable answer. repro: tools/runner/test_codex_linux.py\nFINDING: 1 [code] @tools/runner/codex_task.py:492 `_hand_events` uses `gh api --slurp`; the server's gh is 2.45.0 (pr_rest.py:129), and a note of 26 Dec on #5805 records that it has no `--slurp`. ghcache passes the flag through unchanged, so claiming and releasing both fail there. Fix: use `--paginate` with a `--jq` that prints one event per line, and parse line by line. The failing test stops in the same `claim_hand`, at the call before this one. repro: tools/runner/test_codex_linux.py\nFINDING: 2 [code] @tools/runner/codex_auto.py:129 the new `handoff` needs `env.system`, which the pass test's environment does not have: AttributeError, an existing test is red. Fix: give the test environment a `system` with a lock (or take the lock inside `handoff_failed_fix`), and keep every existing check. repro: tools/runner/test_codex_auto.py\nFINDING: 2 [acceptance] @tools/runner/codex_task.py:580 Acceptance 5: `reconcile_hands` skips a task with no `hand-<n>.json`, and no task from before this PR has one. The tasks in that state now are neither listed in #6545 nor put through the step. Fix: list them in an issue comment and run them once through the same release, only where the label event shows that a Codex start set it.\nFINDING: 2 [acceptance] @tools/runner/codex_task.py:487 Acceptance 1, second half: the cause (how #6542 got through and #6532 did not) is not written in the issue. Fix: one comment in #6545.\nFINDING: 3 [code] @tools/runner/test_codex_handoff.py:32 the fake GitHub answers `api user` with the same id that sets the label, so the new tests cannot see finding 1. Add a case where `api user` is refused and the label is set by the bot.\nFINDING: 4 [code] @tools/runner/codex_task.py:492 after a delivery the PR is marked as handed over, so codex_auto starts no Codex fix round on it any more; the module text of codex_auto.py and the comment on `OWN_FIXES` in provider_run.py still say Codex fixes its own PRs. Update the wording.\nFINDING: 4 [code] @tools/runner/codex_task.py:487 the PR body says `Fixes #6545` and has no summary; FLOW.md asks for `Closes #<n>` and a short summary.\n\nTOKENS: input=134365 output=8398 cache_read=1346188\nSKILLS-USED: code-review\nTEST: T0\nVERDICT: FIX codex_task.py:505 `gh api user` is refused to the App token, so a Codex run cannot start (test_codex_linux.py red); codex_task.py:492 `--slurp` does not exist in the server's gh 2.45.0; codex_auto.py:129 needs env.system, test_codex_auto.py is red; Acceptance 5 not done, tasks already in that state are not listed and are skipped by reconcile_hands; Acceptance 1 second half, the cause of #6542 against #6532 is not written in the issue\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T11:17:09Z",
+"id": 8183679417,
+"updated_at": "2026-12-29T11:27:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6548: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T12:20:15Z",
+"id": 8185263757,
+"updated_at": "2026-12-29T12:20:15Z"
+},
+{
+"author": "igalgerman",
+"body": "Review round 2 of PR #6548 for #6545, head 4a82486d. The `mp-code-review` skill loaded; I reviewed both axes myself in this session, without its two sub-agents.\n\nAll three code defects of round 1 are fixed. Two Acceptance parts from round 1 are still not done. I also found one path where `hand` still blocks the PR; the code for it was already there in round 1, and that review did not name it.\n\n## Round 1 points\n- `gh api user` refused to the App: fixed. The claim now reads the actor from its own label event.\n- `--slurp`: fixed. It uses `--paginate --jq`, one event per line.\n- `test_codex_auto.py` red: fixed, no check removed.\n- Acceptance 5 (list the open tasks in that state, put them through once): still not done.\n- Acceptance 1, second half (write the cause, #6542 against #6532, in the issue): still not done.\n\n## Tests I ran\nOn the head, 3 runs each, all pass: `test_codex_handoff`, `test_codex`, `test_codex_auto`, `test_codex_linux`, `test_codex_role`, `test_codex_gate`, `test_providers`, `test_provider_run`, `test_inbox_waits`, `test_groom`, `test_4181_codex_tester`, `test_task_trigger`.\nThe CI job `tools` was still running when I wrote this; the other CI jobs were green or skipped.\n\nI also ran a small script of my own with a fake GitHub, on this head:\n\n| Case | `hand` after | A lane picks it |\n|---|---|---|\n| Direct Codex run on a task without `hand`, PR delivered | gone | yes |\n| `hand` set by the runner before Codex starts, PR delivered | stays | no |\n| Then a fix run that pushes nothing (\"Claude takes over\") | stays | no |\n| The same takeover with the plain `to_claude` call that main uses | gone | yes |\n\n## Spec (Acceptance of #6545)\n1. Partly met: works for a direct run on a task without `hand`. Not for the cases in the table, and the cause is not written.\n2. Met for a claim with a record (test). The same gap applies to a `hand` with no record.\n3. Met (test).\n4. Met (test).\n5. Not met.\n\n## Standards\nNo kid-facing screen, Hebrew text or play data is touched. No unrelated changes, no test removed.\n\n## Findings\nFINDING: 2 [acceptance] @tools/runner/codex_task.py:592 Acceptance 5: `reconcile_hands` still skips every task with no `hand-<n>.json`, so no task from before this PR is released, and #6545 has no list. Example: #6536, #6527 and #6501 are open, carry a `hand` set by the App bot and have Codex runs. Fix: list the tasks in a comment on #6545, and release each one once where the newest `hand` event is the App bot's and `approved-<n>.json` exists. The comment has to come from the orchestrator if the Codex run cannot post it.\nFINDING: 2 [acceptance] @tools/runner/codex_task.py:507 Acceptance 1, second half: the cause (how #6542 got through and #6532 did not) is not in the issue. Fix: one comment on #6545.\nFINDING: 2 [acceptance] @tools/runner/codex_task.py:571 Acceptance 1, first half: `handoff_failed_fix` always passes `remove_hand=False`. When the claim has no recorded event (every Codex task from before this PR, a claim whose event was not confirmed, or a `hand` set by the runner), a fix run that pushes nothing posts \"Claude takes over\" and marks the task as handed over, but `hand` stays. Then codex_auto skips it and no lane takes it, so it stands still for good; main removes `hand` here. Same cause at a normal delivery: `provider_run.hook` `begin()` and `runner.start_chosen` set `hand` before codex_task starts, so `claim_hand` records no owner and `hand` never comes off. That second route is off in the committed config (worker = claude); I cannot see the owner's own routing file. Fix: treat a `hand` whose newest event is the App bot's on a task with `approved-<n>.json` or `extra_lane` as Codex's own, keep one set by a person or a role, and add a test for both routes.\nFINDING: 3 [code] @tools/runner/test_codex_handoff.py:131 this test sets `hand` with no event and expects it to stay after the takeover, so it also locks in the case above. Split it: a person's `hand` stays, the runner's own `hand` comes off.\nFINDING: 4 [code] @docs/agents/codex.md:53 the page still says a review FIX on a Codex PR starts a Codex fix by itself; after a delivery that releases `hand`, a normal lane does it now. Update this line and the table row at line 80.\nFINDING: 4 [code] @tools/runner/codex_task.py:487 the PR body still says `Fixes #6545` with no summary; FLOW.md asks for `Closes #<n>` and a short summary.\n\nTOKENS: input=104787 output=7629 cache_read=777652\nSKILLS-USED: code-review\nTEST: T0\nVERDICT: FIX Acceptance 5 not done, the open tasks already in that state are not listed in the issue and reconcile_hands (codex_task.py:592) skips them; Acceptance 1 second half, the cause of #6542 against #6532 is not written in the issue; Acceptance 1 first half, handoff_failed_fix (codex_task.py:571) keeps a `hand` that has no recorded event, so a task handed to Claude is taken by nobody\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T12:29:45Z",
+"id": 8185507752,
+"updated_at": "2026-12-29T12:29:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6548: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T13:32:25Z",
+"id": 8187186726,
+"updated_at": "2026-12-29T13:32:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T14:35:24Z",
+"id": 8188958309,
+"updated_at": "2026-12-29T14:35:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Delta re-review of PR #6548 for #6545, 4a82486d to e88c01ca. The `mp-code-review` skill loaded; I reviewed both axes myself in this session, without its two sub-agents.\n\nAll three open points are fixed, and I found nothing that the fixes broke.\n\n## Earlier points\n- **Acceptance 5 (list the tasks, put them through once): fixed in code, the run itself is still to come.** The list is in the issue. I checked its 8 tasks on GitHub: each has a `hand` set by the App and a lane PR that is open or merged. The other 8 open tasks with `hand` and no `blocked` label all got it from a user account, so the list rightly leaves them out. `reconcile_hands` now handles a task with no claim record and finds its PR by branch. The release happens on the watchdog's first pass after the merge, only for tasks with an `approved-<n>.json` on the server, which I cannot read from here.\n- **Acceptance 1, second half (the cause): fixed.** It is written in the issue. The PR times, the files of both PRs and the `main` commit 67bb83f that touched `watchdog.py` match it.\n- **Acceptance 1, first half (`hand` with no recorded event): fixed.** `adopt_hand` takes over a `hand` the App set on a task with a Codex approval or an extra slot, on delivery and on the Claude takeover. A person's `hand` and a `blocked` park stay. Tests cover both routes and both exceptions.\n\nLIVE-PROOF: Acceptance 5, after the merge `hand` is gone from #6560, #6557, #6536, #6057, #6558, #6524, #6523 and #5904. Any that still has it has no approval file on the server and needs a release by the orchestrator.\n\n## Tests I ran\n- On the head, 3 runs each, all pass: `test_codex_handoff`, `test_codex`, `test_codex_auto`, `test_codex_linux`, `test_codex_role`, `test_codex_gate`, `test_providers`, `test_provider_run`, `test_inbox_waits`, `test_groom`, `test_4181_codex_tester`, `test_task_trigger`.\n- With the old `codex_task.py`, the new tests for the runner's `hand` (both routes) and for the old task fail, so they do test the fix.\n- CI on the head: `tools` and the other jobs are green, two are skipped.\n\n## Standards\nNo unrelated changes, no test removed, no kid-facing text or play data.\n\nTOKENS: input=63073 output=3747 cache_read=372503\nSKILLS-USED: code-review\nTEST: T0\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T14:57:54Z",
+"id": 8189598970,
+"updated_at": "2026-12-29T14:57:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T14:58:15Z",
+"id": 8189609206,
+"updated_at": "2026-12-29T14:58:15Z"
+},
+{
+"author": "github-actions[bot]",
+"body": "[comment hidden: written by an untrusted author]",
+"created_at": "2026-12-29T14:58:46Z",
+"id": 8189624357,
+"updated_at": "2026-12-29T14:58:46Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Codex run (model gpt-6.2-sol, effort low), started by hand on the owner's word. The diff is the description.\n\nFixes #6545\n",
+"closed_at": "2026-12-29T15:15:10Z",
+"comments_total": 8,
+"created_at": "2026-12-29T11:12:03Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Finished Codex work stands still: the hand label keeps its PR and its task out of the normal flow (#6545)",
+"updated_at": "2026-12-29T15:15:12Z"
+},
+"number": 6548,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6545",
+"head_sha": "84c7316b2006b366373e78839d65975284988848",
+"merge_sha": "0383a59b6395d85391395eb3c17f34655bcacfb6",
+"merged_at": "2026-12-29T15:15:10Z"
+}
+}

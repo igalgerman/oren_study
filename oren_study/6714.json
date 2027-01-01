@@ -1,0 +1,96 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): the PR body closes #6676 but an Acceptance point needs a live or owner step: write `Refs #6676` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-30T18:04:56Z",
+"id": 8229983607,
+"updated_at": "2026-12-30T18:04:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): the PR body closes #6676 but an Acceptance point needs a live or owner step: write `Refs #6676` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-30T18:06:16Z",
+"id": 8230019005,
+"updated_at": "2026-12-30T18:06:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T18:40:33Z",
+"id": 8230956953,
+"updated_at": "2026-12-30T18:40:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T18:59:16Z",
+"id": 8231443992,
+"updated_at": "2026-12-30T18:59:16Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6714 (issue #6676) at head ef0c997. The `mp-code-review` skill was loaded. Both axes were reviewed in this one session, not in two sub-agents, because the source change is one listener.\n\nThe game change itself is right. One acceptance test cannot fail, so point 4 is not proven by the suite.\n\n## What was run\n\nAll runs are `node tests/friend.test.js` in scratch copies outside the repo:\n\n| Sources | Test file | Result |\n|---|---|---|\n| PR head, phone | as in the PR | 261 passed, 0 failed |\n| PR head, desktop | as in the PR | 342 passed, 0 failed |\n| listener removed, phone | as in the PR | 258 passed, 3 failed (same three as in the PR body) |\n| listener also repeats the last line on every resize, phone | as in the PR | **261 passed, 0 failed** (it should fail) |\n| same mutation, phone | counters without a cap | 258 passed, 3 failed, both \"not said again\" checks among them |\n| PR head, phone | counters without a cap | 261 passed, 0 failed |\n\nA fresh build of the head gives the committed built files. When this was written, CI shards 4, 5 and 6 were still running and every other check had passed or was skipped.\n\n## Standards\n\n- Simple: one listener that reuses `placeChessBubble`. No new text, button or option, and no unrelated change. No Hebrew text changed.\n- The `friend-phone` budget rise has its reason in the file.\n\n## Spec\n\n- Points 1, 2, 3 and 5: met, the checks pass on phone and desktop.\n- Point 4: the behaviour is right (nothing is said again, a closed hint stays closed). The \"never says the line again\" half of the test proves nothing. `spoken()` compares the lengths of `FRIEND.log` and `FRIEND.said`, and friend.js cuts both lists to 50 entries. At this place in the suite both are already full, so the check always compares `50,50` with `50,50`.\n- Point 6: the failing run on the old sources is reproduced for three checks. See the level 4 note for the rest.\n\n**Fix for point 4** (test only, friend.js stays as it is): count the pushes instead of the capped length. This version was run: it passes on the head and fails on the mutation.\n\n```js\nconst spoken = () => p.evaluate(() => { const F = window.FRIEND; if (!F.__n) { F.__n = [0, 0]; [F.log, F.said].forEach((l, i) => { const o = l.push; l.push = function (...x) { F.__n[i]++; return o.apply(this, x); }; }); } return F.__n.slice(); });\n```\n\nThere is no `repro:` path: the behaviour on the head is right, so no test fails there. The proof is the mutation run in the table.\n\n## Findings\n\nFINDING: 2 [acceptance] @oren2/tests/friend.test.js:1003 Point 4 \"a rotation never says the line again\" has no working test: `spoken()` reads the length of two lists capped at 50 and already full, so the checks at lines 1025 and 1044 still pass when the listener repeats the line on every rotation. Count pushes instead.\nFINDING: 4 [code] @oren2/tests/friend.test.js:1017 The two \"moves when the phone is turned to landscape\" checks also pass on the old sources, so they guard the place but do not show the fault. The PR body could say so next to point 6.\n\nSummary: Standards 0 findings. Spec 2 findings, the worst is the point 4 test that cannot fail.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=70840 output=5831 cache_read=842665\nTEST: T2\nVERDICT: FIX oren2/tests/friend.test.js:1003 the \"never says the line again\" checks (Acceptance point 4) cannot fail because they compare list lengths capped at 50 and already full, count the pushes instead (tested one-line fix in this comment)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T19:08:18Z",
+"id": 8231676488,
+"updated_at": "2026-12-30T19:08:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T20:11:17Z",
+"id": 8233269793,
+"updated_at": "2026-12-30T20:11:17Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review (round 2) of PR #6714 (issue #6676) at head ce9c857. The round-1 RED point is fixed.\n\nThe runner asked for a full review because it could not read the change since the last review safely. The whole PR diff was read again. Since the last reviewed head (ef0c997), `oren2/friend.js` is unchanged and `oren2/tests/friend.test.js` changed only in the `spoken()` counter. The `mp-code-review` skill was loaded. Both axes were reviewed in this one session, not in two sub-agents, because the source change is one listener.\n\n## The round-1 point\n\n`spoken()` now counts the pushes to `FRIEND.log` and `FRIEND.said` instead of reading their capped lengths. The \"not said again\" checks can now fail, and do when the line is repeated.\n\nAll runs are `node tests/friend.test.js` in scratch copies outside the repo:\n\n| Sources | Result |\n|---|---|\n| PR head, phone | 261 passed, 0 failed |\n| PR head, desktop | 342 passed, 0 failed |\n| listener removed, phone | 258 passed, 3 failed (the same three as in the PR body) |\n| listener also repeats the last line on every resize, phone | 258 passed, 3 failed: the three checks that use the counter |\n\nA fresh build of the head gives the committed built files. All CI checks on this head passed (`reuse` was skipped).\n\n## Standards\n\nNo findings. One listener that reuses `placeChessBubble`, no new text or button, no Hebrew change, no unrelated change.\n\n## Spec\n\nNo findings. Points 1 to 5 are met by passing checks, and point 6 by the reproduced failing run.\n\nThe open level 4 follow-up asked for a note in the PR body that the two landscape checks also pass on the old sources. The body now says so next to point 6 (a PR body change, not a code change).\n\nFIXED: fp:a0eff2de\n\nSummary: Standards 0 findings, Spec 0 findings.\n\nTOKENS: input=59741 output=4064 cache_read=690761\nTEST: T2\nSKILLS-USED: mp-code-review\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T20:41:42Z",
+"id": 8234052988,
+"updated_at": "2026-12-30T20:41:42Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6714 (issue #6676) at head ce9c857. No findings: the open chess hint moves to its place after a rotation, in both directions, and is not said again.\n\nThe `mp-code-review` skill was loaded. Both axes were reviewed in this one session, not in two sub-agents, because the source change is one listener.\n\n## What was run\n\nAll runs are `node tests/friend.test.js` in scratch copies outside the repo:\n\n| Sources | Result |\n|---|---|\n| PR head, phone | 261 passed, 0 failed |\n| PR head, desktop | 342 passed, 0 failed |\n| listener removed, phone | 258 passed, 3 failed (the same three as in the PR body) |\n| listener also logs the last line again on every resize while the hint is open, phone | 259 passed, 2 failed (both compare the count of spoken lines) |\n\nA fresh build of the head gives the committed built files. All CI checks on this head passed (`reuse` was skipped).\n\n## Standards\n\nNo findings. One listener reuses `placeChessBubble`. There is no new text, button or option, no Hebrew change and no unrelated change. The `friend-phone` budget rise has its reason in the file.\n\n## Spec\n\nNo findings.\n\n- Points 1 to 4: met, each has a passing check in `oren2/tests/friend.test.js`.\n- Point 5: met, the whole suite passes on phone and desktop.\n- Point 6: met, the failing run on the old sources was reproduced. The two \"moves when the phone is turned to landscape\" checks also pass on the old sources, and the PR body says so.\n\nSummary: Standards 0 findings, Spec 0 findings.\n\nTOKENS: input=66085 output=3926 cache_read=830355\nTEST: T2\nSKILLS-USED: mp-code-review\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T20:55:44Z",
+"id": 8234406895,
+"updated_at": "2026-12-30T20:55:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head ce9c85748dd96df8c91e35aaf912cbd60feb6b66\n\nT2 test in the local PR preview (localhost, temporary database). Real browser: desktop 1366×768 and phone 390×844, with rotation as a 390×844 ↔ 844×390 window change. A rotation on a real device was not tested. Scenarios were written from Acceptance before the PR was opened.\n\nSCENARIO 1: light/dark question, 390×844, two help taps, rotate to 844×390 with the hint open, check at top and bottom, third tap -> pass (bubble fully in the window and overlaps nothing, including the answer box; line not said again)\nSCENARIO 2: two taps at 844×390, rotate to 390×844, third tap -> pass (same position as on a phone opened in portrait; overlaps nothing, including the answer box)\nSCENARIO 3: hint closes by itself, then rotate twice each way -> pass (stays closed, nothing said)\nSCENARIO 4: (not in Acceptance) quick flips with the hint open, flips with the answer box open, desktop window resized 1366 -> 390 -> 500 -> 600 -> 360 wide -> pass (placed right for each size, no repeated line, no page errors; at 360×640 it lies over the question card, as it does when opened at that size)\nSCENARIO 5: (not in Acceptance) hint open, leave to home, rotate -> pass (no stray bubble)\n\nFor comparison, on main 0c5adc8, scenarios 1 and 2 show the reported fault (the bubble covers the friend or the answer box). The PR fixes it.\n\nTests run here: `friend` suite on the head: desktop 342/0, phone 261/0. The PR's test file on current main sources: phone 258/3, the three `#6676` checks the PR body names (Acceptance 5 and 6).\n\nRegression tour: scripted `tour.js` PASS on both sizes (daily path, voice on question and help, music button, story, parent live update, parent message, time limit and +minutes). By hand (Playwright taps): one daily mission played to the end on both sizes and the next one opened; a third was reached only on the phone, by skipping; a story question answered; music off stays off on the next screen and comes back on. Voice, parent panel, message and time limit rely on the scripted tour and its screenshots.\n\nFit: no new buttons, screens or texts. Open PR #6718 also touches the chess screen (chess.css / chess.js, not friend.js); not tested together. #6717 changes another screen.\n\nPolish note (not a fail), posted on #5634: on short phones (under 690 px tall) a bubble re-placed while the page is scrolled can cover about 9 px of the top bar buttons; taps pass through.\n\nScreenshots were looked at but are not attached: this run pushes nothing.\n\nTOKENS: input=127090 output=27299 cache_read=4135556 model=claude-sonnet-5-6\nTEST: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T21:08:21Z",
+"id": 8234720141,
+"updated_at": "2026-12-30T21:08:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T21:09:14Z",
+"id": 8234741625,
+"updated_at": "2026-12-30T21:09:14Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nRoot cause: `placeChessBubble` (oren2/friend.js) ran only when a new line was shown. The window size was never re-read, so the portrait `over` / `low` classes and `top` stayed after a rotation. The third help tap opens the answer box without a new line.\n\n```diff\n+on(window resize)                 # new listener in friend.js, calls placeChessBubble\n+  if the bubble is open\n+    place it for the new size     # no new text, no voice, a closed one stays closed\n```\n\nRefs #6676\n\n## Evidence\n\n- **Before** (old friend.js, `node tests/friend.test.js phone`): `RESULT friend 258 3`\n  - `FAIL #6676 after the third tap in landscape the hint leaves the answer box clear`\n  - `FAIL #6676 the hint turned to portrait stands next to the friend as on a phone opened in portrait`\n  - `FAIL #6676 after the third tap in portrait the turned hint overlaps no question, board, button or answer box`\n- **After:** phone `RESULT friend 261 0`, desktop `RESULT friend 342 0`. Screenshots of both directions after the third tap were looked at: the answer box and every button are clear.\n\nAcceptance:\n1. oren2/tests/friend.test.js: `the open chess hint moves when the phone is turned to landscape` (top and bottom)\n2. oren2/tests/friend.test.js: `after the third tap in landscape the hint leaves the answer box clear`\n3. oren2/tests/friend.test.js: `the hint turned to portrait stands next to the friend ...` and `after the third tap in portrait ...`\n4. oren2/tests/friend.test.js: `a closed chess hint stays closed ...` and `turning the phone and the third tap say no hint line again`\n5. oren2/tests/friend.test.js: the whole suite is green on phone and desktop (#6406, #6571, #6619, #6646, #6674, #6675)\n6. The failing run above, on the old sources. The two `moves when the phone is turned to landscape` checks also pass on the old sources: they guard the place but do not show the fault.\n\n`friend-phone` budget: 180 to 200 s (the new rotation checks).\n\n## Merge Danger\n\n**Door:** two-way (one listener).\n\n**Blast Radius:** friend bubble. A window resize now re-places an open bubble; with no light/dark chess card on screen this changes nothing.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-30T21:26:59Z",
+"comments_total": 10,
+"created_at": "2026-12-30T17:51:31Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Chess: an open hint bubble follows the screen rotation (#6676)",
+"updated_at": "2026-12-30T21:27:01Z"
+},
+"number": 6714,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6676",
+"head_sha": "92e3c89edc6dac39a09d114085766075556c3b9b",
+"merge_sha": "707abcc406ae0b44d5b0ae28aefc1880fe41c649",
+"merged_at": "2026-12-30T21:26:59Z"
+}
+}

@@ -1,0 +1,43 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6008\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T14:48:11Z",
+"id": 8069098241,
+"updated_at": "2026-12-25T14:48:11Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: tool_update.py check on merged main shows herdr-core 0.1.23 (latest 0.1.23), no longer unreadable, 2026-12-25 17:07",
+"created_at": "2026-12-25T15:07:33Z",
+"id": 8069482358,
+"updated_at": "2026-12-25T15:07:33Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: tool_update reads herdr-core's latest version with urllib's default User-Agent and gets HTTP 403, so herdr-core shows 'unreadable' and no update is ever seen. Refs #5715.\n\nGain (quality or speed): quality, herdr updates are seen again.\n\n## Acceptance\n- [ ] The updater's downloads send a generic client name (no personal details).\n- [ ] A test in tools/runner/test_tool_update.py checks the request carries it.\n- [ ] After merge, tool_update.py check shows a herdr-core latest version.\n\nIf never done: herdr-core is never updated on the server and nothing says which version is out.\n\nFiles: tools/runner/tool_update.py, tools/runner/test_tool_update.py\n\nMeasured: 25 Dec 16:45, default client 403, generic client name 200, curl 200.",
+"closed_at": "2026-12-25T15:06:50Z",
+"comments_total": 2,
+"created_at": "2026-12-25T14:44:53Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"bug",
+"creator:health",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Updater cannot read the herdr version: the release site rejects Python's default client name",
+"updated_at": "2026-12-25T15:07:33Z"
+},
+"number": 6007
+}

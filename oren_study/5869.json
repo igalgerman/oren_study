@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #5869 -> lane A (read-only investigation): ETA no time given (basis: #5869: unknown issue)",
+"created_at": "2026-12-24T20:47:31Z",
+"id": 8045920265,
+"updated_at": "2026-12-24T20:47:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:03:47Z",
+"id": 8046301511,
+"updated_at": "2026-12-24T21:03:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log).",
+"created_at": "2026-12-24T21:03:59Z",
+"id": 8046306089,
+"updated_at": "2026-12-24T21:03:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (review lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-24T21:25:28Z",
+"id": 8046791780,
+"updated_at": "2026-12-24T21:25:28Z"
+},
+{
+"author": "igalgerman",
+"body": "## Code review 20: panel and board - findings\n\nAll 18 named files were read in full. Findings come from reading the code only: nothing was run or reproduced, and existing test coverage was not checked, except where stated. No issue search was made, so the only known related issues are #5693, #5768 and #5660 (not repeated here); the inbox does the duplicate check.\n\nFiles without a folder are in tools/herdr/factory-board/. board_check, board_rules, dashboard and topics are in tools/runner/.\n\n### Serious\n\n**1. False mismatch alarm on \"needs you\"** - board_check.py:81-82\n- Wrong: the check compares the tile with all items of needs_you_items, but the tile (board.py:1265, 1428) counts only actionable items, after those in owner_waiting.json are taken out. Any waiting item gives a lasting false BOARD-MISMATCH.\n- Fix: pass the items through B.actionable(items, B.waiting_of(runs)) before comparing.\n- Acceptance: a test with one waiting item gives no mismatch.\n\n**2. Mode button in the lanes pane has no effect** - tools/mods/oren-lanes/hooks/register.tsx:209, lanes.ts:114\n- Wrong: it writes only override.json. With auto_lanes = true (config.toml:24) runner.py:1619 ignores that file unless it came from governor_ask. The web console also adds an owner rule for this reason (console_now.py:256); the pane does not.\n- Fix: use the same path as the console, or remove the button (simpler).\n- Acceptance: with auto lanes on, a press changes the governor decision, or the button is gone.\n\n**3. Dashboard lists are cut** - dashboard.py:656-660\n- Wrong: it reads the newest 1000 issues and 500 PRs, while numbers are near 5900. An older open issue is missing from the open count and from the blockers, so a task it blocks can look ready. The closed total is capped. Every body is fetched on each build.\n- Fix: read all open issues separately, and closed issues and PRs by date window.\n- Acceptance: a test with an old open blocker keeps it in the count and its dependent in \"waiting\".\n\n**4. Topic counts are silently short** - topics.py:26, 177-204, 220-223\n- Wrong: the merged search stops at 5 pages (500 PRs) with no \"cut\" mark. Closed and opened counts come only from the gh cache, which reaches a few days back (board.py:1354), while the view says 14 days. Each new merge repeats the whole search, and a failed one is retried every minute.\n- Fix: search per day and keep the result, back off after a failure, mark a cut range.\n- Acceptance: tests with over 500 merged PRs, and with closed issues older than the cache, give the true count or a \"cut\" mark.\n\n**5. Layout file or panel can be lost** - dock.py:51-52, install.sh:35-38\n- Wrong: the personal herdr layout is emptied and then written, with no backup, so a crash or full disk destroys it. The installer deletes the installed panel before it copies the new one.\n- Fix: write a temp file, then os.replace; copy to a temp folder, then swap.\n- Acceptance: a write or copy that fails leaves the old version intact.\n\n**6. Pane shows zeros when GitHub data is missing** - register.tsx:142-147, lanes.ts:88\n- Wrong: with no readable cache, or one older than 180 s, and no earlier panel, it draws 0 lanes, \"nothing ready to start\" and \"nothing open\"; only a dim line says otherwise. With an earlier panel, the other errors are replaced by the \"GitHub slow\" line. The board itself accepts 1200 s.\n- Fix: show \"no GitHub data\" instead of counts, keep the other errors, use one age limit.\n- Acceptance: a test with a stale cache and no earlier panel shows no zero counts.\n\n**7. Server section disappears on an error** - board.py:1607-1611, board.js:630-632\n- Wrong: if the snapshot raises, the server block is missing and the view draws nothing instead of red. The last-seen times are lost for the next round.\n- Fix: keep the previous block and mark it bad.\n- Acceptance: a snapshot that raises gives a red section.\n\n**8. Security** - away_view.py: needs a private report.\n- Acceptance: the private report is written and closed.\n\n### Medium\n\n**9. Health tile hides its age and one check** - board.py:1303-1307, 1344, 1489\n- Wrong: its time is always now, so an unknown tile never counts as stale. The OK text says six checks, but only five are counted, so it can say all is fine while no_worker fails.\n- Fix: use the oldest \"since\" of the unknown rows; say five, or name the sixth.\n- Acceptance: a health row unknown for an hour is reported as stale, and a failing no_worker never gives \"all six fine\".\n\n**10. Wrong task or handler named for a failure** - board.py:1170-1178, board_day.py:219-225\n- Wrong: both match by substring. A short check name matches an unrelated issue title; \"LIVE\" is inside \"DELIVERED\".\n- Fix: whole-word match plus a bug or CI label; match the rule part of the incident key exactly.\n- Acceptance: tests with those two cases name no handler.\n\n**11. Healthy owner task shown red** - server_status.py:148-156\n- Wrong: its heartbeat is now minus idle time, so a task quiet for over 5 minutes, for example waiting for the owner, turns red although its tab is alive.\n- Fix: a live tab counts as alive now, as for the roles (97-100).\n- Acceptance: a live tab idle for 10 minutes is not red.\n\n**12. Slow calls inside the board write** - server_status.py:103-128, board_topics.py:80-81\n- Wrong: 9 systemctl calls one after the other each minute, 5 s limit each, and up to two 20 s git calls per folder. The git calls also lack the hidden-window flag of preview.py.\n- Fix: one systemctl call for all units, cached for a few minutes; cache the git result and add the flag.\n- Acceptance: one build makes at most one systemctl call.\n\n**13. sys.path grows on every build** - board.py:146, 155, 254, 296, 466, 1018, 1030\n- Wrong: an unguarded insert on each call, inside the long-lived watchdog. _il() at 728 already has a guard.\n- Fix: one guarded helper.\n- Acceptance: two builds leave the length of sys.path unchanged.\n\n**14. Status-line timers pile up** - tools/mods/oren-model/hooks/register.ts:53\n- Wrong: each session.start starts a timer and none is cancelled; the kid-lanes cancels its own.\n- Fix: keep the handle and cancel it.\n- Acceptance: two session.start events leave one timer.\n\n**15. Broken view copy never repairs itself** - board.py:397-418\n- Wrong: main.js is written first and not atomically. If it is cut before its BOARD line, view_sync returns early every time.\n- Fix: temp file and replace, main.js last.\n- Acceptance: a cut main.js is repaired on the next run.\n\n**16. Mirror may not start after a restart (partly checked)** - away_view.py:91-99\n- Wrong: it trusts the pid in an old lock file, and that pid may now be another process. Whether the lock also checks the start time was not read.\n- Fix: compare the process start time too.\n- Acceptance: an old lock with a reused pid still starts the mirror.\n\n### Low\n\n**17. Blocker parsing** - lanes.ts:17-25: \"unblocked by\" and \"not blocked by\" also match, and so do references to other repos.\n- Fix: use the board rule (board.py:968-973), only lines that start with it.\n- Acceptance: a test with these texts finds no blocker.\n\n**18. Overlapping refresh** - register.tsx:159-161: a stuck refresh that ends late clears \"busy\" while a newer one runs.\n- Fix: a run number.\n- Acceptance: a late end does not clear the newer run.\n\n**19. Same file read three times** - board.py:357, 404, 446: stats.jsonl is parsed in full three times per build.\n- Fix: read once and pass it on.\n- Acceptance: one build opens it once.\n\n**20. \"not cosmetic\" counts as cosmetic** - board_rules.py:61-68: a real follow-up can be proposed for closing. The second check still stands and the flag is off by default.\n- Fix: skip negated lines.\n- Acceptance: \"not a typo\" gives no proposal.\n\n**21. Old usage looks current** - tools/mods/oren-model/hooks/format.ts:70-77: the usage.json fallback has no age check.\n- Fix: show the age, or nothing when old.\n- Acceptance: a day-old file is not shown as current.\n\n**22. Rows dropped silently** - main.js:57: over 32 to-do steps or 14 table rows are cut.\n- Fix: add an \"and N more\" line.\n- Acceptance: 40 steps show \"and 8 more\".\n\n**23. preview.py may be dead code** - preview.py:145-156: it describes itself as the pre-merge review of PR 3984, and \"off\" restores an old backup even when no preview is installed.\n- Fix: remove it if unused, else check that a preview is installed first.\n- Acceptance: the file is gone, or \"off\" without a preview changes nothing.\n\n**24. Wrong text** - register.tsx:211 says \"every 30 s\"; the timer is 60 s.\n- Fix: correct the text.\n- Acceptance: text and timer agree.\n\n### Not settled\n- board_day._midnight and board._hhmm use the machine clock zone, while board._midnight uses Israel time; dashboard.py:589 prints \"(Israel time)\" from local time. This is wrong only if the server is not set to Israel time, which was not checked.\n\n### Suggested order\n1 and 2 first (small fixes, wrong today whenever the case occurs), then 8, 5, 3, 4.\n\nNo file was changed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:30:01Z",
+"id": 8046891349,
+"updated_at": "2026-12-24T21:30:01Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-24T21:30:04Z",
+"id": 8046892332,
+"updated_at": "2026-12-24T21:30:04Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review report posted above (runner).",
+"created_at": "2026-12-24T21:30:27Z",
+"id": 8046901114,
+"updated_at": "2026-12-24T21:30:27Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Read-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/herdr/factory-board/board.py, tools/herdr/factory-board/board.js, tools/herdr/factory-board/board_day.py, tools/herdr/factory-board/board_topics.py, tools/herdr/factory-board/main.js, tools/herdr/factory-board/dock.py, tools/herdr/factory-board/away_view.py, tools/herdr/factory-board/preview.py, tools/herdr/factory-board/server_status.py, tools/herdr/factory-board/install.sh, tools/mods/oren-lanes/hooks/register.tsx, tools/mods/oren-lanes/hooks/lanes.ts, tools/mods/oren-model/hooks/register.ts, tools/mods/oren-model/hooks/format.ts, tools/runner/dashboard.py, tools/runner/board_check.py, tools/runner/board_rules.py, tools/runner/topics.py\n\n## Related open issues\n#5693, #5768, #5660\n\nשם בעברית: סקירת קוד 20: הלוח והתוספים\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n",
+"closed_at": "2026-12-24T21:30:28Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:46:33Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:panel",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"ready-for-agent",
+"review"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Code review 20: Panel and board",
+"updated_at": "2026-12-24T21:30:30Z"
+},
+"number": 5869
+}

@@ -1,0 +1,161 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Finding from the 24 Dec token report, folded here: cap repeat approver runs too (worst case today: 7 approver runs on one change); over 3 goes to the inspector with the reason.",
+"created_at": "2026-12-24T17:30:30Z",
+"id": 8041111182,
+"updated_at": "2026-12-24T17:30:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T10:24:04Z",
+"id": 8063420359,
+"updated_at": "2026-12-25T10:24:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Interim LIVE check (runner PC), 24 Dec 07:11 to 25 Dec 12:24 Israel time. About 29 hours, so not the 2 days yet: not closed, Due moved to 26 Dec 09:00.\n\n- Starts per task per day: met so far. The day rule's own count is at most 5 for every task, and it refused and parked the 6th start several times.\n- Waiting entries per hour: met so far. 102 waiting passes with no model tokens, at most 2 per task in any 60 minutes.\n\nNot covered by this task's Acceptance: the finding of 24 Dec (cap repeat approver runs, over 3 goes to the inspector with the reason). It is still happening: since that comment one PR has 10 approver start lines in the runner's start log (5819 and 5742), another 8 (5782). The day rule does not count approver runs. It needs its own task (code work, orchestrator) before this one closes.\n",
+"created_at": "2026-12-25T10:25:24Z",
+"id": 8063447168,
+"updated_at": "2026-12-25T10:25:24Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE (runner PC), final re-check, read 26 Dec 09:15-09:20 Israel: **NOT MET on the waiting-entries half. Not closed.**\n\n**Starts per task per Israel day (at most 5): met.** Day-rule count replayed from the start logs: highest 5 on 24 Dec (5 tasks), 5 on 25 Dec (4 tasks), 4 on 26 Dec so far. No task above 5. The runner log (from 24 Dec 16:14) shows 6 tasks refused a 6th start and parked: 5593, 5720, 5928, 5889, 5761, 5832. Model result lines with tokens reach 7 for one task-day (5945, 25 Dec), but the start log has 4 worker or fix starts for it (inferred: several result lines per round).\n\n**No waiting task entered more than twice an hour: not met.** 24 Dec 07:11 to 26 Dec 09:15: 259 no-model waiting or retry passes on 115 tasks. 10 tasks had 3 or 4 within 60 minutes, all between 24 Dec 18:38 and 25 Dec 00:20. From 25 Dec 00:30: 94 passes, at most 2 per task per hour. This corrects the interim line of 25 Dec (\"met so far\").\nCause (inferred from the runner log and the code): most of those passes ended RETRY while the GitHub budget guard refused reads; an unreadable PR state gives an empty fingerprint, and an empty fingerprint never throttles.\n\n**Follow-up tasks: not filed yet.** `file.py` parked both on the rolling list 5805 (\"the 5 a day are used up\"; each line is there twice from two attempts):\n1. Approver runs capped at 3 per PR, the 4th goes to the inspector with the reason. Since 24 Dec 19:30: 6 of 32 task/PR pairs had more than 3 approver starts (worst 12, PR 5819; at most 2 per head).\n2. Wait throttle also holds when the PR state is unreadable.\n\nNext, Due moved to 27 Dec 09:00: file both tasks (a daily slot frees on 26 Dec 14:11 if nothing else is accepted first), and re-check waiting entries over 25 Dec 00:30 to 27 Dec 00:30. Close if at most 2 and the approver task exists. A clean window does not prove the unreadable-state gap fixed; that is task 2.\n",
+"created_at": "2026-12-26T07:18:17Z",
+"id": 8087444200,
+"updated_at": "2026-12-26T07:18:17Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 09:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T07:33:00Z",
+"id": 8114931292,
+"updated_at": "2026-12-27T07:33:00Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 27 Dec about 09:45 Israel. **Not closed.**\n\n**Waiting entries, 25 Dec 00:30 to 27 Dec 00:30: not met as written, one case.** Counted from the runner's stats: passes with no model tokens that ended waiting or retry: 103 passes on 52 tasks. One task (6076, 26 Dec 10:13 to 10:50) had 3 within 60 minutes; all others at most 2. The third entry came after a new review verdict, which the throttle rule of #5329 allows on purpose (inferred: the gate part changed).\n\nCounting note: this count is not the same script as the 26 Dec one (it does not reproduce that pass total). Raw WAITING lines of the runner log give higher numbers, but they also include passes that ran a model or did not enter the task, so they were not used.\n\n**The two follow-up tasks: still not filed.** A dry run of `file.py` still answers \"parked: the 5 a day are used up\" (#5716) for both, so nothing was filed and no more lines were added to #5805. No issue with either title exists (open or closed). Their full text stays on #5805.\n\nNext: Due moved to 28 Dec 00:15 (line in the body). The Due line now names the #5329 exception, so the next count follows the designed rule.",
+"created_at": "2026-12-27T07:35:30Z",
+"id": 8114974003,
+"updated_at": "2026-12-27T07:35:30Z"
+},
+{
+"author": "igalgerman",
+"body": "Correction to the due check above: the third entry of 6076 is not shown to be exempt (the log was not shown to carry a changed verdict or gate for that entry), so it counts, and the earlier 'allowed' inference is withdrawn; the Due line now states the strict rule.",
+"created_at": "2026-12-27T07:36:34Z",
+"id": 8114992061,
+"updated_at": "2026-12-27T07:36:34Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 00:15). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T22:24:01Z",
+"id": 8131968538,
+"updated_at": "2026-12-27T22:24:01Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 28 Dec about 00:25 Israel. **Not closed.**\n\n**Waiting passes, 26 Dec 00:15 to 28 Dec 00:15, strict rule: not met, 2 cases.** Counted from the runner's stats (passes ending waiting or retry with no model tokens): 80 passes on 41 tasks. 39 tasks had at most 2 in any 60 minutes; 2 had 3:\n- 6076, 26 Dec: 10:13, 10:34, 10:51.\n- 6214, 27 Dec: 10:28, 10:48, 11:18. The third ended on a different wait (merge approver instead of running checks), but the log does not show a changed verdict or gate that let it in, so it counts.\n\n**Follow-up tasks:** the approver-run cap is filed as #6371. The wait-throttle task was parked again (\"the 5 a day are used up\", #5716); its new text, which also asks the runner to log the change that lets a 3rd entry in, is the last entry on #5805.\n\nNext: Due moved to 28 Dec 09:15 (line in the body). The starts-per-day half of the live check stays met as reported on 26 Dec; not re-counted now.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYNkyU5b9qdDQFzioRU\n",
+"created_at": "2026-12-27T22:25:56Z",
+"id": 8132004067,
+"updated_at": "2026-12-27T22:25:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 09:15). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T07:22:18Z",
+"id": 8142738111,
+"updated_at": "2026-12-28T07:22:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-28 09:23 Israel. **Not closed.**\n\n**Wait-throttle task: still not filed.** A dry run of `file.py` answers \"parked: the 5 a day are used up\" (#5716), so nothing was filed and no more lines were added to #5805. No issue with that title exists, open or closed. A slot frees about 29 Dec 01:23 if nothing else is accepted first; other filings can push it later.\n\nNote for filing: the newest entry on #5805 has no `Target:` / `Check date:` lines, and without them the value check parks the task even with a free slot. The values from the 26 Dec entry are now in the Due line.\n\n**Starts per task per Israel day (at most 5): no breach seen.** Current day counters: highest 3 so far on 28 Dec; highest 4 among the 27 Dec counters not yet overwritten (partial). The runner log shows no 6th-start refusal on 27 or 28 Dec.\n\nWaiting passes: not re-counted now; the window in the Due line ends 29 Dec 12:00.\n\nNext: Due moved to 29 Dec 01:30 (line in the body).\n",
+"created_at": "2026-12-28T07:23:36Z",
+"id": 8142766937,
+"updated_at": "2026-12-28T07:23:36Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-29 01:30 Israel time. File the wait-throttle task when a filing slot frees, then re-count. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:29Z",
+"id": 8165596021,
+"updated_at": "2026-12-28T21:57:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-29 01:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-29T00:33:19Z",
+"id": 8169270427,
+"updated_at": "2026-12-29T00:33:19Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-29 02:34 Israel. **Not closed.**\n\n**Wait-throttle task: still not filed.** A dry run of `file.py` with the text of the 28 Dec 00:25 entry on #5805 plus the `Target:` and `Check date:` lines answers \"parked: the 5 a day are used up\" (#5716). Nothing was filed, no line was added to #5805, and the text was not reworded. No open or closed issue with that title was found. Judging by the `value:` labels of the last 24 h, a slot frees about 29 Dec 23:15 at the earliest (inferred; other filings can push it later).\n\nWaiting passes: not re-counted now; the window ends 29 Dec 12:00.\n\nNext: Due moved to 29 Dec 12:00 (line in the body).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYQdnBfjewQ5MHH3ca9\n",
+"created_at": "2026-12-29T00:34:15Z",
+"id": 8169290618,
+"updated_at": "2026-12-29T00:34:15Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-29 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-29T10:42:27Z",
+"id": 8182799494,
+"updated_at": "2026-12-29T10:42:27Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-29 12:44 Israel. **Not closed** (only the filing is missing).\n\n**Waiting passes, 27 Dec 12:00 to 29 Dec 12:00, strict rule: met.** 24 no-model waiting or retry passes on 18 tasks; no task had more than 2 in any 60 minutes, so no exemption was needed. Counted from the runner's stats; the same script on the 26-28 Dec window gives the 80 passes, 41 tasks and 2 cases reported on 28 Dec.\n\n**Wait-throttle task: still not filed.** A dry run of `file.py` (28 Dec 00:25 text on #5805 plus the `Target:` and `Check date:` lines) answers \"parked: the 5 a day are used up\" (#5716). Nothing was filed, no line was added to #5805, the text was not reworded. A clean window does not show the unreadable-state gap is fixed.\n\nNext, as the Due line says: Due moved to 29 Dec 23:30 to file it; then close with a note on #4788.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYRJx8afBQxjMcKHvAr\n",
+"created_at": "2026-12-29T10:44:33Z",
+"id": 8182852536,
+"updated_at": "2026-12-29T10:44:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-29 23:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-29T21:39:09Z",
+"id": 8200719942,
+"updated_at": "2026-12-29T21:39:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-29 23:39 Israel. **Not closed** (only the filing is missing).\n\n**Wait-throttle task: still not filed.** A dry run of `file.py` (28 Dec 00:25 text on #5805 plus the `Target:` and `Check date:` lines) answers \"parked: the 5 a day are used up\" (#5716): 8 tasks were accepted in the last 24 h. Nothing was filed, no line was added to #5805, the text was not reworded. The gap is still in the code (`starts.throttled`: an empty fingerprint never throttles). A slot can free about 30 Dec 15:30 at the earliest, if nothing else is accepted first.\n\nWaiting passes: not re-counted (met on 29 Dec 12:44). Due moved to 30 Dec 16:00 (line in the body).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYQv6woPhpcGMSESnWV",
+"created_at": "2026-12-29T21:39:58Z",
+"id": 8200740124,
+"updated_at": "2026-12-29T21:39:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec: closed on the four Acceptance points, reported met by the executor. The one leftover, filing the wait-throttle task (starts.throttled: an empty fingerprint never throttles), is not done: it stays as the 28 Dec 00:25 entry on #5805.",
+"created_at": "2026-12-29T21:40:18Z",
+"id": 8200748562,
+"updated_at": "2026-12-29T21:40:18Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2026-12-30 16:00 (executor: only the filing of the wait-throttle task is left; the waiting-pass re-count of 27-29 Dec was met and is not to be redone. File it with a dry run first: text = the 28 Dec 00:25 entry on #5805 plus the lines `Target: 0 tasks with more than 2 no-model passes in 60 minutes` and `Check date: 2026-12-31`; do not reword it to pass the value gate. Filed = close, add a short note on #4788. If still parked by the daily cap, move this Due and say when the next slot can free. The approver task is filed as #6371.)\nDue-task: executor\n\n\nMeasured: token re-measure of 20 Dec (issue 4358, report sections 3a and 5): tasks 3893, 3978 and 4345 started 171 times on 17-18 Dec (39% of all worker starts); starts per merge rose from 1.74 to 2.9; about 10-15 M weighted tokens a day lost. The per-task run cap (starts.py, model_start_limit 6) did not stop them.\n\n## Acceptance\n- [ ] Find why starts.py / run_cap did not stop 3893, 3978 and 4345 (read .runs/<n>/model_starts.json and the stats.jsonl start lines); name the start path that was not counted, in the PR body.\n- [ ] Close that path, and add a day rule: more than 5 worker or fix starts of one task in one Israel day = no new start, the task is parked (blocked + manual, as the run cap does) and ONE alarm line goes to the orchestrator. Script only, no model call.\n- [ ] A test replays the 17-18 Dec start pattern of one of the three tasks and shows the 6th start of the day refused.\n- [ ] LIVE (runner PC, after the merge): no task has more than 5 worker or fix starts in an Israel day, over 2 days (LIVE line with the numbers).\n\nIf never done: rolling tasks keep restarting, about 10-15 M tokens a day are lost and starts per merge stays near 3.\nFiles: tools/runner/starts.py, tools/runner/run_cap.py\nPart of #4788 (owner cost cut, inspector task 20 Dec).\n\nWaits for: its Due date, live check (executor)\n\n\n\n",
+"closed_at": "2026-12-29T21:40:19Z",
+"comments_total": 23,
+"created_at": "2026-12-20T16:25:25Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Run cap: a task with more than 5 worker or fix starts in one day is parked (rolling-task loops, 10-15 M tokens a day)",
+"updated_at": "2026-12-29T21:40:19Z"
+},
+"number": 4957
+}

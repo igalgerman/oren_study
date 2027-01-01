@@ -1,0 +1,61 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-24 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-24T08:07:04Z",
+"id": 8026006394,
+"updated_at": "2026-12-24T08:07:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 24 Dec (Due reached): the worker does Acceptance point 1 only (the gate-row fix in merge_ok.py, with its test), PR says Refs, not Fixes. Do not turn the switch on. Point 2 (read the 7-day shadow log, on the owner's PC) is the orchestrator's: running now.",
+"created_at": "2026-12-24T08:08:41Z",
+"id": 8026048855,
+"updated_at": "2026-12-24T08:08:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 24 Dec: closed, the loop gate stays in shadow. Read of the shadow log (Sonnet sub-agent; judged from verdict text and fix-commit titles, not diffs): of 19 PRs it would have finished, 15 had a real defect found afterwards, 2 unclear, 2 fine. The Opus approver might still have stopped some. Both the 'unproven' and the 'pass' rung are wrong too often, so it is not turned on. Point 1 (gate-row fix) only matters with the switch on, so no worker does it. Changing the rules would be a new task with a new shadow week.",
+"created_at": "2026-12-24T08:11:15Z",
+"id": 8026117050,
+"updated_at": "2026-12-24T08:11:15Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-24 10:11 (watchdog task). The switch is **not** turned on; it stays shadow. Both preconditions fail.\n\n1. Gate-row fix: not done. `merge_ok.log_verdict` on main still reads only `review`/`rereview` rows, so a FINISH would leave no merge card.\n2. Shadow log (17 03:41 to 24 05:31, 89 lines; 82 would-stops, of them 26 FINISH): there are wrong FINISH decisions.\n   - Rung `pass` (13): in several, a newer red verdict would have been dropped, including approver rejects (PR #4744, #5003, #5257, #5534); real fix commits followed.\n   - Rung `unproven` (13): PR #4738 named `codex_task.py:430` (bare file name), read as unproven; the data-loss fix was pushed minutes later.\n\nThe fix is filed as #5619 (for the runner to build). This issue waits for it, then 7 more days of shadow are read for wrong FINISH. The Acceptance quality gate stays shadow. Due moved to 2026-12-31 10:00.\n",
+"created_at": "2026-12-24T08:11:44Z",
+"id": 8026130152,
+"updated_at": "2026-12-24T08:11:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Correction to my Due check comment above: it was posted just after this issue was closed. The close stands: no new Due, nothing is turned on, and #5619 is closed as not planned. Its text keeps two extra findings for any later rules change (an approver reject dropped by the 'pass' rung; a bare file name read as unproven). The body edit I made changed only trailing blank lines.",
+"created_at": "2026-12-24T08:12:29Z",
+"id": 8026150130,
+"updated_at": "2026-12-24T08:12:29Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nPR #4498 (issue #4324) merged with the switch 'loop-gate' in shadow mode. Turning it on was left to a separate later issue.\n\n## Acceptance\n- [ ] Fix first: after a loop-gate FINISH or last fix an owner card can still be posted. Today merge_ok.py (log_verdict, about line 435) ignores gate rows and the PR comment says FIX, so post_refusal says not PASS and an approver reject or owner-only area waits forever. A test proves it.\n- [ ] Read the shadow log of 7 days: no wrong FINISH. Then turn 'loop-gate' on, or close this with the reason.\n- [ ] The Acceptance quality gate stays shadow (its own later decision).\n\nNot before the Due date.\n\nשם בעברית: להפעיל את עצירת לולאת הבדיקות אחרי שבוע ניסיון\n\n\n",
+"closed_at": "2026-12-24T08:11:18Z",
+"comments_total": 7,
+"created_at": "2026-12-17T00:36:47Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"pack",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Loop gate: turn the switch on after 7 days of shadow (fix gate-row verdicts first)",
+"updated_at": "2026-12-24T08:12:29Z"
+},
+"number": 4508
+}
