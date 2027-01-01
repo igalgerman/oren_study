@@ -122,10 +122,12 @@ def checkout_for(repo, cfg=None, exists=None):
     return cwd, (other or None) if repos.GAME else None, ""
 
 def sibling_line(repo, sibling, cwd):
-    """#793: the prompt line that names both paths; '' without a sibling. Rules (FLOW.md) stay readable from a game task."""
+    """#793: the prompt line that names both repos; '' without a sibling. #796: no local path: `cwd` and `sibling` are folders of the factory
+    machine, and a cloud session holds only the repo it starts in."""
     if not sibling: return ""
-    return (f"You start in the checkout of {repo} ({cwd}). The other repo is checked out read-only next to it ({sibling}): read its FLOW.md or "
-            f"tools there, change it only when the issue says so. Read the issue from {repos.INFRA} with its full repo name.\n")
+    other = repos.INFRA if repo != repos.INFRA else repos.GAME
+    return (f"You start in the checkout of {repo}. The other repo, {other}, is not in your session: add it only when you need to read it, "
+            f"and change it only when the issue says so. The issue is in {repos.INFRA}: name that repo in every command about it.\n")
 
 def routed_start(n, task, labels, start=None, both=False, **kw):
     """#793: start a cloud session in the checkout of the issue's route (repos.route). -> the start result; a missing checkout
