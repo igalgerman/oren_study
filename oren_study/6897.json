@@ -106,6 +106,20 @@
 "event": "labeled",
 "id": 41490414550,
 "label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T20:32:18Z",
+"event": "labeled",
+"id": 41490560649,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T20:32:19Z",
+"event": "unlabeled",
+"id": 41490561752,
+"label": "blocked"
 }
 ],
 "issue": {
@@ -118,7 +132,6 @@
 "labels": [
 "P2",
 "area:credit",
-"blocked",
 "creator:agent",
 "effort:medium",
 "hand",
@@ -127,12 +140,13 @@
 "pack",
 "showstopper",
 "sub:budget",
-"value:stopper"
+"value:stopper",
+"verifying"
 ],
 "state": "open",
 "state_reason": "reopened",
 "title": "SOS keeps waking the orchestrator every 10 minutes during the weekly budget stop",
-"updated_at": "2027-01-01T20:30:19Z"
+"updated_at": "2027-01-01T20:32:19Z"
 },
 "number": 6897
 }
