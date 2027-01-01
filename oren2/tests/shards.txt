@@ -148,7 +148,7 @@ arcwalk-phone 5 61
 kidcmd 5 53
 timelimit-desktop 1 52
 pday 4 40
-chess7-desktop 5 36
+chess7-desktop 3 94
 runner-desktop 5 35
 network 5 34
 read-bank2 5 32
@@ -207,7 +207,7 @@ sudokutap-desktop 6 2
 famdev 6 1
 mcp 6 1
 voice-move 6 1
-bubblewalk-1 5 100
+bubblewalk-1 5 83
 bubblewalk-2 6 100
 bubblewalk-3 4 100
 bubblewalk-4 1 100
