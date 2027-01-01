@@ -1610,14 +1610,14 @@ def precheck_text(n, pr, log=None, pending_ok=False):
         if (body := precheck.refs_rewrite(d, n, info, precheck.cfg_max_lines(CFG), precheck.cfg_new_mode(CFG))) and write_refs(n, pr, body, log):
             d = {**d, "body": body}                                        # #5349: the one finding is fixed by the script: the review starts
         gate, text = precheck.gate_logged(d, n, CFG, info, lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")), lambda why: (stat(n, "", "precheck_weak", pr=pr, found=why[:600]), log_to(log, f"[runner] #5904 #{pr}: log mode, would refuse: {why[:400]}")), pending_ok=pending_ok)      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282; #5904
-        if gate == "wait": raise (PrHeld if precheck.held(d) else TestsPending)(f"PR #{pr}: {text}: no review is started (#3906)", pr)     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
-        text = text or None
+        if precheck.held(d): raise PrHeld(f"PR #{pr}: {text}", pr)      # #6838: a hold: no verdict, no fix round
+        if gate == "wait": raise TestsPending(f"PR #{pr}: {text}: no review is started (#3906)", pr)     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
             try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)
             except Exception as e: log_to(log, f"[runner] #2771 #{pr}: pre-check comment not posted: {e!r}")
             VIA[n] = "script"                                               # #2875: no model ran
-        return text
+        return text or None
     except Blocked: raise
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
