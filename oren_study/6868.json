@@ -33,14 +33,14 @@
 "state": "open",
 "state_reason": null,
 "title": "The game uploads only after a real tap, and only from the main address (#6867)",
-"updated_at": "2027-01-01T15:18:26Z"
+"updated_at": "2027-01-01T15:19:28Z"
 },
 "number": 6868,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6867",
-"head_sha": "9328c73950e1b2199ee522eae5599119eda638fa",
+"head_sha": "9443d5e080ec24e238fad241ba78b2b8a666f7af",
 "merge_sha": null,
 "merged_at": null
 }
