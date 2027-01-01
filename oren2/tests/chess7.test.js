@@ -44,6 +44,13 @@ async function revealedAnswers(p, { focused = false, auto = false, taps = 1 } = 
         const revealed = help && !solvedRow && jobs.length > 0;
         if (focused && !jobs.length) broken.push(label + ' did not schedule an advance');
         // Some lessons reveal a move for the child to play themselves.
+        // #6768 where the question stays open, a tap on the shown square must do something
+        const open = !jobs.length && help && wrap.querySelector('.cq.good');
+        if (open) {
+          const before = wrap.innerHTML;
+          open.click();
+          if (!jobs.length && wrap.innerHTML === before) broken.push(label + ' ignores a tap on the shown square');
+        }
         if (!jobs.length && help) C.solve();
         if (!jobs.length) break;
         if (revealed) {

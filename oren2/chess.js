@@ -453,9 +453,11 @@ function evLeave(el,over,d){if(O.leaveWhy)O.leaveWhy.reset();let told=0,un=null;
   /* #3122 a hidden tab or the time limit is written at once (no screen change may follow); when the game goes on after it, a later real leave is written once more */
   const t=setInterval(()=>{if(over()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
   un=O.leaveWhy?O.leaveWhy.sub(w=>{if(over()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;}
-function mover(el,getPos,o){let sel=null;const draw=extra=>paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint()},extra||{}));
+/* o.shown() = a move the help showed while the question stays open: its square stays green and one tap on it plays it */
+function mover(el,getPos,o){let sel=null;const draw=extra=>{const a=o.shown&&o.shown();paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint(),good:a?new Set([a.t]):null},extra||{}));};
   el.onclick=e=>{const c=e.target.closest('.cq');if(!c||o.locked())return;const s=+c.dataset.s,p=getPos();
     if(side(p.b[s])===p.t){sel=s;sfx.pop(1);draw();return;}
+    const a=o.shown&&o.shown();if(a&&s===a.t&&(sel==null||!legal(p,sel).some(m=>m.t===s)))sel=a.f;
     if(sel==null){if(o.dead)o.dead(s);return;}const ps=pseudo(p,sel).filter(m=>m.t===s);const lg=legal(p,sel).filter(m=>m.t===s);
     const m=lg.find(x=>!x.pr||x.pr.toUpperCase()==='Q');const from=sel;sel=null;ev('cmove',{ok:m?1:0,by:EVM.md==='duo'&&p.t!=='w'?'a':'k',pc:(p.b[from]||'').toLowerCase(),fr:sqName(from),to:sqName(s),po:EVM.po});EVM.t0=Date.now();o.onMove(m||null,ps.length>0,from,s);};
   return {draw,select:s=>{sel=s;draw();},get sel(){return sel;}};}
@@ -935,14 +937,14 @@ const RESCUE_TXT={name:'הַצָּלָה בַּלּוּחַ',story:'הַכֵּל
   retry:'עֲדַיִן הַכְּלִי בְּסַכָּנָה. אֵין בְּעָיָה, נַסֵּה שׁוּב!',clue:'סִמַּנְתִּי אֶת הַכְּלִי שֶׁבְּסַכָּנָה. אֶפְשָׁר לְהַזִּיז אוֹתוֹ לְמָקוֹם בָּטוּחַ, אוֹ לֶאֱכֹל אֶת מִי שֶׁמְּאַיֵּם עָלָיו.',
   ans:'הִנֵּה מַהֲלָךְ שֶׁמַּצִּיל אֶת הַכְּלִי: הַמִּשְׁבֶּצֶת הַיְּרֻקָּה.',done:'מַצִּיל הַכֵּלִים!'};
 function rescueTask(fen){return (wrap,done)=>{evShow(fen);let p=fromFEN(fen);const danger=threatened(p,'w'),saves=legal(p).filter(m=>!threatened(make(p,m),'w').length);
-  const same=(x,y)=>x.f===y.f&&x.t===y.t,isSave=m=>saves.some(x=>same(x,m));const best=safeMoves(p).find(isSave)||saves[0];let lock=false,hs=danger[0],errs=0;
+  const same=(x,y)=>x.f===y.f&&x.t===y.t,isSave=m=>saves.some(x=>same(x,m));const best=safeMoves(p).find(isSave)||saves[0];let lock=false,hs=danger[0],errs=0,shown=null;
   const miss=()=>{errs++;sfx.no();msg.textContent=RESCUE_TXT.retry;mv.draw();if(errs===2&&hb)hb.offer();};
   prompt(wrap,RESCUE_TXT.ask);const msg=note(wrap);
-  const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:(m,pseudoOk)=>{
+  const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,shown:()=>shown,onMove:(m,pseudoOk)=>{
     if(m&&isSave(m)){lock=true;p=make(p,m);paint(el,p.b,{last:[m.f,m.t]});msg.textContent=RESCUE_TXT.right;sfx.ok(0);done(0,el);return;}
     miss();}});
   mv.draw();wrap.appendChild(el);
-  const hb=boardHelp(wrap,{clue:()=>{hs=danger[0];mv.draw();return RESCUE_TXT.clue;},answer:()=>{paint(el,p.b,{sel:best.f,good:new Set([best.t])});return RESCUE_TXT.ans;},wrong:()=>{if(!lock)miss();}});
+  const hb=boardHelp(wrap,{clue:()=>{hs=danger[0];mv.draw();return RESCUE_TXT.clue;},answer:()=>{if(!lock){shown=best;mv.select(best.f);}return RESCUE_TXT.ans;},wrong:()=>{if(!lock)miss();}});
   const click=m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();};
   return {el,lit:danger,fen:()=>toFEN(p),bad:()=>{const m=legal(p).find(x=>!isSave(x));if(m)click(m);},solve:()=>click(best)};};}
 function runRescue(back){lesson('chess-rescue',RESCUE_TXT.name,RESCUE.map(rescueTask),back,{done:RESCUE_TXT.done,again:()=>runRescue(back),coach:RESCUE_TXT.story});}
