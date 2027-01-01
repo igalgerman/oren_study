@@ -146,7 +146,19 @@ def deep(path):
     if "events" in path and int(path.rsplit("=", 1)[1]) > 12: raise C.Stop("read failed: pagination is limited")
 h.after = deep; sh("git", "-C", str(tmp / "reader"), "push", "-q", str(bare), "--delete", *heads())
 C.run(T0, [A], str(bare), "x@example.com", read=h.read, root=tmp / "deep", log=logs.append, clock=lambda: 0)
-assert json.loads((tmp / "deep" / day / "meta.json").read_text())["events_since"][A] == iso(T0 - 5000 + 801) and len(logs) == n0, logs[n0:]
+assert json.loads((tmp / "deep" / day / "meta.json").read_text())["events_since"][A] == iso(T0 - 5000 + 801) and len(logs) == n0 + 1 and "no events before" in logs[-1], logs[n0:]
+C.run(T0 + 300, [A], str(bare), "x@example.com", read=h.read, root=tmp / "deep", log=logs.append, clock=lambda: 0); assert len(logs) == n0 + 1      # said once
+# one 502 on a deep page costs a tick, not the day's events; the same page twice = the end; a rate limit never is
+for name, what, times, end in (("one", "HTTP 502", 1, False), ("two", "HTTP 502", 2, True), ("rate", "API rate limit exceeded", 3, False)):
+    left = [times]
+    def flaky(path):
+        if "events" in path and path.endswith("&page=12") and left[0]: left[0] -= 1; raise C.Stop("read failed: " + what)
+    h.after = flaky; sh("git", "-C", str(tmp / "reader"), "push", "-q", str(bare), "--delete", *heads())
+    for k in range(5): C.run(T0 + 300 * k, [A], str(bare), "x@example.com", read=h.read, root=tmp / name, log=logs.append, clock=lambda: 0)
+    got = json.loads((tmp / name / day / "meta.json").read_text())["events_since"][A]; assert (got != iso(T0 - 8 * DAY)) == end, (name, got)
+# `list | head` ends quietly; show says from when the events are complete
+p = subprocess.run(f'"{sys.executable}" "{G.__file__}" list --url "{bare}" --dir "{tmp / "pipe"}" | head -c 0', shell=True, capture_output=True, text=True); assert "BrokenPipe" not in p.stderr and "Traceback" not in p.stderr, p.stderr
+assert "events since 20" in cli("show", "1")[2]
 
 # identity and budget: the App only, and nothing at all while the App is low
 import remote, budget, localcfg
