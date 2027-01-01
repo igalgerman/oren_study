@@ -276,10 +276,11 @@ _repos.GAME = GAME_REPO; R.CFG = {**R.CFG, "main_checkout": "/m/infra", "game_ch
 _remote.CFG = R.CFG; _isdir = _remote.os.path.isdir; _remote.os.path.isdir = lambda p: True
 try:
     calls = []
+    R.run = lambda *a, **k: (1, "HTTP 404")      # #6890: a game prompt reads the task through run: no real gh
     assert W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd, name)) or {"ok": True})
     n_, task, cwd, name = calls[0]
     assert cwd == "/m/game" and name == "resolve-60", calls
-    assert f"repo {GAME_REPO}" in task and "lane/60" in task and f"gh issue comment 60 --repo {R.REPO}" in task, task
+    assert f"repo {GAME_REPO}" in task and "lane/60" in task and f"repos/{GAME_REPO}/issues/<PR>/comments" in task and f"gh issue comment 60 --repo {R.REPO}" not in task, task
     assert "build_talents.py" in task and "oren2/index.html" in task                    # the rebuild runs in the GAME tree it starts in
     calls.clear()
     assert W.resolve_start({"n": 61, "pr": 6, "round": 1, "branch": "lane/61", "repo": ""}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd)) or {"ok": True})

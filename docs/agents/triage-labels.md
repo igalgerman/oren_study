@@ -45,6 +45,8 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 
 **`blocked` means only: waits for another open task (#6594).** Scripts and agents may still set `blocked` for any hold (the two first rows above); each minute `wait_labels.py` (watchdog) swaps it, on a task that names no open task, for one of the labels below, which the picker skips like `blocked` and which are never counted as blocked. `ready-for-human`, `needs-orchestrator` and `hand` stay beside them. `ready-for-agent` or `in-progress` ends the state.
 
+On a pull request, `blocked` is a deliberate hold (#6838): no merge, review or fix round until the label comes off; then it goes on by itself.
+
 | Label | Meaning |
 |---|---|
 | `verifying` | merged code, only a live reading is left (`Due:` says when); it blocks no other task (#6445) |

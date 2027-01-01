@@ -1,7 +1,8 @@
 """#5544: a review held for still-pending tests resumes by itself. The run ends as a wait (hold file `tests_hold` for the PR head, no label, lane free);
 a later pass starts the review when the checks finished; after a long limit one alarm says how long the CI queue is. runner.py re-exports every name here
 (`from runner_tests_hold import *`); names of runner are read through _R() at call time. Tests: test_5544_pending_tests.py.
-#6245: the same kind of wait (hold file `tester_hold`) for a reviewed PR whose tester may not start (tester.hold). Tests: test_6245_tester_hold.py."""
+#6245: the same kind of wait (hold file `tester_hold`) for a reviewed PR whose tester may not start (tester.hold). Tests: test_6245_tester_hold.py.
+#6838: and (hold file `pr_hold`) for a PR with the `blocked` label, until the label comes off. Tests: test_6838_pr_hold.py."""
 import json, sys
 import hygiene_flags
 import prio_ladder
@@ -10,7 +11,7 @@ def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
            'ci_queue_why', 'ci_urgent', 'urgent_kw', 'queue_holds', 'queue_refuse', 'queue_start_wait', 'queue_holds_update', 'queue_merge_hold',
-           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file', 'wait_for_cf_tests']
+           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'hold_pr', 'hold_if_refused', 'hold_if_labelled', 'pr_held_wait','held_pr', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
@@ -175,11 +176,59 @@ def held_tester(n, info):
     tester_told(n, h.get("pr"), why)
     return True
 
+def hold_pr(pr, log=None):
+    """#6838: PR `pr` carries the `blocked` label: disarm an auto-merge set by hand and end the step as a wait."""
+    _R().disable_auto(pr, log)
+    raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
+
+def hold_if_refused(why, pr, log=None):
+    """#6838: the merge guard's refusal of a hold (merge.merge_refusal) is a wait, never rc 7."""
+    if why.startswith("PR has label blocked"): hold_pr(pr, log)
+
+def hold_if_labelled(pr, log=None):
+    """#6838: for a step that ends before the merge guard. Unreadable = go on; the guard still refuses the label."""
+    try:
+        rc, out = _R().gh("pr", "view", str(pr), "--json", "labels", log=log)
+        d = json.loads(out) if not rc else None
+    except Exception as e:
+        _R().log_to(log, f"[runner] #6838: labels of PR #{pr} not read: {type(e).__name__}: {e}"); d = None
+    if isinstance(d, dict) and _R().precheck.held(d): hold_pr(pr, log)
+
+def pr_held_wait(n, lane, e, log):
+    """#6838: a run that ends on PrHeld (the PR's `blocked` label) holds the issue and releases the lane."""
+    R = _R()
+    (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+    R._resume_file(n, "pr_hold").write_text(json.dumps({"pr": e.pr, "repo": R.cur_repo(), "checked": R.time.time()}), encoding="utf-8")
+    R.stat(n, lane, "waiting", why="PR hold")
+    R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+    R.log_to(log, f"[runner] {e}: held until the label comes off (#6838)")
+    return f"WAITING: {e} (goes on when the label comes off)"
+
+def held_pr(n):
+    """#6838: True while the held PR of issue n still carries the `blocked` label. The label off, or a closed / merged PR, releases the hold.
+    An unreadable PR keeps it."""
+    R = _R(); f = R._resume_file(n, "pr_hold")
+    try: h = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    if R.time.time() - h.get("checked", 0) < TESTS_HOLD_RECHECK_S: return True
+    try:
+        rc, out = R.pr_rest.view(h["pr"], h.get("repo") or R.cur_repo(), ["state", "labels"], lambda c: R.gh(*c[1:]))
+        if not rc:
+            pr = json.loads(out)
+            if pr.get("state") in ("CLOSED", "MERGED") or not R.precheck.held(pr):
+                f.unlink(missing_ok=True)
+                return False
+    except Exception as e: R.log_line(f"#{n}: labels of held PR #{h.get('pr')} not read (#6838): {type(e).__name__}: {e}")
+    h["checked"] = R.time.time()
+    f.write_text(json.dumps(h), encoding="utf-8")
+    return True
+
 def test_held(n, lookup):
-    """True while issue n waits for its test checks (#5544) or for a tester that may not start (#6245). No hold file = no lookup."""
+    """True while issue n waits for its test checks (#5544), for a tester that may not start (#6245) or for its PR's `blocked` label (#6838). No hold file = no lookup."""
     f = _R()._resume_file
-    return (f(n, "tests_hold").exists() and held_tests(n, lookup(n))) or (f(n, "tester_hold").exists() and held_tester(n, lookup(n)))
+    return ((f(n, "pr_hold").exists() and held_pr(n)) or (f(n, "tests_hold").exists() and held_tests(n, lookup(n)))
+            or (f(n, "tester_hold").exists() and held_tester(n, lookup(n))))
 
 def _held_file(n):
-    """#4643: True when issue n has a merge-OK, tests (#5544) or tester (#6245) hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
-    return any(_R()._resume_file(n, k).exists() for k in ("merge_ok_hold", "tests_hold", "tester_hold"))
+    """#4643: True when issue n has a merge-OK, tests (#5544), tester (#6245) or PR-label (#6838) hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
+    return any(_R()._resume_file(n, k).exists() for k in ("merge_ok_hold", "tests_hold", "tester_hold", "pr_hold"))

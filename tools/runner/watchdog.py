@@ -4334,7 +4334,7 @@ def _snap_pr(n, comments=None, read=None):
     return hit[0] if hit else None
 
 _PR_UNREAD = object()
-RESUME_FIELDS = "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,commits,comments,statusCheckRollup"   # what runner.resume_info reads
+RESUME_FIELDS = "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,commits,comments,statusCheckRollup,labels"   # what runner.resume_info reads
 def _orphan_pr(n, comments=None):
     """#4587: issue n's open PR for orphan_tick, reading ONLY that PR: it is found in the pass snapshot (the gh cache), then read once. The list of every open PR with
     its heavy fields cost ~5 calls a PR on the main loop. A full list this loop already read is used as it is. None = no open PR, _SNAP_UNKNOWN = a repo's list is

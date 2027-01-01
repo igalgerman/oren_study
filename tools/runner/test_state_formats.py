@@ -197,6 +197,13 @@ def _main_red_hold():
     finally: R.cur_repo = old
     raise AssertionError("the old hold was not read")
 
+def _pr_hold():
+    """#6838: a PR-label hold is still read: the task keeps waiting while the PR cannot be read."""
+    _sub("pr_hold", "7"); R = m("runner")
+    old, R.gh = R.gh, lambda *a, **k: (1, "no read in a test")
+    try: assert R.held_pr(7) is True
+    finally: R.gh = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -349,6 +356,7 @@ STATE_FILES = {
     "placement.json": _placement,      # #5323
     "plan.json": _usage_mon("plan.json"),
     "pool_wait.json": _pool_wait,
+    "pr_hold": _pr_hold,                                                      # #6838
     "privacy_scrub.json": call("scrub", "_load"),
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "providers.json": _providers,                                             # #5061

@@ -1082,7 +1082,7 @@ def _ci_int(pr_json, sha="abc123", head=None, main_ci="success"):
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
     r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda n, run=None, state="open", repo=None: (251, "claude/x", r.REPO)), (lambda s: None)
     try: res = r.ci_integrate(185, "wt", None, None, sha)
-    except r.GateUnreadable as e:
+    except (r.GateUnreadable, r.PrHeld) as e:
         res = e
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
@@ -1095,7 +1095,8 @@ _res, _c = _ci_int(_ok)
 assert _res[0] == 0 and ("pr", "merge", "251", "--squash", "--match-head-commit", "abc123") in _c
 for _bad in ('{"isDraft":true,"labels":[]}', '{"isDraft":false,"labels":[{"name":"no-automerge"}]}', '{"isDraft":false,"labels":[{"name":"blocked"}]}'):
     _res, _c = _ci_int(_bad)
-    assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c) and ("pr", "merge", "251", "--disable-auto") in [tuple(x[:4]) for x in _c], _res
+    assert isinstance(_res, r.PrHeld) if "blocked" in _bad else _res[0] == 7, _res      # #6838: `blocked` is a hold (a wait), never rc 7
+    assert not any("--auto" in x or "--squash" in x for x in _c) and ("pr", "merge", "251", "--disable-auto") in [tuple(x[:4]) for x in _c], _res
 _res, _c = _ci_int(_ok, sha="")                                                              # #2142: no reviewed sha: never merge, rc 9 = one re-review (not 7 = STUCK)
 assert _res[0] == 9 and "no reviewed head sha" in _res[1] and not any("--auto" in x or "--squash" in x for x in _c)
 assert r.integrate_with_resolve(lambda: (9, "x"), lambda f: True)[:2] == ("failed", 9)       # rc 9 is not a resolve round
@@ -1128,7 +1129,8 @@ try:
                  '{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Fixes #66"}',          # fake: blocked label -> no merge
                  '{"isDraft":false,"labels":[],"body":"Refs #64"}'):                            # fake: gate CLOSED -> no merge
         _res, _c = _ci_int(_bad)
-        assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c), (_bad, _res)
+        assert isinstance(_res, r.PrHeld) if "blocked" in _bad else _res[0] == 7, (_bad, _res)      # #6838: `blocked` is a wait
+        assert not any("--auto" in x or "--squash" in x for x in _c), (_bad, _res)
     _res, _c = _ci_int('{"isDraft":false,"labels":[],"body":"Fixes #65"}')                    # gate OPEN -> merges
     assert _res[0] == 0, _res
 finally: r.GATE, _OQ.gate_no_owner_ok = _g0, _n0

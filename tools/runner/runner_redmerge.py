@@ -18,11 +18,12 @@ def red_merge_snapshot(pr, log):
     '''Read the head and its gating checks together, without the PR snapshot cache.'''
     R = _R()
     repo = R.cur_repo()
-    fields = ['state', 'isDraft', 'baseRefName', 'headRefOid', 'headRefName', 'statusCheckRollup']
+    fields = ['state', 'isDraft', 'baseRefName', 'headRefOid', 'headRefName', 'statusCheckRollup', 'labels']
     rc, out = R.pr_rest.view(pr, repo, fields, lambda c: R.gh(*c[1:], log=log))
     if rc:
         raise R.GateUnreadable(f'PR #{pr}: cannot read head and checks: {out}')
     pj = json.loads(out)
+    if R.precheck.held(pj): R.hold_pr(pr, log)      # #6838: before the red check: a held PR gets no CI fix round
     if not pj.get('headRefOid'):
         raise R.GateUnreadable(f'PR #{pr}: the read holds no head commit')
     checks = [
