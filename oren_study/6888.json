@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2027-01-01T16:37:52Z",
+"id": 8285750840,
+"updated_at": "2027-01-01T16:37:52Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -62,13 +71,20 @@
 "event": "labeled",
 "id": 41474234359,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:37:32Z",
+"event": "labeled",
+"id": 41474380425,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: since the game-tree guard was switched on (1 Jan, about 17:53), a pull request that is already in the game repo is refused with \"this change belongs in a PR there\". Seen: game repo PR 191 (task #6862). Likely cause (read, not tested): `tools/runner/merge.py` calls `tree_refusal` without asking which repo the pull request is in.\n\nGain: speed: game changes can land again.\nStopper: every game change made in the game repo stays open.\n\n## Acceptance\n- [ ] A game repo pull request is not refused by the game-tree guard; a game-tree pull request in this repo still is (tests for both).\n- [ ] LIVE-PROOF: one game repo pull request lands through the normal guarded path.\n\nFiles: tools/runner/merge.py, tools/split/guards.py",
+"body": "Problem: since the game-tree guard was switched on (1 Jan, about 17:53), a pull request that is already in the game repo is refused with \"this change belongs in a PR there\". Seen: game repo PR 191 (task #6862). Likely cause (read, not tested): `tools/runner/merge.py` calls `tree_refusal` without asking which repo the pull request is in.\n\nGain: speed: game changes can land again.\nStopper: every game change made in the game repo stays open.\n\n## Acceptance\n- [ ] A game repo pull request is not refused by the game-tree guard; a game-tree pull request in this repo still is (tests for both).\n- [ ] LIVE-PROOF: one game repo pull request lands through the normal guarded path.\n\nFiles: tools/runner/merge.py, tools/split/guards.py\n\nDue: 2027-01-01 19:15 (orchestrator: check a #6888 worker started; check the review verdict on game repo PR 192, then start the PR 6886 review)\n",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-01T16:27:18Z",
 "is_pr": false,
 "labels": [
@@ -77,14 +93,16 @@
 "creator:agent",
 "effort:medium",
 "express",
+"in-progress",
 "model:opus",
 "pack",
+"ready-for-agent",
 "sub:content"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Game repo pull requests are refused by the game-tree guard",
-"updated_at": "2027-01-01T16:27:18Z"
+"updated_at": "2027-01-01T16:37:52Z"
 },
 "number": 6888
 }
