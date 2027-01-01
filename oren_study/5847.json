@@ -1702,6 +1702,20 @@
 "event": "unlabeled",
 "id": 41300276289,
 "label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:01:59Z",
+"event": "labeled",
+"id": 41427178866,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:02:00Z",
+"event": "unlabeled",
+"id": 41427179661,
+"label": "blocked"
 }
 ],
 "issue": {
@@ -1714,19 +1728,19 @@
 "labels": [
 "P1",
 "area:factory",
-"blocked",
 "bug",
 "creator:owner",
 "effort:medium",
 "hand",
 "model:sonnet",
 "pack",
-"sub:health"
+"sub:health",
+"verifying"
 ],
 "state": "open",
 "state_reason": "reopened",
 "title": "Server overloaded: watchdog and lane processes use too much processor and memory",
-"updated_at": "2026-12-31T22:03:30Z"
+"updated_at": "2027-01-01T03:02:00Z"
 },
 "number": 5847
 }

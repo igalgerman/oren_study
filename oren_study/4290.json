@@ -104,6 +104,13 @@
 "created_at": "2026-12-31T22:03:20Z",
 "id": 8266510123,
 "updated_at": "2026-12-31T22:03:20Z"
+},
+{
+"author": "igalgerman",
+"body": "24 h to 1 Jan 05:00 (control_usage.py), after #6694: orchestrator share 2.1 percent of the week (target under 1.5, was 3.3), 177 wake-ups (was 250), 882 model steps (was 1433). Better, target still not met; stays open for the 4 Jan measurement.",
+"created_at": "2027-01-01T03:00:46Z",
+"id": 8271654944,
+"updated_at": "2027-01-01T03:00:46Z"
 }
 ],
 "events": [
@@ -217,7 +224,7 @@
 "author": "igalgerman",
 "body": "The governor says control burn is the largest non-lane cost (orchestrator 2.66 percent of the week in 24 h, 0.19 percent per hour). The parameter orch_notes_minutes is already at its 90-minute maximum, so only a code or design change helps.\n\n## Acceptance\n- Find which wake-ups cause most orchestrator turns in the last 24 h (watchdog idle nudges, relays, board notes) and list them by count in a doc under docs/.\n- Drop or batch every wake-up that carries no action (idle nudge while the PR is already reviewed or waits for the owner or CI).\n- Restart the orchestrator at a smaller context size so each turn costs less, by a written rule.\n- A test shows the idle nudge is not sent for a PR whose only blocker is the owner or a review already running.\n- Orchestrator share of the week measured again after one day and written in the issue.\n- [ ] (from #1332) After 2 Jan 17:00, read the finished week and write whether there was a lockout or an idle day with ready work.\n\n## Owner order 15 Dec (step 2 of the factory 10x list, reports/factory-10x-analysis.md change 1): added to this issue, no new one (one backlog, no duplicate)\nControl sessions are about 39 percent of recorded usage (orchestrator 158 M weighted in 7 days, 44 percent of control; inspector 54, executor 54); 60 empty orchestrator wake-ups and 933 idle-review wait events in 15 days.\nAdded Acceptance:\n- Orchestrator, inspector and executor are woken only on a state change (a real new message, a changed PR or issue state), using the message gate of PR 4167 (issue 4162).\n- Fresh restart at a smaller context size, by a written rule, earlier than today.\n- Measure: control weighted M over 7 days before and after (today 358 M, orchestrator 158 M); empty wake-ups per day (today about 4); the same unit as pipeline runs (needs step 1).\n- Quality guard: no missed alarm: a test sends a real action message and an idle nudge; only the first wakes the session.\nOrder: owner order, not express, serial.\n\n\nשם בעברית: פחות התעוררויות וסשנים קצרים לתזמר\n\n\n\n\n\n## Fix round, 27 Dec (build this now; the list above was delivered by PR 4363 and PR 4689)\nFrom the 'Orchestrator fix round' entry of #5880. Measured 27 Dec 11:07: about 2.7 percent of the week in 24 h (target under 1.5), 278 wake-ups, 26 starts, about 106k context per step.\n\n- [ ] The first turn after an orchestrator restart takes fewer model steps (today about 13): what it reads and does is measured first, and what a script can do is done by the script.\n- [ ] STUCK, WEEK FILL and the numbered task lines wake the orchestrator only when it has something to do; no alarm is lost (a test sends a real action message and an info line).\n- [ ] control_usage.py names the source of the \"[factory > orchestrator]\" lines, so \"other\" is small.\n- [ ] docs/orchestrator-wakeups.md has the current counts.\n- [ ] 24 h after merge: orchestrator share of the week per 24 h is written here and in #4290; target under 1.5 percent. No weaker model, no lower effort.\n\nRelated: #4290, #5674 (its Due check compares the control sessions before and after; use its numbers, do not redo them).\n\n\n\n\n\n\n\nDue: 2027-01-04 16:00 (orchestrator: measure the share again after #6694 is merged for 24 h; under 1.5 = LIVE and close)\n\nNext step: orchestrator: #6694 merged 31 Dec 04:25; on 4 Jan 16:00 measure the orchestrator share over 24 h: under 1.5 = LIVE line and close, else name what still wakes it.",
 "closed_at": null,
-"comments_total": 47,
+"comments_total": 48,
 "created_at": "2026-12-15T16:14:59Z",
 "is_pr": false,
 "labels": [
@@ -235,7 +242,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "Orchestrator control burn: fewer wake-ups and shorter sessions (2.66% of week per day)",
-"updated_at": "2026-12-31T22:03:20Z"
+"updated_at": "2027-01-01T03:00:46Z"
 },
 "number": 4290
 }

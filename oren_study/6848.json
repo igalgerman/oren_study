@@ -113,11 +113,32 @@
 "event": "unlabeled",
 "id": 41410464816,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:01:52Z",
+"event": "labeled",
+"id": 41427172688,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:01:53Z",
+"event": "unlabeled",
+"id": 41427173443,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T03:01:54Z",
+"event": "unlabeled",
+"id": 41427174176,
+"label": "blocked"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "שם בעברית: התראת 'לא זז' חוזרת על בקשות מיזוג שמוחזקות בכוונה\n\nProblem: `idle_alarms` in tools/runner/watchdog.py warns about every PR quiet for 60 min, also a draft whose task has a `Due:` time still ahead. The orchestrator is told about it although there is nothing to do.\nMeasured (corrected at intake from watchdog.log): PR 6736 and PR 6737, both drafts held until 2 Jan 18:00, each have 56 alarm lines on 30-31 Dec, but only 2 each reached the orchestrator (`told`); the rest are `suppressed`. The first report of \"54 alarms in an hour\" counted log lines.\nRepeated: 4 times told (2 per PR, 30-31 Dec)\nTarget: 0\nCheck date: 2027-01-09\nGain: speed: less wasted control-session work.\nIf never done: every held draft keeps waking the orchestrator.\nFiles: tools/runner/watchdog.py, tools/runner/test_6848_held_draft.py\n\n## What to build\n`alarms_once` also reads `isDraft` of the open PRs. `idle_alarms` raises no quiet-PR alarm when the PR is a draft AND the open task it belongs to (`stats.pr_issue`: closing words, else branch name, else title) has a `Due:` time later than now. The `Due:` line is read with the existing `due.due_of`, the same one the reminders use. No new label, state file or setting.\n\nA `Due:` set by the stuck-task script (#6722, at most 24 h ahead) counts too: the due reminder wakes the orchestrator when it passes.\n\n## Acceptance\n- [ ] A draft PR whose task has a `Due:` time still ahead raises no 'has not moved' alarm. Test: `idle_alarms` in `tools/runner/test_6848_held_draft.py`.\n- [ ] After that time has passed, the same draft raises the alarm again. Test: the same file, with `now` after the Due time.\n- [ ] A PR that is not a draft alarms as before, also when its task has a future `Due:`. Test: the same file.\n- [ ] A draft alarms as before when its task has no `Due:` line, a bad date, or cannot be found among the open tasks. Test: the same file.\n- [ ] The task is found for a PR that names it only by `Refs #n` with a `lane/<n>` branch (the PR 6737 shape) and for one with `Fixes #n` (the PR 6736 shape). Test: the same file.\n- [ ] The real read path passes the draft flag through: `alarms_once` with a fake `gh` gives no quiet-PR alarm for a held draft. Test: the same file.\n\n## Out of scope\n- Holds with no `Due:` time (`later`, `waiting-owner`, `Blocked by:`): no change.\n- Other alarms about the same PR or task (blocked line, free lanes, stuck cloud lane, health score).\n- How `alerts.py` suppresses repeats, and the once-an-hour limit.\n- Changing what a `Due:` line means or who may set it.\n\nBlocked by: #6752\n\nWaits for #6752 (auto)",
+"body": "שם בעברית: התראת 'לא זז' חוזרת על בקשות מיזוג שמוחזקות בכוונה\n\nProblem: `idle_alarms` in tools/runner/watchdog.py warns about every PR quiet for 60 min, also a draft whose task has a `Due:` time still ahead. The orchestrator is told about it although there is nothing to do.\nMeasured (corrected at intake from watchdog.log): PR 6736 and PR 6737, both drafts held until 2 Jan 18:00, each have 56 alarm lines on 30-31 Dec, but only 2 each reached the orchestrator (`told`); the rest are `suppressed`. The first report of \"54 alarms in an hour\" counted log lines.\nRepeated: 4 times told (2 per PR, 30-31 Dec)\nTarget: 0\nCheck date: 2027-01-09\nGain: speed: less wasted control-session work.\nIf never done: every held draft keeps waking the orchestrator.\nFiles: tools/runner/watchdog.py, tools/runner/test_6848_held_draft.py\n\n## What to build\n`alarms_once` also reads `isDraft` of the open PRs. `idle_alarms` raises no quiet-PR alarm when the PR is a draft AND the open task it belongs to (`stats.pr_issue`: closing words, else branch name, else title) has a `Due:` time later than now. The `Due:` line is read with the existing `due.due_of`, the same one the reminders use. No new label, state file or setting.\n\nA `Due:` set by the stuck-task script (#6722, at most 24 h ahead) counts too: the due reminder wakes the orchestrator when it passes.\n\n## Acceptance\n- [ ] A draft PR whose task has a `Due:` time still ahead raises no 'has not moved' alarm. Test: `idle_alarms` in `tools/runner/test_6848_held_draft.py`.\n- [ ] After that time has passed, the same draft raises the alarm again. Test: the same file, with `now` after the Due time.\n- [ ] A PR that is not a draft alarms as before, also when its task has a future `Due:`. Test: the same file.\n- [ ] A draft alarms as before when its task has no `Due:` line, a bad date, or cannot be found among the open tasks. Test: the same file.\n- [ ] The task is found for a PR that names it only by `Refs #n` with a `lane/<n>` branch (the PR 6737 shape) and for one with `Fixes #n` (the PR 6736 shape). Test: the same file.\n- [ ] The real read path passes the draft flag through: `alarms_once` with a fake `gh` gives no quiet-PR alarm for a held draft. Test: the same file.\n\n## Out of scope\n- Holds with no `Due:` time (`later`, `waiting-owner`, `Blocked by:`): no change.\n- Other alarms about the same PR or task (blocked line, free lanes, stuck cloud lane, health score).\n- How `alerts.py` suppresses repeats, and the once-an-hour limit.\n- Changing what a `Due:` line means or who may set it.\n",
 "closed_at": null,
 "comments_total": 1,
 "created_at": "2026-12-31T21:30:57Z",
@@ -125,20 +146,19 @@
 "labels": [
 "P2",
 "area:factory",
-"auto-wait",
-"blocked",
 "bug",
 "creator:agent",
 "effort:medium",
 "model:sonnet",
 "pack",
+"ready-for-agent",
 "sub:alarms",
 "value:gain"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Idle alarm repeats for draft PRs that are held until a set date",
-"updated_at": "2026-12-31T22:16:09Z"
+"updated_at": "2027-01-01T03:01:55Z"
 },
 "number": 6848
 }
