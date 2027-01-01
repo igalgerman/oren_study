@@ -1,0 +1,35 @@
+{
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:06:59Z",
+"event": "labeled",
+"id": 41456857357,
+"label": "mirror"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits 19d1afb10131..0c2c90e04c9b (2 commits, 6 files changed).\n\nSynced-From: 0c2c90e04c9b1745fe51d92bcb01d7765136f92c",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T12:06:58Z",
+"is_pr": true,
+"labels": [
+"mirror"
+],
+"state": "open",
+"state_reason": null,
+"title": "Mirror INFRA 19d1afb10131..0c2c90e04c9b",
+"updated_at": "2027-01-01T12:06:59Z"
+},
+"number": 186,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/0c2c90e04c9b",
+"head_sha": "6f348fabc0da3be6e8b5c04b175b5769a3a53b49",
+"merge_sha": null,
+"merged_at": null
+}
+}

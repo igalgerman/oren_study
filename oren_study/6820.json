@@ -183,11 +183,74 @@
 "event": "unlabeled",
 "id": 41455219906,
 "label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:03:32Z",
+"event": "labeled",
+"id": 41456639638,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:03:32Z",
+"event": "labeled",
+"id": 41456639686,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:03:34Z",
+"event": "unlabeled",
+"id": 41456640792,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:05:58Z",
+"event": "labeled",
+"id": 41456793902,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:05:59Z",
+"event": "unlabeled",
+"id": 41456794620,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:06:00Z",
+"event": "unlabeled",
+"id": 41456795452,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:07:08Z",
+"event": "labeled",
+"id": 41456866467,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:07:08Z",
+"event": "labeled",
+"id": 41456866511,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T12:07:09Z",
+"event": "unlabeled",
+"id": 41456867405,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "A finished rook-mate run can count as two weak tries, so the small step before the rook mate is offered one run too early.\nSource: reviewer of PR #6777 (merged), who reproduced it in the browser; rolling list #5804 (tester notes: #5569). Marker: fp:ec5efe1c.\n\n## What happens\nOn the last task of `chess-rmate` the help button stays live until the result screen. Order: two help taps, the solving move, then a third help tap. `settle()` has already cleared the weak mark (`czl`), `chessStep` sets it again because the lesson is still `LIVE`, and the next `flushLeft()` adds a second weak try. Still so on main at 0df306c18 (checked by reading `oren2/chess.js`).\n\n## Wanted\nOnce a run is settled, no help tap marks it. Suggested: set `LIVE=null` in `settle()`. The help button looks and behaves as before.\n\n## Acceptance\nTests go in `oren2/tests/chess6.test.js`, next to the #6724 checks; they run in CI.\n- [ ] A finished weak run with exactly this tap order (two help taps, solving move, third help tap before the result screen) counts 1 weak try after leaving to the map. The test fails on today's code.\n- [ ] The same tap order on a finished run that is not weak counts 0.\n- [ ] After that tap order the save holds no `czl`, also after the family sync merge, so no later screen or run adds a try.\n- [ ] A run left in the middle after the third help step still counts exactly 1 (the existing #6724 checks pass unchanged).\n- [ ] The late third tap still shows help text and raises no page error.\n\n## Out of scope\nOther entries of the rolling lists; the help ladder itself (number of steps, texts, when the button is live); the weak-run rule (`tryNote`, `leadsTo`); other chess lessons; new buttons or settings; redesign.\n\nFiles: oren2/chess.js, oren2/tests/chess6.test.js\n\nשם בעברית: מט בצריח: ניסיון חלש לא ייספר פעמיים\nIf never done: the easier step is offered one run too early.",
+"body": "A finished rook-mate run can count as two weak tries, so the small step before the rook mate is offered one run too early.\nSource: reviewer of PR #6777 (merged), who reproduced it in the browser; rolling list #5804 (tester notes: #5569). Marker: fp:ec5efe1c.\n\n## What happens\nOn the last task of `chess-rmate` the help button stays live until the result screen. Order: two help taps, the solving move, then a third help tap. `settle()` has already cleared the weak mark (`czl`), `chessStep` sets it again because the lesson is still `LIVE`, and the next `flushLeft()` adds a second weak try. Still so on main at 0df306c18 (checked by reading `oren2/chess.js`).\n\n## Wanted\nOnce a run is settled, no help tap marks it. Suggested: set `LIVE=null` in `settle()`. The help button looks and behaves as before.\n\n## Acceptance\nTests go in `oren2/tests/chess6.test.js`, next to the #6724 checks; they run in CI.\n- [ ] A finished weak run with exactly this tap order (two help taps, solving move, third help tap before the result screen) counts 1 weak try after leaving to the map. The test fails on today's code.\n- [ ] The same tap order on a finished run that is not weak counts 0.\n- [ ] After that tap order the save holds no `czl`, also after the family sync merge, so no later screen or run adds a try.\n- [ ] A run left in the middle after the third help step still counts exactly 1 (the existing #6724 checks pass unchanged).\n- [ ] The late third tap still shows help text and raises no page error.\n\n## Out of scope\nOther entries of the rolling lists; the help ladder itself (number of steps, texts, when the button is live); the weak-run rule (`tryNote`, `leadsTo`); other chess lessons; new buttons or settings; redesign.\n\nFiles: oren2/chess.js, oren2/tests/chess6.test.js\n\nשם בעברית: מט בצריח: ניסיון חלש לא ייספר פעמיים\nIf never done: the easier step is offered one run too early.\n\nBlocked by: #6863\n\nWaits for #6863 (auto)",
 "closed_at": null,
 "comments_total": 2,
 "created_at": "2026-12-31T10:45:33Z",
@@ -195,19 +258,20 @@
 "labels": [
 "P2",
 "area:game",
+"auto-wait",
+"blocked",
 "bug",
 "creator:agent",
 "effort:medium",
 "game",
 "model:sonnet",
 "pack",
-"ready-for-agent",
 "sub:fixes"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Rook mate: one finished weak run can count twice, so the small step is offered a run early",
-"updated_at": "2027-01-01T11:39:49Z"
+"updated_at": "2027-01-01T12:07:09Z"
 },
 "number": 6820
 }
