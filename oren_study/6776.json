@@ -5,7 +5,7 @@
 "body": "[comment hidden: written by an untrusted author]",
 "created_at": "2026-12-31T03:17:42Z",
 "id": 8242815322,
-"updated_at": "2026-12-31T17:36:08Z"
+"updated_at": "2027-01-01T02:00:15Z"
 },
 {
 "author": "igalgerman",
@@ -63,14 +63,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Watchdog slow steps, third round: 343 lines an hour (limit 150) (#6752)",
-"updated_at": "2027-01-01T01:40:24Z"
+"updated_at": "2027-01-01T02:00:15Z"
 },
 "number": 6776,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6752",
-"head_sha": "8769e3d45c3696e7ef5750287f110fb61ad43771",
+"head_sha": "629e5dab9c4bcad74a9155a7ba6d7cc26e9e4b85",
 "merge_sha": null,
 "merged_at": null
 }
