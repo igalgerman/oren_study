@@ -1700,6 +1700,13 @@
 "created_at": "2026-12-31T22:19:56Z",
 "id": 8266816697,
 "updated_at": "2026-12-31T23:13:25Z"
+},
+{
+"author": "igalgerman",
+"body": "2027-01-01 04:00 [agent] Asks ledger records the inspector's own start prompt as owner asks | Problem: at inspector start, the prompt hook (record_ask in .claude/hooks/guard.py) records the inspector start prompt as owner asks, and the Stop check then blocks the reply. Also: recover.INSPECTOR_PROMPT says the handoff path is in tools/runner/config.toml, which holds the old PC path; the server overrides it in config.local.toml, so a reader of config.toml sees a missing file. Gain: quality: the owner-asks count holds only his asks; speed: no blocked reply at each inspector start. Measured: inspector start, 1 Jan 2027 about 04:00: 16 lines of the start prompt recorded as asks, and 1 reply blocked. ## Acceptance - [ ] The start prompt of a control role (with and without the start pack) adds nothing to the asks ledger (test). - [ ] A message the owner types is still recorded (test). - [ ] The inspector prompt names the path so the local override applies (config.toml with config.local.toml over it). Files: .claude/hooks/guard.py, tools/runner/recover.py Due: 2027-01-02 18:00 (orchestrator: release to a worker after the budget reset) שם בעברית: הודעת הפתיחה של המפקח נרשמת כבקשות של הבעלים\n\n<!-- file-job:j9a6ad6 -->",
+"created_at": "2027-01-01T02:01:02Z",
+"id": 8270672658,
+"updated_at": "2027-01-01T02:01:02Z"
 }
 ],
 "events": [
@@ -1757,7 +1764,7 @@
 "author": "igalgerman",
 "body": "2026-12-24 20:33 [agent] Rolling follow-up lists are worked and re-created after a few lines, filling the machine-issue cap | Problem: followup_create (tools/runner/runner_followup.py) files each new rolling list at once as ready-for-agent. Workers close it with a few lines, the next PR finding opens a new one, so the machine-made issue cap fills (6 of 25 in 24 h). ## Fix File the list without ready-for-agent; add that label only at 8 or more findings, or when the oldest line nears the 7-day drop. Appends keep going to the same open list. Do not use the rolling-list label for this (no_lane.py never works those). Check that no other pass adds ready-for-agent back. ## Acceptance - An automatic test shows a new list is not ready with 2 findings, becomes ready at 8 or by age, and later findings append to it, so no second list is filed for that area. If never done: the cap keeps filling with near-empty follow-up issues and real machine-found problems are not filed. Files: tools/runner/runner_followup.py, tools/runner/runner.py, tools/runner/severity.py Measured: 6 of 25 machine-made issues in 24 h were follow-up lists (inspector m42bc9a). Gain: speed; machine-issue slots stay free for real findings and fewer worker runs go to near-empty lists.",
 "closed_at": null,
-"comments_total": 243,
+"comments_total": 244,
 "created_at": "2026-12-24T18:33:03Z",
 "is_pr": false,
 "labels": [
@@ -1772,7 +1779,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Rolling list: agent",
-"updated_at": "2026-12-31T23:13:25Z"
+"updated_at": "2027-01-01T02:01:02Z"
 },
 "number": 5805
 }
