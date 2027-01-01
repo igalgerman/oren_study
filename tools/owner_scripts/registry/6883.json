@@ -1,0 +1,10 @@
+{
+ "id": "6883",
+ "file": "6883_parent_phone.py",
+ "status": "standing",
+ "kind": "owner-only",
+ "reason": "secret",
+ "secret": true,
+ "added": "2027-01-01T17:00:00Z",
+ "note": "the first parent's phone of the game, and a new one after a lost phone; run after the game's device approval is on the site"
+}
