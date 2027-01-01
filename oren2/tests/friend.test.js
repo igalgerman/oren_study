@@ -958,8 +958,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
       ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
         !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
-      // under 690 px there is no free place next to the friend once the answer box is open: there the hint still lies on the question card
-      if (height >= 690) ok('#6571 chess light/dark: the open hint covers no line of the question after 1, 2 and 3 help taps, at ' + width + '×' + height,
+      // #6769 on a short phone too: lower rows around the board (chess.css) leave the hint its place under the help box
+      ok('#6571 chess light/dark: the open hint covers no line of the question after 1, 2 and 3 help taps, at ' + width + '×' + height,
         !hidden.length, 'covered after tap ' + hidden.join(','));
     }
     // #6646 the parent's try-out, entered the real way: parent card on the start screen, password, "play as parent"

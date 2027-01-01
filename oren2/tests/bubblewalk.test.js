@@ -84,11 +84,12 @@ async function open(p, id) {
   });
 }
 
-// in the page: tap help through every step; after each step, what does the shown bubble cover? Returns { faults: [[step, what]], bubbles, err }
+// in the page: tap help through every step; after each step, what does the shown bubble cover? Returns { faults: [[step, what]], bubbles, steps, unread, err }:
+// steps = the help steps that show a bubble, unread = [[step, why]] of a bubble whose text cannot all be read
 function tapAndMeasure() {
   const QUESTION = '.prq,.qarea,.qq,.qside,.czq,.shop,.bridge,.pizza,.place,.arscr,.fr';
   const BOARD = '.czb,.mkb,.arrgrid,.tank,.slots,.bubs,svg.clock.set,.pz,.ctray';   // things the kid answers on that are not buttons
-  const W = innerWidth, H = innerHeight, faults = new Map();
+  const W = innerWidth, H = innerHeight, faults = new Map(), steps = new Set(), unread = new Map();
   let bubbles = 0;
   const screens = document.querySelector('#screens');
   const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
@@ -122,29 +123,54 @@ function tapAndMeasure() {
     });
     return out;
   };
+  // the whole text of the bubble can be read: each line is inside the bubble and inside the window, and nothing in it is cut or has to be scrolled
+  const cut = bub => {
+    const b = bub.getBoundingClientRect(), range = document.createRange(), walk = document.createTreeWalker(bub, NodeFilter.SHOW_TEXT), friend = bub.matches('.frb');
+    for (const e of [bub, ...bub.querySelectorAll('*')]) {
+      const s = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      if (e !== bub && !e.parentElement.closest('svg') && r.width && r.height && (r.left < b.left - 2 || r.right > b.right + 2 || r.top < b.top - 4 || r.bottom > b.bottom + 4)) return 'picture or text outside the bubble';
+      if (s.overflowY !== 'visible' && e.scrollHeight > e.clientHeight + 1 || s.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) if (!e.closest('svg')) return 'cut';
+    }
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      const e = t.parentElement;
+      if (!t.textContent.trim() || e.closest('svg')) continue;
+      if (!shown(e)) return 'hidden text';
+      if (parseFloat(getComputedStyle(e).fontSize) < 11) return 'tiny text';
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) {
+        if (r.left < b.left - 2 || r.right > b.right + 2 || r.top < b.top - 4 || r.bottom > b.bottom + 4) return 'text outside the bubble';
+        if (r.left < -1 || r.right > W + 1 || friend && (r.top < -1 || r.bottom > H + 1)) return 'text outside the window';
+      }
+    }
+    return '';
+  };
   const measure = step => {
     document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} });   // an endless one cannot finish
     const found = [...document.querySelectorAll('.frb,#sPlay #bubble')].filter(shown);
     if (!found.length) return;
-    bubbles++;
+    bubbles++; if (found.some(e => e.textContent.trim())) steps.add(step);   // an emptied math bubble (its clue is closed) is no clue
     const t = targets();
     for (const bub of found) {
       const b = bub.getBoundingClientRect(), mark = what => faults.set(step + '|' + what, [step, what]);
       // the friend's bubble lies over the page: it must be inside the window. The math screen's own bubble scrolls with its page: only its sides.
       if (b.left < -1 || b.right > W + 1 || (bub.matches('.frb') && (b.top < -1 || b.bottom > H + 1))) mark('outside window');
+      const why = cut(bub); if (why) unread.set(step + '|' + why, [step, why]);
       const v = bub.matches('.frb') ? b : clip(b, bub.parentElement);
       if (v) for (const [what, r] of t) if (Math.min(v.right, r.right) - Math.max(v.left, r.left) > 2 && Math.min(v.bottom, r.bottom) - Math.max(v.top, r.top) > 2) mark(what);
     }
   };
+  let taps = 0;
   for (let step = 1; step <= 4; step++) {
     const w = [...document.querySelectorAll('.helpq')].find(e => e.getClientRects().length);
-    if (!w) return { faults: [...faults.values()], bubbles, err: 'help is gone before step ' + step };
+    if (!w) return { faults: [...faults.values()], bubbles, steps: [...steps], unread: [...unread.values()], err: 'help is gone before step ' + step };
     const btn = w.querySelector('.helpbtn');
     if (btn.disabled) break;
     const before = w._help.step;
     window.__fast = false;            // the bubble keeps its real time, so it is still open while it is measured
     try { btn.click(); } finally { window.__fast = true; }
-    if (w._help.step === before) return { faults: [...faults.values()], bubbles, err: 'help tap ' + step + ' did nothing' };
+    if (w._help.step === before) return { faults: [...faults.values()], bubbles, steps: [...steps], unread: [...unread.values()], err: 'help tap ' + step + ' did nothing' };
+    taps = step;
     const at = screens.scrollTop;
     measure(step);                                       // as the window opens
     if (screens.scrollHeight > screens.clientHeight) {   // else there is nothing to scroll: the three looks are the same one
@@ -153,23 +179,25 @@ function tapAndMeasure() {
       screens.scrollTop = at;
     }
   }
-  return { faults: [...faults.values()], bubbles };
+  return { faults: [...faults.values()], bubbles, taps, steps: [...steps], unread: [...unread.values()] };
 }
 
 // all the given screens at one size: fault lines "screen|step|size|what"; a screen that cannot be opened or tapped is broken
 async function walkSize(p, size, ids) {
-  const faults = [];
-  let bubbles = 0, res;
+  const faults = [], none = [], unread = [];
+  let bubbles = 0, shown = 0, res;
   const w = await W.walkScreens(ids, async id => {
     res = null;
     if (!await open(p, id)) throw new Error('no help button');
   }, async id => {
     res = await p.evaluate(tapAndMeasure);
-    bubbles += res.bubbles;
+    bubbles += res.bubbles; shown += res.steps.length;
+    for (let step = 1; step <= res.taps; step++) if (!res.steps.includes(step)) none.push([id, step, size].join('|'));
+    for (const [step, why] of res.unread) unread.push([id, step, size, why].join('|'));
     for (const [step, what] of res.faults) faults.push([id, step, size, what].join('|'));
     return res.err || true;
   });
-  return { faults, bubbles, broken: w.broken.map(x => x + ' (at ' + size + ')') };
+  return { faults, bubbles, shown, none, unread, broken: w.broken.map(x => x + ' (at ' + size + ')') };
 }
 
 // which of the screens have a help button (open(id) says true). The others are not measured, so the log names them.
@@ -209,6 +237,11 @@ function knownOf(list, walked, have) {
   const known = list.filter(f => walked.includes(f.split('|')[0]));
   return { known, noHelp: [...new Set(known.map(f => f.split('|')[0]))].filter(id => !have.includes(id)) };
 }
+// Steps 1-3 show a clue at every size. The answer (step 4 of some math levels, step 3 of chess-moves) closes it: then at every size, never at some only. Returns what is missing.
+function lostBubbles(none, sizes) {
+  const closes = f => { const [id, step] = f.split('|'); return step === '4' && id.startsWith('level-') || step === '3' && id === 'act:chess-moves'; };
+  return none.filter(f => { const at = f.split('|').slice(0, 2).join('|') + '|'; return !(closes(f) && none.filter(x => x.startsWith(at)).length === sizes); });
+}
 const sayFault = f => { const [id, step, size, what] = f.split('|'); return id + ', help step ' + step + ', ' + size + ': covers ' + what; };
 
 (async () => {
@@ -242,6 +275,16 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
     const math = await walkSize(base.p, '390x844', [MATH]);
     ok('the math screen\'s own bubble is measured: answers and the window', ['answer', 'outside window'].every(what => math.faults.some(f => f.startsWith(MATH + '|') && f.endsWith('|' + what))), math.faults.join(' ; '));
     ok('a covered answer box is listed', bad.faults.concat(math.faults).some(f => f.endsWith('|answer box')), bad.faults.concat(math.faults).join(' ; '));
+    // #6769 a bubble that is taken away, or whose text is cut, to make room is caught too
+    const gone1 = await newPage(b, [390, 844], errs);
+    await gone1.p.addStyleTag({ content: '.frb:not([hidden]){max-height:20px!important;overflow:hidden!important}' });
+    const cutOff = await walkSize(gone1.p, '390x844', [CHESS]);
+    ok('a bubble whose text is cut is listed', cutOff.unread.includes([CHESS, 1, '390x844', 'cut'].join('|')) && !cutOff.none.length, JSON.stringify(cutOff));
+    await gone1.p.addStyleTag({ content: '.frb{display:none!important}' });
+    const away = await walkSize(gone1.p, '390x844', [CHESS]);
+    ok('a help step with no bubble is listed', [1, 2, 3].every(step => away.none.includes([CHESS, step, '390x844'].join('|'))) && !away.shown, JSON.stringify(away));
+    ok('... only a math level may close its clue at step 4, and at every size', lostBubbles(['level-1|4|a', 'level-1|4|b', 'level-2|4|a', 'level-3|3|a', 'act:x|4|a', 'act:x|4|b'], 2).join() === 'level-2|4|a,level-3|3|a,act:x|4|a,act:x|4|b');
+    await gone1.ctx.close();
     // the settable clock, the pizza and the coin tray are answers too: a made page where the bubble lies over only that one
     const made1 = await newPage(b, [390, 844], errs);
     for (const [name, html] of [['settable clock', '<svg class="clock set"'], ['pizza', '<svg class="pz"'], ['coin tray', '<div class="ctray"']]) {
@@ -273,13 +316,13 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
   }
   await base.ctx.close();
 
-  const faults = [], broken = [], queue = SIZES.slice();
-  let bubbles = 0;
+  const faults = [], broken = [], none = [], unread = [], queue = SIZES.slice();
+  let bubbles = 0, shown = 0;
   await Promise.all(Array.from({ length: JOBS }, async () => {
     for (let size = queue.shift(); size; size = queue.shift()) {
       const { ctx, p } = await newPage(b, size, errs);
       const r = await walkSize(p, sizeName(size), have);
-      faults.push(...r.faults); broken.push(...r.broken); bubbles += r.bubbles;
+      faults.push(...r.faults); broken.push(...r.broken); none.push(...r.none); unread.push(...r.unread); bubbles += r.bubbles; shown += r.shown;
       await ctx.close();
     }
   }));
@@ -290,11 +333,14 @@ const sayFault = f => { const [id, step, size, what] = f.split('|'); return id +
   ok('bubbles were measured', bubbles > have.length, bubbles + ' measurements over ' + have.length + ' screens');
   ok('every help screen opens and takes every help tap, at every size', !broken.length, broken.length + ' broken: ' + broken.slice(0, 40).join(', '));
   ok('no help bubble covers anything, apart from the known faults', !fresh.length, fresh.length + ' new: ' + fresh.map(sayFault).join(' ; '));
+  const lost = lostBubbles(none, SIZES.length);
+  ok('#6769 every help step shows its bubble, at every size', !lost.length, lost.length + ' missing: ' + lost.slice(0, 40).join(' ; '));
+  ok('#6769 the whole text of every bubble can be read: not cut, no scrolling, inside the window', !unread.length, unread.length + ' unreadable: ' + unread.slice(0, 40).join(' ; '));
   ok('every known fault still happens (a fixed one is taken off bubblewalk-known.json)', !gone.length, gone.length + ' gone: ' + gone.map(sayFault).join(' ; '));
   // after layout fixes: BUBBLEWALK_UPDATE=1, one part at a time, rewrites the list's lines for the screens of that part
   if (process.env.BUBBLEWALK_UPDATE) ok('the known list is rewritten', updateKnown(have, [...got], found.broken.concat(broken)), 'not written: a screen was broken in this run');
   ok('no page errors', !errs.length, [...new Set(errs)].slice(0, 3).join(' | '));
-  console.log('screens with help in part ' + part + ': ' + have.length + ', sizes: ' + SIZES.length);
+  console.log('screens with help in part ' + part + ': ' + have.length + ', sizes: ' + SIZES.length + ', bubbles shown (screen x help step x size): ' + shown);
   await b.close();
   L.finish('bubblewalk-' + part, res);
 })();
