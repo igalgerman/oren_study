@@ -137,14 +137,15 @@ def add_member(body, k, title):
     """A batch body with `- [ ] #k  title` after its last member line (the format of batch_plan); None when it has no member list."""
     ls = str(body or "").split("\n"); at = max((j for j, l in enumerate(ls) if re.match(r"\s*-\s*\[[ xX]\]\s*#\d+", l)), default=None)
     if at is None: return None
-    return "\n".join(ls[:at + 1] + [f"- [ ] #{k}  {title}"] + ls[at + 1:])
+    import batch_plan as BP
+    return BP.grown("\n".join(ls[:at + 1] + [f"- [ ] #{k}  {title}"] + ls[at + 1:]))
 
 def batch_ok(b, ctx, room=1):
-    """An open batch that has not started, is ours and has room under the batch size limit (batch_plan.MAX_M)."""
+    """An open batch that has not started, is ours and has room under the batch limits (batch_plan.has_room: members and lines, #6814)."""
     import batch_plan as BP, parked as PK
     i = ctx["issues"].get(b) or {}; L = set(i.get("labels") or [])
     return (i.get("state") == "OPEN" and PK.is_batch(i) and "ready-for-agent" in L and not L & (SKIP_LABELS | {"in-progress"}) and b not in ctx["running"] and not i.get("open_pr")
-            and b not in ctx["prs_open"] and G.group_in(ctx, b) in GROUPS and "groomer hold" not in str(i.get("body")) and len(PK.members(i)) + room <= BP.MAX_M)
+            and b not in ctx["prs_open"] and G.group_in(ctx, b) in GROUPS and "groomer hold" not in str(i.get("body")) and BP.has_room(i.get("body"), len(PK.members(i)), room))
 
 def route(c, ctx, iss, free, rfiles=()):
     """-> {dest: [free, remainder], before, after, saved}. A split never adds a PR (owner, 21 Dec): each part goes where work exists, else it stands alone. Free part: an open batch of the
@@ -365,7 +366,7 @@ def target_live(t, tc, ctx, room=1):
     if tc.get("state") != "OPEN" or L & (SKIP_LABELS | {"in-progress"}) or t in ctx["running"]: return "it is closed, started or not ours"
     if G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx["running"]) not in GROUPS: return "it is not ours to touch"
     if WM.blockers(tc.get("body")) != WM.blockers((ctx["issues"].get(t) or {}).get("body")): return "its Blocked-by changed"
-    if PK.is_batch(tc) and ("ready-for-agent" not in L or len(PK.members(tc)) + room > BP.MAX_M): return "the batch started or is full"
+    if PK.is_batch(tc) and ("ready-for-agent" not in L or not BP.has_room(tc.get("body"), len(PK.members(tc)), room)): return "the batch started or is full"
     return ""
 
 def verify(p, iss, ctx):

@@ -26,7 +26,7 @@ REPAIR_DAY_CAP, CAUSE_DAY_CAP, LESSON_MAX, LESSON_HITS, LESSON_OUT_D = 8, 10, 20
 GATE_DAYS, GATE_TASKS, GATE_DROP = 14, 120, 0.25
 CAUSES = ("unclear Acceptance", "too big", "live proof", "hub-file conflict", "review scope creep", "flaky check", "stale at start", "waits counted", "other")
 LESSON_TEXT = {"unclear Acceptance": "write each Acceptance point so a test or a file can prove it before the worker starts",
-               "too big": "split a task of more than 7 points or about 200 lines before it starts (#4340)",
+               "too big": "split a task of more than 7 points or about 150 lines before it starts (#4340, #6814)",
                "live proof": "a point only a live run can show gets its own `Live proof:` line, not a unit test",
                "hub-file conflict": "tasks that touch the same hub file never run at once (the start rule holds them, no Blocked by for a file, #5268)",
                "review scope creep": "from round 2 the reviewer reads only the delta and the earlier red points",

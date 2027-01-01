@@ -453,6 +453,7 @@ OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the w
 OTHER["askback.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["asked.jsonl"] = "#4594: append-only log of cards put to the owner (distinct keys per day = the questions metric), readers skip a bad line; a missing file means 0 asked"
 OTHER["audit.jsonl"] = APPEND_LOG
+OTHER["auto-batch.json"] = "#6814: new, no older format: {at, members: {issue: time}} of the last batch look, read with defaults; a missing or bad file means the batches are looked at now"
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
 OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed, attempt: {at, pid, peak_mb} while an upload runs (#6017)} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"

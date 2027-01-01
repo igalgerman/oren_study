@@ -1310,9 +1310,10 @@ def nightly_tick():
     import reviewer_eval; reviewer_eval.tick(alarm)   # #6629: only sends a waiting REVIEWER-EVAL alarm; a run is started by hand
 
 def parked_tick():
-    """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
+    """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator. #6814: new batches every 10 min."""
     import parked
     parked.tick(tell=tell, log=log, alarm=alarm)
+    parked.batch_tick(log=log)
 
 _rcwatch = {"last": 0.0}
 def run_cap_tick():
