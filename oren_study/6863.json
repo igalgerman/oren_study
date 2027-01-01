@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:05Z",
+"event": "labeled",
+"id": 41456543119,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:06Z",
+"event": "labeled",
+"id": 41456543346,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:06Z",
+"event": "labeled",
+"id": 41456543575,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:06Z",
+"event": "labeled",
+"id": 41456543761,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:06Z",
+"event": "labeled",
+"id": 41456544043,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:06Z",
+"event": "labeled",
+"id": 41456544223,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:07Z",
+"event": "labeled",
+"id": 41456544401,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:07Z",
+"event": "labeled",
+"id": 41456544596,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T12:02:07Z",
+"event": "labeled",
+"id": 41456544814,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a fault on main, found by the tester while it tested PR #6860: rescue success text hidden under top bar on desktop.\n\nIf never done: the fault stays on main.\n\nRepro: chess-rescue, 1366x768, tap Help three times, tap the marked piece then the green square; the page stays scrolled and the success line is behind the top bar\nMain commit: 4395f5865f175e0a502376efe2ec08dc6444d7d0\nSeen on main: success line at top 25px, covered by the top bar; visible at 390x844\nPR: #6860\n\n## Acceptance\n- [ ] The repro steps no longer show the fault.\n- [ ] An automatic test fails when the fault is back.\n\n<!-- found-by: tester -->",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T12:02:03Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"needs-triage",
+"pack",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Fault also on main: rescue success text hidden under top bar on desktop",
+"updated_at": "2027-01-01T12:02:03Z"
+},
+"number": 6863
+}
