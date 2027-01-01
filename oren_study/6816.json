@@ -106,6 +106,7 @@
 "area:factory",
 "creator:owner",
 "effort:medium",
+"hand",
 "later",
 "model:sonnet",
 "owner-order",
@@ -115,7 +116,7 @@
 "state": "open",
 "state_reason": null,
 "title": "A script proves that an order, stop or restart really comes from the manager",
-"updated_at": "2026-12-31T13:23:44Z"
+"updated_at": "2027-01-01T10:52:59Z"
 },
 "number": 6816
 }

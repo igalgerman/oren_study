@@ -113,6 +113,7 @@
 "area:factory",
 "creator:agent",
 "effort:medium",
+"hand",
 "later",
 "model:sonnet",
 "pack",
@@ -123,7 +124,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Trial without the inspector: its messages go to the orchestrator, behind one setting",
-"updated_at": "2026-12-31T17:38:06Z"
+"updated_at": "2027-01-01T10:53:00Z"
 },
 "number": 6835
 }
