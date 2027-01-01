@@ -9645,7 +9645,9 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
       const low=x=>{const r=x.getBoundingClientRect();return atTop((r.top+r.bottom)/2)-sc.clientHeight;};
       /* the same for the end of the big button (at its biggest: it breathes, +5%) */
       const under=()=>go?low(go)+go.offsetHeight*.53:0;
-      const fits=go&&under()<=go.offsetHeight/2;/* in view = its middle is (a long greeting cuts its lower part on a small phone, a tap still works) */
+      /* #6837 in view = a part of it still takes a tap (its top is 8px or more above the end). Not 'its middle is': the greeting's read button is added a frame later, so on a
+         loaded machine the middle was already 2px below when this ran, home did not move, and the strip covered the part that took the tap. */
+      const fits=go&&low(go)-go.offsetHeight/2+8<=0;
       const small=[...hm.querySelectorAll('.againbtn,.dmore')].filter(x=>low(x)+2<=0);/* +2px, so a tap lands on it */
       const high=row?row.getBoundingClientRect().height/__uz:0;$('#app').insertBefore(el,$('.ground'));
       const move=d=>{up+=d;const g=hm.querySelector('.hbub2'),room=g?Math.max(0,Math.floor(atTop(g.getBoundingClientRect().top)+(parseFloat(hm.style.marginTop)?-parseFloat(hm.style.marginTop):0))-4):up,lift=Math.min(up,room);/* 4px: the greeting's frame */

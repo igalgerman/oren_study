@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 35      # #1226: build + tour (up to 20) + the every-screen walk (up to 10, never fails the job)
     environment:
       name: production        # one GitHub deployment per real deploy: the dashboard reads them (ok/failed, time, URL)
-      url: ${{ steps.report.outputs.url }}
+      url: https://oren-game.pages.dev   # always the main address: public logs and deployments carry no deployment address
     concurrency:
       group: deploy-main
       cancel-in-progress: false   # a running deploy is never cancelled (an older run could then put its sha live); GitHub keeps only the newest pending run
@@ -107,7 +107,7 @@ jobs:
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}   # #1377: deploy.sh refuses the production branch unless this is 1
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: the owner adds the repo secret CLOUDFLARE_API_TOKEN" > "$RUNNER_TEMP/deploy.log"; exit 0; fi
-          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" || true
+          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" | sed -uE 's#https?://[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev#(deployment address)#g' || true   # the full line stays in the file, the public log has no deployment address
       - name: Summary
         if: steps.guard.outputs.current == 'true'
         id: report
@@ -122,7 +122,7 @@ jobs:
           KID_NAME_REQUIRED: '1'
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
           RECOVER_CMD: cd oren2 && bash cf/tools/deploy.sh 2>&1
-        run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
+        run: python3 oren2/ci/deploy_ci.py smoke "$(awk 'END{print $NF}' "$RUNNER_TEMP/deploy.log")" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
       - name: Cloudflare quota stop (#6247, no tour and no screen walk until the reset)
@@ -304,7 +304,7 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           echo "ran=true" >> "$GITHUB_OUTPUT"
-          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" | sed -uE 's#https?://[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev#(deployment address)#g'
       - name: Summary
         if: steps.pv.outputs.ran == 'true'   # game-tree-ok (#1378): only after the guarded step pv ran
         id: report
@@ -315,7 +315,7 @@ jobs:
         shell: bash
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: python3 oren2/ci/deploy_ci.py compare "${{ steps.report.outputs.url }}" https://oren-game.pages.dev | tee "$RUNNER_TEMP/compare.log"
+        run: python3 oren2/ci/deploy_ci.py compare "$(awk 'END{print $NF}' "$RUNNER_TEMP/deploy.log")" https://oren-game.pages.dev | tee "$RUNNER_TEMP/compare.log"
       - if: always() && steps.pv.outputs.ran == 'true'
         name: Post the comparison as the commit status `preview-compare` (#1372; no comparison, or a failed one = not green)
         env:
