@@ -9,12 +9,13 @@ last 14 days (table famuse) is not connected with its play uploaded. Each such d
   --off     = the undo: switch off (fam_enforce = 0). Works with no device connected.
   --forget ID = drop one device from the list of devices in use (not the family's, or gone). Its row is first written to the backup folder (no backup = nothing deleted)
               and the undo command is printed.
+  --forget-unconnected = the same for every device on the list that is not connected, in one backup file; refused while no parent device is connected.
   --restore FILE = the undo of --forget: put the row of that backup file back.
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages read + D1 edit) in the environment or in <repo>/.env.
 Notes: a database READ error counts as enforced on the site (nothing is served to a device that is not connected), so a failed read here changes nothing and says so.
   The family save stays in its own table famsave after the FIRST switch-on (meta fam_enforce_at is kept by --off): switching off does not bring the old saves table back as the family save.
 Prints only flags, a device count and device ids with their kind and day of last use: never a secret, a save or child data.
-Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check] [--off | --forget ID | --restore FILE]"""
+Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check] [--off | --forget ID | --forget-unconnected | --restore FILE]"""
 import argparse, datetime, importlib.util, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
@@ -49,9 +50,36 @@ def forget_device(db, dev, check, home, out):
     if db("DELETE FROM famuse WHERE dev=?", (dev,)) is None: out("The write failed. Check / undo: " + undo); return 2
     out("Done: %s is off the list (it also comes back if it is used again). Undo: %s" % (dev, undo)); return 0
 
+def forget_unconnected(db, check, home, out):
+    """Every device on the list that is not connected goes off it, into ONE backup file. Refused while no parent device is connected."""
+    st, rows = read_state(db), db("SELECT %s FROM famuse WHERE ok=0 AND dev<>'server' ORDER BY seen DESC" % ",".join(COLS))
+    if st is None or rows is None: out("Cannot read the devices in use (database read error). Nothing changed."); return 1
+    if st[2] < 1: out(("CHECK: would refuse: " if check else "Refused: ") + "no parent device is connected yet. Nothing changed."); return 0 if check else 1
+    if not rows: out("No device on the list is without a connection. Nothing changed."); return 0
+    for r in rows: out("  %s, last used %s, id %s" % (r["kind"] or "unknown kind", time.strftime("%d.%m", time.localtime(r["seen"] / 1000)), r["dev"]))
+    out("Connected parent devices: %d. Is one of YOUR devices in the list above? Then connect it first." % st[2])
+    if check: out("CHECK: would back up these %d rows in one file, then take them off the list. Nothing changed." % len(rows)); return 0
+    bk = home / "backups" / "2785_fam_switch" / ("forget-all-%s.json" % datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    try:
+        bk.parent.mkdir(parents=True, exist_ok=True)
+        with bk.open("x", encoding="utf-8") as f: json.dump({"famuse_all": rows}, f)
+    except OSError as e: out("Cannot write the backup (%s). Nothing changed." % e); return 1
+    out("Backup (%d rows): %s" % (len(rows), bk))
+    undo = _py.cmd('%s --restore "%s"' % (ME, bk.as_posix()))
+    for r in rows:      # the very row that was read: one used or connected since then stays
+        if db("DELETE FROM famuse WHERE dev=? AND ok=0 AND seen=?", (r["dev"], r["seen"])) is None: out("A write failed half-way. Run it again, or undo: " + undo); return 2
+    out("Done: %d off the list (a device comes back if it is used again). Undo: %s" % (len(rows), undo)); return 0
+
 def restore_device(db, path, check, out):
     try:
-        row = json.loads(Path(path).read_text(encoding="utf-8"))["famuse"]
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        if "famuse_all" in d:
+            rows = [[r[c] for c in COLS] for r in d["famuse_all"]]
+            if check: out("CHECK: would put %d devices back on the list, each only if it is not there. Nothing changed." % len(rows)); return 0
+            for v in rows:
+                if db("INSERT OR IGNORE INTO famuse(%s) VALUES(?,?,?,?,?)" % ",".join(COLS), v) is None: out("A write failed half-way. Run the same command again."); return 2
+            out("Done: %d devices are on the list again." % len(rows)); return 0
+        row = d["famuse"]
         vals = [row[c] for c in COLS]
     except (OSError, ValueError, KeyError, TypeError): out("Not a --forget backup file: %s. Nothing changed." % path); return 1
     r = db(SEL_ROW, (row["dev"],))
@@ -104,7 +132,7 @@ def not_ready(db, ms):
 
 def put(db, k, v): return db("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v)) is not None
 
-def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None):
+def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None, forget_all=False):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed) or a wrong value (nothing changed)."""
     if (forget is not None and not forget.strip()) or (restore is not None and not restore.strip()):
         out("An empty --forget or --restore is a mistake. Nothing changed."); return 2
@@ -119,6 +147,7 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
     on = enf == "1"
     out("The family devices switch is %s; connected parent devices: %d; first switch-on %s." % ("ON" if on else "OFF", devs, "done" if at else "not yet"))
     ms = int((time.time() if now is None else now) * 1000)
+    if forget_all: return forget_unconnected(db, check, Path(home or B.HOME), out)
     if forget: return forget_device(db, forget, check, Path(home or B.HOME), out)
     if restore: return restore_device(db, restore, check, out)
     if off:
@@ -160,10 +189,11 @@ def parse(argv):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--off", action="store_true", help="the undo: switch off")
     g.add_argument("--forget", metavar="ID", help="drop one device from the list of devices in use (backed up first)")
+    g.add_argument("--forget-unconnected", action="store_true", dest="forget_all", help="drop every device that is not connected from the list (backed up first)")
     g.add_argument("--restore", metavar="FILE", help="the undo of --forget: put the backed up row back")
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
     except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget, restore=a.restore))
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget, restore=a.restore, forget_all=a.forget_all))

@@ -624,7 +624,7 @@ def merged_prs(now=None):
     """Merged PRs of the last 7 days from every repo of the registry (GAME and INFRA, one query per distinct repo); None when GitHub is unreadable."""
     import projects
     now, out = now or time.time(), []
-    game, infra = projects.repo_for("game"), projects.repo_for("infra")
+    game, infra = projects.code_repo("game"), projects.repo_for("infra")
     for repo in dict.fromkeys((infra, game)):
         rc, txt = R.run(["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", "300", "--json", "number,title,mergedAt,files"], timeout=120)
         if rc: return None
@@ -692,7 +692,7 @@ def dirty_lines_now(api=_rest):
     import projects
     try:
         repo, prs = projects.repo_for("infra"), []
-        game = projects.repo_for("game")
+        game = projects.code_repo("game")
         for rp in dict.fromkeys([repo, game]):      # #4870: the GAME repo's PRs too (their skips are keyed game:<n>, conflicts.key_of); one repo for both = read once
             for q in api(f"repos/{rp}/pulls?state=open&per_page=100"):
                 full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
