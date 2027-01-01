@@ -27,6 +27,13 @@
 "created_at": "2027-01-01T17:54:46Z",
 "id": 8287272607,
 "updated_at": "2027-01-01T17:54:46Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged outside a runner run; the after-merge step ran by itself (#5562). PR: https://github.com/igalgerman/learn-quest/pull/193\nLIVE: production smoke ok on https://oren-game.pages.dev (2027-01-01): page loads, save round trip, D1 bound, voice status",
+"created_at": "2027-01-01T19:02:23Z",
+"id": 8288584797,
+"updated_at": "2027-01-01T19:02:23Z"
 }
 ],
 "events": [
@@ -168,7 +175,7 @@
 "author": "igalgerman",
 "body": "שם בעברית: מסך הבית נשאר גלול אחרי שרצועת \"אהבת?\" נעלמת\n\nProblem: a fault on main, found by the tester while it tested PR #6872: home greeting scrolled off the top after the like strip goes.\n\nIf never done: the fault stays on main.\n\nRepro: phone 360x640 or 375x667, start-of-day long greeting, the strip measured before the greeting read button is added (forced by delaying animation frames 150 ms); tap a thumb or wait 12 s\nMain commit: b55b1fe\nSeen on main: home stays scrolled by 64 px at 360x640 (greeting top -52 px, read button hidden until scrolling) and 37 px at 375x667 (greeting top -25 px), the same numbers as on the PR\nPR: #6872\n\n## Cause (read in the code, not run here)\n`el._undo` in `oren2/friend.js` (the like strip): when the strip goes, home's upward shift (`marginTop`, row `zoom`) is removed and the same distance is added to `#screens.scrollTop`, so the play button does not jump. It does this also when home rests at the very top, so the greeting ends above the screen.\n\n## Decision (reversible, taken by rule)\nHome at the top when the strip goes (`scrollTop` 0) stays at the top: no compensating scroll. The play button moves back down to where it was before the strip came, even if that leaves part of it below the screen. When the kid has scrolled, the compensation stays as it is today.\n\n## Acceptance\n- [ ] At 360x640 and 375x667, long start-of-day greeting, home at the top: after a thumb tap, `#screens.scrollTop` is 0, the greeting top is not above the visible area and its read-aloud button takes a tap.\n- [ ] The same holds when the strip goes by itself (`LIKE.SHOW_MS`).\n- [ ] Both measuring orders hold it: the strip measured before the greeting read button is added (forced in the test, not left to machine speed) and after it.\n- [ ] With home scrolled down, the button in view does not jump when the strip goes (the existing #6206 \"moved\" check stays green).\n- [ ] After the strip goes, home keeps no leftover `marginTop` or row `zoom`.\n- [ ] Tests: new checks in `oren2/tests/friend.test.js` for the points above fail on b55b1fe and pass with the fix; the PR's `tests` check is green, including the existing #6571, #6716 and #6794 checks.\n\n## Out of scope\n- When or how far home moves up while the strip is shown (#6571, #6716, #6794, #6837).\n- The strip's look, text, timing or daily limit.\n- The greeting text and other screens.\n\n<!-- found-by: tester -->\n\nNext step: orchestrator: game PR 193 was brought up to date at 20:44 so the merge pass looks at it again; if still open, read the refusal or the verdict carry for the new head.\nDue: 2027-01-01 21:15 (orchestrator: read whether game PR 193 merged)\n",
 "closed_at": "2027-01-01T19:00:59Z",
-"comments_total": 4,
+"comments_total": 5,
 "created_at": "2027-01-01T14:38:03Z",
 "is_pr": false,
 "labels": [
@@ -186,7 +193,7 @@
 "state": "closed",
 "state_reason": "completed",
 "title": "Fault also on main: home greeting scrolled off the top after the like strip goes",
-"updated_at": "2027-01-01T19:00:59Z"
+"updated_at": "2027-01-01T19:02:23Z"
 },
 "number": 6874
 }
