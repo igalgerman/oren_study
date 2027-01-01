@@ -80,7 +80,10 @@ async function smokeTidy(env,id){if(!env.DB)return;try{await env.DB.prepare("DEL
  if(gone.length)await env.DB.prepare("DELETE FROM save_hist WHERE src='saves' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();}catch(e){}}
 /* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
    or an old per-device save that a device reads once to merge it */
+/* #6867 the family save is served on the main address only: the address of a single deployment (<id>.oren-game.pages.dev) answers 403. Same rule as ONE_DEPLOY in core.html */
+const oneDeploy=u=>/^(?!pr-\d+\.)[^.]+\.oren-game\.pages\.dev$/.test(u.hostname),famAway=()=>J({error:'address',why:'the family save is served on the main address only'},403);
 async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'bad id'},400);
+ if(id===MCP_FAM&&oneDeploy(u))return famAway();
  const enf=await famEnforced(env),dev=await famDev(req,env);
  if(id===MCP_FAM){if(enf&&!dev)return J({error:'device'},401);
   const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
@@ -139,7 +142,7 @@ else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.sta
    device's own save after a backup import or a full reset, by the same steps; rstBy keeps the stamp that device had given it, so if the answer is lost the device knows its
    own save in the family copy (mergeIn in core.html). At most HIST_DAY kept versions a day (the hourly history makes 24), so restores in a loop cannot fill the database. */
 const HIST_DAY=60;
-async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503);if(!(await famOk(req,env)))return J({error:'device'},401);await famInit(env);
+async function famHist(req,env,u){if(oneDeploy(u))return famAway();if(!env.DB)return J({error:'no database'},503);if(!(await famOk(req,env)))return J({error:'device'},401);await famInit(env);
  if(u.pathname==='/api/savehist'){if(req.method!=='GET')return J({error:'method'},405);
   const r=await env.DB.prepare("SELECT hid,at FROM save_hist WHERE src='famsave' AND id=? ORDER BY at DESC,hid DESC LIMIT 60").bind(MCP_FAM).all();
   return J({list:(r.results||[]).map(x=>({h:x.hid,at:x.at}))});}
