@@ -10,12 +10,12 @@
 "state": "open",
 "state_reason": null,
 "title": "Help clue has its own room: covers no question, answer, help or skip (#6769)",
-"updated_at": "2027-01-01T12:12:01Z"
+"updated_at": "2027-01-01T12:22:06Z"
 },
 "number": 6864,
 "pr": {
 "base": "main",
-"draft": true,
+"draft": false,
 "head_ref": "lane/6769",
 "head_sha": "710e5ca13e99e74b53acf7a67b3ed5cc1d1f0572",
 "merge_sha": null,
