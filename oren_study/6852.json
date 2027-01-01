@@ -1,0 +1,75 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:03Z",
+"event": "labeled",
+"id": 41443213709,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:03Z",
+"event": "labeled",
+"id": 41443213843,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:03Z",
+"event": "labeled",
+"id": 41443214004,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:03Z",
+"event": "labeled",
+"id": 41443214170,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:03Z",
+"event": "labeled",
+"id": 41443214325,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:04Z",
+"event": "labeled",
+"id": 41443214489,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:04Z",
+"event": "labeled",
+"id": 41443214642,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Found by the read of #4671 (1 Jan, database query statistics, read-only). The largest database reader of the game site is now the sentence-level read `GET /api/tts/level` (`level()` in `oren2/cf/tools/make_worker.py`, from #5764): the list of already levelled sentences groups the whole `tts_release` table twice per call. On 31 Dec it was about 45% of all rows read (about 59% in the busiest hours), and it is a main part of the hours over the 50k hourly target of #4671. The cost grows with every new release row.\n\nCause: `oren2/cf/tools/voicelevel.js` calls it twice per run (before, and again after only to get `fill`), and the `voice-level` job in `.github/workflows/deploy.yml` runs after every deploy.\n\nFix (recommended): (1) the call after the run asks for the fill only (a parameter that skips both id lists); (2) the job runs after a deploy only when pregen recorded new clips, otherwise only in the daily run.\n\n## Acceptance\n- [ ] A test shows the fill-only call does not query `tts_release` for the id lists, and `voicelevel.js` uses it after the run.\n- [ ] The `voice-level` job no longer runs after a deploy that recorded no new clip; the daily run stays.\n- [ ] Live: over one full day this read is no longer the top reader (read-only query statistics, shares only), result posted on #4671.\n\nIf never done: this read grows with every new voice release and keeps hours over the 50k target, closer to the daily read limit.\n",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T08:10:02Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:voice"
+],
+"state": "open",
+"state_reason": null,
+"title": "Database reads: the voice levelling list query is now the top reader; call it less",
+"updated_at": "2027-01-01T08:10:12Z"
+},
+"number": 6852
+}

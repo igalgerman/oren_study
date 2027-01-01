@@ -636,6 +636,20 @@
 "created_at": "2026-12-31T16:29:52Z",
 "id": 8259624376,
 "updated_at": "2026-12-31T16:29:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2027-01-01 10:00). Reminder from the watchdog (#241).",
+"created_at": "2027-01-01T08:09:01Z",
+"id": 8276672117,
+"updated_at": "2027-01-01T08:09:01Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: rows with status ok in the credit review ledger after the usage limit reopened on 1 Jan (first at about 02:00 Israel time). Ledger spend since 29 Dec: 5.2 USD, against the server's 100 USD monthly setting. The provider's own balance was not read.",
+"created_at": "2027-01-01T08:10:00Z",
+"id": 8276687947,
+"updated_at": "2027-01-01T08:10:00Z"
 }
 ],
 "events": [
@@ -1576,13 +1590,20 @@
 "event": "unlabeled",
 "id": 41374156438,
 "label": "waiting-owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:10:01Z",
+"event": "closed",
+"id": 41443211358,
+"label": null
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The credit review lane ran on the PC through a local setting that was never committed (`enabled = false` in git). The server has no credit override and no key file, so the lane is off, and the standing order that reviews use the monthly credit from the new cycle cannot take effect: reviews keep using the plan week. `credit_watch.tick` is silent by design when the lane is off, and the move's copy list treats the key as optional. Putting the key on the server is the owner's step (a key).\n2. `credit_cap.daily_cap` is the only spend rule: a multiplier times the monthly amount divided by the days, so the code alone allows several times the approved month; the real stop is that the credit is prepaid and auto-reload is off, which nothing re-checks. The hand command `compare` spends without `credit_cap.reserve`.\n\nMeasured: the spend ledger has rows on 11 days, the last on 12 Dec, and 0 rows since; the lane state on the server is off; 10 ledger rows came from `compare`. No overspend happened: the highest day after the cap was built is 1.03 times the cap.\n\n## Acceptance\n- [ ] `credit_watch.tick` raises ONE alarm when the lane is off on this machine while the ledger has spend in the last 30 days and a new cycle started. A test covers it.\n- [ ] One owner to-do card exists for the key step (one command, a done check), as a keys step.\n- [ ] Owner order 24 Dec (inspector md55975, report 2 of #5681): the lane runs on the server from the new cycle, within the approved cap. His part is ONE command, run on the PC: an owner script (kind owner-only, key) that sends the PC's key file to the server over ssh (never printed, never on a command line, mode 600) and sets the lane's two switches in the server's config.local.toml, with --check, --undo and an entry in tools/owner_scripts/registry.json. The to-do card carries that command.\n- [ ] The missing-credit alarm also covers: credit left this cycle and the lane off or idle on this machine (utilization-1224 item 4).\n- [ ] `credit_cap.skip_reason` refuses a run when the ledger spend since the cycle start plus the run budget is over the approved monthly amount, and `compare` goes through `reserve`. A test covers both.\n- Out of scope: the cap numbers.\n\nIf never done: the monthly credit sits unused while the plan week runs out sooner, and a mistaken auto-reload would be capped only by the day rule.\nFiles: tools/owner_scripts/5699_credit_key.py, tools/owner_scripts/registry.json, tools/runner/credit_watch.py, tools/runner/credit_cap.py, tools/runner/credit_review.py\n\nשם בעברית: מסלול הקרדיט כבוי בשרת בלי התראה\n\n\nDue: 2027-01-01 10:00 (orchestrator: read .runs/credit_review_ledger.jsonl for one row with status ok after the API usage limit reopens on 1 Jan; then post LIVE and close, and check the real credit against the 100 USD monthly setting)\n\nHold: Orchestrator, 31 Dec (answer to the 15:35 check): the server's config.local.toml sets [credit_review] credit_monthly_usd = 100 (no local credit_day), over the tracked 200. So the 100 stop is in place without PR 6836, which only takes it to 99 and the day to 28. The approver rejected 6836 as owner-only (a paid limit), so it waits for the owner's card 0618ee57394d. I am not pausing the lane.\n\n",
-"closed_at": null,
-"comments_total": 91,
+"closed_at": "2027-01-01T08:10:00Z",
+"comments_total": 93,
 "created_at": "2026-12-24T16:12:54Z",
 "is_pr": false,
 "labels": [
@@ -1595,10 +1616,10 @@
 "pack",
 "sub:budget"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "API credit lane after the move: it is off on the server with no alarm, and the monthly stop exists only as a daily cap",
-"updated_at": "2026-12-31T16:29:52Z"
+"updated_at": "2027-01-01T08:10:00Z"
 },
 "number": 5699
 }

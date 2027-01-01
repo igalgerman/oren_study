@@ -34,6 +34,27 @@
 "created_at": "2026-12-31T14:08:33Z",
 "id": 8256178643,
 "updated_at": "2026-12-31T14:08:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: make_ready — needs-orchestrator untouched 1079 min, orchestrator idle 512 min",
+"created_at": "2027-01-01T08:08:00Z",
+"id": 8276655353,
+"updated_at": "2027-01-01T08:08:00Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2027-01-01 10:00). Reminder from the watchdog (#241).",
+"created_at": "2027-01-01T08:08:55Z",
+"id": 8276670592,
+"updated_at": "2027-01-01T08:08:55Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: ten login lines from the last hour read in the server rate log, 1 Jan about 10:10 Israel time: login used, limit and reset time on their own line, once a minute, with local and cloud session counts; the count reset as expected (30 to 1).\n1798790317 login core used=22 limit=5000 reset=1798790623 graphql used=14 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790386 login core used=24 limit=5000 reset=1798790623 graphql used=32 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790453 login core used=27 limit=5000 reset=1798790623 graphql used=32 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790521 login core used=27 limit=5000 reset=1798790623 graphql used=32 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790587 login core used=30 limit=5000 reset=1798790623 graphql used=32 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790654 login core used=1 limit=5000 reset=1798794232 graphql used=32 limit=5000 reset=1798790698 running local=0 cloud=0\n1798790721 login core used=4 limit=5000 reset=1798794232 graphql used=0 limit=5000 reset=1798794339 running local=0 cloud=0\n1798790787 login core used=4 limit=5000 reset=1798794232 graphql used=0 limit=5000 reset=1798794405 running local=0 cloud=0\n1798790854 login core used=4 limit=5000 reset=1798794232 graphql used=0 limit=5000 reset=1798794470 running local=0 cloud=0\n1798790919 login core used=4 limit=5000 reset=1798794232 graphql used=0 limit=5000 reset=1798794536 running local=0 cloud=0",
+"created_at": "2027-01-01T08:09:58Z",
+"id": 8276687567,
+"updated_at": "2027-01-01T08:09:58Z"
 }
 ],
 "events": [
@@ -169,13 +190,41 @@
 "event": "unlabeled",
 "id": 41357381691,
 "label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T08:07:57Z",
+"event": "labeled",
+"id": 41443095058,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T08:07:59Z",
+"event": "unlabeled",
+"id": 41443096232,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T08:09:59Z",
+"event": "closed",
+"id": 41443209871,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T08:10:04Z",
+"event": "unlabeled",
+"id": 41443215344,
+"label": "verifying"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the owner login's GitHub hour ran out on 31 Dec 11:18-11:48 and moved the repo switch by a day, with no warning before it was empty. The factory's log explains 113 of 6,272 calls.\nStopper: the switch of #796 stands still until 1 Jan 11:50, and one more stall before then moves it by another day.\nCause: cloud sessions call GitHub through a user token of the same owner. Their counter resets in the same minute as the login's (:48), and the login's count passed its own limit of 5,000, which only a token with the higher limit (15,000) on the same counter can do. On 31 Dec about 5,600 of the 6,272 calls came from measuring scripts of the owner's project threads (their estimate; they stopped). No log of the factory sees such calls.\nWhy not remove: the reading is there already; without the warning the next outside caller stops the login again.\nGain: quality and speed: no stall nobody saw coming, and the switch of #796 is not moved again.\nMeasured: 1 stall of 30 minutes on 31 Dec, 6,272 calls in one hour against 5,000.\nRepeated: read the stalls of the last 14 days in the state file of `budget_watch.py` first and write the number here.\nTarget: a warning at half the hour's limit, at least 20 minutes before it is empty; 0 stalls of the login in a week.\nCheck date: 2027-01-07 12:00\nIf never done: any busy cloud hour stops the login, and with it the switch, the owner's cards and the merges that need it.\n\nA fault, not a new feature (allowed under #6627). It must be on main before 1 Jan 10:00, for the switch of #796.\n\n## Acceptance\n- [ ] The login's `used`, limit and reset time from the reading that already runs once a minute (`gh api rate_limit` is free) go to the rate log on a line of their own, apart from the app's, with the number of running local and cloud sessions beside it. No new GitHub call.\n- [ ] ONE warning an hour to the orchestrator when the login passes half its limit, with the pace, the minute it would be empty, and what runs. It starts and stops nothing.\n- [ ] No limit is raised and the check before the switch stays as it is. Tests with made-up readings: under half, over half, already empty, unreadable.\n- [ ] LIVE on 1 Jan before 10:45: ten lines of the log from the last hour.\n\nFiles: tools/runner/budget.py, tools/runner/budget_watch.py, tools/runner/ghcache.py\nשם בעברית: אזהרה לפני שמכסת GitHub של הבעלים נגמרת\n\nReason: the switch of #796 stands still until 1 Jan 11:50, and one more stall before then moves it by another day.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2027-01-01 10:00 (orchestrator: read ten \" login \" lines of .runs/gh_rate.log from the last hour, post the LIVE line before 10:45 and close; if none, find why the watchdog does not write them)\n",
-"closed_at": null,
-"comments_total": 5,
+"closed_at": "2027-01-01T08:09:59Z",
+"comments_total": 8,
 "created_at": "2026-12-31T10:01:21Z",
 "is_pr": false,
 "labels": [
@@ -186,17 +235,16 @@
 "effort:medium",
 "express",
 "model:sonnet",
-"needs-orchestrator",
 "pack",
+"ready-for-agent",
 "showstopper",
 "sub:alarms",
-"value:stopper",
-"verifying"
+"value:stopper"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "The owner login's GitHub hour runs out with no warning: cloud sessions are charged to it (C4)",
-"updated_at": "2026-12-31T14:08:33Z"
+"updated_at": "2027-01-01T08:10:04Z"
 },
 "number": 6817
 }
