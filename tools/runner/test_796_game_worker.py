@@ -109,7 +109,7 @@ print("ok #6890 no game-session prompt adds a repository or calls the factory re
 # the two report commands pass the guard of the game checkout
 posts = [c.replace("<PR>", "5").replace("<file>", "/tmp/report") for c in re.findall(r"`(gh api -X POST repos/[^`]+/issues[^`]*)`", game["worker"])]
 assert len(posts) == 2, posts
-for c in posts: assert guard.check(c, branch=lambda: "lane/7") is None, (c, guard.check(c, branch=lambda: "lane/7"))
+for c in posts: assert not guard.check(c, branch=lambda: "lane/7"), (c, guard.check(c, branch=lambda: "lane/7"))   # '' / None = allowed
 print("ok #6890 both report commands pass the game guard")
 
 # #6890: the session reports in the game repo; the runner copies that report to the factory issue, once
