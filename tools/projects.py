@@ -44,6 +44,11 @@ def get(name, reg=None):
 def repo_for(name, reg=None):
     return get(name, reg)["repo"]
 
+def code_repo(name, reg=None):
+    """#796: the repo that holds the project's code: PRs, the deploy workflow, Actions variables. `repo_for` stays the repo of its tasks; the same one when no `code_repo` is set."""
+    p = get(name, reg)
+    return p.get("code_repo") or p["repo"]
+
 def tag(name):
     """#5832: the label that marks a backlog task of project `name`."""
     return f"project:{name}"

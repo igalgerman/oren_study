@@ -2,7 +2,7 @@
 # #1837: the OWNER's own overrides go in tools/runner/config.local.toml (untracked; same keys, wins over this file), never here: an edit here blocks the main checkout from fast-forwarding. Move existing edits: owner to-do item config-local-move (tools/owner_scripts/1837_config_local.py, run from the repo folder)
 repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it factory: change ONLY this line
 game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
-route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
+route_to_game = true    # #1122: issues route to GAME only when true (on since 1 Jan 2027, #796 part D); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"

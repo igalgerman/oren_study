@@ -276,14 +276,19 @@ print("ok #792 same-number refs, trusted authors on GAME, deploy readers")
 
 # ---- #793: ONE route rule (table), wrong-repo flip, checkout per route, sibling line, full command strings
 repos.ROUTE_GAME = True   # #1122: the switch is ON for the two-repo table below (default off: see the #1122 block)
-TABLE = [([], I), (["pack"], I), (["infra"], I), (["game"], G), (["core"], G), (["core", "infra"], G), (["pack", "game"], G), (["infra", "game"], G)]
+TABLE = [([], I), (["pack"], I), (["infra"], I), (["game"], G), (["core"], G), (["core", "infra"], I), (["pack", "game"], G), (["infra", "game"], G),
+         (["pack", "area:game"], G), (["core", "area:game"], G),                     # #796: what tools/file.py writes on a game task (#6861, #6862)
+         (["core", "area:factory"], I), (["pack", "area:factory"], I), (["game", "area:factory"], G), (["infra", "area:game"], I)]   # a factory `core` task (#6838); the explicit label wins
 for labels, want in TABLE: assert repos.route(labels) == want, (labels, want, repos.route(labels))
 assert repos.route(["core"], game="") == I and repos.route(["game"], game="") == I        # one-repo mode: always INFRA
 assert repos.flip_route(["pack", "infra"]) == ([repos.FLIPPED, "game"], ["infra"])
 assert repos.flip_route(["pack", "game"]) == ([repos.FLIPPED, "infra"], ["game"])
 assert repos.flip_route(["pack"]) == ([repos.FLIPPED, "game"], ["infra"])                   # no label = INFRA -> game
 assert repos.flip_route(["pack", "game", repos.FLIPPED]) is None, "flipped once: second time goes to the orchestrator"
-assert repos.flip_route(["core"]) is None and repos.flip_route(["game"], game="") is None
+assert repos.flip_route(["game"], game="") is None
+for labels in (["core"], ["pack", "area:game"], ["core", "area:factory"], ["pack", "game", "area:game"], ["pack"], ["pack", "infra"]):      # #796: after a flip the issue really routes to the other repo
+    add, drop = repos.flip_route(labels); after = [l for l in labels if l not in drop] + add
+    assert {repos.route(labels), repos.route(after)} == {G, I} and repos.flip_route(after) is None, (labels, after)
 assert r.wrong_repo("RESULT: STUCK wrong repo") and r.wrong_repo("RESULT: STUCK wrong repo (no files)") and not r.wrong_repo("RESULT: STUCK other")
 cfg = {"main_checkout": "/m/infra", "game_checkout": "/m/game"}
 assert r.checkout_for(G, cfg, exists=lambda p: True) == ("/m/game", "/m/infra", "")
@@ -291,12 +296,13 @@ assert r.checkout_for(I, cfg, exists=lambda p: True) == ("/m/infra", "/m/game", 
 assert "no checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2] and "game_checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2]
 c_, s_, e_ = r.checkout_for(G, cfg, exists=lambda p: False); assert not c_ and "missing" in e_ and "\n" not in e_, e_   # one line, no start
 line = r.sibling_line(G, "/m/infra", "/m/game")
-assert "/m/game" in line and "/m/infra" in line and "read-only" in line and I in line and r.sibling_line(G, None, "/m/game") == ""
+assert G in line and I in line and "/m/" not in line and "add" not in line and r.sibling_line(G, None, "/m/game") == ""   # #6890: a game session adds no repository
+assert "add it only when you need to read it" in r.sibling_line(I, "/m/game", "/m/infra")
 got = []
 r.CFG, cfg0 = {**r.CFG, **cfg}, r.CFG
 _ex = r.os.path.isdir; r.os.path.isdir = lambda p: True
 res = r.routed_start(7, "TASK", ["game"], start=lambda n, t, cwd, **k: got.append((n, t, cwd)) or {"ok": True}, both=True)
-assert res["ok"] and got[0][2] == "/m/game" and got[0][1].endswith("TASK") and "/m/infra" in got[0][1], got
+assert res["ok"] and got[0][2] == "/m/game" and got[0][1].endswith("TASK") and I in got[0][1], got
 r.routed_start(7, "TASK", ["pack"], start=lambda n, t, cwd, **k: got.append((n, t, cwd)) or {"ok": True})
 assert got[1] == (7, "TASK", "/m/infra"), got
 r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}
@@ -327,8 +333,9 @@ print("ok #1122 route switch off -> INFRA, on -> GAME")
 print("ok #793 route table, flip, checkout per route, full command strings")
 # ---- #1376: conflict fixing and the rebuild work in the repo of the PR (a GAME PR is no longer stuck behind the INFRA checkout)
 import runner as RN, inspect, tempfile
+RN.run = lambda *a, **k: (1, "HTTP 404")      # #6890: a game prompt reads the task through run: no real gh
 _p = RN.remote_resolve_prompt(7, ["a.js"], "lane/7", repo=G)
-assert f"repo {G}" in _p and f"issue #7 of {I}" in _p and f"gh issue comment 7 --repo {I}" in _p and "build_talents.py" in _p and "oren2/index.html" in _p, _p
+assert f"repo {G}" in _p and f"issue #7 of {I}" in _p and f"repos/{G}/issues/<PR>/comments" in _p and f"gh issue comment 7 --repo {I}" not in _p and "build_talents.py" in _p and "oren2/index.html" in _p, _p
 assert "git push origin lane/7" in _p or f"git push {RN.REMOTE} lane/7" in _p
 _pc = RN.remote_resolve_prompt(7, ["tests"], "lane/7", ci=True, repo=G)
 assert f"gh run list --repo {G} --branch lane/7" in _pc and f"gh run view --repo {G} <id>" in _pc, _pc

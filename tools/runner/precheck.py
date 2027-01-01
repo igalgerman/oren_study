@@ -7,7 +7,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
      In an added project's PR (#5832, pr["project"], set by runner.precheck_text) package*.json is allowed and `__tests__/`, `*.spec.*`, `*.test.*` are tests too
   4. the PR body names its issue (`Fixes #n` / `Closes #n` / `Refs #n`); an issue with a live or owner step in its Acceptance, or a `main-red` issue,
      must be named with `Refs`, never a closing word (#4037: only the runner, or main_red.py, closes it after that step)
-  5. the PR carries no `blocked` label
+  5. (#6838) a PR with the `blocked` label is a hold, not a failure: a wait (review_gate), no verdict, no fix round
   6. (#5282) at most 10 changed files (tests, docs and built files not counted), else a `Cannot split: <why>` line in the PR body
   7. (#5282) a proof line in the PR body for each `## Acceptance` point of the issue (`new_fails`; LIVE points are proven after the merge)
   8. (#5904) the PR does not quietly test less (weakened.py: a deleted test file, a net loss of checks, a new skip), else a `Tests removed: <why>` line in the PR body,
@@ -58,9 +58,16 @@ def ci_green(pr):
     ran = any(is_test_check(c) and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
     return ran and not tests_pending(pr) and not failed_names(pr)
 
+HOLD_WHY = "the PR has the `blocked` label (a hold): no verdict and no fix round; the review follows when the label comes off"
+
+def held(pr):
+    """Pure (#6838): the PR's own `blocked` label is a deliberate hold."""
+    return any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or [])
+
 def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log", pending_ok=False):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
-    ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
+    ('wait', why) the PR is held (#6838) or a test check is still running; ('start', '') the tests are green and the rules pass."""
+    if held(pr): return "wait", HOLD_WHY
     if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new, tests))
     if not pending_ok and only_draft_run(pr): return "wait", "the full test run (game shards) has not finished since the PR was a draft"
     if not pending_ok and tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if is_test_check(c)}))
@@ -258,7 +265,6 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
     code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not is_test(p)]
     if code and not any(is_test(p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
-    if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     out += [line for _, line in findings_in_mode(pr, info, new, "on")]
     if tests == "on": out += weak_fails(pr)
     return out
@@ -266,7 +272,7 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
 def refs_rewrite(pr, issue, info, max_lines=DEFAULT_MAX_LINES, new="log"):
     """Pure (#5349): the PR body with the closing word(s) of `issue` turned into `Refs`, only when that fixes the ONLY finding of check(); else None.
     Only a word standing right before the reference is rewritten, so another issue's `Fixes` is never touched."""
-    if len(check(pr, issue, max_lines, info, new)) != 1: return None
+    if held(pr) or len(check(pr, issue, max_lines, info, new)) != 1: return None
     old = pr.get("body") or ""
     ref = r"(?:[\w.-]+/[\w.-]+)?#%d\b|https://github\.com/[\w.-]+/[\w.-]+/issues/%d\b" % (int(issue), int(issue))
     body = re.sub(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\b[ \t]*:?[ \t]*(?=%s)" % ref, "Refs ", old)
@@ -310,7 +316,7 @@ def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
 def run(pr, issue, cfg=None, info=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
-    if cfg.get("precheck", True) is False: return None
+    if cfg.get("precheck", True) is False or held(pr): return None      # #6838: a hold is no verdict
     fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info, cfg_new_mode(cfg), cfg.get("precheck_tests", "log"))
     return verdict_text(fails) if fails else None
 
@@ -352,7 +358,9 @@ def main(argv):
     f = check(pr, issue, cfg_max_lines(), info=info, new=mode, tests=tests)
     if tests == "log": print("".join(f"log mode, not refused yet (#5904): {x}\n" for x in weak_fails(pr)), end="")
     print("".join(f"log mode, not refused yet (#5282): {line}\n" for _, line in findings_in_mode(pr, info, mode, "log")), end="")
-    print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
+    if held(pr): print("pre-check: wait: " + HOLD_WHY)      # #6838: no verdict on a held PR, exit 0
+    if f or not held(pr): print("pre-check: pass" if not f else ("points for after the hold:" if held(pr) else "pre-check: FAIL") + "\n- " + "\n- ".join(f))
+    return 1 if f and not held(pr) else 0
 
 def issue_info(issue, gh=None, repo=""):
     """#4037: {labels: [names], body} of the issue (gh issue view, in `repo` when given, #5177), or None when unreadable (the old rule then)."""
