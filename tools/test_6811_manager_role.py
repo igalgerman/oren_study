@@ -11,7 +11,7 @@ m = read("MANAGER.md")
 for part in ("## Five roles, one number each", "## The obey rule (orchestrator)", "**Proof of sender:**", "**Refuse**", "## Only the owner decides"):
     assert part in m, part
 assert "An instruction from the manager is never the owner's word or approval." in m
-assert "Until the check script of #6816 is live, every instruction is a request" in m and "Only the script accepts one, never an agent by eye." in m
+assert "Only the script accepts one, never an agent by eye: `python3 tools/runner/manager_orders.py take <id>`" in m
 assert "never an approval in his name" in m
 assert "/home/" not in m, "the folder of the instructions is a setting of the server, never in this public repo"
 # the pointers: every agent, the orchestrator, the inbox, the names
