@@ -9,7 +9,7 @@ Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones d
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
   auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.
 #5927: a PR named for a reason that no longer holds (label removed, auto-merge taken off, #5736: TEST: PASS came) is tried again on the same head.
-State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
+State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose diff needs the tester)}}; #6801: the game repo's PRs in .runs/mergegap-<repo>.json. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
 import json, re, time
 from pathlib import Path
 
@@ -138,9 +138,14 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None, ca
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "since": since, "reason": why, "who": who})
     return sorted(out, key=lambda r: (r["since"], r["pr"]))
 
+def _snap_file(path):
+    """The snapshot next to the state file: mergegap.json -> SNAP; #6801: another repo's mergegap-<repo>.json -> mergegap-<repo>_prs.json."""
+    stem = Path(path).stem
+    return Path(path).parent / (f"{stem}_prs.json" if stem.startswith("mergegap-") else SNAP)
+
 def _write_snapshot(path, now, rows):
     try:
-        f = Path(path).parent / SNAP
+        f = _snap_file(path)
         f.write_text(json.dumps({"at": now, "rows": rows}), encoding="utf-8")
     except OSError: pass
 
@@ -210,15 +215,16 @@ def _default_main_only(pr, old, new):
     """#3952: True when PR `pr` moved from head `old` to `new` only by merges of main (and the rebuild commit after one): runner.head_moved."""
     return R.head_moved(R._pr_git(pr), old, new, f"{R.REMOTE}/{R.BRANCH}") == "main"
 
-def carry_not_now(prs, state, main_only=None):
+def carry_not_now(prs, state, main_only=None, refusal=None):
     """#3952: the owner's 'not now' stays on a PR whose head moved only by merging main: state[pr]['notnow'] = the current head (read by stats.declined_prs, so no idle alarm).
-    New work (main_only False) or a later other answer: not set, it alarms again. It changes no card: the new head is still asked as before (#4546)."""
+    New work (main_only False) or a later other answer: not set, it alarms again. It changes no card: the new head is still asked as before (#4546).
+    refusal(pr) = his latest noted answer (merge_ok.last_refusal, by PR number only; #6801: another repo's pass turns it off and keeps its own state)."""
     import merge_ok
     main_only = main_only or _default_main_only
     for p in prs:
         k, head = str(p["number"]), p.get("headRefOid") or ""
         s = state.get(k) or {}
-        old = merge_ok.last_refusal(p["number"])
+        old = (refusal or merge_ok.last_refusal)(p["number"])
         if old is None: old = s.get("notnow") or s.get("declined")
         if not old:
             s.pop("notnow", None)
@@ -337,7 +343,7 @@ def owner_refusal(line):
     t = line or ""
     return bool(re.search(r"PR has label (no-automerge|owner-merge)\b|the owner gate of #\d+ is CLOSED", t))
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, gate=None, read_prs=None, log=None, declined=None):
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, gate=None, read_prs=None, log=None, declined=None, refusal=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
     #2272: it names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
@@ -367,12 +373,12 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, g
         return 1, f"PR #{k}: {hold}"
     refused = {}
     try:                                                                          # #3448: a refusal seen on the same head earlier stays in the list
-        old = json.loads((Path(path).parent / SNAP).read_text(encoding="utf-8"))
+        old = json.loads(_snap_file(path).read_text(encoding="utf-8"))
         for o in old.get("rows") or []:
             if str(o.get("reason", "")).startswith("merge refused: "): refused[str(o["pr"])] = (o["sha"], o["reason"][len("merge refused: "):])
     except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
     refused = {k: v[1] for k, v in refused.items() if any(str(p["number"]) == k and (p.get("headRefOid") or "") == v[0] for p in prs)}
-    carry_not_now(prs, state)                                                     # #3952: before tier_r_step, which clears it when the gate is open
+    carry_not_now(prs, state, refusal=refusal)                                    # #3952: before tier_r_step, which clears it when the gate is open
     tier_r_step(stalled(eligible, now, issue_labels, 0, state), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     merges = 0
     for r in rows:
