@@ -2911,13 +2911,20 @@
 "created_at": "2027-01-01T08:09:05Z",
 "id": 8276673395,
 "updated_at": "2027-01-01T08:09:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "ANSWERED owner-q:82379da7e533 כן\n<!-- owner_q -->",
+"created_at": "2027-01-01T08:26:20Z",
+"id": 8276950943,
+"updated_at": "2027-01-01T08:26:20Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n(#193: the runner ignores this issue: label `standing`, a pinned system mailbox, never a task, never closed.)\n\n## Acceptance\n- [ ] This issue stays open with the label `standing`; no lane starts it (`tools/runner/test_5068_labels.py`).\n- [ ] A question comment holds the key, the issue/window, the markers and a console pointer, never the question text (`tools/runner/test_owner_q.py`).\n- [ ] An answered question gets an `ANSWERED owner-q:<key>` line and is not asked again (`tools/runner/test_owner_q.py`).\n- [ ] A test window never posts here (`tools/runner/test_owner_q.py`).\n- [ ] The daily ticket cleanup does not flag this issue as incomplete (`tools/runner/test_ticket_groom.py`; the fix is a separate ticket).\n\n## Out of scope\n- Closing, splitting or moving the question channel.\n- Rewriting old comments.\n- The question page and console screens.\n",
 "closed_at": null,
-"comments_total": 2073,
+"comments_total": 2074,
 "created_at": "2026-11-26T09:46:08Z",
 "is_pr": false,
 "labels": [
@@ -2931,7 +2938,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Questions for the owner",
-"updated_at": "2027-01-01T08:09:05Z"
+"updated_at": "2027-01-01T08:26:20Z"
 },
 "number": 205
 }
