@@ -54,11 +54,13 @@ w = World(status=403); rc, t = w.run("47", "y"); assert rc == 1 and not w.writes
 w = World(names=["FAMILY_SIGN"], fetch=False); rc, t = w.run("47", "y"); assert rc == 2 and "keep the page open" in t, t
 w = World(names=["FAMILY_SIGN"]); w.run("47", "y"); assert w.run(undo=DEV, check=True)[0] == 0 and w.n(PAR) == 1 and w.run(undo=DEV)[0] == 0 and w.n("SELECT count(*) FROM famdev") + w.n("SELECT count(*) FROM famadm") == 0 and w.n("SELECT count(*) FROM famask WHERE st='ok'") == 0
 for bad in ("", "x", DEV.upper()): assert World().run(undo=bad)[0] == 2, bad
-# the real deploy start: the game repo, from config.toml; no GitHub login = stopped before the secret is set
-import os; from unittest import mock
-posts = []
-with mock.patch.object(S.K, "http", lambda m, u, h=None, b=None: (posts.append((m, u, b)), (204, None))[1]), mock.patch.dict(os.environ, {"GH_TOKEN": "t"}): assert S.K.dispatch_deploy() == (204, None)
-assert posts == [("POST", "https://api.github.com/repos/igalgerman/learn-quest/actions/workflows/deploy.yml/dispatches", {"ref": "main"})], posts
+# the real deploy start goes through the shared helper (_deploy_dispatch.py names the repo); no GitHub login = stopped before the secret is set
+from unittest import mock
+w = World(); starts = []
+def started(http, **kw): starts.append(kw); return w.dispatch0()
+w.dispatch0, w.dispatch = w.dispatch, None
+with mock.patch.object(S._deploy_dispatch, "gh_token", lambda: "t"), mock.patch.object(S._deploy_dispatch, "dispatch_deploy", started): rc, t = w.run("47", "y")
+assert rc == 0 and starts == [{}] and w.deploys == 1, (starts, t)
 w = World(); w.dispatch = None
 with mock.patch.object(S._deploy_dispatch, "gh_token", lambda: ""): rc, t = w.run("47", "y")
 assert rc == 1 and not w.sent and not w.writes() and "gh auth login" in t, t

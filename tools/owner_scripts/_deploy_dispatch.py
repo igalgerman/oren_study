@@ -12,12 +12,10 @@ def gh_token():
     return r.stdout.strip() if r.returncode == 0 else ""
 
 def dispatch_deploy(http, workflow="deploy.yml", project="game"):
-    """http(method, url, headers, body) -> (status, json). Start a workflow (default deploy.yml) on main of the repo of that project (the game: the repo that deploys it, repos.py). status 0 = no token / no answer."""
+    """http(method, url, headers, body) -> (status, json). Start a workflow (default deploy.yml) on main of the repo of that project. status 0 = no token / no answer."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import projects
-    if project == "game": sys.path.append(str(Path(__file__).resolve().parents[1] / "runner")); import repos; repo = repos.deploy_repo()
-    else: repo = projects.repo_for(project)
     t = gh_token()
     if not t: return 0, None
-    return http("POST", "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (repo, workflow),
+    return http("POST", "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (projects.repo_for(project), workflow),
                 {"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json", "User-Agent": "owner-script-2091"}, {"ref": "main"})
