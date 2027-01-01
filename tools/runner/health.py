@@ -960,7 +960,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["pc"] = _json(runs / "pc.json")
         ch = _json(runs / "control_health.json")                       # no file / no roles = no data (grey), not "0 alive"
         if ch and ch.get("roles"): ctx["control_alive"] = len(ch["roles"])
-        ctx["control_expected"] = int(((conf or {}).get("health_control_roles")) or 4)
+        ctx["control_expected"] = int(((conf or {}).get("health_control_roles")) or 4) - len(__import__("inspector_off").away())      # #6835
         beats = {"watchdog": _beat(runs / "watchdog.beat"), "health": _beat(runs / "health" / "health.beat")}
         ctx["beat_age"] = {k: now - v for k, v in beats.items() if v is not None}
         ps = _json(runs / "pass_start.json")

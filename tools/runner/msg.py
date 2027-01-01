@@ -88,17 +88,22 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
     if not all(NAME_RE.fullmatch(str(x)) for x in (frm, to, re) if x is not None): raise ValueError("bad role name or message id")
     now = time.time() if now is None else now
+    import inspector_off as IO
+    off = to == "inspector" and IO.on(); kept = off and frm == "orchestrator"; tail = ""      # #6835: a trial without the inspector
+    if off and not kept: to, tail = "orchestrator", IO.note(frm, str(text))      # before the bookkeeping: the open ask names the role that answers
     away = "" if origin or (hc is None and os.environ.get("OREN_TEST") == "1") else _away(to, frm, re, runs, cfg)
     pair = _pair(load(runs)["open"], frm, to) if away and kind in CLOSES and not re else []
     if len(pair) == 1: re = pair[0]      # the id travels along, so the ask closes on the asker's machine too
     mid = mid or (new_id() if not away else "m" + secrets.token_hex(6)); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}      # longer: unique over all machines
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
-    if away:
+    if off: IO.keep(f"{head} {text}", not kept, runs, now)
+    if kept: res = (0, ""); out["kept"] = True      # its own message never comes back to it
+    elif away:
         import link
-        try: link.put({"id": mid, "origin": link.machines(link.load_cfg() if cfg is None else cfg)[0], "dest": away, "at": now, "from": frm, "to": to, "kind": kind, "text": str(text), "re": re}, runs, own=True); out["waiting"] = away; res = (0, "")
+        try: link.put({"id": mid, "origin": link.machines(link.load_cfg() if cfg is None else cfg)[0], "dest": away, "at": now, "from": frm, "to": to, "kind": kind, "text": str(text) + tail, "re": re}, runs, own=True); out["waiting"] = away; res = (0, "")
         except OSError as e: res = (1, str(e))
     elif to == "watchdog" and kind in CLOSES: res = (0, "")      # #5203: a script, no window: the reply only closes the ask; nobody is woken
-    else: res = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)
+    else: res = (hc or _real_hc)("send", to, f"{head} {text}{tail}", timeout=30)
     rc = res[0]; out["rc"] = rc
     if rc == 0 and len(pair) == 1: out["closed"] = pair
     if rc == 124 and len(res) > 1 and str(res[1]).startswith("skipped:"): return {**out, "not_sent": True}      # #5283: herdr was not called (term_adapter.raw)
@@ -108,7 +113,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     except Exception: pass
     try:
         st = load(runs); o = st["open"]; ch = False
-        if rc == 0 and kind in OPENS:
+        if rc == 0 and kind in OPENS and not kept:
             o[mid] = {"from": frm, "to": to, "kind": kind, "at": now, "alarmed": False}; ch = True
             if away: o[mid]["machine"] = away
             if origin: o[mid]["origin"] = origin
@@ -223,6 +228,9 @@ def main(argv):
         print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
     if not all(NAME_RE.fullmatch(x) for x in (to, opts["--from"], opts["--re"]) if x is not None): print("msg.py: bad role name or message id", file=sys.stderr); return 2
     why = inspector_refused(opts["--from"], to, kind, text)
+    import inspector_off
+    if not why and to == "inspector" and opts["--from"] == "orchestrator" and kind not in CLOSES and inspector_off.on():
+        why = "msg.py: refused (#6835): the inspector is off and you act for it. What needs the owner: put it to him yourself with owner_q.py ask."
     if why: print(why, file=sys.stderr); return 2
     import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog
     import recover

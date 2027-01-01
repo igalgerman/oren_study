@@ -316,18 +316,18 @@ def present_roles(ts):
     """#935: control roles that have any terminal row at all (live or finished). A tab the owner closed has no row."""
     return {r for t in ts if (r := control_role(t))}
 
-def missing_control(ts):
+def missing_control(ts, off=()):
     """#935: control roles with no terminal in `hc ls --all` (closed by hand). Found like finished_control: by name, label, argv or tab. -> [role]"""
     have = present_roles(ts)
     have -= {r for r, _ in shell_control(ts)}   # a dead shell tab is as good as none
-    return [r for r in CONTROL if r not in have]
+    return [r for r in CONTROL if r not in have and r not in off]      # off (#6835): silent on purpose
 
-def control_plan(state, ts, now, grace=2, window=600):
+def control_plan(state, ts, now, grace=2, window=600, off=()):
     """#935, pure: what the watchdog starts this tick. state = {role: {"miss": n, "started": t}} (kept in .runs/control_state.json).
     A role missing in `grace` consecutive checks, or finished (no live twin), is started ONCE per tick, and not again for `window` s
     after a start (it counts as present/starting). -> ([(role, address or None, why)], new state)"""
     st = {r: dict(v) for r, v in (state or {}).items() if r in CONTROL}
-    miss, fin, out, seen = set(missing_control(ts)), {}, [], set()
+    miss, fin, out, seen = set(missing_control(ts, off)), {}, [], set()
     sh = {}
     for r, a in shell_control(ts): sh.setdefault(r, []).append(a)   # #935: claude gone, shell left: removed + restarted after the grace
     for r, a in finished_control(ts): fin.setdefault(r, []).append(a)   # two finished rows of one role = one start
@@ -335,7 +335,7 @@ def control_plan(state, ts, now, grace=2, window=600):
         e = st.setdefault(r, {})
         e["miss"] = e.get("miss", 0) + 1 if r in miss else 0
         starting = now - e.get("started", 0) < window
-        if starting or r in seen: continue
+        if starting or r in seen or r in off: continue
         if r in fin: out.append((r, fin[r], "finished")); seen.add(r); e["started"] = now
         elif e["miss"] >= grace: out.append((r, sh.get(r, []), "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
     return out, st
@@ -390,8 +390,9 @@ def start_tabs(d, lines):
         ts = [t for t in ts if t.get("address") != addr]      # not removed: the start is still tried, and its line says FAILED
         lines.append(f"removed the empty shell tab of {name}" if gone else f"could not remove the empty shell tab of {name} ({addr})")
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
+    off = d["off"]() if d.get("off") else ()      # #6835
     for name in CONTROL:
-        if name in live: continue
+        if name in live or name in off: continue
         old = _try(lambda: d["outgoing"](name, None), lines.append, f"archive: {name}") if d.get("outgoing") else None   # #3572: the dead previous session, read BEFORE start_control records the new one
         rc = d["start"](name, ctl)
         lines.append(f"started {name}" + (f" (FAILED, rc {rc})" if rc else ""))
@@ -1026,11 +1027,12 @@ def main():
         start_watchdog(dict(start=lambda name, sid: start_control(R, name, sid)), {t.get("name") for t in terminals() if t.get("state") == "live"}, lines)
         print("\n".join([away, *lines])); return 0
     clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
+    import inspector_off      # #6835
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, off=inspector_off.away, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -1063,7 +1065,7 @@ def main():
             recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
+                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, off=inspector_off.away, **ARCHIVE,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),
                          unfreeze=lambda: freeze.unfreeze(R.RUNS), comment=comment, tell=tell))
