@@ -10,12 +10,12 @@
 "state": "open",
 "state_reason": null,
 "title": "Chess help: the success line stays on screen on desktop (#6863)",
-"updated_at": "2027-01-01T14:17:41Z"
+"updated_at": "2027-01-01T14:25:19Z"
 },
 "number": 6873,
 "pr": {
 "base": "main",
-"draft": true,
+"draft": false,
 "head_ref": "lane/6863",
 "head_sha": "02bec29534ba5621072725b930e660b8131e928f",
 "merge_sha": null,
