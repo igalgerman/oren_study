@@ -6,6 +6,13 @@
 "created_at": "2027-01-01T11:30:06Z",
 "id": 8280003153,
 "updated_at": "2027-01-01T11:30:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 13:40 Israel time). Last release and merge: nothing was ever built for this task (no code by design); it was read green on 23 Dec. It is red again since 1 Jan 13:24: the value comes from the voice status of the game repo deploy, first read after the repo switch work of today; whether the live site really lacks recordings is not verified, and the orchestrator is asked to check. The hold ends when G3 reads green again and #4076 is closed; a real fault found meanwhile gets its own task and does not wait for this hold.",
+"created_at": "2027-01-01T11:32:23Z",
+"id": 8280041273,
+"updated_at": "2027-01-01T11:32:23Z"
 }
 ],
 "events": [
@@ -19,9 +26,9 @@
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "System health (#1068): metric G3 (audio coverage of the kid sentences (%)) is red: 50.98 %, red since 2026-12-02 12:54 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n\n\nBlocked by: #4076\n\nשם בעברית: בריאות: כיסוי ההקלטות של משפטי הילד\n\n## Acceptance\nNothing to build here: the cause is known (daily and monthly voice caps) and the owner decided (keep the pregen daily cap 400, TTS_CAP 950000 never higher without a new owner answer). The work is the catch-up in #4076; this issue only closes when the metric is green.\n- (1) Health metric G3 (audio coverage of the kid sentences) reads 100 % / green in the local health store (`.runs/health/metrics.jsonl`).\n- (2) `node oren2/cf/tools/voicemissing.js` reports 0 missing (proved by #4076).\n- (3) No cap was raised to get there (DAY_MAX stays 400, TTS_CAP stays 950000).\n- (4) Comments carry only the one-line status, no play data.\n- Tests that prove it: the G3 health check itself, and `voicemissing.js` on main after the deploy.\n\n## Out of scope\n- Raising any pregen or TTS cap (KEEP: money).\n- New code or a new sentence class: no code change is expected; any real bug found goes to a new issue after the duplicate check.\n- The pregen catch-up itself, the voicecheck run and the E3 check: they live in #4076.\n",
+"body": "System health (#1068): metric G3 (audio coverage of the kid sentences (%)) is red: 50.98 %, red since 2026-12-02 12:54 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n\n\nBlocked by: #4076\n\nשם בעברית: בריאות: כיסוי ההקלטות של משפטי הילד\n\n## Acceptance\nNothing to build here: the cause is known (daily and monthly voice caps) and the owner decided (keep the pregen daily cap 400, TTS_CAP 950000 never higher without a new owner answer). The work is the catch-up in #4076; this issue only closes when the metric is green.\n- (1) Health metric G3 (audio coverage of the kid sentences) reads 100 % / green in the local health store (`.runs/health/metrics.jsonl`).\n- (2) `node oren2/cf/tools/voicemissing.js` reports 0 missing (proved by #4076).\n- (3) No cap was raised to get there (DAY_MAX stays 400, TTS_CAP stays 950000).\n- (4) Comments carry only the one-line status, no play data.\n- Tests that prove it: the G3 health check itself, and `voicemissing.js` on main after the deploy.\n\n## Out of scope\n- Raising any pregen or TTS cap (KEEP: money).\n- New code or a new sentence class: no code change is expected; any real bug found goes to a new issue after the duplicate check.\n- The pregen catch-up itself, the voicecheck run and the E3 check: they live in #4076.\n\nHold: Orchestrator 3 Dec: not waiting for the owner. His answer is in (keep cap 400, nothing to build). It waits only for time: coverage is about 14 Dec. Due: 2026-12-14 09:00 check G3 coverage with the executor and close if reached.\n\nDue: 2027-01-02 13:00 (orchestrator: release, name a blocker, owner card, or close with the reason; set by script #6722)",
 "closed_at": null,
-"comments_total": 23,
+"comments_total": 24,
 "created_at": "2026-12-02T13:48:23Z",
 "is_pr": false,
 "labels": [
@@ -38,7 +45,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "Health: G3 audio coverage of the kid sentences (%)",
-"updated_at": "2027-01-01T11:30:06Z"
+"updated_at": "2027-01-01T11:33:20Z"
 },
 "number": 1731
 }

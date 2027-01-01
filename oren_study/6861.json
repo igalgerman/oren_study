@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:33Z",
+"event": "labeled",
+"id": 41454853943,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:33Z",
+"event": "labeled",
+"id": 41454854099,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:33Z",
+"event": "labeled",
+"id": 41454854254,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:33Z",
+"event": "labeled",
+"id": 41454854427,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:34Z",
+"event": "labeled",
+"id": 41454854597,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:34Z",
+"event": "labeled",
+"id": 41454854767,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:34Z",
+"event": "labeled",
+"id": 41454854916,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:34Z",
+"event": "labeled",
+"id": 41454855115,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T11:33:34Z",
+"event": "labeled",
+"id": 41454855261,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: `oren2/cf/tools/voicemissing.js` counts every sentence that pregen has not checked yet as \"no recording\". When pregen starts with an empty done-list (first run in the game repo, 1 Jan), the voice status shows most sentences missing although the site has them, and health metric G3 goes red (#1731). The live `/api/tts/health` showed only a small number missing at the same time.\n\nGain: quality: no false voice alarm, and a real gap stays visible.\n\nMeasured: 1 incident, 1 Jan 2027 13:24 (Israel): G3 red while the live site had the recordings.\n\nRepeated: 1 time.\n\nTarget: the status never counts a not-checked sentence as missing.\n\nCheck date: 2027-01-08\n\nIf never done: the next empty or partly done pregen list raises the same false voice alarm, and a real gap hides in it.\n\n## Acceptance\n- [ ] The report and the `voice-missing` status line show two separate counts: not checked yet, and checked with no recording.\n- [ ] G3 (`parse_voice_missing` in `tools/runner/health.py`) does not count not-checked as missing; while sentences are unchecked it does not read green from them either (keep the last good value or mark it partial).\n- [ ] A test with an empty done-list and one with a partly filled one show both counts.\n- [ ] Output holds counts and short ids only (#5770); no cap is raised and nothing is remade.\n\n## Out of scope\n- The catch-up itself (#4076).\n\nשם בעברית: דוח הקול: להפריד בין לא נבדק לבין חסר\n",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T11:33:32Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:voice"
+],
+"state": "open",
+"state_reason": null,
+"title": "Voice report: count not-checked sentences apart from missing ones",
+"updated_at": "2027-01-01T11:33:37Z"
+},
+"number": 6861
+}
