@@ -21,7 +21,9 @@ GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".g
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
               ".claude/hooks/ask_gate.py",                             # #2602: the Stop hook the settings call (fails open where the runner is missing)
               ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
-              ".claude/hooks/tokens_gate.py",                          # #5044: the tokens Stop hook the settings call (stdlib only; an error lets the reply end, but where the runner is missing it still stops once and asks for run_tokens.py)
+              ".claude/hooks/tokens_gate.py",                          # #5044: the tokens Stop hook the settings call (stdlib only; an error lets the reply end, it stops once and asks for run_tokens.py when the TOKENS line is missing)
+              "tools/runner/run_tokens.py",                            # #796 part D: what a game-routed worker's prompt orders (runner_projects.game_worker_prompt): the token line ...
+              ".claude/skills/mp-tdd/SKILL.md", ".claude/skills/mp-pr/SKILL.md", ".claude/skills/mp-diagnosing-bugs/SKILL.md",   # ... and its skills (test_796_game_worker.py)
               "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/localcfg.py", "tools/utf8run.py",   # #1837: trust.py + repos.py read config through localcfg.py. #1111: view.py reads gh as UTF-8 through utf8run. #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/docs/gemini-terms.md")  # #1369, #6846: docs that game tests read (day-path, voice-stats, ci/test_gemini_terms.py); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME

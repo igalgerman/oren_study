@@ -21,7 +21,7 @@ def load(path=None):
 
 _R = load()
 INFRA, GAME, DATA = _R["infra"], _R["game"], _R["data"]
-ROUTE_GAME = _R["route_game"]   # #1122: `route_to_game` in config.toml, default OFF; #796 part D turns it on at the cutover. GAME stays set for access checks and the mirror.
+ROUTE_GAME = _R["route_game"]   # #1122: `route_to_game` in config.toml: on since 1 Jan 2027 (#796 part D); a config without the key = off. GAME stays set for access checks and the mirror either way.
 
 def deploy_repo():
     """#792: deployments, deploy runs and the voice-missing status live in GAME (INFRA in one-repo mode).
@@ -52,23 +52,27 @@ FLIPPED = "route-flipped"   # #793: set once the runner has turned a wrong route
 
 def route(labels, game=None, infra=None):
     """#793: the ONE routing rule -> the repo (INFRA, GAME or an added project's) a session for an issue works in.
-    A `project:<name>` label of an added project (#5832) wins: its own repo. Else `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
+    A `project:<name>` label of an added project (#5832) wins: its own repo. Else the first that is there decides: `game` -> GAME, `infra` -> INFRA,
+    the `area:` tag every new issue gets (#3957; `area:game` -> GAME, any other area -> INFRA, also with `core`), `core` -> GAME, none -> INFRA.
+    One-repo mode (no GAME): INFRA."""
     game, infra = GAME if game is None else game, INFRA if infra is None else infra
     more = {f"project:{n}": r for r, n in extras().items()}       # #5832: an added project's task goes to its repo
     for l in labels or ():
         if l in more: return more[l]
     if not ROUTE_GAME: game = ""   # #1122: before the cutover switch every issue (core too) starts in INFRA
     labels = set(labels or ())
-    return game if game and ("core" in labels or "game" in labels) else infra
+    if not game: return infra
+    if labels & {"game", "infra"}: return game if "game" in labels else infra      # the explicit label; flip_route sets it
+    areas = {l for l in labels if str(l).startswith("area:")}
+    return game if "area:game" in areas or ("core" in labels and not areas) else infra
 
 def flip_route(labels, game=None, infra=None):
     """#793: a session found no files to change (`RESULT: STUCK wrong repo`): -> (labels to add, labels to remove) that move the issue to the
-    other repo, or None when it was flipped once already (the orchestrator decides then) or there is no second repo. A `core` issue never flips."""
+    other repo, or None when it was flipped once already (the orchestrator decides then) or there is no second repo. #796: a `core` issue flips too (the factory has `core` tasks)."""
     game = GAME if game is None else game
     labels = set(labels or ())
     if not game or not ROUTE_GAME or FLIPPED in labels: return None
     if route(labels, game, infra) in extras(): return None        # #5832: a project task has one repo
-    if "core" in labels: return None
     to_game = route(labels, game, infra) != game
     return ([FLIPPED, "game" if to_game else "infra"], ["infra" if to_game else "game"])
 

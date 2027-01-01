@@ -190,11 +190,11 @@ bad = sorted(x for x in named if x not in real_paths and not any(r.startswith(x 
 rc_cfg = tomllib.loads((real / "tools/runner/config.toml").read_text(encoding="utf-8")); src_cfg = tomllib.loads((C.ROOT / "tools/runner/config.toml").read_text(encoding="utf-8"))
 assert all(rc_cfg[k] == src_cfg[k] for k in ("repo", "owner_login", "bot_logins", "trust_since")), "game config.toml drifted from tools/runner/config.toml"
 fb = tmp / "fakebin"; fb.mkdir()
-(fb / "gh").write_text("#!/bin/sh\necho \"$@\" > \"$FAKE_GH_LOG\"\ncat <<'EOF'\n" + json.dumps({"number": 5, "title": "T", "body": "the body", "author": {"login": rc_cfg["owner_login"]},
-    "comments": [{"author": {"login": "stranger"}, "body": "bad", "createdAt": "x"}]}) + "\nEOF\n", encoding="utf-8"); os.chmod(fb / "gh", 0o755)
+(fb / "gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE_GH_LOG\"\ncase \"$*\" in\n*/comments*) cat <<'EOF'\n" + json.dumps([{"user": {"login": "stranger"}, "body": "bad", "created_at": "x"}])
+    + "\nEOF\n;;\n*) cat <<'EOF'\n" + json.dumps({"number": 5, "title": "T", "body": "the body", "user": {"login": rc_cfg["owner_login"]}}) + "\nEOF\n;;\nesac\n", encoding="utf-8"); os.chmod(fb / "gh", 0o755)   # #796: over REST
 vr = subprocess.run([sys.executable, "tools/runner/view.py", "issue", "5"], cwd=real, capture_output=True, text=True, env={**os.environ, "PATH": f"{fb}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(tmp / "gh.log")})
 assert vr.returncode == 0 and "issue #5: T" in vr.stdout and "the body" in vr.stdout and "bad" not in vr.stdout and "1 comment(s) from untrusted" in vr.stdout, (vr.stdout, vr.stderr)
-assert "--repo " + rc_cfg["repo"] in (tmp / "gh.log").read_text(), (tmp / "gh.log").read_text()
+assert f"api repos/{rc_cfg['repo']}/issues/5\n" in (tmp / "gh.log").read_text(), (tmp / "gh.log").read_text()
 print("ok #1371 real tree: name check, issue reader, flow rules, hook scripts, CLAUDE.md")
 
 nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=["*.pdf"]) == ["n.js: private name (1)"]   # with nikud too
