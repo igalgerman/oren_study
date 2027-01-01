@@ -30,6 +30,8 @@ def card(n=9, text="May it go on? Options: 1) yes 2) no"):
     key = OQ.key_of(f"#{n}", text)
     QCS.append({"body": OQ.body(key, f"#{n}", text, gates=(n,)), "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}); return key
 def answer(key, text): ICS.append({"body": OQ.answer_body(key, text), "author": {"login": "oren-study-bot"}, "createdAt": "2030-01-01T10:00:00Z"})
+def retire(key): QCS.append({"body": f"ANSWERED owner-q:{key} retired: PR is closed", "author": {"login": "oren-study-bot"}, "createdAt": "2030-01-01T11:00:00Z"})
+AOK = [False]; R.APPROVER_OK = lambda pr, head, d: AOK[0]
 INFO = {"pr": 7, "sha": H1, "verdict": "VERDICT: PASS", "ci_red": [], "mergeable": "MERGEABLE"}
 look = lambda n: dict(INFO)
 R.resume_lookup = look
@@ -70,6 +72,15 @@ clear(); card(); saved = OQ.gate_read; OQ.gate_read = lambda n, **k: (None, None
 assert R.start_blocked(5, look) == "", "unreadable = the merge step decides, as before"
 OQ.gate_read = saved
 
+# ---- 5b. merge cards of a sibling PR under the same parent task are read as the merge guard reads them (#4901, #5428) ----
+clear(); retire(card(9, M.question(6, H2, "t", "PASS", "o/r")))
+assert R.start_blocked(5, look) == "" and R.gate_at_open(5, 7) == 7 and not POSTS, ("a retired sibling card is no gate", POSTS)
+clear(); card(9, M.question(6, H2, "t", "PASS", "o/r")); AOK[0] = True
+assert R.start_blocked(5, look) == "" and R.gate_at_open(5, 7) == 7 and not POSTS, ("an approver-approved head ignores a sibling's card", POSTS)
+clear(); card(); assert R.start_blocked(5, look), "the approval does not open another open owner question"
+clear(); AOK[0] = False; card(9, M.question(6, H2, "t", "PASS", "o/r"))
+assert R.start_blocked(5, look) and not POSTS, "no approval: closed as in the guard, and his open card is not asked twice"
+
 # ---- 6. the day start limit: a fix or worker start waits, the park and its one alarm stay (#4957) ----
 def used(n, k): starts._day_add(n, k, TMP)
 clear(); used(5, starts.day_limit()); INFO["verdict"] = "VERDICT: FIX 1) x"
@@ -85,12 +96,13 @@ clear(); used(6, starts.day_limit()); assert R.start_blocked(6, lambda n: None)
 clear(); used(5, starts.day_limit()); assert R.start_blocked(5, look) == "" and not TOLD
 
 # ---- 7. the gate is read when a PR is opened; a closed one is raised once by the owner-question route ----
-clear(); QCS.append({"body": OQ.body("0" * 12, "#9", "old", gates=(9,)), "author": {"login": "igalgerman"}})
+clear(); retire(card())      # closed with no answer of his
 assert R.gate_at_open(5, 7) == 7 and len(POSTS) == 1 and POSTS[0][2] == (9,), POSTS
 R.gate_at_open(5, 7); assert len(POSTS) == 1 and R.raise_closed_gate(9) is False and len(POSTS) == 1
 clear(); answer(card(), "2) no"); R.gate_at_open(5, 7); assert not POSTS, "he answered: never asked again"
 clear(); R.gate_at_open(5, 7); assert not POSTS, "no gate: nothing to ask"
-clear(); card(); R.draft_pr = lambda n: 7
+clear(); card(); R.gate_at_open(5, 7); assert not POSTS, "his card is still open: no second question on it"
+clear(); retire(card()); R.draft_pr = lambda n: 7
 assert R.ensure_pr_ready(5) == 7 and len(POSTS) == 1, "read when the runner takes the opened PR"
 
 # ---- 8. deploy_flip.py --check reads the switch's gate and raises a closed one once ----
@@ -99,6 +111,6 @@ import deploy_flip as F, go_line, cutover_watch, repos
 seen = []
 go_line.main_check = lambda *a, **k: seen.append("check") or 0
 repos.GAME, repos.INFRA = "o/game", "o/infra"
-clear(); card(796)
+clear(); retire(card(796))
 assert F.main(["--check"]) == 0 and F.main(["--check"]) == 0 and seen and len(POSTS) == 1 and POSTS[0][2] == (796,), POSTS
 print("ok #6849")
