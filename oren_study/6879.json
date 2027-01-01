@@ -62,6 +62,27 @@
 "event": "labeled",
 "id": 41468164397,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:13:17Z",
+"event": "unlabeled",
+"id": 41468688715,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:13:17Z",
+"event": "labeled",
+"id": 41468688749,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T15:13:17Z",
+"event": "labeled",
+"id": 41468688791,
+"label": "game"
 }
 ],
 "issue": {
