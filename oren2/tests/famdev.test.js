@@ -222,6 +222,12 @@ function fakeD1() {
     e.DB.db.prepare("UPDATE meta SET v='0' WHERE k='fam_enforce'").run();
     ok('#6257 undo: every device reads and uploads again, the newest save stays', (await (await G('mumphone.phone')).json()).gems === 50 && (await U({ v: 4, gems: 51 }, 'mumphone.phone')).status === 200 && rowOf(e, 'famsave').gems === 51 && rowOf(e, 'saves').gems === 51); }
 
+  // ---------- the address of one deployment has no family save ----------
+  { const e = fresh6(), at = (h, p, o = {}) => m.default.fetch(new Request('https://' + h + p, Object.assign({}, o, { headers: { 'content-type': 'application/json', origin: 'https://' + h } })), e), SV = '/api/save/' + FAM, one = 'abcd1234.oren-game.pages.dev', main = 'oren-game.pages.dev', body = JSON.stringify({ v: 4, gems: 9 });
+    await at(main, SV, { method: 'PUT', body }); const n = await Promise.all([at(one, SV), at(one, SV, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) }), at(one, '/api/savehist'), at(one, '/api/savehist/restore', { method: 'POST', body: '{"hid":1}' })]);
+    ok('a deployment address: no read, upload, list or restore of the family save', n.every(r => r.status === 403) && rowOf(e, 'saves').gems === 9, n.map(r => r.status).join());
+    ok('... the main address reads it, and the smoke check\'s own save works on both', (await at(main, SV)).status === 200 && (await at(one, '/api/save/' + 'b1'.repeat(16), { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x' }) })).status === 200); }
+
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();
   ok('/pair page: parent form, not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /id="c"/.test(ph) && /\/api\/pair/.test(ph) && !ph.includes(CODE));

@@ -24,7 +24,7 @@ async function open(b, vp, tid, parent) {
     const o = { url: u.replace(FAMILY, tid) };
     if (q.method() === 'PUT') { try { const j = JSON.parse(q.postData()); j.smoke = 'tour'; o.postData = JSON.stringify(j); } catch (e) {} }
     return r.continue(o); });
-  await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__pullGap = 500; window.__parPull = 1000; window.__pcGap = 1000; window.__moments = false;
+  await ctx.addInitScript(() => { window.__fast = true; window.__hand = true; window.__famGap = 0; window.__pullGap = 500; window.__parPull = 1000; window.__pcGap = 1000; window.__moments = false;
     navigator.sendBeacon = () => false;   // beacons could skip the routes above; the game then uses fetch
     // every line the game's speech queue takes, for the voice check. #1588: a line whose clip the server refuses at once (429/502)
     // or whose play() is blocked is SQ.cur for only a few ms, so a 30 ms sample missed it: catch each line the moment it becomes SQ.cur
