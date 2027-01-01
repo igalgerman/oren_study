@@ -6,8 +6,6 @@ last 14 days (table famuse) is not connected with its play uploaded. Each such d
   --check   = dry run: only READS (the switch, the NUMBER of connected devices, the devices in use); changes NOTHING (no database row, no file) and prints what it would do.
   (none)    = back up the previous values (a small json in <private folder>/backups/2785_fam_switch/, no secret, no save content); on the FIRST switch-on copy the newest
               family save into the family table (inside the database, nothing is read out), then switch on. The family row it replaces is kept in save_hist (src famsave).
-  --devices N = "these N devices are all of ours": when at least N devices are connected and have uploaded their play, the 7 days and the other devices on the list do not
-              refuse; those stay out until they are connected (their play stays on them and goes up then). Fewer than N = refused as before.
   --off     = the undo: switch off (fam_enforce = 0). Works with no device connected.
   --forget ID = drop one device from the list of devices in use (not the family's, or gone). Its row is first written to the backup folder (no backup = nothing deleted)
               and the undo command is printed.
@@ -16,7 +14,7 @@ last 14 days (table famuse) is not connected with its play uploaded. Each such d
 Notes: a database READ error counts as enforced on the site (nothing is served to a device that is not connected), so a failed read here changes nothing and says so.
   The family save stays in its own table famsave after the FIRST switch-on (meta fam_enforce_at is kept by --off): switching off does not bring the old saves table back as the family save.
 Prints only flags, a device count and device ids with their kind and day of last use: never a secret, a save or child data.
-Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check] [--off | --devices N | --forget ID | --restore FILE]"""
+Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check] [--off | --forget ID | --restore FILE]"""
 import argparse, datetime, importlib.util, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
@@ -106,10 +104,10 @@ def not_ready(db, ms):
 
 def put(db, k, v): return db("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v)) is not None
 
-def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None, devices=None):
-    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
-    if (forget is not None and not forget.strip()) or (restore is not None and not restore.strip()) or (devices is not None and devices < 1):
-        out("An empty --forget or --restore, or --devices under 1, is a mistake. Nothing changed."); return 2
+def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None):
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed) or a wrong value (nothing changed)."""
+    if (forget is not None and not forget.strip()) or (restore is not None and not restore.strip()):
+        out("An empty --forget or --restore is a mistake. Nothing changed."); return 2
     if db is None:
         tok = B.token() if tok is None else tok
         db = make_db(tok) if tok else None
@@ -132,11 +130,6 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
             out(("CHECK: would refuse: " if check else "Refused: ") + "no parent device is connected yet (connect one on /pair first), or the switch would lock you out. Nothing changed."); return 0 if check else 1
         why = not_ready(db, ms)
         if why is None: out("Cannot read the devices in use (database read error). Nothing changed."); return 1
-        up = db("SELECT COUNT(*) AS n FROM famuse WHERE ok=1 AND dev<>'server'") if devices else [{"n": 0}]
-        if up is None: out("Cannot read the devices in use (database read error). Nothing changed."); return 1
-        if devices and min(devs, int(up[0]["n"])) >= devices:
-            if why: out("%d of your devices are connected and up to date. Not connected, so kept out from now on: %d on the list." % (min(devs, int(up[0]["n"])), sum("id " in w for w in why)))
-            why = []
         if why:
             out(("CHECK: would refuse: " if check else "Refused: ") + "not every device in use is connected. Nothing changed.")
             for w in why: out("  " + w)
@@ -166,7 +159,6 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--off", action="store_true", help="the undo: switch off")
-    g.add_argument("--devices", metavar="N", type=int, help="all of your N devices are connected: the others on the list do not hold the switch back")
     g.add_argument("--forget", metavar="ID", help="drop one device from the list of devices in use (backed up first)")
     g.add_argument("--restore", metavar="FILE", help="the undo of --forget: put the backed up row back")
     return ap.parse_args(argv)
@@ -174,4 +166,4 @@ def parse(argv):
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
     except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget, restore=a.restore, devices=a.devices))
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget, restore=a.restore))
