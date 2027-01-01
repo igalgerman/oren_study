@@ -160,6 +160,13 @@
 "created_at": "2027-01-01T07:18:18Z",
 "id": 8275746654,
 "updated_at": "2027-01-01T07:18:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 09:20 Israel time). Last release and merge: PR 6606, merged 30 Dec 12:40; no later change for this task is on main.\n\nThe old guard hold of 24-29 Dec is over. The current hold is new: the guard refused the orchestrator's command that was to record the live check (comment of 1 Jan 09:18, `stuck` label). It is not lifted here.\n\nLive check as reported there: not passed. The 16 asks-ledger entries are lines of the inspector's own start prompt, not owner messages. So \"more than none entries\" in the old Due line must not be read as a pass, and no `LIVE:` line is to be posted on that count.\n\nThe hold ends when the supervised guard session set for that refused step has run, or the orchestrator writes that nothing is left to run. Then release this task for a fix, as the Next step line says for a failed point. The fix has to show: lines of the inspector's start prompt are not recorded as owner asks (with a test), and one real owner message then shows in the ledger (count only).\n\nNext check: the Due line, 1 Jan 16:00 (orchestrator).\n",
+"created_at": "2027-01-01T07:20:52Z",
+"id": 8275786334,
+"updated_at": "2027-01-01T07:20:52Z"
 }
 ],
 "events": [
@@ -418,9 +425,9 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The inspector starts in the parent folder of the checkout (`recover.control_argv`), which has no Claude settings folder on the server, and the settings it gets on the command line hold only the Fable check. So for the inspector none of the repo hooks run: owner messages are not written to the asks ledger (#2602), the Stop check 'asked N, answered N' never runs, the free-to-talk hold (#5345, #5398) never fires, and the command guard checks nothing. #5661 covers the ledger file that was not copied; this is why no new entries are written either.\n2. The pre-push hook that refuses a push holding a private name (#1824) runs only when `core.hooksPath` is `.githooks`. `tools/setup/setup.sh` does not set it, so on the server it is off. Workers still run the name guard because their prompt says so; hand pushes by control sessions have no backstop, and CI fails only after the push.\n\nMeasured: (server, 24 Dec) the stop-event log has Stop events for 3 control roles and 0 for the inspector; no asks ledger exists although the owner wrote to the inspector many times; `git config core.hooksPath` is unset in the main checkout and in 2 worktrees checked.\n\n## Acceptance\n- [ ] The inspector's start settings carry the repo's hooks with absolute paths (the guard on PreToolUse and UserPromptSubmit, the ask gate on Stop). A test checks the argv; on the server a new owner message appears in the asks ledger (the PR quotes the count, no text).\n- [ ] `setup.sh` sets `core.hooksPath` for the main checkout and has a check line for it; the dry run shows it.\n- Out of scope: copying the old ledger (#5661).\n\nIf never done: owner asks can be forgotten silently (the bug #2602 was built for), and one hand push can put a private name on a public repo.\nFiles: tools/runner/recover.py, tools/setup/setup.sh\n\nשם בעברית: שתי הגנות לא מחוברות בשרת\n\n\n\n\n\nDue: 2027-01-01 10:00 (orchestrator: if the inspector restarted after 30 Dec 12:40 and the owner wrote since, count ledger entries; more than none = post LIVE and close)\n\nNext step: orchestrator: PR 6606 merged 30 Dec 12:40; no worker needed. Do the live check: apply tools/setup/setup.sh on the server if the deploy did not (core.hooksPath set), and after the inspector next restarts, see that a new owner message appears in the asks ledger (count only). Both met: post LIVE and close; a failed one: release for a fix.\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)",
+"body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. The inspector starts in the parent folder of the checkout (`recover.control_argv`), which has no Claude settings folder on the server, and the settings it gets on the command line hold only the Fable check. So for the inspector none of the repo hooks run: owner messages are not written to the asks ledger (#2602), the Stop check 'asked N, answered N' never runs, the free-to-talk hold (#5345, #5398) never fires, and the command guard checks nothing. #5661 covers the ledger file that was not copied; this is why no new entries are written either.\n2. The pre-push hook that refuses a push holding a private name (#1824) runs only when `core.hooksPath` is `.githooks`. `tools/setup/setup.sh` does not set it, so on the server it is off. Workers still run the name guard because their prompt says so; hand pushes by control sessions have no backstop, and CI fails only after the push.\n\nMeasured: (server, 24 Dec) the stop-event log has Stop events for 3 control roles and 0 for the inspector; no asks ledger exists although the owner wrote to the inspector many times; `git config core.hooksPath` is unset in the main checkout and in 2 worktrees checked.\n\n## Acceptance\n- [ ] The inspector's start settings carry the repo's hooks with absolute paths (the guard on PreToolUse and UserPromptSubmit, the ask gate on Stop). A test checks the argv; on the server a new owner message appears in the asks ledger (the PR quotes the count, no text).\n- [ ] `setup.sh` sets `core.hooksPath` for the main checkout and has a check line for it; the dry run shows it.\n- Out of scope: copying the old ledger (#5661).\n\nIf never done: owner asks can be forgotten silently (the bug #2602 was built for), and one hand push can put a private name on a public repo.\nFiles: tools/runner/recover.py, tools/setup/setup.sh\n\nשם בעברית: שתי הגנות לא מחוברות בשרת\n\n\n\n\n\nDue: 2027-01-01 16:00 (orchestrator: live check failed, ledger entries are start-prompt lines, not owner messages; after the supervised guard step, release for a fix, no LIVE line)\n\nNext step: orchestrator: today run the supervised guard session for the refused step (or write that nothing is left to run), then release this task for a fix: lines of the inspector start prompt must not be recorded as owner asks. No LIVE line before one real owner message shows in the ledger (count only).\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)\n\n",
 "closed_at": null,
-"comments_total": 23,
+"comments_total": 24,
 "created_at": "2026-12-24T16:12:57Z",
 "is_pr": false,
 "labels": [
@@ -436,7 +443,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Server setup left two guards unwired: the inspector loads none of the repo hooks, and the push hook that checks names is off",
-"updated_at": "2027-01-01T07:18:18Z"
+"updated_at": "2027-01-01T07:22:23Z"
 },
 "number": 5702
 }
