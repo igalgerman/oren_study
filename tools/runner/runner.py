@@ -11,7 +11,7 @@ from token_settlement import NOCALL, TOKENS, VIA, WHO
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from run_exc import Blocked, Dead, Ended, EndedMerged, MainRedWaiting, Parked, Refused, TestsPending   # #6469: not defined here, so a reload keeps the classes
+from run_exc import Blocked, Dead, Ended, EndedMerged, MainRedWaiting, Parked, PrHeld, Refused, TestsPending   # #6469: not defined here, so a reload keeps the classes
 import small_review
 import claude_path, no_lane as NL, auto_wait, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins, prio_ladder, limits   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
@@ -1597,6 +1597,7 @@ def precheck_text(n, pr, log=None, pending_ok=False):
         if rc or not (out or "").strip(): return None
         d = {**json.loads(out), "project": pr_project()}      # #5832: an added project's PR has its own file rules
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
+        if precheck.held(d): raise PrHeld(f"PR #{pr} is held by its `blocked` label", pr)      # #6838: no verdict, no fix round, no review
         main_red_gate(n, pr, log, data=d)
         if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
             try: __import__("hygiene_flags").acted("flaky_rerun", key=f"{pr}-{n}"); res = flaky_rerun(n, pr, names, log)
@@ -4035,6 +4036,9 @@ def process_locked(issue, where="local"):
     except TesterHeld as e:                      # #6245: a wait at the test step: no label, the lane is free, the tester starts when the hold ends
         settle_waiting(n, base0, resumed[0], fixed[0], "tester hold")
         return tester_wait(n, lane, e, log)
+    except PrHeld as e:                          # #6838: a `blocked` PR is a hold: no label, no stuck, no auto-resume; the pass goes on when the label comes off
+        settle_waiting(n, base0, resumed[0], fixed[0], "PR hold")
+        return pr_held_wait(n, lane, e, log)
     except Blocked as e:
         if starts.hit(n) and not starts._read(n).get("rereview_out"):   # #5279: out for a PR step, its failure is a normal block; #1259: a start refused at the limit surfaced as a failure: parked, no second alarm
             stat(n, lane, "parked", why="model start limit"); return f"PARKED: model start limit ({e})"

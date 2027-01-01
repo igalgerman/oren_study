@@ -10,7 +10,7 @@ import json, re, shutil, sys, tempfile, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import gate_backoff, merge_rules, placement, review_cut, reviewed_head, tester, trust, usage_monitor
+import gate_backoff, merge_rules, placement, precheck, review_cut, reviewed_head, tester, trust, usage_monitor
 import merge_rules as MR
 
 def _R():
@@ -1303,6 +1303,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
+    if precheck.held(d): raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)   # #6838: before any card, approver or main merge
     d["labels"], bad = _R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     issues = _R().pr_issues(d.get("body"))
@@ -1610,7 +1611,11 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         if not red: raise
         _R().disable_auto(pr, log); _R().log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
         return 6, "CI RED\n" + "\n".join(red)
+    except _R().PrHeld:
+        _R().disable_auto(pr, log); raise                        # #6838: a held PR is never merged, also not by an auto-merge armed by hand
     why = _R().merge_block(pr, log, sha=sha)
+    if why.startswith("PR has label blocked"):                   # #6838: the guard's refusal of a hold is a wait, never rc 7
+        _R().disable_auto(pr, log); raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
     if why == APPROVER_CAP: _wait_for_approver_cap(pr, sha, [n])
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         _R().log_to(log, guard_wait_line(pr, why, _R().ghcache.reset_wait())); raise GateUnreadable(why)
@@ -1646,6 +1651,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def refused():
         w = _R().merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
+        if w.startswith("PR has label blocked"):                 # #6838: held while CI ran: a wait, not 'gh pr merge failed'
+            _R().disable_auto(pr, log); raise _R().PrHeld(f"PR #{pr} is held by its `blocked` label", pr)
         if w and MODEL_GATE_REFUSAL in w:                        # #2943: the gate wants an Opus review / approver on this head: start the approver (waits, never BLOCKED) instead of 'gh pr merge failed'
             _R().merge_ok_wait(pr, sha, log)                          # raises MergeOkWaiting when the approver is asked / running / an owner card
             w = _R().merge_block(pr, log, sha=sha)
