@@ -10,14 +10,14 @@
 "state": "open",
 "state_reason": null,
 "title": "A blocked pull request is a hold, not a merge failure (#6838)",
-"updated_at": "2027-01-01T15:17:44Z"
+"updated_at": "2027-01-01T15:39:02Z"
 },
 "number": 6880,
 "pr": {
 "base": "main",
-"draft": true,
+"draft": false,
 "head_ref": "lane/6838",
-"head_sha": "20b9951534c665ab6d3dc15425bb49e8b10d5a30",
+"head_sha": "1396f07a346a32f46eed80549465f4632536b3ba",
 "merge_sha": null,
 "merged_at": null
 }
