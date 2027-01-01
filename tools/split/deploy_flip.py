@@ -10,7 +10,8 @@ Never both on: on both on it refuses and changes nothing; a failed second step t
 A failed GAME deploy (could not start, job red or skipped, timed out) returns to the state before the switch: GAME off, INFRA on, and the line says
 which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
-  python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: read-only, prints every precondition, ends with GO or NO-GO: <list> (go_line.py)
+  python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: changes no switch, prints every precondition, ends with GO or NO-GO: <list> (go_line.py);
+                                                #6849: then a closed, unanswered owner gate of the switch is asked once (its only write)
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the login cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub);
@@ -270,6 +271,15 @@ def game_checkout():
     except Exception: return None
     return g if g and Path(g).is_dir() else None
 
+def raise_switch_gate():
+    """#6849: the owner gate of the switch task (three_repos.py step `cutover`): closed and not yet answered -> asked once by the owner-question
+    route. Never changes the GO / NO-GO result; a failed read is said in one line."""
+    try:
+        import runner as R, three_repos
+        for k in next(s["issues"] for s in three_repos.STEPS if s["key"] == "cutover"):
+            if R.raise_closed_gate(k): print(f"owner gate of #{k} is closed: asked the owner")
+    except Exception as e: print(f"owner gate of the switch not read: {type(e).__name__}: {e}")
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game", help="the GAME checkout; default: config `game_checkout` (#4984)")
@@ -285,7 +295,9 @@ def main(argv=None):
         import go_line, cutover_watch
         if not repos.GAME or repos.GAME == repos.INFRA: print("NO-GO: no GAME repo in config.toml"); return 1
         lag0 = (lambda: mirror_lag0(Path(a.src), Path(a.game))) if a.game else (lambda: False)
-        return go_line.main_check(repos.INFRA, repos.GAME, lag0, default_run, cutover_watch.run_check)
+        rc = go_line.main_check(repos.INFRA, repos.GAME, lag0, default_run, cutover_watch.run_check)
+        raise_switch_gate()      # #6849: a closed owner gate of the switch is asked now, not found at the flip
+        return rc
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     if not a.back:                        # #6829: never start a flip GitHub cannot carry to its end; the way back is never held

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* Pronunciation check of every game sentence in its recorded voice and rate. Run after pregen.js.
+   #6806 PAUSED: nothing is sent to Gemini (steps 1, 2 and the Gemini variants of 3 do not run, no sentence is heard); steps 4 and 5 still run.
    Lessons so far: Gemini that is told the intended text "hears" what it expects (it passed אחדות read as אַחְדוּת),
    and Chirp mostly ignores nikud — respellings work (אחדות → אחאדות). So:
    1. Gemini vocalizes every sentence by its meaning (text only, /api/tts/nikud, 25 a call) = the intended reading.
@@ -119,7 +120,9 @@ const sweepNote = (why, n) => {
 };
 let SWEEP = false;
 const AUDIO_PENDING = Symbol('audio pending');
+const PAUSED = 'Gemini check is paused (#6806)';
 async function gemini(p, body, timeLeft) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
+  throw new Stop(PAUSED);   // #6806 no request leaves: the terms bar Gemini on a child's site (oren2/docs/gemini-terms.md); the code below stays
   const wait = ms => sleep(Math.min(ms, timeLeft ? timeLeft() : Infinity));
   timeLeft?.();
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
@@ -692,6 +695,7 @@ else (async () => {
   let { marks, votes } = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT;
   await choiceStatus(); await pages(votes, marks);
   if (arg('--pages')) { choiceSummary(note, marks); return review(); }
+  note(`${PAUSED}: no sentence is listened to; the parent's choices and pages are still updated`); choiceSummary(note, marks); await review(); return rep();   // #6806 the sweep below is off
   if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); choiceSummary(note, marks); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
   let stopReason = sweepNote('complete');

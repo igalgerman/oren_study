@@ -92,7 +92,7 @@ for (const [M, p] of JSON.parse(CLOSED)) ok('smoke list: ' + M + ' ' + p, (await
 
 // 3. with the parent key they work; a page opened with ?key= leaves a cookie that the page's own calls carry
 ok('key: fix', (await post('/api/tts/fix', BODY['/api/tts/fix'], K)).status === 200);
-for (const p of ['/api/tts/queue', '/api/tts/list', '/api/tts/pregen', '/api/tts/listen/q', '/api/tts/listen/vote', '/api/tts/listen/marks', '/api/tts/review', '/api/tts/nikud', '/api/tts/respell', '/api/tts/verify']) ok('key: ' + p, (await post(p, BODY[p], K)).status === 200);
+for (const p of ['/api/tts/queue', '/api/tts/list', '/api/tts/pregen', '/api/tts/listen/q', '/api/tts/listen/vote', '/api/tts/listen/marks', '/api/tts/review']) ok('key: ' + p,(await post(p, BODY[p], K)).status === 200);
 ok('voice health unavailable before the first report', (await f('/api/tts/health')).status === 404);
 {
   const health = { missing: 1, unchecked: 2, bad: 3, waiting: 4, uncheckedSince: 100, waitingSince: 200 };
@@ -105,7 +105,8 @@ ok('key: an unknown route is 404', (await f('/api/tts/top3', { headers: K })).st
 { const r = await f('/api/tts/listen?key=parent-key'), c = r.headers.get('set-cookie') || ''; ok('listen page opens with ?key=', r.status === 200 && /^dk=parent-key; Path=\/api\/tts;.*HttpOnly; Secure; SameSite=Lax/.test(c), c);
   const h = { cookie: c.split(';')[0] }; ok('its calls work with the cookie', (await f('/api/tts/listen/data', { headers: h })).status === 200 && (await post('/api/tts/listen/marks', [{ t: 'x', ok: true }], h)).status === 200);
   ok('stats page with the cookie', (await f('/api/tts/stats', { headers: h })).status === 200); }
-for (const p of ['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell']) { const n = gem.length; ok('model outside the list: ' + p, (await post(p, { ...BODY[p], m: 'other/../x' }, K)).status === 400 && gem.length === n); }
+// #6806 Gemini is paused: with the key too these routes refuse, and nothing goes to Google
+for (const p of ['/api/tts/verify', '/api/tts/nikud', '/api/tts/respell', '/api/tts/gm']) { const r = await post(p, BODY[p] ?? {}, K); ok('paused: ' + p, r.status === 503 && (await r.json()).why === 'gemini paused' && gem.length === 0, r.status); }
 
 // 4. the deploy's short-lived key
 const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tools/voicekey.js'));
