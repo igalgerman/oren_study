@@ -10,14 +10,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Factory: one-tap approval card for owner scripts (#6506)",
-"updated_at": "2027-01-02T16:34:39Z"
+"updated_at": "2027-01-02T16:46:01Z"
 },
 "number": 6917,
 "pr": {
 "base": "main",
-"draft": true,
+"draft": false,
 "head_ref": "lane/6506",
-"head_sha": "10e35f03f808118f492e956b2de35fb6e93fda8f",
+"head_sha": "30241f6db26cb2f36345941b2996544c2b831f60",
 "merge_sha": null,
 "merged_at": null
 }
