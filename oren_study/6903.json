@@ -1,0 +1,83 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:32Z",
+"event": "labeled",
+"id": 41535948453,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:32Z",
+"event": "labeled",
+"id": 41535948640,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:32Z",
+"event": "labeled",
+"id": 41535948844,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:32Z",
+"event": "labeled",
+"id": 41535949020,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:33Z",
+"event": "labeled",
+"id": 41535949166,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:33Z",
+"event": "labeled",
+"id": 41535949313,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:33Z",
+"event": "labeled",
+"id": 41535949494,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T09:49:33Z",
+"event": "labeled",
+"id": 41535949708,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the game deploy's voice-level job installs ffmpeg from the package mirror with one try and a 200 s cap. A slow mirror fails the whole deploy run.\nGain: speed - a green change does not fail its deploy because the mirror is slow, and the 24-hour watch after the move does not restart for it.\nMeasured: 1 failed run of 8 on 2 Jan 2027: learn-quest run 53279099812, step \"ffmpeg\", exit 124. The next run of the same commit passed 3 minutes later.\nStopper: the 24-hour watch after the move (#796) starts counting again on each such failure.\nIf never done: a slow mirror keeps failing game deploys now and then and restarting the watch.\n\n## What to build\nGive the ffmpeg step of .github/workflows/deploy.yml the same fallback that #6721 gave the playwright action (ffmpeg from PyPI when the package mirror is slow or fails). Reuse it; no new setting.\n\n## Acceptance\n- [ ] A failed or timed-out package install of ffmpeg ends with a working ffmpeg and a green step. Test: a test that reads the workflow and fails if the step has no fallback.\n- [ ] The change reaches the game repo's deploy.yml (that is the one that runs).\n\nFiles: .github/workflows/deploy.yml",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-02T09:49:31Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Game deploy: a slow package mirror must not fail the ffmpeg step",
+"updated_at": "2027-01-02T09:49:31Z"
+},
+"number": 6903
+}
