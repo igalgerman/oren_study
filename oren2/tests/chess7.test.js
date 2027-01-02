@@ -142,13 +142,13 @@ async function checkRevealedAnswers(p, ids, open) {
 async function boardInView(p, auto, id) {
   return p.evaluate(async ({ auto, id }) => {
     const { OREN: O, TAL: T, CHESS: C, __quiz: q } = window;
-    const out = { checked: 0, broken: [] };
+    const out = { checked: 0, lines: 0, broken: [] };
     if (!q?.wrap.isConnected || !q.wrap.matches('#sTal .cz')) return out;
     const wrap = q.wrap, jobs = [], { stay } = T, sc = document.getElementById('screens');
     T.stay = (el, fn, ms) => (el === wrap && (ms === O.D(2200) || ms === O.D(1400)) ? jobs.push(fn) : stay(el, fn, ms));
     const frame = () => new Promise(r => requestAnimationFrame(r));
     const boards = () => [...wrap.querySelectorAll('.czb:not(.mini)')];
-    const look = label => {
+    const look = (label, line) => {   // line: a look at the message line after help, where the help text may be gone
       out.checked++;
       const pb = document.querySelector('.pbar2');   // the parent's try-out bar covers the bottom of the screen
       const s = sc.getBoundingClientRect(), low = Math.min(s.bottom, innerHeight, pb && !pb.hidden && pb.offsetHeight ? pb.getBoundingClientRect().top : Infinity);
@@ -174,12 +174,19 @@ async function boardInView(p, auto, id) {
           }
         }
       }
+      else if (line) { /* nothing more to measure */ }
       else if (!bub || bub.hidden || !bub.textContent.trim()) bad('no help text');
       else { const f = bub.getBoundingClientRect();
         if (f.top < -1 || f.bottom > innerHeight + 1) bad('help bubble off screen');
         if (rs.some(r => f.left < r.right - 2 && f.right > r.left + 2 && f.top < r.bottom - 4 && f.bottom > r.top + 4)) bad('help bubble over the board'); }
       wrap.querySelectorAll('.czb:not(.mini) .cq.good').forEach(sq => { const r = sq.getBoundingClientRect();
         if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.cq') !== sq) bad('a tap on the green square misses it'); });
+      // #6863 the message line (success, wrong move, shown answer) is on screen too, also while it is still empty
+      const m = wrap.querySelector('.czmsg');
+      if (m) { const r = m.getBoundingClientRect();
+        if (!inside(r)) bad('message line off screen (' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' of ' + Math.round(s.top) + '..' + Math.round(low) + ')');
+        else if (m.textContent.trim()) { out.lines++;
+          if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.czmsg') !== m) bad('message line covered'); } }
     };
     try {
       while (wrap.isConnected && C.cur) {
@@ -193,6 +200,12 @@ async function boardInView(p, auto, id) {
             else wrap.querySelectorAll('.chs .chb')[[...wrap.querySelectorAll('.chs .chb')].findIndex((b, n) => n !== q.ans && !b.disabled)]?.click();
             await frame();
             if (hb.step > before) look('q' + (i + 1) + ' step ' + hb.step);
+          }
+          // #6863 after help: a wrong move (on its own: more of them until the answer is shown), then the right move
+          if (hb.step && wrap.querySelector('.czmsg')) {
+            for (let k = 0; k < (auto ? 6 : 1) && !jobs.length && hb.wrong; k++) { hb.wrong(); await frame(); look('q' + (i + 1) + ' wrong move', true); }
+            if (!jobs.length) { C.solve(); await frame(); }
+            if (jobs.length) look('q' + (i + 1) + ' answered', true);
           }
         }
         if (!jobs.length) C.solve();
@@ -208,15 +221,16 @@ async function boardInView(p, auto, id) {
 async function checkBoardInView(p, ids, open, mode) {
   await p.evaluate(() => window.CHESS.unlockAll());
   for (const auto of [false, true]) {
-    let checked = 0;
+    let checked = 0, lines = 0;
     const walk = await W.walkScreens(ids, open, async id => {
       const r = await boardInView(p, auto, id);
-      checked += r.checked;
+      checked += r.checked; lines += r.lines;
       return r.broken.slice(0, 3).join(', ') || true;
     });
     const via = auto ? 'help opening by itself' : 'after each help tap';
-    res.push(W.walkLine('#6740 ' + mode + ', ' + via + ': the whole board, the help text and the green square are on screen', walk));
+    res.push(W.walkLine('#6740 #6863 ' + mode + ', ' + via + ': the whole board, the help text, the green square and the message line are on screen', walk));
     ok(mode + ' ' + via + ' reached board questions', checked >= 30, 'steps checked ' + checked);
+    ok(mode + ' ' + via + ' saw message lines with text', lines >= 20, 'lines checked ' + lines);
   }
 }
 
@@ -238,8 +252,51 @@ async function reportedRepro(p, open) {
   await p.evaluate(() => { window.TAL.stay = window.__stay; });
 }
 
+// #6863 the reported steps, with real clicks: chess-rescue, three help taps, the marked piece, then the green square
+async function messageRepro(p, open) {
+  await open('chess-rescue');
+  await p.evaluate(() => { const { TAL: T, OREN: O } = window, s = T.stay, w = window.__quiz.wrap; window.__stay = s;
+    T.stay = (el, fn, ms) => (el === w && ms === O.D(1400) ? 0 : s(el, fn, ms)); });
+  for (let k = 0; k < 3; k++) { await p.click('#sTal .helpbtn'); await L.sleep(60); }
+  await p.click('#sTal .cq.sel');
+  await p.click('#sTal .cq.good');
+  const at = await p.evaluate(() => { const m = document.querySelector('#sTal .czmsg'), r = m.getBoundingClientRect();
+    return { text: m.textContent, right: m.textContent === window.CHESS.RESCUE_TXT.right, top: r.top, bar: document.getElementById('screens').getBoundingClientRect().top,
+      seen: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.czmsg') === m }; });
+  ok('#6863 repro: after three help taps and the right move the success line is below the top bar, not covered',
+    at.right && at.top >= at.bar && at.seen, 'line top ' + Math.round(at.top) + ', bar ends ' + Math.round(at.bar) + ', seen ' + at.seen + ', right line ' + at.right);
+  await p.evaluate(() => { window.TAL.stay = window.__stay; });
+}
+
+// #6863 a phone held sideways: the first two help taps must not collapse the board
+async function sidewaysBoard(p, ids, open) {
+  const was = p.viewportSize();
+  for (const [width, height] of [[844, 390], [667, 375], [740, 360]]) {
+    await p.setViewportSize({ width, height });
+    let checked = 0;
+    const walk = await W.walkScreens(ids, open, async () => {
+      const r = await p.evaluate(async () => {
+        const h = document.querySelector('#sTal .helpq')?._help;
+        const sizes = () => [...document.querySelectorAll('#sTal .czb:not(.mini)')].map(b => b.offsetWidth);
+        const before = sizes(), out = { checked: 0, bad: '' };
+        if (!h || !before.length) return out;
+        for (const tap of [1, 2]) {
+          h.tap(); await new Promise(r => requestAnimationFrame(r)); out.checked++;
+          sizes().forEach((w, i) => { if (w < Math.min(before[i], 180)) out.bad = 'help tap ' + tap + ' shrinks the board from ' + before[i] + 'px to ' + w + 'px'; });
+        }
+        return out;
+      });
+      checked += r.checked;
+      return r.bad || true;
+    });
+    res.push(W.walkLine('#6863 sideways ' + width + 'x' + height + ': two help taps keep the board big', walk));
+    ok('sideways ' + width + 'x' + height + ' reached board questions', checked >= 10, 'taps checked ' + checked);
+  }
+  await p.setViewportSize(was);
+}
+
 (async () => {
-  const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
+  const br =await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
@@ -290,6 +347,8 @@ async function reportedRepro(p, open) {
   res.push(W.walkLine('#2464 every chess lesson: wrong tries climb the help one step at a time', w2));
   await p.evaluate(() => window.CHESS.unlockAll());
   await reportedRepro(p, open);
+  await messageRepro(p, open);
+  await sidewaysBoard(p, ids, open);
   await checkBoardInView(p, ids, open, 'kid lesson');
   await checkRevealedAnswers(p, ids, open);   // ends in the parent's try-out
   ok('the board walk runs next in the parent try-out', await p.evaluate(() => window.OREN.isParentPlay) === true);
