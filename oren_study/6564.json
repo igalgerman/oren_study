@@ -50,6 +50,274 @@
 "updated_at": "2026-12-29T16:19:37Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:47Z",
+"event": "labeled",
+"id": 41113587009,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:47Z",
+"event": "labeled",
+"id": 41113587753,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:48Z",
+"event": "labeled",
+"id": 41113588204,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:48Z",
+"event": "labeled",
+"id": 41113588528,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:48Z",
+"event": "labeled",
+"id": 41113589040,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:48Z",
+"event": "labeled",
+"id": 41113589376,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:49Z",
+"event": "labeled",
+"id": 41113589672,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:49Z",
+"event": "labeled",
+"id": 41113589993,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:39:49Z",
+"event": "labeled",
+"id": 41113590396,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:44:34Z",
+"event": "unlabeled",
+"id": 41114052593,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:44:34Z",
+"event": "unlabeled",
+"id": 41114052637,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:44:34Z",
+"event": "labeled",
+"id": 41114052744,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T12:44:34Z",
+"event": "labeled",
+"id": 41114052849,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:45:25Z",
+"event": "labeled",
+"id": 41114137275,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:45:25Z",
+"event": "labeled",
+"id": 41114137392,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:45:26Z",
+"event": "unlabeled",
+"id": 41114139485,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:50Z",
+"event": "labeled",
+"id": 41116089881,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:51Z",
+"event": "unlabeled",
+"id": 41116091293,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:04:52Z",
+"event": "unlabeled",
+"id": 41116093057,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:54Z",
+"event": "labeled",
+"id": 41116303197,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:54Z",
+"event": "labeled",
+"id": 41116303275,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:06:55Z",
+"event": "unlabeled",
+"id": 41116305118,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:12Z",
+"event": "labeled",
+"id": 41118263557,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:13Z",
+"event": "unlabeled",
+"id": 41118264990,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:26:13Z",
+"event": "unlabeled",
+"id": 41118266440,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:09:43Z",
+"event": "labeled",
+"id": 41122822906,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:09:56Z",
+"event": "unlabeled",
+"id": 41122847749,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:54Z",
+"event": "labeled",
+"id": 41123059810,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:54Z",
+"event": "labeled",
+"id": 41123059902,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:11:55Z",
+"event": "unlabeled",
+"id": 41123062024,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:42Z",
+"event": "labeled",
+"id": 41125545068,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:43Z",
+"event": "unlabeled",
+"id": 41125547295,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:34:44Z",
+"event": "unlabeled",
+"id": 41125549022,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:35:22Z",
+"event": "labeled",
+"id": 41125617015,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:17Z",
+"event": "unlabeled",
+"id": 41130030443,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:07:51Z",
+"event": "labeled",
+"id": 41135896741,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:19:25Z",
+"event": "closed",
+"id": 41137191029,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:19:38Z",
+"event": "unlabeled",
+"id": 41137216001,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a fault on main, found by the tester while it tested PR #6556: the introduction of the missing-divisor lesson (div-10) does not say \"divided by\".\n\nIf never done: the kid hears a broken exercise in this lesson.\n\nRepro: Open the introductory screen of div-10 and tap the top read-aloud button at 1366×768 or 390×844\nMain commit: 6362c67056a262c0668799adbf429f1f6276caeb\nSeen on main: The played clip request contained the raw division sign and omitted “divided by.”\nPR: #6556\n\n## Cause (checked at intake)\nThe lesson screen sets the spoken line to the raw lesson text (`lesson()` in `oren2/core.html`). The number-to-words step (`text()` in `oren2/numbers.js`) turns `:` and `=` into words only between two digits, so `36 : ? = 4` keeps the `:` and the `?`, and the `=` before 4 stays raw too.\n\nNot a repeat of #6550: its division note is the help voice (`speech()` in `oren2/help.js`); PR #6556 does not change the lesson screen's path.\n\n## Acceptance\n- [ ] The top read-aloud button and the automatic first reading of the div-10 introduction say \"thirty-six divided by how much equals four\" in Hebrew with correct nikud (חֶלְקֵי כַּמָּה שָׁוֶה, the wording of #6550): no raw `:`, `=` or `÷` left in the exercise. Test: a browser check of the clip request / spoken text on that screen, `oren2/tests/voice-numbers.test.js`, failing before the fix.\n- [ ] A missing divisor is read the same way for any numbers, and with `÷` in place of `:`. Test: cases on `text()` in `voice-numbers.test.js`.\n- [ ] Clock times (3:45), a colon in ordinary prose, and a `?` that ends a sentence are read as before. Test: cases in `voice-numbers.test.js`.\n- [ ] No lesson introduction sends a raw math sign (spaced `:` or `÷`, or `=`) to the voice. Test: an automatic check over every unit's lesson that lists the lessons that break it.\n- [ ] The text on the screen does not change. Test: the same browser check reads the lesson line.\n\n## Out of scope\n- The help voice for the same lesson (#6550).\n- Any change to the lesson's wording, layout or exercises.\n- Other signs or screens not needed for the points above.\n\nשם בעברית: שיעור מחלק חסר לא מקריא את המילה \"חלקי\"\n\n\n<!-- found-by: tester -->",

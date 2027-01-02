@@ -193,6 +193,20 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:36Z",
+"event": "labeled",
+"id": 41194611109,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:37Z",
+"event": "unlabeled",
+"id": 41194612327,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T20:39:36Z",
 "event": "unlabeled",
 "id": 41292529545,

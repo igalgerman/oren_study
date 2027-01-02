@@ -64,6 +64,134 @@
 "updated_at": "2026-12-30T04:31:41Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:09:56Z",
+"event": "unlabeled",
+"id": 41173021494,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:44:29Z",
+"event": "labeled",
+"id": 41176055543,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:50:59Z",
+"event": "labeled",
+"id": 41176621538,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:50:59Z",
+"event": "unlabeled",
+"id": 41176621584,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:50:59Z",
+"event": "labeled",
+"id": 41176621627,
+"label": "enhancement"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:03Z",
+"event": "labeled",
+"id": 41176795873,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:03Z",
+"event": "labeled",
+"id": 41176795942,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:05Z",
+"event": "unlabeled",
+"id": 41176797635,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:33Z",
+"event": "labeled",
+"id": 41194907740,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:34Z",
+"event": "unlabeled",
+"id": 41194908872,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:39:35Z",
+"event": "unlabeled",
+"id": 41194909803,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:13:32Z",
+"event": "labeled",
+"id": 41197450916,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:11:49Z",
+"event": "unlabeled",
+"id": 41201788880,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:14:01Z",
+"event": "labeled",
+"id": 41201942600,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:14:02Z",
+"event": "unlabeled",
+"id": 41201943692,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:29:53Z",
+"event": "labeled",
+"id": 41203049683,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:29:53Z",
+"event": "unlabeled",
+"id": 41203050632,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:31:42Z",
+"event": "closed",
+"id": 41203173981,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nAll clips sound equally loud, start without a pause and use a better format than today's lowest-quality one.\n\nIf never done: clips stay uneven and slow to start.\n\n\nשם בעברית: הקלטות הקול: עוצמה אחידה, בלי שקט בהתחלה, איכות טובה יותר\n\n## Behaviour wanted\n- \"Clips\" = the recorded voice clips (Hebrew and English) of the game's own sentence list (/api/tts/list).\n- Today's voice stays (#6489). Existing clips are processed from the stored audio and are not bought again from Google.\n- Processing (trim the edges, level the loudness) runs in GitHub Actions with ffmpeg, not in the site's Worker. A clip published later is processed by the next run.\n- Better format = MP3 64 kbps mono (Google v1beta1 `MP3_64_KBPS`) instead of today's 32 kbps, for clips made from now on. Existing clips gain loudness and trim only; their sound quality cannot improve without buying them again.\n- The loudness target is one constant, set near the median of today's clips, so speech keeps its level against the sound effects.\n\n## Acceptance\n- [ ] On sample audio (quiet, loud, long silent edges, one very short word) the output has under 0.1 s of silence at each edge, loudness within ±1.5 dB of the target (measured on the speech only, so it works for one word), peak at or below -1 dBFS, and no quiet first or last sound cut off. Test: new `oren2/tests/voicelevel.test.js`.\n- [ ] A run processes every published clip not yet processed, without any Google call; a second run changes nothing; a stop on the daily limit or a full voice store is resumed by a later run. Test: `oren2/tests/voicelevel.test.js` with a fake site.\n- [ ] A processed clip goes live as a new release only if it passes the checks of the first point; until then the old clip plays, the release can be rolled back, the route accepts only the voice tools' key, and clips still awaiting voice approval are not touched. Test: `oren2/tests/voice-publish.test.js`.\n- [ ] New clips are requested as MP3 64 kbps with the same voice, speed, monthly cap and character count as today. Test: `oren2/tests/tts-cap.test.js`.\n- [ ] A processed clip and a new-format clip play to the end in Chromium (the tablets' Chrome and Edge) and in WebKit (iPhone, iPad). Test: new case in `oren2/tests/voicelevel.test.js`; CI installs WebKit for it.\n- [ ] Only clips of the sentence list are downloaded; their audio and text never go to an artifact, a cache, a log, the repo or an issue. Test: `oren2/tests/voicelevel.test.js`.\n- [ ] After merge, one comment here from the live run, counts only: processed, left, outside the loudness band (0), edges of 0.1 s or more (0), voice store fill in percent. Proof: that job's summary. Clips left over = not done.\n\n## Out of scope\n- Recording the whole game again, another voice, speed or input form.\n- Wrongly read words (#5763).\n- Sound effects, music and background sounds (#5766, #5767).\n- The device's own backup voice, and on-demand clips outside the sentence list (they may hold the parent's own words).\n- A paid call or plan, a new key, a change of the voice cap, a new button or screen.\n- Deleting original clips.\n\nFiles: oren2/cf/tools/make_worker.py, oren2/cf/tools/voicelevel.js (new), oren2/tests/voicelevel.test.js (new), .github/workflows/deploy.yml",

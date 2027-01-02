@@ -43,6 +43,253 @@
 "updated_at": "2026-12-30T05:58:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:02Z",
+"event": "labeled",
+"id": 41173751679,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:02Z",
+"event": "labeled",
+"id": 41173751956,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:02Z",
+"event": "labeled",
+"id": 41173752224,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:03Z",
+"event": "labeled",
+"id": 41173752483,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:03Z",
+"event": "labeled",
+"id": 41173752739,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:03Z",
+"event": "labeled",
+"id": 41173753038,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:03Z",
+"event": "labeled",
+"id": 41173753386,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:03Z",
+"event": "labeled",
+"id": 41173753636,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:04Z",
+"event": "labeled",
+"id": 41173753886,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:04Z",
+"event": "labeled",
+"id": 41173754180,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:18:04Z",
+"event": "labeled",
+"id": 41173754452,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:22:27Z",
+"event": "labeled",
+"id": 41174137450,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:22:28Z",
+"event": "labeled",
+"id": 41174137535,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:22:29Z",
+"event": "unlabeled",
+"id": 41174139304,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:30:55Z",
+"event": "labeled",
+"id": 41174877447,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:30:56Z",
+"event": "unlabeled",
+"id": 41174878633,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:30:57Z",
+"event": "unlabeled",
+"id": 41174880124,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:08Z",
+"event": "labeled",
+"id": 41176803396,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:09Z",
+"event": "labeled",
+"id": 41176803520,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:53:10Z",
+"event": "unlabeled",
+"id": 41176805110,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:12Z",
+"event": "labeled",
+"id": 41181070117,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:13Z",
+"event": "unlabeled",
+"id": 41181071650,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:44:14Z",
+"event": "unlabeled",
+"id": 41181073142,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:45:35Z",
+"event": "labeled",
+"id": 41181193454,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:45:47Z",
+"event": "unlabeled",
+"id": 41186144202,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:46:21Z",
+"event": "labeled",
+"id": 41186189155,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:07:58Z",
+"event": "unlabeled",
+"id": 41187912546,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:12:10Z",
+"event": "labeled",
+"id": 41188238248,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:12:10Z",
+"event": "labeled",
+"id": 41188238292,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:12:11Z",
+"event": "unlabeled",
+"id": 41188239478,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:22:25Z",
+"event": "labeled",
+"id": 41189017902,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:22:26Z",
+"event": "unlabeled",
+"id": 41189018889,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:22:26Z",
+"event": "unlabeled",
+"id": 41189019823,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T01:54:35Z",
+"event": "labeled",
+"id": 41191470140,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:13:06Z",
+"event": "closed",
+"id": 41192905240,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Main's tests went red on 29 Dec at 21:44 UTC and stopped every merge until 22:13 UTC. The commit (ae85bf50) changed only tools; the same commit passed on a re-run (run 52617438036, shard 2). So this is a new case for health check Q6.\n\nThe one failing check, twice in a row on the same machine (once more when the suite ran alone):\n`FAIL desktop: ln-math: tapping help shows the strategy line (#409 in the friend's bubble)` in `oren2/tests/learn.test.js` (about line 737).\n\nWhat is known:\n- Three runs of the suite alone on the same commit passed, 369 of 369, so it needs a condition that those runs did not have. The first failing run of the suite was in a loaded shard.\n- The check looks once, 150 ms after the click, for the tip in `FRIEND.hinted`. In the code, `FR.hint` returns false when the friend is not on the screen, and then the help box shows the tip instead (`help.js`, `const hint`). A help click that comes before the friend is ready, or a late click handler, would both fail like this. This is a guess, not proven.\n\n## Acceptance\n- [ ] The cause is shown: a test or a forced condition (a slowed page, a friend who arrives late) makes the old check fail in the same way.\n- [ ] If a real tap can lose the help line on a slow device, the game is fixed so that the tip always appears, in the bubble or in the box. If only the test was too early, the test waits for the state it needs (no longer fixed sleep, no weaker check).\n- [ ] The other checks right after a fixed `sleep` around the same block (lines 729 to 745) get the same treatment where they can fail in the same way.\n- [ ] The suite passes 10 times in a row with the machine loaded, and stays inside its time budget.\n\nIf never done: a random red stops all merges for half an hour and keeps Q6 red.\n\nFiles: oren2/tests/learn.test.js, oren2/help.js, oren2/friend.js\n\nשם בעברית: בדיקת כפתור העזרה בחשבון נכשלת באקראי ועוצרת מיזוגים\n\nOwner order (his words): לתקן להחזיר דחוף\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

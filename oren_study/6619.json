@@ -134,6 +134,253 @@
 "updated_at": "2026-12-30T15:26:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:04Z",
+"event": "labeled",
+"id": 41162664725,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:05Z",
+"event": "labeled",
+"id": 41162665178,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:05Z",
+"event": "labeled",
+"id": 41162665616,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:05Z",
+"event": "labeled",
+"id": 41162665843,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:05Z",
+"event": "labeled",
+"id": 41162666123,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:05Z",
+"event": "labeled",
+"id": 41162666430,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:06Z",
+"event": "labeled",
+"id": 41162666808,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:06Z",
+"event": "labeled",
+"id": 41162667117,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:21:06Z",
+"event": "labeled",
+"id": 41162667441,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:27:45Z",
+"event": "labeled",
+"id": 41163312678,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:27:45Z",
+"event": "unlabeled",
+"id": 41163312767,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:30:14Z",
+"event": "labeled",
+"id": 41163548739,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:30:14Z",
+"event": "labeled",
+"id": 41163548859,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:30:15Z",
+"event": "unlabeled",
+"id": 41163551216,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T01:54:31Z",
+"event": "labeled",
+"id": 41191465018,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:02:10Z",
+"event": "labeled",
+"id": 41201068731,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:02:11Z",
+"event": "unlabeled",
+"id": 41201069718,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:02:12Z",
+"event": "unlabeled",
+"id": 41201070957,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:04:35Z",
+"event": "labeled",
+"id": 41201249241,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:07:30Z",
+"event": "unlabeled",
+"id": 41201468235,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:25:42Z",
+"event": "labeled",
+"id": 41207010826,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:07:52Z",
+"event": "unlabeled",
+"id": 41224739087,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:14:27Z",
+"event": "labeled",
+"id": 41225369545,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:00:58Z",
+"event": "unlabeled",
+"id": 41229681063,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:02:28Z",
+"event": "labeled",
+"id": 41229821548,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T13:02:39Z",
+"event": "labeled",
+"id": 41246511254,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T13:02:40Z",
+"event": "labeled",
+"id": 41246511375,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T13:02:41Z",
+"event": "unlabeled",
+"id": 41246513187,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:06:36Z",
+"event": "labeled",
+"id": 41246897812,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:06:36Z",
+"event": "unlabeled",
+"id": 41246897861,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:06:36Z",
+"event": "unlabeled",
+"id": 41246897894,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:24:12Z",
+"event": "labeled",
+"id": 41261454606,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:24:13Z",
+"event": "unlabeled",
+"id": 41261457468,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:25:28Z",
+"event": "unlabeled",
+"id": 41261589090,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:27:00Z",
+"event": "closed",
+"id": 41261752796,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שחמט: בועת החבר מסתירה את תיבת התשובה בחלון קטן\n\n\nProblem: a fault on main, found by the tester while it tested PR #6600: chess hint covers the answer box on a 899x700 window.\n\nIf never done: the fault stays on main.\n\nRepro: window 899x700, chess-board, finish the rows question, on the light/dark question tap help 3 times\nMain commit: 7526ef95\nSeen on main: the friend's bubble at bottom left lies over part of the \"the answer is\" help box for about 7 s (same on the PR, and at 844x390)\nPR: #6600\n\n## Acceptance\n- [ ] Light/dark question at 899x700, after the third help tap, with the answer box scrolled into view: the friend's bubble is shown and overlaps no part of the answer box (`.helpbox`). Test: oren2/tests/friend.test.js.\n- [ ] The same holds at 844x390. Test: oren2/tests/friend.test.js.\n- [ ] At both sizes the bubble also covers neither help, skip nor an answer button, after each of the three taps. Test: oren2/tests/friend.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n- [ ] The existing #6406 checks, and the #6571 checks that PR #6600 adds, still pass at all their sizes. Test: oren2/tests/friend.test.js.\n\n## Out of scope\nNew buttons or settings; help and hint texts; the friend's look; the hint over the question card on phones lower than 690px; the like strip and board size faults of PR #6600 (fixed in that PR); other chess tasks; maths missions (#6438).\n\n## How to work (worker)\n- Start from main after #6571 is merged and check the repro again first: that PR changes the board size and the bubble place. If it no longer happens, add only the checks.\n\nFiles: oren2/friend.js, oren2/friend.css, oren2/chess.css, oren2/tests/friend.test.js\n\n<!-- found-by: tester -->\n\n\nNext step: orchestrator: PR #6656 is merged and deployed; read the chess light/dark question on the live site at 899x700 and 844x390, post the LIVE line and close.\n\nDue: 2026-12-30 17:00 orchestrator does the live check of the merged fix, then closes this",

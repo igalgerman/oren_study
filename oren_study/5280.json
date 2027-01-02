@@ -36,6 +36,36 @@
 "updated_at": "2026-12-30T08:40:33Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:16Z",
+"event": "labeled",
+"id": 41194585795,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:17Z",
+"event": "unlabeled",
+"id": 41194587328,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:04:09Z",
+"event": "closed",
+"id": 41219204840,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:04:18Z",
+"event": "unlabeled",
+"id": 41219216790,
+"label": "verifying"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 22 Dec, 7 days: of the 38 tasks with 7 or more worker or fix runs, 27 were merged in the end. The token ceiling is the larger of 3 times the median and the 95th percentile of similar tasks, so some normal tasks reach it by design; the tasks it stopped were 1 to 49 percent over it. Five open owner-order tasks hit a limit in these 7 days. Tokens on tasks not merged were about 12% of all tokens.\n\nOwner, 22 Dec, on these limits: \"i dont like this limits we need to improve it\".\n\nIdea: stop a task because it makes no progress, not because it had many runs. The weekly plan still caps the total.\n\n## Acceptance\n- [ ] No-progress stop: two worker or fix runs in a row with no new commit, or with the same open review point, stop the task, even below the limits. A test covers both cases.\n- [ ] Second chance, once and automatic: a task that made progress and reaches the token ceiling or the starts limit gets 50% more, with one log line.\n- [ ] Second hit: the planner splits what is left. Third hit: the orchestrator decides within 60 minutes. No step asks the owner.\n- [ ] Owner-order tasks: the ceiling only warns up to 2 times its value; the no-progress stop still holds.\n- [ ] The board shows one line per held task: which limit, since when, what happens next.\n- [ ] No money or plan limit changes (API credit caps, Codex week lines, weekly stop).\n- [ ] LIVE: 7 days after the merge, hours held by a limit and the token share of unmerged tasks are posted here (before: 536 h for the starts limit, 88 h for the ceiling, both upper bounds; 12% share).\n\nIf never done: good tasks are parked by a count, loops below the count go on, and the owner keeps lifting limits by hand.\n\n\nDue: 2026-12-30 10:00 (orchestrator: hand step, no worker. Post held hours and unmerged token share for the 7 days after PR #5372, then close)\n\nWaits for: its Due date, held-hours reading (orchestrator)\n\nNext step: orchestrator: on 30 Dec 10:00 post the 7 day numbers and close\n",

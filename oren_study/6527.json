@@ -106,6 +106,176 @@
 "updated_at": "2026-12-30T07:35:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:11Z",
+"event": "labeled",
+"id": 41095787604,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095787930,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095788241,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095788608,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095788918,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095789293,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:12Z",
+"event": "labeled",
+"id": 41095789661,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:38Z",
+"event": "labeled",
+"id": 41095831342,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:14:45Z",
+"event": "labeled",
+"id": 41099879847,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:44:51Z",
+"event": "labeled",
+"id": 41108305065,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:44:51Z",
+"event": "labeled",
+"id": 41108305114,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:52:01Z",
+"event": "unlabeled",
+"id": 41120912958,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:52:02Z",
+"event": "unlabeled",
+"id": 41120915517,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:40:06Z",
+"event": "unlabeled",
+"id": 41145993131,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:40:18Z",
+"event": "labeled",
+"id": 41146015002,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:01:15Z",
+"event": "unlabeled",
+"id": 41148303817,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:19:26Z",
+"event": "closed",
+"id": 41150198970,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:43Z",
+"event": "reopened",
+"id": 41216516752,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:44Z",
+"event": "labeled",
+"id": 41216518620,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:44Z",
+"event": "labeled",
+"id": 41216518705,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:31:46Z",
+"event": "unlabeled",
+"id": 41216520637,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:09Z",
+"event": "labeled",
+"id": 41216634478,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:33:09Z",
+"event": "unlabeled",
+"id": 41216635692,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T07:35:43Z",
+"event": "closed",
+"id": 41216841698,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: מעבר ההמתנות לא יחזיר עצירות ישנות שכבר נגמרו\n\nProblem: the comment-hold pass (#6501, PR 6505, merged 29 Dec 10:55 Israel time) writes a `Hold:` line from any trusted comment that matches, however old. On 29 Dec it held #5376 (a wait of 23 Dec), #4884 (21 Dec) and #6445 (a comment that describes another task's guard block). #6501 has its PR merged, so no worker starts there.\n\n## Acceptance\n- [ ] Evidence older than the task's last release (a `Hold released:` / `Hold cleared:` comment or a release by the pass) writes no `Hold:` line (test with the #5376 and #4884 texts).\n- [ ] Evidence older than the task's last merged PR writes no `Hold:` line (test).\n- [ ] A guard, permission, money, privacy or owner hold written after the last release and merge is still kept (test with the #6061 and #6041 texts).\n- [ ] A comment that reports a guard block of another task is not read as a hold of this task (test with the #6445 text).\n- [ ] A generated `Hold:` line names what ends the hold; when no condition can be read, the task goes to the inbox to judge and no generic line is written (test).\n- [ ] When the age of the release or merge cannot be read, nothing is released (test).\n\nOut of scope: any change of the guard or of a hold's meaning.\n\nProving tests: the tool tests of the inbox wait pass.\n\nFiles: tools/runner/auto_wait.py, tools/runner/blocker_hygiene.py\n\nIf never done: finished waits come back as holds and are taken off by hand each time.\n\nSource: orchestrator task of 29 Dec, note on #6451.\n\nWaits for: the live Codex run that holds it (label hand) to open its PR and that PR to merge; if the run ends with no PR, the task is released.\n",

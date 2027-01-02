@@ -50,6 +50,127 @@
 "updated_at": "2026-12-29T18:49:21Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:02Z",
+"event": "labeled",
+"id": 41095493255,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:03Z",
+"event": "labeled",
+"id": 41095493558,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:03Z",
+"event": "labeled",
+"id": 41095493862,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:03Z",
+"event": "labeled",
+"id": 41095494209,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:03Z",
+"event": "labeled",
+"id": 41095494494,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:03Z",
+"event": "labeled",
+"id": 41095494776,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:28:04Z",
+"event": "labeled",
+"id": 41095495106,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:30:13Z",
+"event": "labeled",
+"id": 41095692251,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:58:46Z",
+"event": "labeled",
+"id": 41098377279,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:58:59Z",
+"event": "unlabeled",
+"id": 41098396718,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:11:13Z",
+"event": "labeled",
+"id": 41099535913,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:18:01Z",
+"event": "unlabeled",
+"id": 41130335581,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:18:25Z",
+"event": "labeled",
+"id": 41137079126,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:20:55Z",
+"event": "unlabeled",
+"id": 41137357560,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:19:15Z",
+"event": "labeled",
+"id": 41150180466,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:47:34Z",
+"event": "unlabeled",
+"id": 41153032855,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:49:21Z",
+"event": "closed",
+"id": 41153216236,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Members taken from the game rolling list #5804 (read each entry and its PR). Each keeps its own acceptance: fixed with the test that proves it, or deliberately dropped with the reason.\n\n- [ ] @oren2/tests/sfx.test.js:116 older test, not from this PR: the full level is sampled after a fixed 2.5 s with a 3% margin and can fail on a loaded machine; wait until the level settles (PR #6331) fp:409263c2 d:2026-12-27\n- [ ] @oren2/tests/budget.test.sh:54 The virtual clock leaves its temporary directory behind. Remove it with an EXIT trap. (PR #6415) fp:baefb4d8 d:2026-12-28\n- [ ] @oren2/tests/edge-cases.test.js:65 the held Enter check stays green when Enter is taken out of the e.repeat guard, because p.bad alone covers the first 600 ms; hold Enter past the clearing or test the guard by itself (PR #6147) fp:c889fe80 d:2026-12-26\n- [ ] @oren2/tests/friend.test.js:154 the check also fails when the source keys and the loaded keys differ, but then its message is an empty \"repeated:\"; naming the differing keys would help (PR #6197) fp:2ff74d5d d:2026-12-26\n- [ ] @oren2/tests/friend.test.js:441 the #414 order check is looser than before: any entry before the goal line now passes, not only a story line in the same sentence (PR #6331) fp:c2cb1a57 d:2026-12-27\n\n## Acceptance\n- [ ] Every member above is fixed or deliberately dropped with its reason; each fix has a test where one is possible.\n- [ ] All suites green; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\n- Other lines of #5804.\n\nשם בעברית: בדיקות המשחק: להסיר כשלים מקריים ובדיקות חלשות\n\nWaits for: PR #6542 (the Codex run's work) to merge, then the live proof after deploy closes this (game change, so the PR says Refs); if that PR is closed unmerged, the task is released for a new pickup.\n\n",

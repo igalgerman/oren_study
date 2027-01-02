@@ -99,6 +99,197 @@
 "updated_at": "2026-12-30T00:23:22Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:45Z",
+"event": "labeled",
+"id": 41140847039,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:45Z",
+"event": "labeled",
+"id": 41140847360,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:45Z",
+"event": "labeled",
+"id": 41140847846,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:45Z",
+"event": "labeled",
+"id": 41140848171,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:45Z",
+"event": "labeled",
+"id": 41140848509,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:46Z",
+"event": "labeled",
+"id": 41140848816,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T16:52:46Z",
+"event": "labeled",
+"id": 41140849112,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:35:15Z",
+"event": "labeled",
+"id": 41145462650,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "unlabeled",
+"id": 41146630817,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "labeled",
+"id": 41146630831,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "unlabeled",
+"id": 41146630877,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "labeled",
+"id": 41146630940,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "labeled",
+"id": 41146631045,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:45:59Z",
+"event": "labeled",
+"id": 41146631132,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:22Z",
+"event": "labeled",
+"id": 41147316750,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:22Z",
+"event": "labeled",
+"id": 41147316888,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:23Z",
+"event": "unlabeled",
+"id": 41147318890,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "unlabeled",
+"id": 41154265673,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "unlabeled",
+"id": 41154265718,
+"label": "auto-wait"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:59:45Z",
+"event": "labeled",
+"id": 41154265805,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:26:12Z",
+"event": "labeled",
+"id": 41157038469,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:47:57Z",
+"event": "unlabeled",
+"id": 41170939880,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:42:44Z",
+"event": "labeled",
+"id": 41180940755,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:59:01Z",
+"event": "unlabeled",
+"id": 41182295405,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:03:39Z",
+"event": "labeled",
+"id": 41182665248,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:23:03Z",
+"event": "closed",
+"id": 41184286063,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:23:23Z",
+"event": "unlabeled",
+"id": 41184314217,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "If never done: a parent's focus or pace choice can be lost when the panel is closed.\n\nשם בעברית: כפתורי הקצב והמיקוד בלשונית \"הבא בתור\" לא נשמרים מיד\n\nFound while working on #6565 (not fixed there). In `oren2/learn.js` the `after` hook bound by `C.bind` is empty, so `C.setPrefs` (the focus and pace buttons in `C.parentPanel`) changes the save in memory only. It is stored and uploaded only if something else saves later. The level buttons on the progress tab already save (through `onLevel`).\n\nThe tester saw the same fault on main during PR #6581 (see the comment below).\n\n## Acceptance\n- [ ] A tap on each pace button is in the stored save at once, with no other action. An automatic test reads the stored save, not the object in memory, and fails without the fix.\n- [ ] A tap on a focus button, both turning it on and turning it off, is in the stored save at once. Covered by the same test.\n- [ ] After a page reload the Next Up tab shows the chosen pace and focus as selected. Automatic test.\n- [ ] With Next Up left open, a Time setting arrives by sync and the parent then taps Fast: the stored save holds both the fast pace and the synced Time setting. Automatic test.\n\nTests: add them to `oren2/tests/learn.test.js` (screens part, suite `learn`) or another existing suite that runs in CI; the whole CI run is green.\n\n## Out of scope\n- Any new button, setting or save confirmation.\n- Changing when the other `LEARN` calls save (answers, rounds, item picks). Do not make every one of them save just to fix these two buttons.\n- Refreshing an already-open panel after a sync (#6565 covers the time panel).\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

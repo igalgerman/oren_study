@@ -36,6 +36,78 @@
 "updated_at": "2026-12-29T10:16:46Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:00:17Z",
+"event": "reopened",
+"id": 41098512319,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T10:01:55Z",
+"event": "labeled",
+"id": 41098661753,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T10:01:55Z",
+"event": "unlabeled",
+"id": 41098661789,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T10:02:01Z",
+"event": "labeled",
+"id": 41098670289,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T10:02:01Z",
+"event": "labeled",
+"id": 41098670375,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:04:55Z",
+"event": "labeled",
+"id": 41098940631,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:11:18Z",
+"event": "labeled",
+"id": 41099545097,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:11:19Z",
+"event": "unlabeled",
+"id": 41099546516,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T10:11:20Z",
+"event": "unlabeled",
+"id": 41099547891,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T10:16:46Z",
+"event": "closed",
+"id": 41100077590,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric C6 (usage per merged PR (week-% per merge, 24 h)) moved the wrong way (drift). Current value 0.241, colour r. Numbers only, no play data.\nLikely cause: PR #3508.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n## What we know (11 Dec)\n- C6 rose from about 0.15 to 0.25 during 10 Dec (Israel time). PR #3508 merged on 11 Dec at 00:39, after the rise, so it is **not** the cause (the wrong blame is #3522).\n- Usage per merged PR, in millions of weighted (Sonnet-equivalent) tokens, per 24 h. Read from PC-only files, so it is copied here; cloud runs are partly estimated.\n\n| 24 h ending 23:00 on | 8 Dec | 9 Dec | 10 Dec |\n|---|---|---|---|\n| merged PRs counted | 87 | 56 | 94 |\n| fix rounds | 0.30 | 0.46 | **0.77** |\n| reviews | 0.49 | 0.40 | **0.76** |\n| workers | 0.41 | 0.47 | **0.67** |\n| executor session and its sub-agents | 0.10 | 0.06 | **0.33** |\n| orchestrator | 0.23 | 0.21 | 0.29 |\n| everything else | 0.35 | 0.33 | 0.34 |\n| **total** | **1.89** | **1.93** | **3.16** |\n\nOn 10 Dec the models were Sonnet 165M, Opus 118M, Fable 14M (no Fable in the two earlier windows).\n\n## Reading of 29 Dec (reopened; this round)\nThe metric drifted up again; the hourly table is in the comment of 29 Dec. The named likely cause (a config.toml change) is not verified. The 10 Dec and 21 Dec rounds are done; their results below and in the comments are history.\n\n## Acceptance\n- [ ] A comment here compares the merged PRs of the drift window with an earlier normal window, from GitHub data and the hourly table: fix rounds, reviews and tokens per run, and whether the merge count or the usage moved.\n- [ ] The same comment has one `CAUSE:` line, and says whether the config.toml change named as likely cause explains it.\n- [ ] The issue ends with one outcome: a PR that fixes the cause with a test that fails without it, or a line `EXPECTED: <reason>` and no PR.\n- [ ] No review or test is removed, and how C6 is computed and its thresholds stay as they are.\n\n## Earlier round: points of 10 Dec (done)\n- [ ] A comment here compares the PRs merged on 10 Dec with those merged on 8-9 Dec: fix rounds per merged PR, reviews per merged PR, and tokens per worker / fix / review run (from the `TOKENS:` lines and review verdicts on those issues and PRs).\n- [ ] The same comment has one `CAUSE:` line that says what moved: more rounds per PR, more tokens per run, a different model mix, or the executor session.\n- [ ] The issue ends with exactly one outcome: a PR that fixes that cause, or a line `EXPECTED: <reason>` and no PR.\n- [ ] With a PR: a new or changed test in `tools/runner/` fails without the fix and passes with it.\n- [ ] With a PR: every PR is still reviewed and tested as before; no check is removed to save usage.\n\nTests: the test named in the PR, plus `tools/runner/test_health.py` (C6 cases) still green in CI. For `EXPECTED`, the proof is the numbers in the comment.\n\n## Out of scope\n- Changing how C6 is computed, or its thresholds, to silence the alert.\n- The wrong \"Likely cause\" line (#3522).\n- The budget-0 rule of PR #3508.\n\n\n\nשם בעברית: צריכת המכסה לכל מיזוג שוב עלתה\n\n\nWaits for: the orchestrator to check the worker's EXPECTED result of 29 Dec (no PR): accept it and close, or send one new round with the missed point.\n",

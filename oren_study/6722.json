@@ -92,6 +92,211 @@
 "updated_at": "2026-12-30T20:38:38Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:56Z",
+"event": "labeled",
+"id": 41282644703,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:56Z",
+"event": "labeled",
+"id": 41282645008,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:56Z",
+"event": "labeled",
+"id": 41282645303,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:56Z",
+"event": "labeled",
+"id": 41282645643,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:57Z",
+"event": "labeled",
+"id": 41282645954,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:57Z",
+"event": "labeled",
+"id": 41282646238,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:57Z",
+"event": "labeled",
+"id": 41282646503,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:57Z",
+"event": "labeled",
+"id": 41282646808,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:57Z",
+"event": "labeled",
+"id": 41282647115,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:58Z",
+"event": "labeled",
+"id": 41282647461,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:53:58Z",
+"event": "labeled",
+"id": 41282647785,
+"label": "creator:owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:56:10Z",
+"event": "labeled",
+"id": 41282855197,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:46:22Z",
+"event": "unlabeled",
+"id": 41287559811,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:48:10Z",
+"event": "labeled",
+"id": 41287726614,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:50:08Z",
+"event": "labeled",
+"id": 41287905295,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:50:08Z",
+"event": "labeled",
+"id": 41287905380,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:50:09Z",
+"event": "unlabeled",
+"id": 41287906930,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:50:25Z",
+"event": "unlabeled",
+"id": 41287931846,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T19:50:25Z",
+"event": "unlabeled",
+"id": 41287931880,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T19:53:59Z",
+"event": "labeled",
+"id": 41288261101,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:01:11Z",
+"event": "unlabeled",
+"id": 41288918325,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:02:10Z",
+"event": "labeled",
+"id": 41289015941,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:02:11Z",
+"event": "unlabeled",
+"id": 41289017626,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:07:36Z",
+"event": "labeled",
+"id": 41289539398,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:07:37Z",
+"event": "unlabeled",
+"id": 41289541044,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:08:03Z",
+"event": "labeled",
+"id": 41289582750,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:22:13Z",
+"event": "unlabeled",
+"id": 41290899621,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:24:25Z",
+"event": "labeled",
+"id": 41291097820,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T20:36:47Z",
+"event": "closed",
+"id": 41292251859,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 30 Dec 20:50: many tasks are still stuck although this was to be fixed. This is a fault in how the factory ends holds, not a new feature (allowed under #6627).\n\nMeasured: 23 stuck tasks on the board in the morning and in the evening of 30 Dec. Read one by one: 14 of them were not stuck at all (a dated reading, a named open task, a rolling list) and could be corrected in the record alone. Of the rest, most wait for a \"supervised guard session\" that has no person and no date.\n\n## Causes\n1. `wait_labels._state` (tools/runner/wait_labels.py) gives `stuck` to every held task without a named open task, also when the body has a future Due with a clear step. Nobody takes the label off again: the pass keeps it.\n2. `needs-orchestrator` stays on after the decision was written (#5847, #5998, #6665), and `task_state.of` shows that as stuck.\n3. A line \"Hold: ...\" has no date and no named person, so nothing ends it. A closed blocker (#5787, #6142) does not end it either.\n4. No step works the stuck list down: the orchestrator handles what wakes it, and these tasks wake nobody.\n\n## Acceptance\n- [ ] A held task with a future Due and nothing else open is shown as waiting for its day, not as stuck; the 14 records of 30 Dec are the test cases\n- [ ] `needs-orchestrator` goes away by script once the orchestrator wrote a decision (a Due, a named blocker, a release or a close) after the label was set\n- [ ] A stuck task always has one line: who, which step, until when. Without it the script writes a Due of at most 24 hours for the orchestrator\n- [ ] When that Due passes, the orchestrator gets one list of all such tasks (not one wake per task) and ends each one: release, named blocker, owner card, or close with the reason. A second new date is refused (the rule of #6605)\n- [ ] A guard or permission refusal is never released by this script; it only gets the date, and the owner card where he is the one who can end it\n- [ ] The daily board line says how many tasks were stuck for more than 24 hours; target 0\n\nOut of scope: the guard itself, new screens, new settings.\n\nIf never done: the stuck list grows back after every clean-up by hand.\nFiles: tools/runner/wait_labels.py, tools/runner/task_state.py, tools/runner/auto_wait.py\n\nשם בעברית: משימה תקועה מקבלת החלטה תוך יממה\n\nOwner order (his words): תגיד למה עדין יש מלא משימות תקועות, דיברנו שתתקן את זה\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

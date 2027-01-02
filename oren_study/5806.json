@@ -120,6 +120,15 @@
 "updated_at": "2026-12-29T17:21:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:21:08Z",
+"event": "closed",
+"id": 41143919341,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Blocked by: #5787\nProblem: a merge card reaches the owner only because a changed file has a word such as 'budget' in its name (PR 5771 changed tools/runner/budget.py, a GitHub request budget, not money). approver.KEEP_WORDS matches path substrings; KEEP_WORD_SAFE is a list of exceptions added one by one.\n\n## Fix\nA file name alone must not make a PR the owner's. His merge OK stays only for: real money or paid limits, keys / secrets / logins, the kid's privacy (deterministic or approver, as today), irreversible deletes, settings / permissions. Decide by what the change does (or a short explicit list of real money / secret files), everything else goes to the Opus approver.\n\n## Acceptance\n- A test shows a PR touching tools/runner/budget.py (no money or secret content) goes to the approver, not to the owner.\n- A test shows a change to a real money or secret file still reaches the owner.\n- The open held cards are re-classified by the new rule; only the truly his stay.\n\nIf never done: the owner keeps answering merge cards he said he does not need to answer.\nFiles: tools/runner/approver.py, tools/runner/test_approver.py\nGain: speed; PRs merge without waiting for the owner.\nMeasured: PR 5771 waited for the owner on a file name, 24 Dec; several merge cards open the same evening.\n\nOwner order (his words): we talked that i dont need to answer so much\n\n\n\nHold: the guard refusal from the 27 Dec fix round still stands. No edit or retry was tried now.",

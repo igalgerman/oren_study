@@ -260,6 +260,43 @@
 "updated_at": "2026-12-30T19:13:07Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:31:06Z",
+"event": "labeled",
+"id": 41131775170,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:31:06Z",
+"event": "labeled",
+"id": 41131775294,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:31:08Z",
+"event": "unlabeled",
+"id": 41131777639,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:31:09Z",
+"event": "unlabeled",
+"id": 41131779246,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T15:32:37Z",
+"event": "closed",
+"id": 41131946668,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5303. Today tools/move/alive.py asks from the PC, so with the PC off nobody learns the server is down. harden.py covers login hardening, auto security updates and a login watch.\n\n## Acceptance\n- [ ] A check from outside the server, not on the PC (a free service already in use), alerts the owner on his phone when the server or watchdog is silent. Test with fakes.\n- [ ] The server checks itself on a timer: disk, memory, failed services, pending security updates, unexpected logins and open ports, backup age. One alarm per problem; the factory fixes what it safely can. Test.\n- [ ] A weekly security re-check (harden.py --check) reports drift. Test.\n\nOwner order (his words): the sw factory should mange the server, check it, make sure it safe moitor and stuff\n\nDue: 2026-12-30 17:00 (orchestrator: PR 5560 merged 28 Dec; after the owner runs 5520_cloud_clock.py (to-do card) check Worker factory-clock exists, send a test alarm, then check the Open section and close)",

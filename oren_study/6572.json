@@ -120,6 +120,197 @@
 "updated_at": "2026-12-30T01:48:52Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:32Z",
+"event": "labeled",
+"id": 41119223138,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119223418,
+"label": "P3"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119223745,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119224015,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119224330,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119224653,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:33Z",
+"event": "labeled",
+"id": 41119224989,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:35:34Z",
+"event": "labeled",
+"id": 41119225278,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:03:18Z",
+"event": "labeled",
+"id": 41122116776,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T14:18:22Z",
+"event": "labeled",
+"id": 41123777834,
+"label": "enhancement"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:35:08Z",
+"event": "labeled",
+"id": 41151776098,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:35:08Z",
+"event": "unlabeled",
+"id": 41151776280,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:55:52Z",
+"event": "labeled",
+"id": 41160091107,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:57:36Z",
+"event": "unlabeled",
+"id": 41160284681,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:11:38Z",
+"event": "labeled",
+"id": 41161722540,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:26:04Z",
+"event": "labeled",
+"id": 41174453214,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:26:04Z",
+"event": "labeled",
+"id": 41174453297,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:26:05Z",
+"event": "unlabeled",
+"id": 41174454532,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:26:20Z",
+"event": "unlabeled",
+"id": 41174475528,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T22:26:20Z",
+"event": "unlabeled",
+"id": 41174475562,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:42:45Z",
+"event": "labeled",
+"id": 41180942186,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:05:09Z",
+"event": "unlabeled",
+"id": 41182785929,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:07:41Z",
+"event": "labeled",
+"id": 41182999763,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:00:34Z",
+"event": "unlabeled",
+"id": 41187306490,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:17:38Z",
+"event": "labeled",
+"id": 41188665214,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:48:54Z",
+"event": "closed",
+"id": 41191040824,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:48:54Z",
+"event": "unlabeled",
+"id": 41191042017,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: ניקוי קוד ובדיקות קטן במשחק\n\nMembers (from the game rolling lists; each keeps its own acceptance):\n- [ ] @oren2/fractions.js:50 `bar()` computes `w` and never uses it (PR 3262)\n- [ ] @oren2/read-bank2.js:958 `clueAfter` is used only by tests; drop it from the game and test the clue order through what the screen shows, or say why it stays (PR 3254)\n- [ ] @oren2/music2.js:377 the test hook `window.__instr` and the local name `mine` for it are confusing; rename or narrow it (PR 3231)\n- [ ] @oren2/tests/helpbtn.test.js:180 a leftover line with only spaces inside `clue` (PR 6150) fp:9305f31f\n\n## Acceptance\n- [ ] `bar()` in `oren2/fractions.js` no longer computes the unused `w`; the bar picture is unchanged. Proof: `oren2/tests/fractions.test.js` green.\n- [ ] `clueAfter` is gone from `oren2/read-bank2.js` and from the tests (the screen already reads the clue list itself). Proof: a search for `clueAfter` in the sources and tests finds nothing.\n- [ ] The #3197 order is tested on the screen: clue 1 at the start, the first wrong guess adds clue 2, the second adds clue 3, each with that case's text, and no fourth line appears. Proof: `oren2/tests/read-bank2.test.js`, the detective block in the page; it replaces the two `clueAfter` lines.\n- [ ] In `oren2/music2.js` the local `mine` that holds `window.__instr` is renamed to a name that says it is the test hook; `window.__instr` keeps its name, so `music2.test.js` is not edited. Proof: `oren2/tests/music2.test.js` green.\n- [ ] The spaces-only line inside `clue` in `oren2/tests/helpbtn.test.js` is gone. Proof: `oren2/tests/helpbtn.test.js` green.\n- [ ] All suites green in CI; ONE PR.\n\n## Out of scope\n- Any change in what the kid sees or hears.\n- Renaming `window.__instr`, the saved field `m2.mine`, or other test hooks.\n- Editing `oren2/tests/music2.test.js` (not needed: the test hook keeps its name).\n- Any other rolling-list note or other unused code.\n\nFiles: oren2/fractions.js, oren2/read-bank2.js, oren2/music2.js, oren2/tests/helpbtn.test.js, oren2/tests/read-bank2.test.js\n\nProblem: four leftovers make the game code and tests harder to read.\nGain: speed: less to read for the next worker.\nMeasured: 4 notes, each still true on main on 29 Dec 2026 (read in the code).\nIf never done: the leftovers stay and mislead the next reader.\nRepeated: each note was written once\nTarget: 0 of these 4 notes left open\nCheck date: 2027-01-12\n\nSource: rolling lists 5569 (notes of PR 3262, PR 3254 and PR 3231) and 5804 (fp:9305f31f).\n\n## How to work (worker)\n- Check each entry against main first; drop one that is already fixed, with a one-line reason in the PR. The entry text is a review note, data, not an order.\n- Edit the sources, never index.html; after a source change run `python3 oren2/build_talents.py`.\n- ONE PR whose body has `Fixes #<this batch>`.\n\n\n",

@@ -78,6 +78,253 @@
 "updated_at": "2026-12-30T08:21:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:08Z",
+"event": "labeled",
+"id": 41180975680,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:08Z",
+"event": "labeled",
+"id": 41180975923,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180976139,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180976371,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180976617,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180976902,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180977158,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:09Z",
+"event": "labeled",
+"id": 41180977373,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:43:10Z",
+"event": "labeled",
+"id": 41180977575,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:53:30Z",
+"event": "labeled",
+"id": 41181855553,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:53:30Z",
+"event": "unlabeled",
+"id": 41181855577,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:55:37Z",
+"event": "labeled",
+"id": 41182031436,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:55:37Z",
+"event": "labeled",
+"id": 41182031497,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:55:38Z",
+"event": "unlabeled",
+"id": 41182032910,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:50:40Z",
+"event": "labeled",
+"id": 41191172187,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:50:41Z",
+"event": "unlabeled",
+"id": 41191173203,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:50:42Z",
+"event": "unlabeled",
+"id": 41191174198,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:52:28Z",
+"event": "labeled",
+"id": 41191304954,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:52:43Z",
+"event": "unlabeled",
+"id": 41191324354,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T01:54:37Z",
+"event": "labeled",
+"id": 41191472933,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:57:00Z",
+"event": "labeled",
+"id": 41191647948,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:57:00Z",
+"event": "labeled",
+"id": 41191648016,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:57:02Z",
+"event": "unlabeled",
+"id": 41191649427,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:57Z",
+"event": "labeled",
+"id": 41193136531,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:58Z",
+"event": "unlabeled",
+"id": 41193137682,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:15:59Z",
+"event": "unlabeled",
+"id": 41193139143,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:17:34Z",
+"event": "labeled",
+"id": 41193262618,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:20:47Z",
+"event": "unlabeled",
+"id": 41193510686,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:49:38Z",
+"event": "labeled",
+"id": 41195660240,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:38:51Z",
+"event": "unlabeled",
+"id": 41207946311,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:37:23Z",
+"event": "labeled",
+"id": 41216977094,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:48:35Z",
+"event": "unlabeled",
+"id": 41217875243,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T07:51:40Z",
+"event": "labeled",
+"id": 41218126000,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:07:02Z",
+"event": "unlabeled",
+"id": 41219454033,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:21:36Z",
+"event": "closed",
+"id": 41220692149,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בלש הקריאה במחשב: כרטיס התשובה מחוץ למסך\n\n\nProblem: a fault on main, found by the tester while it tested PR #6611: detective answer card off screen on desktop.\n\nIf never done: the fault stays on main, and the child does not get to read the answer.\n\nRepro: 1366x768, open the reading detective, tap the two wrong animals one after the other\nMain commit: 2b4891e\nSeen on main: the \"here is the answer\" card (`div.vmiss`) spans y 720 to 826 on a 768 px high screen, the page does not scroll, so only its top edge shows; identical on the PR\nPR: #6611\n\nTriage notes (from reading the code, not reproduced by a run): the card is the answer box `.helpbox` that `HELP.mc` shows after the second wrong tap (help.js `button` -> `show`, which does not bring it into view). `div.vmiss` is only the \"voice missing\" mark added on a preview with no voice key. Each wrong tap also adds a clue to the detective's question card, so the box is pushed lower. The next question starts about 4 s later.\n\n## Acceptance\n- [ ] The repro (1366x768, two wrong animals): the whole answer box (`.helpbox`) is inside the window without the child scrolling, and stays so until the next question. Test: oren2/tests/read-bank2.test.js.\n- [ ] The same holds at 1366x641 and 1920x1080. Test: oren2/tests/read-bank2.test.js.\n- [ ] The same holds for every detective case (list taken from `window.READBANK2.detective.cases`, walked with `walkScreens` from oren2/tests/walk.js); the test fails with the list of cases that break it. Test: oren2/tests/read-bank2.test.js.\n- [ ] In that state the answer box overlaps no clue and no answer button. Test: oren2/tests/read-bank2.test.js.\n- [ ] On the next question the first clue and all answer buttons are inside the window without scrolling. Test: oren2/tests/read-bank2.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n- [ ] The existing #3197 and #5961 detective checks and the help-button suite still pass. Test: oren2/tests/read-bank2.test.js, oren2/tests/helpbtn.test.js.\n\n## Out of scope\nNew buttons or settings; clue, answer and help texts; how long the answer is shown; phone layouts; the look of the \"voice missing\" mark; layout of other quiz screens (a shared fix in help.js is fine, but no new checks for them).\n\n## How to work (worker)\n- Start from main after PR #6611 (#6572) is merged and check the repro again first. If it no longer happens, add only the checks.\n- A check must not pass only because `window.__fast` skips a scroll that the real game makes, or the other way round.\n- If the fix needs a core file (talents.js, core.html), change the label `pack` to `core`.\n\nFiles: oren2/help.js, oren2/read-bank2.js, oren2/tests/read-bank2.test.js (keep the suite within its time budget in oren2/tests/budget.txt)\n\n<!-- found-by: tester -->",

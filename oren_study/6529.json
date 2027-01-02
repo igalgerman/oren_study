@@ -29,6 +29,155 @@
 "updated_at": "2026-12-30T07:32:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:29Z",
+"event": "labeled",
+"id": 41095817258,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095817532,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095817837,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095818145,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095818420,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095818677,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:30Z",
+"event": "labeled",
+"id": 41095818939,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:31Z",
+"event": "labeled",
+"id": 41095819202,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:31Z",
+"event": "labeled",
+"id": 41095819451,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:40Z",
+"event": "labeled",
+"id": 41095834706,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:40Z",
+"event": "labeled",
+"id": 41095834788,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T09:31:40Z",
+"event": "unlabeled",
+"id": 41095834797,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:32:39Z",
+"event": "labeled",
+"id": 41095931756,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:25:54Z",
+"event": "unlabeled",
+"id": 41112253476,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:28:30Z",
+"event": "labeled",
+"id": 41112503599,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:28:30Z",
+"event": "labeled",
+"id": 41112503719,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:28:31Z",
+"event": "unlabeled",
+"id": 41112505577,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:40:06Z",
+"event": "labeled",
+"id": 41113616145,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:40:07Z",
+"event": "unlabeled",
+"id": 41113617819,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:40:08Z",
+"event": "unlabeled",
+"id": 41113619720,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T12:40:37Z",
+"event": "closed",
+"id": 41113665647,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: כן שלך על שינוי שממתין לשער לא פותח מיזוג\n\nProblem: a PR whose task needs the owner's recorded answer, but whose files are not on the owner's fixed list, never gets a merge-OK card tied to its head. The card he gets is a review question, which is not a merge gate, so his yes opens nothing. Case: PR 6499, gate on #6493, yes recorded 29 Dec, still not merged at head 05f0085. Facts: the orchestrator comment of 29 Dec on #6493; tools/runner/merge.py:745-800, tools/runner/merge_ok.py:52-67 and 375-386.\n\n## Acceptance\n- [ ] A PR whose task gate needs the owner's recorded answer gets a merge-OK card tied to its current head, whatever files it changes (test with the case of PR 6499).\n- [ ] His yes on that card opens the merge of that head only; a new head needs a new card (test).\n- [ ] No second question is put to him for the same head while a card or an answer exists (test).\n- [ ] A review question card never opens a merge and never replaces the merge card (test).\n- [ ] PR 6499, if still open, has a way to merge that rests on his recorded answer; no approver approval or standing approval stands in for it.\n\nOut of scope: asking the owner about more kinds of changes than today; the guard's rules.\n\nProving tests: the merge-card tool tests.\n\nFiles: tools/runner/merge.py, tools/runner/merge_ok.py\n\nIf never done: a change that waits for his answer stays stuck after he has answered.\n\nSource: orchestrator task of 29 Dec.\n\n\nGain: speed. a gated change merges once the owner has said yes, instead of staying stuck (speed).\nMeasured: 1 incident, PR 6499 on 29 Dec: yes recorded 12:22 Israel time, PR still not merged.\nStopper: PR 6499 (#6493) stands still now although the owner said yes; merges that wait on it stay held.\n\nReason: PR 6499 (#6493) stands still now although the owner said yes; merges that wait on it stay held.\n\nDue: 2026-12-30 10:00 (orchestrator: PR 6535 got VERDICT FIX at c8763d5; start the fix round, runner.py 6529 --cloud-fix, if none ran)",

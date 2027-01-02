@@ -36,6 +36,197 @@
 "updated_at": "2026-12-30T17:06:20Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:09Z",
+"event": "labeled",
+"id": 41223480018,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:09Z",
+"event": "labeled",
+"id": 41223480271,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:09Z",
+"event": "labeled",
+"id": 41223480545,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223480816,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223481055,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223481341,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223481620,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223481877,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:54:10Z",
+"event": "labeled",
+"id": 41223482205,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:57:54Z",
+"event": "unlabeled",
+"id": 41223808347,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:57:54Z",
+"event": "labeled",
+"id": 41223808398,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:57:55Z",
+"event": "labeled",
+"id": 41223808469,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:00:19Z",
+"event": "labeled",
+"id": 41224015241,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:00:19Z",
+"event": "labeled",
+"id": 41224015303,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:00:20Z",
+"event": "unlabeled",
+"id": 41224017306,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:51:48Z",
+"event": "labeled",
+"id": 41257910095,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:51:48Z",
+"event": "unlabeled",
+"id": 41257911755,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:51:49Z",
+"event": "unlabeled",
+"id": 41257913399,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:52:30Z",
+"event": "labeled",
+"id": 41257990155,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:58:00Z",
+"event": "unlabeled",
+"id": 41258630024,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:18:18Z",
+"event": "labeled",
+"id": 41260827381,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:42:01Z",
+"event": "unlabeled",
+"id": 41269529831,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:42:51Z",
+"event": "labeled",
+"id": 41269613177,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:42:52Z",
+"event": "unlabeled",
+"id": 41269614947,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:49:06Z",
+"event": "labeled",
+"id": 41270251351,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:49:06Z",
+"event": "unlabeled",
+"id": 41270252826,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:04:03Z",
+"event": "closed",
+"id": 41271762797,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שחמט: בחלון בינוני בועת החבר מסתירה את כפתור הדילוג ואת תיבת הרמז\n\n\nProblem: a fault on main, found by the tester while it tested PR #6656: chess hint bubble covers skip and hint box at 760px.\n\nIf never done: the fault stays on main.\n\nRepro: chess-board, finish rows, tap help 3 times on light/dark, window 760x700\nMain commit: f4758d6\nSeen on main: the bubble lies over skip from the second tap and over the hint box after the third (same on the PR)\nPR: #6656\n\nCause (read in the code, not replayed in a browser): `placeChessBubble` in oren2/friend.js moves the bubble only up to 520px wide. PR #6656 (#6619) adds room for it only above 760px and below 900px. From 521px to 760px (760 included) it keeps its default place at the bottom left.\n\nChoice taken (reversible): the whole 521-760px range is fixed here, not only 760px. As in PR #6656, the hint stays in the bubble beside the friend and the light/dark task leaves room for it. The hint is not hidden or shortened. If a side strip leaves too little room at the narrow end, the bubble may take another free place, as long as the points below hold.\n\n## Acceptance\n- [ ] Light/dark question at 760x700, after each of the three help taps, scrolled to the top and to the bottom: the friend's bubble is shown, is fully inside the window and overlaps neither help, skip, the answer buttons, the board, any line of the question nor the answer box (`.helpbox`). Test: oren2/tests/friend.test.js.\n- [ ] After the third tap, with the answer box scrolled into view, the bubble overlaps no part of it. Test: oren2/tests/friend.test.js.\n- [ ] The two points above also hold at 521x700 and 640x700. Test: oren2/tests/friend.test.js.\n- [ ] Same sizes, when the question opens: the question, the whole board and both answer buttons are on screen without scrolling. Test: oren2/tests/friend.test.js.\n- [ ] At 520px and below and above 760px nothing changes: the existing #6406, #6571, #6619, #6646 and #6674 checks still pass at all their sizes. Test: oren2/tests/friend.test.js.\n- [ ] The new checks fail without the fix. Test: the PR shows the failing run on the old sources.\n\n## Out of scope\nNew buttons, settings or screens; help and hint texts; the friend's look; widths of 520px and below; 761-899px (#6619); 900px and wider (#6674); rotation while the question is open (#6676); parent try-out (#6646); other chess tasks; maths missions.\n\n## How to work (worker)\n- Start from main after the blocking tasks are merged and check the repro again first. If it no longer happens, add only the checks.\n\nFiles: oren2/friend.js, oren2/friend.css, oren2/chess.css, oren2/tests/friend.test.js\n\n<!-- found-by: tester -->",

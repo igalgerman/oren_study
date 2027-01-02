@@ -43,6 +43,141 @@
 "updated_at": "2026-12-30T03:51:45Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:06Z",
+"event": "labeled",
+"id": 41161769301,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:06Z",
+"event": "labeled",
+"id": 41161769692,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:06Z",
+"event": "labeled",
+"id": 41161770060,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:06Z",
+"event": "labeled",
+"id": 41161770591,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:06Z",
+"event": "labeled",
+"id": 41161770980,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:07Z",
+"event": "labeled",
+"id": 41161771352,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:07Z",
+"event": "labeled",
+"id": 41161771672,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:07Z",
+"event": "labeled",
+"id": 41161771990,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:07Z",
+"event": "labeled",
+"id": 41161772279,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:12:07Z",
+"event": "labeled",
+"id": 41161772595,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:16:53Z",
+"event": "labeled",
+"id": 41162248402,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:22:19Z",
+"event": "unlabeled",
+"id": 41162788276,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:03:41Z",
+"event": "labeled",
+"id": 41182667829,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:14:06Z",
+"event": "unlabeled",
+"id": 41197494801,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:15:26Z",
+"event": "labeled",
+"id": 41197594847,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:15:27Z",
+"event": "unlabeled",
+"id": 41197595971,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:22:05Z",
+"event": "labeled",
+"id": 41198090328,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:22:06Z",
+"event": "unlabeled",
+"id": 41198091506,
+"label": "auto-wait"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:51:46Z",
+"event": "closed",
+"id": 41200288600,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The test restore of #6460 point 6 (`drive.py test-restore --key -`) sends the private key over ssh into the factory server. It is held in memory only, but for that moment the server can open every copy. The owner approved the rule that the server must never be able to open its own copies. So the test must run on the owner's PC: the sealed copy comes down to it, the key stays there.\n\n`backup.py restore FILE --key KEY --to DIR` can open a copy on another machine today, but it needs `backup.toml` there and writes everything unlocked to disk, so it is not the test we want.\n\n## What to build (smallest form)\n1. One command on the PC (Windows, Python and the openssl of Git), for example `python tools\\backup\\drive.py test-restore --key KEY_FILE --from factory`. It fetches the newest eligible sealed copy from the server over ssh as raw bytes (Python reads the pipe, no shell redirect), then opens it on the PC in memory.\n2. The server side only hands out the sealed bytes, the copy's name, and the file count and byte total it recorded for that copy. It gets no key and opens nothing.\n3. Remove `--key -` (the key on stdin over ssh) and its help text, so nobody uses it again.\n\n## Acceptance\n- [ ] 1. The PC command prints one result line: copy name, number of files and bytes read, and whether they match what the server recorded. No file name, no content. Exit 0 only on a match.\n- [ ] 2. Nothing unlocked is written to the PC's disk, and no `backup.toml` or Drive sign-in is needed on the PC. A test checks both.\n- [ ] 3. A test proves that the key, its path and its content are never in what is sent to the server.\n- [ ] 4. A wrong key, a damaged copy and a cut-off transfer each give one clear line and a non-zero exit.\n- [ ] 5. `--key -` is gone and refused with one line that names the new command.\n- [ ] 6. After the merge the orchestrator replaces the owner to-do card of #6460 point 6 with this one command (full path, ready to paste, PowerShell), and withdraws the old one. Proof: the old card is gone.\n\n## Out of scope\nRestoring for real on a new server; the manager's own backup; any real key in a test (tests make their own); deleting copies.\n\nFiles: tools/backup/drive.py, tools/backup/backup.py, tools/test_backup.py\n\nRefs #6460\n\nOwner order (his words): כן\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nDue: 2026-12-30 10:00 (orchestrator: if PR 6620 is merged, do Acceptance 6 - new to-do card with the one PowerShell command, withdraw the 6460 point 6 card - then close)",

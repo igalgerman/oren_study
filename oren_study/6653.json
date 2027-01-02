@@ -43,6 +43,15 @@
 "updated_at": "2026-12-30T04:04:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:16:54Z",
+"event": "closed",
+"id": 41202151980,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Codex run (model gpt-6.2-sol, effort low), started by hand on the owner's word. The diff is the description.\n\nRefs #6642\n",

@@ -171,6 +171,104 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:11Z",
+"event": "unlabeled",
+"id": 41157365638,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:12Z",
+"event": "unlabeled",
+"id": 41157368619,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:29:17Z",
+"event": "labeled",
+"id": 41157376063,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T08:35:44Z",
+"event": "labeled",
+"id": 41221899661,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:56:27Z",
+"event": "unlabeled",
+"id": 41229266251,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:02:29Z",
+"event": "labeled",
+"id": 41229823112,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:03:19Z",
+"event": "unlabeled",
+"id": 41229903617,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:12:39Z",
+"event": "labeled",
+"id": 41230761653,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:49Z",
+"event": "labeled",
+"id": 41242220667,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:50Z",
+"event": "labeled",
+"id": 41242220740,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:50Z",
+"event": "unlabeled",
+"id": 41242222240,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:37Z",
+"event": "labeled",
+"id": 41242291833,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:37Z",
+"event": "unlabeled",
+"id": 41242293140,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:17:38Z",
+"event": "unlabeled",
+"id": 41242294518,
+"label": "ready-for-agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T20:39:37Z",
 "event": "unlabeled",

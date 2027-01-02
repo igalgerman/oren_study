@@ -85,6 +85,232 @@
 "updated_at": "2026-12-30T19:15:56Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:17Z",
+"event": "labeled",
+"id": 41155639686,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:17Z",
+"event": "labeled",
+"id": 41155640137,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:17Z",
+"event": "labeled",
+"id": 41155640643,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:17Z",
+"event": "labeled",
+"id": 41155640967,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:17Z",
+"event": "labeled",
+"id": 41155641245,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:18Z",
+"event": "labeled",
+"id": 41155641577,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:18Z",
+"event": "labeled",
+"id": 41155641868,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:18Z",
+"event": "labeled",
+"id": 41155642206,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:18Z",
+"event": "labeled",
+"id": 41155642490,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:13:18Z",
+"event": "labeled",
+"id": 41155642797,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:14Z",
+"event": "labeled",
+"id": 41155834261,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:14Z",
+"event": "labeled",
+"id": 41155834430,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:15:16Z",
+"event": "unlabeled",
+"id": 41155837986,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:49:39Z",
+"event": "labeled",
+"id": 41181531524,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:49:39Z",
+"event": "unlabeled",
+"id": 41181531573,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T23:49:39Z",
+"event": "unlabeled",
+"id": 41181531595,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:50:56Z",
+"event": "labeled",
+"id": 41181639821,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:01:05Z",
+"event": "unlabeled",
+"id": 41182457011,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:05:47Z",
+"event": "labeled",
+"id": 41182839233,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:38:06Z",
+"event": "labeled",
+"id": 41190238111,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:39:00Z",
+"event": "unlabeled",
+"id": 41190305653,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:11:13Z",
+"event": "unlabeled",
+"id": 41197280855,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:12:39Z",
+"event": "labeled",
+"id": 41197385151,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:12:40Z",
+"event": "unlabeled",
+"id": 41197386284,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:18:15Z",
+"event": "labeled",
+"id": 41197807142,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:18:16Z",
+"event": "unlabeled",
+"id": 41197808206,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:19:32Z",
+"event": "labeled",
+"id": 41197901761,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:19:32Z",
+"event": "labeled",
+"id": 41197901813,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:19:34Z",
+"event": "unlabeled",
+"id": 41197903520,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:20:01Z",
+"event": "closed",
+"id": 41197936411,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:20:03Z",
+"event": "unlabeled",
+"id": 41197938818,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T03:20:03Z",
+"event": "unlabeled",
+"id": 41197938848,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 29 Dec 21:10: Antigravity (`agy`) must be as ready as Codex, he plans to buy a subscription soon. It stays off and nothing is bought here.\n\n\n## What is there and what is missing (read 29 Dec)\n| part | Codex | agy |\n|---|---|---|\n| install, own user, daily update | yes | yes (#6183), check passed on the server 28 Dec |\n| hard stops, sandbox | yes | yes (#6184) |\n| work folder, start, end, PR | yes | yes (#6185), only tested with a fake `agy` |\n| usage reading, limits, alarm, board row | yes | PR #6436, reviewed, not merged |\n| model names compared with the real program | yes | no (`agy_launch.py` does not allow the call) |\n| a real task from start to merge | many | never |\n| own fix rounds, reviews and tests | yes | no: Claude does them. Left out on purpose until 10 merged tasks |\n\n## Acceptance\n- [ ] `agy_launch.py` allows exactly `agy models` as a call without a model run and compares the names with `[providers.agy]`; a missing name is said and refuses a start. Test.\n- [ ] One read-only command prints every item of \"Before it is switched on\" (`docs/agents/antigravity.md`) as ready or missing with the reason: login, hard stops, sandbox proof, model names, usage reading, work folder. Test.\n- [ ] One owner script, registered, with `--check` and `--undo`: it signs in again only when the login is not valid, runs that command, and sets `enabled = true` in `config.local.toml` only when every item is ready. Test.\n- [ ] After it is switched on, the first task is one small tool task with a normal review; no second one starts before the first is merged or has failed with its reason. Test with the fake `agy`.\n- [ ] The terms section says what Google's own pages say (read 29 Dec): the unmodified program, headless and called from another harness, is permitted; its login in other software, sharing accounts and use as a raw model proxy are not. Scheduled runs are not named.\n- [ ] LIVE: the read-only command ran on the server with the present small plan, and its output (no account, no keys) is on this task.\n\n## Out of scope\n- Buying, switching on, reviews or tests by agy, private data, the Codex and Claude limits.\n\nFiles: tools/runner/agy_launch.py, tools/runner/agy_task.py, docs/agents/antigravity.md, tools/owner_scripts/\n\nIf never done: after the purchase it takes days of small fixes before the first task runs.\n\nשם בעברית: Antigravity מוכן להפעלה ביום שקונים מנוי\n\nOwner order (his words): Agy מוכן כמו קודקס כי בקרוב רוצה לקנות מנוי\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

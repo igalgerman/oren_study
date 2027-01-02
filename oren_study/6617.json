@@ -92,6 +92,211 @@
 "updated_at": "2026-12-30T10:13:24Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:56Z",
+"event": "labeled",
+"id": 41161952562,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:56Z",
+"event": "labeled",
+"id": 41161953085,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:56Z",
+"event": "labeled",
+"id": 41161953612,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:57Z",
+"event": "labeled",
+"id": 41161954010,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:57Z",
+"event": "labeled",
+"id": 41161954378,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:57Z",
+"event": "labeled",
+"id": 41161954681,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:57Z",
+"event": "labeled",
+"id": 41161954959,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T20:13:57Z",
+"event": "labeled",
+"id": 41161955298,
+"label": "creator:diagnosis"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:48:47Z",
+"event": "labeled",
+"id": 41171017711,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T21:50:37Z",
+"event": "unlabeled",
+"id": 41171189561,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T03:58:26Z",
+"event": "labeled",
+"id": 41200789479,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:01:18Z",
+"event": "unlabeled",
+"id": 41205215825,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:04:43Z",
+"event": "labeled",
+"id": 41205455265,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:04:43Z",
+"event": "labeled",
+"id": 41205455322,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T05:04:44Z",
+"event": "unlabeled",
+"id": 41205456800,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:36:40Z",
+"event": "labeled",
+"id": 41227444262,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:36:41Z",
+"event": "unlabeled",
+"id": 41227445737,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:36:42Z",
+"event": "unlabeled",
+"id": 41227447055,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T09:55:33Z",
+"event": "labeled",
+"id": 41229185328,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:12:48Z",
+"event": "closed",
+"id": 41230775739,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:02Z",
+"event": "reopened",
+"id": 41230796260,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:03Z",
+"event": "labeled",
+"id": 41230798683,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:03Z",
+"event": "labeled",
+"id": 41230798771,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:04Z",
+"event": "unlabeled",
+"id": 41230800289,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:05Z",
+"event": "unlabeled",
+"id": 41230801626,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:13:25Z",
+"event": "closed",
+"id": 41230832203,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:13:27Z",
+"event": "unlabeled",
+"id": 41230834998,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:13:27Z",
+"event": "unlabeled",
+"id": 41230835037,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:13:59Z",
+"event": "labeled",
+"id": 41230887455,
+"label": "verifying"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "On 29 Dec the reminder listed 15 pending owner scripts and told the orchestrator to run or hand over each one. Dry runs on the server: 1890, 3385 and 4149 are Windows-PC only; 5623 and 5888 say their change is already on main; 2456 and 5665 cannot run here (something Windows or PC side is missing). Follow-up of #5667, which marked PC-only scripts but did not take them out of this reminder.\n\n## Acceptance\n- [ ] The reminder (stale_pending / alarm_text in tools/owner_run.py) does not list PC-only scripts on the server (test).\n- [ ] A script whose change is already on main is marked done, so it leaves the reminder and the to-do list (5623 and 5888; test).\n- [ ] 2456 and 5665 are marked so they are not listed on the server.\n\nOut of scope: running any script, any gate, any setting.\n\nIf never done: every reminder costs a manual sorting round and can send the owner commands that do nothing.\n\nFiles: tools/owner_run.py, tools/owner_scripts/registry\n\nDue: 2026-12-31 10:00 (orchestrator: PR 6635 has a review FIX with the exact two-line fix; check the fix round ran)",

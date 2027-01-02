@@ -59,6 +59,20 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:22Z",
+"event": "labeled",
+"id": 41194674734,
+"label": "waiting-owner"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:36:23Z",
+"event": "unlabeled",
+"id": 41194675903,
+"label": "blocked"
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-30T22:15:17Z",
 "event": "unlabeled",

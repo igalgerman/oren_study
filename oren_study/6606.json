@@ -29,6 +29,15 @@
 "updated_at": "2026-12-30T10:40:54Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:40:51Z",
+"event": "closed",
+"id": 41233403427,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Server setup: wire the two guards that were left off.\n\n- The inspector's start settings carry the repo hooks.\n- `ask_gate.py` takes the repo root from its own location.\n- `tools/setup/setup.sh` turns the pre-push name check on.\n\nTouches a file under `.claude/hooks/`, so the merge needs the owner's OK. The live check on the server is still open.\n\nRefs #5702\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYQFB9MkdbeY9dDjTtG\n",

@@ -57,6 +57,113 @@
 "updated_at": "2026-12-30T16:10:41Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:54Z",
+"event": "labeled",
+"id": 41257342550,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257342869,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257343230,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257343633,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257343943,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257344301,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:55Z",
+"event": "labeled",
+"id": 41257344650,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:46:56Z",
+"event": "labeled",
+"id": 41257344961,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T14:48:15Z",
+"event": "labeled",
+"id": 41257502157,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:51:05Z",
+"event": "labeled",
+"id": 41264299669,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:51:05Z",
+"event": "labeled",
+"id": 41264299750,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:51:06Z",
+"event": "unlabeled",
+"id": 41264301730,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:51:37Z",
+"event": "unlabeled",
+"id": 41264358301,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:51:38Z",
+"event": "unlabeled",
+"id": 41264360055,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:07:19Z",
+"event": "closed",
+"id": 41266021285,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: one bad clip can stop all later spelling choices, rejected variants are offered again and clips are remade for nothing. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 4 recorded faults in one area are fixed in one PR.\nMeasured: 4 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 4 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @oren2/cf/tools/voicecheck.js:285 a clip that always fails for a reason other than a limit stops all later choices on every run. (PR #6638) fp:74d863b9 d:2026-12-30\n2. [3/medium] @oren2/cf/tools/voicecheck.js:246 after 'none is right' with a note, the follow-up can offer the variants that were just rejected. (PR #6638) fp:fb9d80df d:2026-12-30\n3. [3/medium] @oren2/cf/tools/voicecheck.js:269 choices applied before this PR are not recognised (the old applied list is dropped), so the first live run makes their clips once more and they wait for approval; the old clips keep playing. (PR #6638) fp:8d8a110e d:2026-12-30\n4. [4/low] @oren2/cf/tools/voicecheck.js:279 static findings reach the review page only for sentences already checked; for an unchecked one the output has just its id until the sweep gets to it (the PR body says so) (PR #5781) fp:9a48c2bb d:2026-12-24\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/cf/tools/voicecheck.js, oren2/tests/voicecheck.test.js\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: כלי בדיקת הקול מחיל ומציע איותים בטעות\n",

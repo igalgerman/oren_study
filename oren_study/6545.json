@@ -155,6 +155,246 @@
 "updated_at": "2026-12-29T19:12:19Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:04Z",
+"event": "labeled",
+"id": 41104373746,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:04Z",
+"event": "labeled",
+"id": 41104374216,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:04Z",
+"event": "labeled",
+"id": 41104374520,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:04Z",
+"event": "labeled",
+"id": 41104374815,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:04Z",
+"event": "labeled",
+"id": 41104375175,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:05Z",
+"event": "labeled",
+"id": 41104375608,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:05Z",
+"event": "labeled",
+"id": 41104376059,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:05Z",
+"event": "labeled",
+"id": 41104376400,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:05Z",
+"event": "labeled",
+"id": 41104376780,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:03:05Z",
+"event": "labeled",
+"id": 41104377074,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:05:23Z",
+"event": "labeled",
+"id": 41104608248,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:51:59Z",
+"event": "unlabeled",
+"id": 41120909209,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:57:41Z",
+"event": "labeled",
+"id": 41121521308,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:11Z",
+"event": "closed",
+"id": 41130020922,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:28Z",
+"event": "reopened",
+"id": 41130051750,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:30Z",
+"event": "labeled",
+"id": 41130055326,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:30Z",
+"event": "labeled",
+"id": 41130055467,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:31Z",
+"event": "unlabeled",
+"id": 41130057955,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T15:15:32Z",
+"event": "unlabeled",
+"id": 41130059520,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:03:17Z",
+"event": "labeled",
+"id": 41148516553,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:03:18Z",
+"event": "unlabeled",
+"id": 41148518316,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:03:19Z",
+"event": "unlabeled",
+"id": 41148520047,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:04:59Z",
+"event": "labeled",
+"id": 41148701891,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:08:25Z",
+"event": "unlabeled",
+"id": 41149074974,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:13:38Z",
+"event": "labeled",
+"id": 41149614325,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:28Z",
+"event": "closed",
+"id": 41155449089,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:49Z",
+"event": "reopened",
+"id": 41155490448,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:51Z",
+"event": "labeled",
+"id": 41155494447,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:51Z",
+"event": "labeled",
+"id": 41155494559,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:53Z",
+"event": "unlabeled",
+"id": 41155497580,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:11:53Z",
+"event": "unlabeled",
+"id": 41155499447,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:12:22Z",
+"event": "closed",
+"id": 41155551810,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:12:24Z",
+"event": "unlabeled",
+"id": 41155555063,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T19:12:24Z",
+"event": "unlabeled",
+"id": 41155555108,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From the rolling list #5805 (28 Dec 20:06, file-job j1c6900; 29 Dec 11:45).\n\nA Codex start adds the label `hand` (codex_task.py). It stays after the run, so no lane takes the PR to the approver and merge, and after the merge nobody proves or closes the task. Measured: 12 open tasks on 28 Dec with a merged PR and `hand`; on 29 Dec PRs #6530, #6532 and #6533 stood green and reviewed for over an hour.\n\n## Acceptance\n- [ ] When a Codex run ends with an open PR, the normal flow (review, fix round, approver, merge) goes on without a hand step (test). Check first how #6542 got through and #6532 did not; write the cause here.\n- [ ] When that PR merges, `hand` comes off if the Codex start put it there, and the task goes through the normal proof and close step (test).\n- [ ] A `hand` label set by a person or a role stays (test).\n- [ ] A running Codex run still keeps other workers away, and the inbox wait pass sends no INBOX WAITS for it or for a task with an open PR (test).\n- [ ] The open tasks in that state now are listed here and put through the same step once.\n\nOut of scope: guard holds, supervised sessions, any gate.\n\nIf never done: finished work from Codex waits for someone to notice it.\n\nFiles: tools/runner/codex_task.py, tools/runner/groom.py\n\nשם בעברית: עבודה גמורה של Codex מתמזגת ונסגרת לבד\n\nOwner order (his words): אני צריך שתגרום למפעל לעבוד\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the live Codex run that holds it (label hand, started 29 Dec 13:05) to open its PR and that PR to merge, then the normal proof and close step; if the run ends with no PR, the task is released for a new pickup.\n\n\nDue: 2026-12-30 10:00\nDue check (orchestrator): after PR #6586 merges, #6558 #6524 #6523 (and #5904) went to proof/close; PR #6589 merged. Then post LIVE and close.\n\n\n",

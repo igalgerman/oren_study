@@ -57,6 +57,127 @@
 "updated_at": "2026-12-30T18:55:49Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257621911,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257622469,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257622864,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257623238,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257623620,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257624085,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257624505,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257624862,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:49:28Z",
+"event": "labeled",
+"id": 41264131743,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:39:45Z",
+"event": "unlabeled",
+"id": 41275305732,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:41:46Z",
+"event": "labeled",
+"id": 41275500669,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:41:47Z",
+"event": "unlabeled",
+"id": 41275501937,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:56:40Z",
+"event": "labeled",
+"id": 41276953333,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T17:56:41Z",
+"event": "unlabeled",
+"id": 41276954634,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:40:28Z",
+"event": "labeled",
+"id": 41281340006,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:55:38Z",
+"event": "closed",
+"id": 41282805709,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:55:50Z",
+"event": "unlabeled",
+"id": 41282824007,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: some sentences can reach the voice with wrong or missing nikud. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 5 recorded faults in one area are fixed in one PR.\nMeasured: 5 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 5 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [4/low] @oren2/core.html:602 stripped texts are stored by their bare form and the last one wins, so a homograph can put the wrong nikud into a pair; I measured 382 stored texts, and only `פה` and the single letter `צ` had more than one source (PR #5824) fp:2a532522 d:2026-12-24\n2. [5/cosmetic] @oren2/core.html:1022 fixed מִ- before a number; before 1, 4, 5, 10 and others the strict form is מֵ-. This follows the existing style of the game and fits #5765. (PR #6025) fp:12ccf170 d:2026-12-25\n3. [4/low] @oren2/core.html:2443 the voice gets this sentence without nikud, so it now reads תבה where it read תיבה; not checked by ear. After pregen, run voicecheck.js on it; if it sounds wrong, add the word to the voice spelling map and keep the screen as it is (PR #6097) fp:8c29feb3 d:2026-12-26\n4. [4/low] @oren2/numbers.js:38 the sign words are still also in core.html (OPW) and help.js speech() (PR #6014) fp:77af11e3 d:2026-12-25\n5. [4/low] @oren2/gaps.js:94 the line 'כמו במילים' is still without nikud (the replay text of the nikud intro); line 99 already has the pointed form. It was not on the baseline, the screen walk does not reach it. (PR #6025) fp:0a4ef40f d:2026-12-25\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/core.html, oren2/numbers.js, oren2/gaps.js\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: משפטים מוקראים שעדיין בלי ניקוד נכון",

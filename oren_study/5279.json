@@ -57,6 +57,29 @@
 "updated_at": "2026-12-30T08:35:37Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:13Z",
+"event": "labeled",
+"id": 41194581897,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:14Z",
+"event": "unlabeled",
+"id": 41194583445,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:35:38Z",
+"event": "closed",
+"id": 41221891561,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 22 Dec, runner log and state files, 7 days: the token ceiling held 10 tasks (7 of them today) and the limit of 6 starts held 35; 17 of those 35 were merged later. Today the conflict resolve of task 5110 (its PR is open and conflicts) was refused by the token ceiling. Resolve runs use about 3% of all tokens, reviews 46%.\n\nCause: in starts.py, take() does not count a resolve, review, approver or test start, but the token ceiling and an existing park still refuse it. The ceiling in run_cap.py also counts the reviewer's tokens, so a task can be parked because it was reviewed a lot.\n\nRelated: issue 5094 (a review started by hand counts as a worker start) stays its own small fix.\n\n## Acceptance\n- [ ] A task with an open PR: resolve, review, approver, test and merge steps are never refused by the starts limit, the day limit or the token ceiling. A test covers each step.\n- [ ] These steps have their own brake: the same step on the same head runs at most twice, then the orchestrator gets one line.\n- [ ] The token ceiling counts only worker and fix tokens. A test shows that many reviews alone do not park a task.\n- [ ] No money or plan limit changes (API credit caps, Codex week lines, weekly stop); a test or the PR text shows they are untouched.\n- [ ] LIVE: 3 days after the merge, the number of tasks held by a limit while their PR is open is posted here (before: at least 2 on 22 Dec, tasks 5110 and 5123; target 0).\n\nIf never done: finished work stays parked for the cheapest step, and the owner is asked to lift limits by hand.\n\nDue: 2026-12-30 10:30 (executor: after the #5280 reading, count again and decide what the target 0 covers, then close or keep)\n\nWaits for: its Due date, live count (owner worker 5758 / executor)\n\nNext step: executor: on 30 Dec 10:30, after the #5280 reading, count again and close or keep\n",

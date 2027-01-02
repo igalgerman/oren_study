@@ -8,6 +8,92 @@
 "updated_at": "2026-12-29T17:57:33Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:41Z",
+"event": "labeled",
+"id": 41147350784,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:41Z",
+"event": "labeled",
+"id": 41147351170,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:42Z",
+"event": "labeled",
+"id": 41147351588,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:42Z",
+"event": "labeled",
+"id": 41147352000,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:42Z",
+"event": "labeled",
+"id": 41147352439,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:42Z",
+"event": "labeled",
+"id": 41147352778,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:42Z",
+"event": "labeled",
+"id": 41147353159,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:43Z",
+"event": "labeled",
+"id": 41147353550,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:52:43Z",
+"event": "labeled",
+"id": 41147353978,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:57:35Z",
+"event": "labeled",
+"id": 41147901398,
+"label": "wontfix"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:57:35Z",
+"event": "unlabeled",
+"id": 41147901427,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T17:57:37Z",
+"event": "closed",
+"id": 41147904692,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a fault on main, found by the tester while it tested PR #6581: Consecutive time grants replace each other.\n\nIf never done: the fault stays on main.\n\nRepro: With the 1366×768 laptop locked at its daily limit, tap the one-minute grant twice on the 390×844 phone, then use one minute of active time\nMain commit: 666d09500d8b6b8886d4dd2824507ff21259fd34\nSeen on main: The laptop locked after one minute.\nPR: #6581\n\n## Acceptance\n- [ ] The repro steps no longer show the fault.\n- [ ] An automatic test fails when the fault is back.\n\n<!-- found-by: tester -->",

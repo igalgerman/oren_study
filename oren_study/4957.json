@@ -127,6 +127,15 @@
 "updated_at": "2026-12-29T21:40:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T21:40:19Z",
+"event": "closed",
+"id": 41170216523,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2026-12-30 16:00 (executor: only the filing of the wait-throttle task is left; the waiting-pass re-count of 27-29 Dec was met and is not to be redone. File it with a dry run first: text = the 28 Dec 00:25 entry on #5805 plus the lines `Target: 0 tasks with more than 2 no-model passes in 60 minutes` and `Check date: 2026-12-31`; do not reword it to pass the value gate. Filed = close, add a short note on #4788. If still parked by the daily cap, move this Due and say when the next slot can free. The approver task is filed as #6371.)\nDue-task: executor\n\n\nMeasured: token re-measure of 20 Dec (issue 4358, report sections 3a and 5): tasks 3893, 3978 and 4345 started 171 times on 17-18 Dec (39% of all worker starts); starts per merge rose from 1.74 to 2.9; about 10-15 M weighted tokens a day lost. The per-task run cap (starts.py, model_start_limit 6) did not stop them.\n\n## Acceptance\n- [ ] Find why starts.py / run_cap did not stop 3893, 3978 and 4345 (read .runs/<n>/model_starts.json and the stats.jsonl start lines); name the start path that was not counted, in the PR body.\n- [ ] Close that path, and add a day rule: more than 5 worker or fix starts of one task in one Israel day = no new start, the task is parked (blocked + manual, as the run cap does) and ONE alarm line goes to the orchestrator. Script only, no model call.\n- [ ] A test replays the 17-18 Dec start pattern of one of the three tasks and shows the 6th start of the day refused.\n- [ ] LIVE (runner PC, after the merge): no task has more than 5 worker or fix starts in an Israel day, over 2 days (LIVE line with the numbers).\n\nIf never done: rolling tasks keep restarting, about 10-15 M tokens a day are lost and starts per merge stays near 3.\nFiles: tools/runner/starts.py, tools/runner/run_cap.py\nPart of #4788 (owner cost cut, inspector task 20 Dec).\n\nWaits for: its Due date, live check (executor)\n\n\n\n",

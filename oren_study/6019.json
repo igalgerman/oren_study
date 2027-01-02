@@ -108,6 +108,20 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:47Z",
+"event": "labeled",
+"id": 41194251368,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:30:48Z",
+"event": "unlabeled",
+"id": 41194252582,
+"label": "blocked"
+},
+{
 "actor": "igalgerman",
 "created_at": "2027-01-01T10:03:10Z",
 "event": "closed",

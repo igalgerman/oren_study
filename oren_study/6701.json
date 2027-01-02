@@ -64,6 +64,106 @@
 "updated_at": "2026-12-30T18:34:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257624292,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:17Z",
+"event": "labeled",
+"id": 41257624813,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:18Z",
+"event": "labeled",
+"id": 41257625180,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:18Z",
+"event": "labeled",
+"id": 41257625686,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:18Z",
+"event": "labeled",
+"id": 41257626047,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:18Z",
+"event": "labeled",
+"id": 41257626440,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:18Z",
+"event": "labeled",
+"id": 41257626788,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:19Z",
+"event": "labeled",
+"id": 41257627144,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:07:24Z",
+"event": "labeled",
+"id": 41259662168,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:11:14Z",
+"event": "unlabeled",
+"id": 41260081126,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:47:31Z",
+"event": "labeled",
+"id": 41263923047,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T17:40:41Z",
+"event": "labeled",
+"id": 41275394902,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:34:19Z",
+"event": "closed",
+"id": 41280733994,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:34:19Z",
+"event": "unlabeled",
+"id": 41280734986,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: CI can fail by chance, and some phone suites do not run nightly. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 5 recorded faults in one area are fixed in one PR.\nMeasured: 5 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 5 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [5/cosmetic] @oren2/tests/savesafe.test.js:156 the PR body says `Fixes igalgerman/oren_study#6089`, FLOW.md step 5 asks for `Closes #6089`; GitHub closes the issue either way (PR #6092) fp:1f421a4f d:2026-12-26\n2. [3/medium] @oren2/tests/savesafe.test.js:156 the three stamp checks fail in some runs on this branch (3 of 7 alone, main 0 of 7); take the test change of PR #6092. The failure is intermittent, one green run does not disprove it. repro: oren2/tests/savesafe.test.js (PR #6087) fp:db472193 d:2026-12-26\n3. [3/medium] @oren2/tests/family-sync.test.js:1 the #6647 grant check failed under load and passed alone (run 52755555339, shard 2); no open issue found; file one, the 192 s rerun brings shard 2 close to its 12 min job limit (PR #6689) fp:430a2342 d:2026-12-30\n4. [4/low] @oren2/tests/shards.txt:1 the 7 nightly-only phone suites (help, explore2, gaps, english2, health, music2, chess) dropped out of the list because the regen read PR-run times only; the nightly run still runs them, but places them blind, and puts both health-phone and help-phone on shard 2; add a nightly times file to the regen (PR #6689) fp:19b3347e d:2026-12-30\n5. [3/medium] @oren2/tests/budget.txt:49 flaky check caused by this PR: the added reload test takes resume-desktop to 59-65 s in CI with a budget of 60 s (55-58 s without it), it was red twice in a row on head 6e25a2f; raise the budget to 75 and correct the time in the comment (PR #6147) fp:92594a20 d:2026-12-26\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/tests/savesafe.test.js, oren2/tests/family-sync.test.js, oren2/tests/shards.txt, oren2/tests/budget.txt\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: בדיקות משחק שנכשלות במקרה או לא רצות\n",

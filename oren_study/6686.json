@@ -50,6 +50,155 @@
 "updated_at": "2026-12-30T13:50:51Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:26Z",
+"event": "labeled",
+"id": 41236966041,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:26Z",
+"event": "labeled",
+"id": 41236966325,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:27Z",
+"event": "labeled",
+"id": 41236966600,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:27Z",
+"event": "labeled",
+"id": 41236966871,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:27Z",
+"event": "labeled",
+"id": 41236967076,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:27Z",
+"event": "labeled",
+"id": 41236967346,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:27Z",
+"event": "labeled",
+"id": 41236967684,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:20:28Z",
+"event": "labeled",
+"id": 41236968013,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:36:49Z",
+"event": "labeled",
+"id": 41238459152,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:43:35Z",
+"event": "unlabeled",
+"id": 41239103633,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:43:35Z",
+"event": "labeled",
+"id": 41239103653,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:45:37Z",
+"event": "labeled",
+"id": 41239300205,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:49:54Z",
+"event": "unlabeled",
+"id": 41239703836,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:15:44Z",
+"event": "closed",
+"id": 41242121061,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:56Z",
+"event": "reopened",
+"id": 41242230194,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:57Z",
+"event": "labeled",
+"id": 41242232382,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:57Z",
+"event": "labeled",
+"id": 41242232452,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:16:59Z",
+"event": "unlabeled",
+"id": 41242234513,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:22:26Z",
+"event": "labeled",
+"id": 41242726327,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T12:22:26Z",
+"event": "unlabeled",
+"id": 41242727737,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:50:51Z",
+"event": "closed",
+"id": 41251293295,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: three factory checks report a wrong result. The task-tree check raises a fault for a task that is held on purpose, the tick-steps test fails in CI at the hour the daily health alarm runs, and the owner-action scan reads only the first 100 merged PRs. Entries of the rolling list #5880 (24 Dec and 30 Dec).\nGain: quality: fewer false alarms and false CI failures, and no owner step is missed on a busy day.\nMeasured: 2 held tasks raised a false batch fault (24 Dec); 1 false CI failure (30 Dec, CI job 163064047207); 260 merged PRs between 27 and 30 Dec, so the scan window can hold more than 100.\nRepeated: 3 times (the false results of members 1 and 2: two tasks and one CI run)\nTarget: 0 such false results, and 0 merged PRs of the scan window left unread.\nCheck date: 2027-01-06\nIf never done: the same false alarms and CI failures come back, and an owner step in a late page is never shown.\n\n## Members (each keeps its own acceptance)\n1. Task tree: a held task that left a closed batch is not a batch orphan. A former batch member that is `manual`, or blocked with a live blocker or a written reason, is wrongly flagged (seen for #5282 and #5355).\n2. `test_tick_steps` fails when the tick raises the daily health alarm: it asserts that a tick writes no new log line, so the result depends on the time of day.\n3. `owner_action.scan` asks for merged PRs with `per_page=100` and reads one page, so an OWNER-ACTION line in a later PR makes no card.\n\n## Acceptance\n- [ ] A former batch member that is `manual`, or blocked with a live blocker or a written reason, raises no batch-orphan; one with none of these still does. \"Live blocker\" and \"written reason\" are read as the tree check already reads them (`blocker_hygiene.live_edges` and `has_reason`), so a `Blocked by` written only in a comment counts as neither. Test: `test_tree_check.py`.\n- [ ] `test_tick_steps.py` passes when the daily health alarm is due and when it is not, without weakening its check that a repeated error is logged once. Test: the test itself with the time fixed to both cases.\n- [ ] The owner-action scan reads every page of its window, and an OWNER-ACTION line in a PR past the first 100 makes a card. When a later page fails, the PRs already read still make their cards, the failure is logged, and the next scan reads the whole window again. Test: `test_owner_action.py` with a fake second page, good and failing.\n- [ ] Each member is checked against main first; one already fixed or covered by an open task is marked so, not redone.\n- [ ] All Python tool tests touched pass in CI.\n\nFiles: tools/runner/tree_check.py, tools/runner/test_tree_check.py, tools/runner/test_tick_steps.py, tools/runner/owner_action.py, tools/runner/test_owner_action.py\n\n## Out of scope\nOther entries of list #5880 (it stays open), new alarms, new settings.\n\nשם בעברית: שלוש בדיקות של המפעל שמחזירות תוצאה שגויה\n\n\n\n\nNext step: orchestrator: PR #6688 is merged; file the follow-up fix for the unmet part of Acceptance 1, then close this.\n\nDue: 2026-12-30 15:45 orchestrator files the Acceptance 1 follow-up, then closes this",

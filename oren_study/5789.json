@@ -183,6 +183,29 @@
 "updated_at": "2026-12-30T08:16:28Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:39Z",
+"event": "labeled",
+"id": 41194615911,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:40Z",
+"event": "unlabeled",
+"id": 41194617118,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T08:16:30Z",
+"event": "closed",
+"id": 41220261488,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Due: 2026-12-30 10:00 (orchestrator: check the voice move finished, clips still play, then tick Acceptance)\n\nOn Due (agent, read-only): read /api/tts/status?size=1 and the voice-move job of each game deploy since 2026-12-25 07:00 Israel. Close when a voice-move job ends with its summary line 'done' and 0 not verified. If clips are still left (or no game deploy ran), set the next Due one day later: the move runs only after a game deploy.\nBefore closing: it was reopened once, so post one comment line in the CAUSES form. Causes seen so far (check for others first): clips were stored in the game database; the move job was cancelled by its own 45 minute timeout; the move ran only after a game deploy. Do not post it before the move is done.\n\nPriority: P0 (proposal). Found while working on #5772, read-only.\n\nThe game's database (it holds the family save, the event log and the recorded voice clips) is at 467 MB. Cloudflare's free plan allows 500 MB for one database (https://developers.cloudflare.com/d1/platform/limits). Recorded clips take about 426 MB of it and grew by 11 to 22 MB a day in the last week, so about two days are left. When the limit is reached, writes are expected to fail, and that would include the family save. Not checked: which plan the account is on (the code comments say free).\n\n## Acceptance\n- [x] The plan and its real limit for this database are read and written here in one line.\n- [x] Room is made before the limit is reached, with no loss of saves, history or event log: by moving the clips out of this database (file storage or a database of their own on the free plan): copy, check the copy, switch the game over. Nothing is deleted for good without a checked copy.\n- [x] The game still plays its recorded clips after the change (the deploy tour passes; no big wave of new recordings, the monthly voice cap is already mostly used).\n- [x] New random sentences made by the automatic walks after each deploy do not grow the store without a limit.\n- [x] A daily check raises an alarm when the database passes 80% of its limit; a test covers it.\n\n## Owner only (ask him, do not do it)\n- Deleting clips with no copy.\n- A paid plan.\n\nFiles: oren2/cf/tools/make_worker.py\n\n\n\n## Remaining work (checked 2026-12-25; do this in one small PR)\nThe voice-move job is cancelled by its own 45 minute timeout (.github/workflows/deploy.yml, job `voice-move`) and runs only after a game deploy, so the move is unfinished.\n1. The move stops cleanly before the job timeout (oren2/ci/deploy_ci.py `voicemove`).\n2. It prints progress (moved, left) after each batch.\n3. It also runs on a daily schedule until nothing is left, without needing a game deploy.\n4. A test covers points 1 and 2. Copies stay verified before any delete (unchanged).\n\nNext step: orchestrator: on 30 Dec 10:00 check that the voice move finished and clips play, then tick Acceptance\n\n",

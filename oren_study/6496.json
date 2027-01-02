@@ -113,6 +113,64 @@
 "updated_at": "2026-12-29T11:24:54Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:03:49Z",
+"event": "labeled",
+"id": 41104448701,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:03:49Z",
+"event": "labeled",
+"id": 41104448768,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:03:50Z",
+"event": "unlabeled",
+"id": 41104450445,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:05:15Z",
+"event": "unlabeled",
+"id": 41104593516,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T11:05:15Z",
+"event": "unlabeled",
+"id": 41104593591,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:08:20Z",
+"event": "labeled",
+"id": 41104887657,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:24:55Z",
+"event": "closed",
+"id": 41106446773,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T11:24:56Z",
+"event": "unlabeled",
+"id": 41106447830,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Rest of 6443 (its plan merged in PR 6470 with Acceptance 1 only partly met). A new task because a run on 6443 resumes at the merge step and starts no worker.\n\nThe numbers are already measured: the comment on #6443 of 29 Dec 02:09 (Israel time) has rows read and written per table and per database. Docs only, counts only, nothing moves.\n\n## Acceptance\n- [ ] The plan `docs/plans/plan-6443-console-data.md` has a section that starts with a line beginning `**Measured per table`, giving the day, rows read and written per table from that comment, and the gaps the comment names.\n- [ ] In the plan's table, every `?` the comment answers is replaced by its number; a `?` with no reading stays, with no guess.\n- [ ] The expected daily use after the move is recomputed from these numbers, in percent of each limit.\n- [ ] The PR body says `Refs #6443`.\n\nOut of scope: any code, any data move, any setting.\n\nFiles: docs/plans/plan-6443-console-data.md\n\nProblem: the console data plan has `?` where rows per table belong, so its order of moves rests on estimates and 6443 cannot close.\nGain: quality, the moves are ordered by measured rows.\nMeasured: 28 Dec reads were 98% of the daily limit; the LIVE check on 6443 failed on 29 Dec (1 line missing).\nStopper: 6443 (the owner's order) cannot close without these rows.\n\nReason: 6443 (the owner's order) cannot close without these rows.\n\n",

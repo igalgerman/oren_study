@@ -94,6 +94,55 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:25Z",
+"event": "labeled",
+"id": 41282879117,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:25Z",
+"event": "labeled",
+"id": 41282879414,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:26Z",
+"event": "labeled",
+"id": 41282879681,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:26Z",
+"event": "labeled",
+"id": 41282880090,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:26Z",
+"event": "labeled",
+"id": 41282880446,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:26Z",
+"event": "labeled",
+"id": 41282880727,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:56:26Z",
+"event": "labeled",
+"id": 41282881012,
+"label": "creator:agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T22:05:32Z",
 "event": "labeled",

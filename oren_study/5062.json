@@ -22,6 +22,15 @@
 "updated_at": "2026-12-30T18:02:20Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T18:02:21Z",
+"event": "closed",
+"id": 41277504131,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner chose A (chat, 21 Dec): shorten the new wording by at least 7 chars. This cuts 11 chars in 2 sentences (Acceptance line, done check). Only the two replacement strings change; the rule sentence (RULE_MARK) is untouched. PR 5059 failed tools/test_owner_scripts_caps_3537.py: CLAUDE.md 10506 chars, cap 10500. Wording-only: needs reviewer approval of the diff (wording_gate, owner chat yes). Undo: revert this commit.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYQr38eXnPAbpC69r5Q\n\nRefs #4119",

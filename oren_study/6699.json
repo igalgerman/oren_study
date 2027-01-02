@@ -50,6 +50,113 @@
 "updated_at": "2026-12-30T16:58:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257619785,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257620209,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:15Z",
+"event": "labeled",
+"id": 41257620647,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257621029,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257621401,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257621755,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257622179,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T14:49:16Z",
+"event": "labeled",
+"id": 41257622546,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:02:05Z",
+"event": "labeled",
+"id": 41259087987,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:06:44Z",
+"event": "unlabeled",
+"id": 41259586599,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T15:46:09Z",
+"event": "labeled",
+"id": 41263777175,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:11:56Z",
+"event": "unlabeled",
+"id": 41266500979,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:16:24Z",
+"event": "labeled",
+"id": 41266963745,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:58:43Z",
+"event": "closed",
+"id": 41271217270,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T16:58:44Z",
+"event": "unlabeled",
+"id": 41271219071,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: buttons can be covered in low desktop windows and a walk check fails or misses it. These are open review findings on the rolling list(s) #5804, which only run on a budget surplus.\nGain: quality: 4 recorded faults in one area are fixed in one PR.\nMeasured: 4 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 4 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @oren2/tests/learn.test.js:596 the new #6438 walk fails on the PR head (add-2-2 at 390x720 and 390x667): it measures in the same tick as playLevel, while the corner bubble of the mission before is still shown; make the evaluate callback async and add `await new Promise(r => setTimeout(r, 0));` right after the playLevel call repro: oren2/tests/learn.test.js (PR #6614) fp:60eab022 d:2026-12-29\n2. [4/low] @oren2/tests/learn.test.js:546 The desktop walks check only 1366x768 and only the keys; add one low window (1366x641) and also check the help and skip buttons. (PR #6113) fp:f20d1fd6 d:2026-12-26\n3. [3/medium] @oren2/learn.css:58 In desktop windows about 610-680 px high (a 1366x768 laptop with browser bars) the sticky keypad covers part or all of the hint, help and skip buttons until the kid scrolls: at 1366x625 on num-pv3-1, add-6-1, word-0-1 and time-h2-1, at 1366x641 to 1366x680 on word-0-1. On main these buttons are uncovered there. Fix: use the empty space under the keypad, or a lower runner scene and question card, at these heights, or raise the 600 px limit. (PR #6113) fp:3889b718 d:2026-12-26\n4. [4/low] @oren2/learn.css:130 the new compact-picture rules set again what the #6411 block already sets for the corner bubble (.flat, .rod i, .ones, .btlbl); one shared block would be simpler (PR #6614) fp:316d8a75 d:2026-12-29\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: oren2/learn.css, oren2/tests/learn.test.js\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: מסך השיעור בחלון נמוך והבדיקות שלו\n\n\nNext step: the hand run (label `hand`) opens a PR and this task ends when it merges; if the run fails, the label comes off and the runner may take it.\n",

@@ -15,6 +15,15 @@
 "updated_at": "2026-12-29T18:50:18Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:50:15Z",
+"event": "closed",
+"id": 41153306077,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Opened by the owner's run of `tools/owner_scripts/5787_guard_html.py` (#5787).\n\n- Passes now: a quoted heredoc that writes an `.html` document to an absolute path outside the checkout.\n- Real redirects into a hook file, a page inside the repo and a page that is run stay refused.\n\nTest: `tools/runner/test_guard_html.py` (CI). Undo: close this PR, or revert it after the merge.\n\nRefs #5787",

@@ -36,6 +36,127 @@
 "updated_at": "2026-12-30T13:29:28Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:36Z",
+"event": "labeled",
+"id": 41229377150,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:36Z",
+"event": "labeled",
+"id": 41229377415,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:37Z",
+"event": "labeled",
+"id": 41229377728,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:37Z",
+"event": "labeled",
+"id": 41229378016,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:37Z",
+"event": "labeled",
+"id": 41229378360,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:37Z",
+"event": "labeled",
+"id": 41229378665,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:37Z",
+"event": "labeled",
+"id": 41229378941,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:38Z",
+"event": "labeled",
+"id": 41229379252,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T09:57:38Z",
+"event": "labeled",
+"id": 41229379567,
+"label": "value:gain"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:09:46Z",
+"event": "labeled",
+"id": 41230504801,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:12:41Z",
+"event": "labeled",
+"id": 41230765322,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T10:13:46Z",
+"event": "unlabeled",
+"id": 41230866146,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T10:42:33Z",
+"event": "unlabeled",
+"id": 41233556747,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T11:36:47Z",
+"event": "labeled",
+"id": 41238455714,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:39:38Z",
+"event": "labeled",
+"id": 41238727264,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T11:39:38Z",
+"event": "unlabeled",
+"id": 41238727431,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T13:29:29Z",
+"event": "closed",
+"id": 41249154471,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: saving owner to-do items to the console fails with HTTP 400 again and again, and the 'console started failing' alarm returns. The to-do list the owner sees may be missing or stale items. Looks like a return of #4431 (closed); not verified which item is refused.\nGain: quality: the owner's to-do list shows every item, and a repeating alarm goes away.\nMeasured: 240 watchdog log lines 'save todo: HTTP 400' from 29 Dec 07:01 to 30 Dec 11:36 Israel time.\nRepeated: 240 times (29-30 Dec)\nTarget: 0 'save todo: HTTP 400' lines in one hour\nCheck date: 2027-01-02\nCode: push() in tools/runner/owner_todo.py posts to /api/console/todo and logs only the status code, not the item or the reason.\n\n## Acceptance\n- [x] A refused save logs the card id, the console's reason and the broken limit. Test: `tools/runner/test_owner_todo.py`, #6679 block.\n- [x] A card over the console's limits is fitted and saved; the command stays whole, and text is cut only when it cannot fit, with the card and the log saying so. Tests: `tools/runner/test_owner_todo.py`, #6679 block; `tools/runner/scenarios_5523/todo_card_too_long.py`.\n- [x] The confirmed refused card `oa-5980` is on the owner's to-do list (seen with `python3 tools/runner/owner_todo.py list`, 30 Dec).\n- [x] LIVE-PROOF: one hour of watchdog log after deploy with no `save todo: HTTP 400` line. A line that remains names the card, so fix that cause here.\n\n## Out of scope\n- The scan reading only the first 100 merged PRs (parked on the rolling list #5880).\n- Changing the console's size limits or its server code.\n- Explaining the errors before PR #6500 merged (29 Dec 08:18), unless the live reading still shows them.\n\nFix merged: PR #6682 (30 Dec 12:59). Only the live reading is left.\nDue: 2026-12-30 15:00\n\nשם בעברית: כרטיסי המשימות לבעלים לא נשמרים בקונסולה",

@@ -319,6 +319,27 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:24Z",
+"event": "labeled",
+"id": 41194595770,
+"label": "stuck"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:25Z",
+"event": "unlabeled",
+"id": 41194597199,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:35:26Z",
+"event": "unlabeled",
+"id": 41194598689,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T20:39:23Z",
 "event": "labeled",
 "id": 41292508837,

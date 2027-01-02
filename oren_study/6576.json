@@ -92,6 +92,288 @@
 "updated_at": "2026-12-29T20:33:16Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:36Z",
+"event": "labeled",
+"id": 41120353423,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:37Z",
+"event": "labeled",
+"id": 41120353763,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:37Z",
+"event": "labeled",
+"id": 41120354114,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:37Z",
+"event": "labeled",
+"id": 41120354463,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:37Z",
+"event": "labeled",
+"id": 41120354856,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:37Z",
+"event": "labeled",
+"id": 41120355270,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:38Z",
+"event": "labeled",
+"id": 41120355652,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:38Z",
+"event": "labeled",
+"id": 41120356019,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:46:38Z",
+"event": "labeled",
+"id": 41120356461,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "unlabeled",
+"id": 41120698017,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "labeled",
+"id": 41120698050,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "unlabeled",
+"id": 41120698065,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "unlabeled",
+"id": 41120698111,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "labeled",
+"id": 41120698148,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T13:49:57Z",
+"event": "labeled",
+"id": 41120698243,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:51:59Z",
+"event": "labeled",
+"id": 41120909482,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:51:59Z",
+"event": "labeled",
+"id": 41120909577,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T13:52:00Z",
+"event": "unlabeled",
+"id": 41120911542,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:54:17Z",
+"event": "labeled",
+"id": 41127696182,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:54:18Z",
+"event": "unlabeled",
+"id": 41127698374,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T14:54:19Z",
+"event": "unlabeled",
+"id": 41127700323,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:11:20Z",
+"event": "labeled",
+"id": 41136298930,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:11:20Z",
+"event": "labeled",
+"id": 41136299017,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T16:11:21Z",
+"event": "unlabeled",
+"id": 41136301170,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:08:16Z",
+"event": "labeled",
+"id": 41142553315,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:08:17Z",
+"event": "unlabeled",
+"id": 41142555251,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:08:18Z",
+"event": "unlabeled",
+"id": 41142556833,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:25:11Z",
+"event": "labeled",
+"id": 41144358604,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:25:11Z",
+"event": "labeled",
+"id": 41144358723,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:25:13Z",
+"event": "unlabeled",
+"id": 41144360943,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:27:18Z",
+"event": "labeled",
+"id": 41144591641,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:27:19Z",
+"event": "unlabeled",
+"id": 41144593356,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:27:20Z",
+"event": "unlabeled",
+"id": 41144595136,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T17:52:56Z",
+"event": "labeled",
+"id": 41147376745,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:16:17Z",
+"event": "unlabeled",
+"id": 41149879743,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T18:18:14Z",
+"event": "labeled",
+"id": 41150079872,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:34:38Z",
+"event": "unlabeled",
+"id": 41157935284,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:11:36Z",
+"event": "labeled",
+"id": 41161719107,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:05Z",
+"event": "closed",
+"id": 41163825651,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:33:16Z",
+"event": "unlabeled",
+"id": 41163843834,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: סימן הצלחה מוקדם בהורדת הקולות\n\nProblem: in the parent's panel, \"download all voices\" can show the success checkmark when the download did not succeed or is not finished. Found by the tester on PR #6569; main was 2a36eba4f8273ec10e3aee7cf7ed1fb07d731ba9.\n\nRepro: at 1366×768 or 390×844, preload 1,500 requested clips, return a list of 1,510, tap \"Download all voices\".\nSeen on main: a success checkmark, and the 10 unsaved clips are not mentioned. With PR #6569 the same checkmark shows briefly before the correct count.\n\nWhat #6559 (PR #6569) already covers: the final text says how many clips did not fit, with no checkmark. Not repeated here.\n\nWhat is left (read in the code of branch lane/6559):\n- `oren2/cf/public/sw.js`: the first progress message has `left: 0` when there is nothing to fetch (cache already full), so `voiceTab` in `oren2/talents.js` reads it as finished and shows the checkmark before `over` is known.\n- Same line, same rule: when the list cannot be loaded the worker sends `left: 0, ok: 0, error: 'list'`, and the panel shows \"✓ 0 קולות שמורים במכשיר\".\n\n\n## Acceptance\n- [ ] In the repro, the checkmark never appears, not even for a moment; the button's last text is the saved count and the \"did not fit\" count.\n- [ ] A success checkmark appears only with the final result of a finished download, never with a progress message.\n- [ ] When the list cannot be loaded, the panel says in Hebrew that the download failed (no checkmark, no \"0 saved\"), and the button can be tapped again.\n- [ ] When every clip of the list is saved, the final text stays as it is today.\n- [ ] `oren2/tests/network.test.js` records every text the button shows (not only the last) through the real service worker and panel: the 1,510-over-a-full-cache case and the list-failure case; both fail without the fix.\n- [ ] `tests` in CI is green, including `oren2/tests/worker.test.js` and the #6559 voice checks.\n\n## Out of scope\n- The \"did not fit\" count itself and its wording (#6559).\n- The 1,500-clip limit.\n- How single clips that fail to download are counted or shown.\n- Any new button, setting or screen.\n\nFiles: oren2/cf/public/sw.js, oren2/talents.js, oren2/tests/network.test.js (edit sources, then `python3 oren2/build_talents.py`).\n\n<!-- found-by: tester -->",

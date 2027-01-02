@@ -106,6 +106,281 @@
 "updated_at": "2026-12-30T04:34:25Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:07Z",
+"event": "labeled",
+"id": 41154099766,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:07Z",
+"event": "labeled",
+"id": 41154100202,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:07Z",
+"event": "labeled",
+"id": 41154100556,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:07Z",
+"event": "labeled",
+"id": 41154100856,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:08Z",
+"event": "labeled",
+"id": 41154101196,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:08Z",
+"event": "labeled",
+"id": 41154101470,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:08Z",
+"event": "labeled",
+"id": 41154101788,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:08Z",
+"event": "labeled",
+"id": 41154102156,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:08Z",
+"event": "labeled",
+"id": 41154102524,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:09Z",
+"event": "labeled",
+"id": 41154102837,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T18:58:09Z",
+"event": "labeled",
+"id": 41154103175,
+"label": "provider:claude"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:32Z",
+"event": "labeled",
+"id": 41154650280,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:32Z",
+"event": "labeled",
+"id": 41154650394,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T19:03:33Z",
+"event": "unlabeled",
+"id": 41154652841,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:37:28Z",
+"event": "labeled",
+"id": 41164251243,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:37:29Z",
+"event": "unlabeled",
+"id": 41164252523,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:37:30Z",
+"event": "unlabeled",
+"id": 41164254110,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T20:39:40Z",
+"event": "labeled",
+"id": 41164460583,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:32:53Z",
+"event": "unlabeled",
+"id": 41175048626,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:35:12Z",
+"event": "labeled",
+"id": 41175261354,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:35:12Z",
+"event": "labeled",
+"id": 41175261441,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:35:13Z",
+"event": "unlabeled",
+"id": 41175263074,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:49:51Z",
+"event": "labeled",
+"id": 41176523866,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:49:52Z",
+"event": "unlabeled",
+"id": 41176525450,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T22:49:53Z",
+"event": "unlabeled",
+"id": 41176527847,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T23:42:43Z",
+"event": "labeled",
+"id": 41180939423,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:37:14Z",
+"event": "unlabeled",
+"id": 41185465294,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T00:39:47Z",
+"event": "labeled",
+"id": 41185665107,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:32:23Z",
+"event": "unlabeled",
+"id": 41189782814,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T01:33:01Z",
+"event": "labeled",
+"id": 41189832206,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:20:08Z",
+"event": "unlabeled",
+"id": 41193461457,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T02:20:49Z",
+"event": "labeled",
+"id": 41193513596,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:31:30Z",
+"event": "labeled",
+"id": 41203160309,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:31:30Z",
+"event": "labeled",
+"id": 41203160358,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:31:31Z",
+"event": "unlabeled",
+"id": 41203161489,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T04:33:00Z",
+"event": "unlabeled",
+"id": 41203261807,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T04:34:27Z",
+"event": "unlabeled",
+"id": 41203360976,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T04:34:27Z",
+"event": "unlabeled",
+"id": 41203360997,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T04:34:28Z",
+"event": "closed",
+"id": 41203362565,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Reason: owner order, 29 Dec 20:55: a blocked task is a task that waits for another task; a date has nothing to do with it.\n\n\n## Today (read from the code, 29 Dec)\n- The picker (`runner_picks.ready_issues`) skips every task with the label `blocked`, `hand`, `manual`, `later` or `in-progress`. `blocked` is used for four different things: another open task, a reading on a date after the code merged, a refused guard step, and an owner or orchestrator decision.\n- Of 61 blocked tasks only about 15 name an open task that really comes first. About 20 have merged code and wait for a reading.\n\n## Acceptance\n- [ ] `blocked` stands on a task only while it names an open task (`Blocked by: #n` or `Waits for #n`). It comes off within 5 minutes of the last one closing. Test.\n- [ ] Merged code that waits only for a live reading gets its own label, `verifying`, and is not counted as blocked. It does not block other tasks (the rule of #6445 stays). Test.\n- [ ] A task stopped by a guard refusal, failed runs or a due decision gets the label `stuck` with one line: what ends it and who does it. One that waits for the owner's answer or step gets `waiting-owner` instead. Neither counts as blocked. Test.\n- [ ] The picker starts none of `verifying`, `stuck`, `waiting-owner`, exactly like today: no task starts only because its label changed. Test over the whole open list, before and after.\n- [ ] A `Due:` date only says when a reading is taken. On a task with no merged code it never keeps it out of the queue by itself. Test.\n- [ ] The INBOX WAITS line gives the numbers apart: ready, blocked, verifying, stuck, waiting for the owner. Test.\n- [ ] The open tasks are relabelled once by a script with `--check`, an undo file and a count before and after.\n\n## Out of scope\n- What the board, the console card and the topics table show: its own task (the state names of `GLOSSARY.md`).\n- The pick order itself (the ladder), the number of workers (#6592), and how a wait is decided (#6593).\n\nFiles: tools/runner/auto_wait.py, tools/runner/blocker_hygiene.py, tools/runner/runner_picks.py, tools/runner/groom.py\n\nIf never done: \"blocked\" keeps meaning four things, and the number tells the owner nothing.\n\nשם בעברית: חסומה רק כשהיא מחכה למשימה אחרת\n\nOwner order (his words): חשבתי שמשימה חסומה זה משימה שמחכה למשימה אחרת\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nWaits for: the orchestrator's decision (auto)\n\nNext step: orchestrator: check the live proof of PR #6630 (the first-pass log line and its counts, point 7), record it here and close, or release with what is missing.\n",
