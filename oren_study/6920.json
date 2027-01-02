@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2027-01-02T18:25:58Z",
+"id": 8313662040,
+"updated_at": "2027-01-02T18:25:58Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -48,13 +57,20 @@
 "event": "labeled",
 "id": 41565963460,
 "label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:25:57Z",
+"event": "labeled",
+"id": 41568555212,
+"label": "needs-triage"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "`oren2/tests/calm6132.test.js` is flaky: in the CI of PR 197 on the live-game repo (run 53329962797, shard 2) it failed under load and passed alone. That PR does not touch the calm sounds. The review of that PR ran it 3 of 3 green (rule #1475).\n\n## Acceptance\n- [ ] The suite waits on conditions, not fixed times, and passes repeatedly under CI load.\n\nIf never done: CI of game PRs goes red at random and costs extra review rounds.\n",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-02T17:47:45Z",
 "is_pr": false,
 "labels": [
@@ -63,13 +79,14 @@
 "creator:agent",
 "effort:medium",
 "model:sonnet",
+"needs-triage",
 "pack",
 "sub:fixes"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Flaky test: calm6132 fails under CI load, passes alone",
-"updated_at": "2027-01-02T17:47:52Z"
+"updated_at": "2027-01-02T18:25:59Z"
 },
 "number": 6920
 }

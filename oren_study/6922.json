@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2027-01-02T18:26:01Z",
+"id": 8313662717,
+"updated_at": "2027-01-02T18:26:01Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -48,13 +57,20 @@
 "event": "labeled",
 "id": 41567443666,
 "label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:25:59Z",
+"event": "labeled",
+"id": 41568558186,
+"label": "needs-triage"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "The suite oren2/tests/rqsync6161.test.js (part 4, merging two saves in the game page) fails under load in CI and passes alone. Seen in the CI of more than one branch, not caused by the change under test. Found by the review of learn-quest PR 197 (#6019).\n\n## Acceptance\n- [ ] The cause of the part 4 failure under load is found and fixed (no retry wrapper only).\n- [ ] The suite passes 10 times in a row in CI.",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-02T18:09:27Z",
 "is_pr": false,
 "labels": [
@@ -63,13 +79,14 @@
 "creator:agent",
 "effort:medium",
 "model:sonnet",
+"needs-triage",
 "pack",
 "sub:fixes"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Flaky test suite rqsync6161: part 4 fails under load, passes on rerun",
-"updated_at": "2027-01-02T18:09:27Z"
+"updated_at": "2027-01-02T18:26:01Z"
 },
 "number": 6922
 }
