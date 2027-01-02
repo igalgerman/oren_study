@@ -197,6 +197,13 @@ def _main_red_hold():
     finally: R.cur_repo = old
     raise AssertionError("the old hold was not read")
 
+def _pr_hold():
+    """#6838: a PR-label hold is still read: the task keeps waiting while the PR cannot be read."""
+    _sub("pr_hold", "7"); R = m("runner")
+    old, R.gh = R.gh, lambda *a, **k: (1, "no read in a test")
+    try: assert R.held_pr(7) is True
+    finally: R.gh = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -349,6 +356,7 @@ STATE_FILES = {
     "placement.json": _placement,      # #5323
     "plan.json": _usage_mon("plan.json"),
     "pool_wait.json": _pool_wait,
+    "pr_hold": _pr_hold,                                                      # #6838
     "privacy_scrub.json": call("scrub", "_load"),
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "providers.json": _providers,                                             # #5061
@@ -537,6 +545,7 @@ OTHER["idle_lanes.jsonl"] = APPEND_LOG
 OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update (#6593 adds holds, guard_sent, decide_at, all read with .get)"
 OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
+OTHER["inspector_off.jsonl"] = APPEND_LOG
 OTHER["inspector_queue.lock"] = LOCK_BEAT
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["intake_tried.json"] = INTAKE_TRIED
@@ -551,9 +560,12 @@ OTHER["loop_causes.jsonl"] = "#4347: one cause line per loop case, read line by 
 OTHER["loop_gate_log.jsonl"] = "#4324: one line per loop-gate decision, read line by line by the nightly note; a missing file or bad line means none"
 OTHER["loop_gate_state.json"] = "#4324: {shadow_since, would:{issue: row}, last_fix:{issue: epoch}}, read with a default; a missing or bad file means the shadow window starts again and no hold acts"
 OTHER["loops_state.json"] = "#4347: {requests, repaired, days, split_start, groomer_low, alarm_day}, read with a {} default and .get per key; a missing or bad file means no repair is waiting and the split test clock starts again"
+OTHER["manager_orders.json"] = "New in #6816, with no older format to migrate; {id: until}; a bad file accepts no instruction"
+OTHER["manager_orders.lock"] = LOCK_BEAT
 OTHER["manifest.json"] = STATIC_DATA
 OTHER["merge-ok-post.lock"] = LOCK_BEAT
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
+OTHER["meta.json"] = "#6833: not runner state: the read time inside the published GitHub copy; written anew at each push, read by tools/gh_copy.py after a fetch"
 OTHER["metrics.jsonl"] = APPEND_LOG
 OTHER["models_seen.json"] = MODELS_SEEN
 OTHER["move_check.json"] = "#5111: {sent: [who got the 48 h message]}, read with an empty list default; a missing or bad file means the message is sent once more"

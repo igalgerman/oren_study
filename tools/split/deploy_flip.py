@@ -2,7 +2,7 @@
 """#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when ALL preconditions hold (#796 part C,
 #1372; one refusal line names every failed one, nothing changed): the mirror is at lag 0 (#854), the newest `tests` run on main is green for the
 current main in BOTH repos, the login of the flip may read and write the switch in both repos (#5128, switch_access), the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
-GAME's current main, and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
+GAME's current main, that main can walk the whole production path of deploy.sh (commit status `deploy-path`, #6803), and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
 (guards.py; released at the end on success AND failure, and it expires by itself after 15 min; the wait below renews it) -> INFRA off -> read back
 -> GAME on -> read back -> start the GAME deploy (workflow_dispatch of deploy.yml: the newest main) and wait until its `deploy` job (build, deploy,
 live smoke check on the deployment URL and production) is green = live -> release. `--back` is the reverse (GAME off, then INFRA on), no checks.
@@ -10,12 +10,14 @@ Never both on: on both on it refuses and changes nothing; a failed second step t
 A failed GAME deploy (could not start, job red or skipped, timed out) returns to the state before the switch: GAME off, INFRA on, and the line says
 which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
-  python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: read-only, prints every precondition, ends with GO or NO-GO: <list> (go_line.py)
+  python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: changes no switch, prints every precondition, ends with GO or NO-GO: <list> (go_line.py);
+                                                #6849: then a closed, unanswered owner gate of the switch is asked once (its only write)
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the login cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub);
-only the DEPLOY_ENABLED reads and writes and the plain `repos/<owner>/<repo>` read (that login's role) run as the owner's gh login
-(#5128: the App gets a 403 on Actions variables); --check and the flip's preconditions test that access."""
+only the DEPLOY_ENABLED reads and writes, the plain `repos/<owner>/<repo>` read (that login's role), the GAME deploy start and the cancel
+of a timed-out run use the owner's gh login (#5128: the App gets a 403 on Actions variables; #6853: it has `actions: read` only);
+--check and the flip's preconditions test the switch access."""
 import argparse, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,7 +30,7 @@ BACKGROUND_JOBS = ("pregen",)           # #4984: voice pregen runs up to 120 min
 FLIP_WAIT_S = 20 * 60                   # #4984: the flip waits this long for passing states (tests running, a deploy running, a mirror PR in flight)
 # #4984: is_wait matches these parts of the reason lines below (tests_green, preview_green, deploy_running, go_line); reword one there = update it here
 WAIT_WORDS = ("are not green for the current main yet", "(in_progress/", "(queued/", "(waiting/", "(requested/", "(pending/",
-              "is active in", "could not be read", "no preview comparison for the current main", "is not green (pending)", "not at lag 0")
+              "is active in", "could not be read", "no preview comparison for the current main", "no production deploy path result for the current main","is not green (pending)", "not at lag 0")
 
 def is_wait(why):
     """#4984: a precondition that clears by itself (a run still going, a new head not tested yet, a mirror PR in flight, one unreadable read)
@@ -37,8 +39,10 @@ def is_wait(why):
 
 def as_owner(cmd):
     """#5128: True for the calls that run with the owner's login: the reads and writes of DEPLOY_ENABLED (the App gets a 403 on Actions variables),
-    and the plain read of `repos/<owner>/<repo>` that says whether that same login may write (switch_access)."""
+    the plain read of `repos/<owner>/<repo>` that says whether that same login may write (switch_access), and (#6853, the App has `actions: read`
+    only) the deploy.yml start and the cancel of its run."""
     path = next((str(x) for x in cmd if str(x).startswith("repos/")), "")
+    if path.endswith("/actions/workflows/deploy.yml/dispatches") or re.search(r"/actions/runs/\d+/cancel$", path): return True
     return path.endswith(f"/actions/variables/{VAR}") or (path.endswith("/actions/variables") and f"name={VAR}" in cmd) or path.count("/") == 2
 
 def default_run(cmd):
@@ -135,14 +139,28 @@ def tests_green(repo, run):
     if r.get("status") != "completed" or r.get("conclusion") != "success": return f"tests are not green in {repo} ({r.get('status')}/{r.get('conclusion')})"
     return ""
 
-def preview_green(game, run):
-    """#1372: the last preview comparison = commit status `preview-compare` on GAME's current main (deploy.yml, job preview-main). -> '' or why not."""
+def _status_of(game, context, run):
+    """-> (commit status `context` of GAME's current main or None, readable)."""
     head = main_head(game, run)
     d = _api(run, f"repos/{game}/commits/{head}/status") if head else None
-    if d is None: return "the preview comparison could not be read"
-    st = [x for x in d.get("statuses") or [] if x.get("context") == "preview-compare"]
+    if d is None: return None, False
+    return next((x for x in d.get("statuses") or [] if x.get("context") == context), None), True
+
+def preview_green(game, run):
+    """#1372: the last preview comparison = commit status `preview-compare` on GAME's current main (deploy.yml, job preview-main). -> '' or why not."""
+    st, read = _status_of(game, "preview-compare", run)
+    if not read: return "the preview comparison could not be read"
     if not st: return "no preview comparison for the current main of " + game
-    if st[0].get("state") != "success": return f"the preview comparison is not green ({st[0].get('state')})"
+    if st.get("state") != "success": return f"the preview comparison is not green ({st.get('state')})"
+    return ""
+
+def path_green(game, run):
+    """#6803: GAME's current main walked the whole production path of deploy.sh (its ci/deploy_path.py, fake network) = commit status
+    `deploy-path` (deploy.yml, job preview-main; the preview deploy itself skips the production-only steps). -> '' or why not."""
+    st, read = _status_of(game, "deploy-path", run)
+    if not read: return "the production deploy path result could not be read"
+    if not st: return f"no production deploy path result for the current main of {game}"
+    if st.get("state") != "success": return f"the current main of {game} cannot pass the production deploy path (deploy-path: {st.get('state')})"
     return ""
 
 def deploy_running(repo, run):
@@ -165,7 +183,7 @@ def preconditions(infra, game, lag0, run):
     """#1372 (#796 part C): every failed precondition, named. [] = the switch may start."""
     bad = []
     if not lag0(): bad.append("the mirror is not at lag 0 (#854)")
-    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run),
+    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), path_green(game, run), deploy_running(infra, run), deploy_running(game, run),
                         switch_access(infra, run), switch_access(game, run)) if w]     # #5085: a missing write right is named before anything is switched
     return bad
 
@@ -256,6 +274,15 @@ def game_checkout():
     except Exception: return None
     return g if g and Path(g).is_dir() else None
 
+def raise_switch_gate():
+    """#6849: the owner gate of the switch task (three_repos.py step `cutover`): closed and not yet answered -> asked once by the owner-question
+    route. Never changes the GO / NO-GO result; a failed read is said in one line."""
+    try:
+        import runner as R, three_repos
+        for k in next(s["issues"] for s in three_repos.STEPS if s["key"] == "cutover"):
+            if R.raise_closed_gate(k): print(f"owner gate of #{k} is closed: asked the owner")
+    except Exception as e: print(f"owner gate of the switch not read: {type(e).__name__}: {e}")
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game", help="the GAME checkout; default: config `game_checkout` (#4984)")
@@ -271,9 +298,15 @@ def main(argv=None):
         import go_line, cutover_watch
         if not repos.GAME or repos.GAME == repos.INFRA: print("NO-GO: no GAME repo in config.toml"); return 1
         lag0 = (lambda: mirror_lag0(Path(a.src), Path(a.game))) if a.game else (lambda: False)
-        return go_line.main_check(repos.INFRA, repos.GAME, lag0, default_run, cutover_watch.run_check)
+        rc = go_line.main_check(repos.INFRA, repos.GAME, lag0, default_run, cutover_watch.run_check)
+        raise_switch_gate()      # #6849: a closed owner gate of the switch is asked now, not found at the flip
+        return rc
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
+    if not a.back:                        # #6829: never start a flip GitHub cannot carry to its end; the way back is never held
+        import go_line
+        why = go_line.github_room()
+        if why: print(f"refused: {why}; nothing changed"); return 1
     t0 = time.time()
     rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)), wait_s=FLIP_WAIT_S)
     print(f"{line} ({int(time.time() - t0)} s)"); note_watch(a.back, rc, line); return rc

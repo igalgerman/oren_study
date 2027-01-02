@@ -338,9 +338,9 @@ test('#5720 UP NEXT follows the runner ladder, leaves out rung 5 and shows the r
     { number: 4, title: 'game task', labels: L('ready-for-agent', 'area:game', 'P3') },
     { number: 5, title: 'express', labels: L('ready-for-agent', 'express', 'P3') },
   ]
-  const p = panel(base({ open, ladder: [[3, 'show stopper'], [5, 'owner order'], [4, 'project'], [1, 'high']] }))
+  const p = panel(base({ open, ladder: [[3, 'show stopper'], [5, 'fast lane'], [4, 'project'], [1, 'high']] }))
   expect(p.issues.next).toEqual([3, 5, 4, 1])
-  expect(p.next.map(r => r.text)).toEqual(['show stopper · #3 stopper', '⚡ owner order · #5 express', 'project · #4 game task', 'high · #1 factory P1'])
+  expect(p.next.map(r => r.text)).toEqual(['show stopper · #3 stopper', '⚡ fast lane · #5 express', 'project · #4 game task', 'high · #1 factory P1'])
   expect(p.starts.text).toBe('next start: #3')
   const none = panel(base({ open, ladder: null }))
   expect(none.issues.next).toEqual([])

@@ -1168,6 +1168,28 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
         const bare = await home(false), up = await home(true); return { bare, up }; });
       ok('#6716 the strip takes no tap away from \'again\' or \'something else\' at ' + width + '×' + height + ', scrolled to the top',
         !r.bare.strip && r.up.strip && r.bare.taps.some(Boolean) && r.bare.taps.every((t, i) => !t || r.up.taps[i]), JSON.stringify(r)); }
+    // #6794 the real start-of-day greeting (yesterday's memory) is long: with the strip up its top is never cut and its read-aloud button still takes a tap
+    for (const [width, height] of [[375, 667], [360, 640]]) { await p6.setViewportSize({ width, height });
+      // #6837 the strip measures home either before the greeting's read button comes (fast machine) or after it (loaded machine): both orders are forced and checked, nothing waits a fixed time
+      const r = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, M = window.STORYMIX, LIKE = window.FRIEND.LIKE, ms = LIKE.SHOW_MS; LIKE.SHOW_MS = 6e6; // the strip must not go by itself while a slow machine is measured
+        const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))), q = s => document.querySelector('#sHome ' + s), sc = document.querySelector('#screens');
+        const until = async f => { for (let i = 0; i < 600 && !f(); i++) await frame(); };
+        const still = async () => { let was = '', same = 0; for (let i = 0; i < 600 && same < 5; i++) { await frame(); const now = JSON.stringify([sc.clientHeight, q('').style.marginTop, ...['.hbub2', '.bigbtn.huge', '.againbtn'].map(s => [q(s).offsetTop, q(s).offsetHeight])]); same = now === was ? same + 1 : 0; was = now; } };
+        const home = async (strip, late) => { const x = document.querySelector('.lkq button'); if (x) x.click(); T.S().set.noDaily = 0; const off = { d: O.today(), n: 9, ids: [] }; O.save.lk = strip && !late ? null : off;
+          O.save.alog = { [M.dayKey(-1)]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'read-first', 1, 4, 5, 0, 'c']] } }; O.save.mix = { c: 2, s: 3 }; O.save.daily = null;
+          if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+          await until(() => q('.hbub2 .rdb') && (late || !strip || document.querySelector('.lkq'))); await still();
+          if (late) { O.save.lk = null; O.emit('dlLeft', 'late', 'screen'); await until(() => document.querySelector('.lkq')); await still(); }
+          sc.scrollTop = 0; await still();
+          const v = sc.getBoundingClientRect(), tap = el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+          const btns = ['.bigbtn.huge', '.againbtn', '.dmore'].map(s => q(s));
+          return { strip: !!document.querySelector('.lkq'), mem: q('.hbub2').textContent.includes('אֶתְמוֹל'), top: Math.round(q('.hbub2').getBoundingClientRect().top - v.top), read: tap(q('.hbub2 .rdb')), taps: btns.map(tap),
+            visible: sc.clientHeight, greeting: q('.hbub2').offsetHeight, buttons: btns.map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.top - v.top), Math.round(r.bottom - v.top)]; }) }; };
+        const bare = await home(false), up = await home(true), late = await home(true, true); document.querySelector('.lkq button').click(); await still(); LIKE.SHOW_MS = ms;
+        return { bare, up, late, left: q('').style.marginTop + q('.hrow').style.zoom }; });
+      for (const [k, order] of [['up', 'measured as home opens'], ['late', 'measured after the greeting is whole']]) { const s = r[k];
+        ok('#6794 the strip leaves the whole start-of-day greeting and its read-aloud button at ' + width + '×' + height + ', and takes no tap from the buttons below (' + order + ')',
+          !r.bare.strip && s.strip && s.mem && s.top >= 0 && s.read && s.taps[0] && r.bare.taps.every((t, i) => !t || s.taps[i]) && !r.left, JSON.stringify(r)); } }
     await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);

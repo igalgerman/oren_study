@@ -96,7 +96,7 @@ jobs:
     needs: [reuse, changes]
     if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' && needs.changes.result == 'success' && needs.changes.outputs.game == 'true' && github.event.pull_request.draft != true }}   # #2468: not on a draft PR (it cannot merge); a push has no draft field
     runs-on: ubuntu-latest
-    timeout-minutes: 12      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8
+    timeout-minutes: 21      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8. #6780: holds install (7) + HARD_BUDGET (9) + RERUN_BUDGET (3) + setup
     strategy:
       fail-fast: false
       matrix:
@@ -139,7 +139,8 @@ jobs:
           RETRY_ALONE: '1'      # a suite that fails under load is rerun alone once (#60)
           JOBS: '3'
           RUN_BUDGET: '480'     # #187: the whole shard over 8 min fails (per-suite budgets: tests/budget.txt; table in the step summary)
-          HARD_BUDGET: '540'    # #1914: still running after 9 min = hung: kill it, say 'timed out: shard N, test X' in the summary (a job-timeout cancel at 12 min leaves no log)
+          HARD_BUDGET: '540'    # #1914: still running after 9 min = hung: kill it, say 'timed out: shard N, test X' in the summary (a job-timeout cancel leaves no log)
+          RERUN_BUDGET: '180'   # #6780: all rerun-alone suites together; a longer one is stopped and named, so the shard still ends with a result
         run: bash tests/run.sh
       - name: Keep suite times for the test gardener (tools/test_garden.py)
         if: always() && hashFiles('oren2/tests/run.sh') != ''

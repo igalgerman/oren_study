@@ -6,16 +6,19 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'head_oid_fresh', 'named_head', 'tester_stop','fresh_tester','_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
 
-def review_start(n, pr, sha, who, local=False):
+def review_start(n, pr, sha, who, local=False, by_head=False):
     """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
     the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
     R = _R()
+    if by_head:
+        # Scoped reviews have their own tree proof. The claim only deduplicates starts of that exact head.
+        return __import__("review_claim").take(R.RUNS, pr, sha, "", who, local=local)
     try:
         diff = R.pr_diff(pr)
         if diff and R.head_oid_live(pr) != sha: diff = ""
@@ -154,9 +157,16 @@ def carried_verdict(pj):
     """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
     scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
     completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    import small_review
     R = _R(); SH = __import__("script_heads")
-    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
-    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
+    pr = pj.get("number") or 0
+    def policy(git, old, new, main):
+        return small_review.carry_policy(pr, old, new, R.RUNS, R.CFG, git, main)
+    def keeps(git, old, new, main):
+        scoped = policy(git, old, new, main)
+        return SH.keeps(git, pr, old, new, main, R.RUNS) if scoped is None else scoped
+    def fixed(git, old, new, main):
+        return policy(git, old, new, main) is None and SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue
@@ -182,7 +192,7 @@ def pr_resume_info(pj):
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester_result(pj)["line"], **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
+            "sha": pj.get("headRefOid", ""), "review": body, **({"held": True} if R.precheck.held(pj) else {}),"test": tester_result(pj)["line"], **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
 
 def step_held(n, info):
@@ -207,7 +217,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
-        if not info or not info.get("pr"): continue
+        if not info or not info.get("pr") or info.get("held"): continue   # #6838: a held PR: no auto-resume, nothing counted, no comment
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = R.resume_of(info)
         if not step: continue
@@ -318,6 +328,35 @@ def _waiting_for_tester(path):
     try: yield
     finally: path.unlink(missing_ok=True)
 
+def head_oid_fresh(pr):
+    """#6748: the head a review, a tester start or a stored PASS is tied to: read live (#4032). Only a failed live read falls back to the cached one:
+    a stale sha refuses the tester, an empty one would switch its head check off."""
+    R = _R()
+    return R.head_oid_live(pr) or R.head_oid(pr)
+
+
+def named_head(pr, sha, comment, delta_patch=None):
+    """#6748: a commit that landed before the verdict, read by the reviewer: the head the verdict names (#5475), only when it is the live head; else `sha`.
+    A delta review keeps `sha`: its delta was cut before the review, so a newer head's lines are not in it and a blocker on them would be dropped."""
+    if delta_patch is not None: return sha
+    import reviewed_head
+    named, live = reviewed_head.reviewed_head(comment), _R().head_oid_live(pr)
+    return live if named and live.lower().startswith(named) else sha
+
+
+def tester_stop(n, level, why, moves):
+    """#6748: the tester gave no verdict. The PR head has lines no review saw -> returns: the caller reviews that head (a comment, no blocked task: the
+    trend watcher counts only real failures). Anything else raises Blocked, and so does a head that moved more than HEAD_MOVES_MAX times in this run
+    (moves = [count])."""
+    R = _R()
+    if why not in R.tester.HEAD_MOVED or moves[0] >= HEAD_MOVES_MAX: raise R.Blocked(f"tester ({level}): {why[:300]}")
+    moves[0] += 1
+    R.gh("issue", "comment", str(n), "--body", "Runner: the PR changed after its review; reviewing the new head before the tester.")
+
+
+HEAD_MOVES_MAX = 2
+
+
 def tester_hooks(n, pr):
     """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
     posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
@@ -356,6 +395,8 @@ def tester_claim(pr, expected="", ttl=5400, clock=None):
 def start_cloud_tester(n, pr, level, expected="", start=None):
     """Start an asynchronous tester for the hand command or Codex pass."""
     R = _R()
+    cwd, err = R.pr_checkout()                       # #6801: the checkout of the PR's own repo
+    if err: return False, f"tester start failed: {err}"
     state, pj, result, token = R.tester_claim(pr, expected)
     if state == "answered": return False, f"already answered ({result['line']})"
     if state == "running": return False, "a tester is already running"
@@ -366,8 +407,8 @@ def start_cloud_tester(n, pr, level, expected="", start=None):
         T = R.tester_check(pr, R.time.time())
         start = start or R.with_effort(R.remote.start, R.floors("tester", "sonnet")[1], R.floors("tester", "sonnet")[0])
         with R.starts.for_pr(pr):
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
-                      R.CFG.get("main_checkout", "."), name=T.session_name(n), model=R.tester_model(level))
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
+                      cwd, name=T.session_name(n), model=R.tester_model(level))
         if not s.get("ok"): return False, f"tester start failed: {s.get('error', '?')}"
         started = True
         message = f"tester started ({level}, PR #{pr}): {s.get('url', '?')}"
@@ -452,8 +493,10 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 if st["line"]: R.no_call(n, "tester")
                 return st.get("body") or st["line"], st["line"]
         T = R.tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
+        cwd, err = R.pr_checkout()                   # #6801: the checkout of the PR's own repo
+        if err: return f"tester start failed: {err}", ""
         with R.starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."),
+            s = start(n, R.pr_prefix(n) + T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, cwd,
                   name=R.tester.session_name(n), model=__import__("provider_run").tester(R, n, R.tester_model(level)))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")

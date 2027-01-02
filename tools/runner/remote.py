@@ -122,10 +122,14 @@ def checkout_for(repo, cfg=None, exists=None):
     return cwd, (other or None) if repos.GAME else None, ""
 
 def sibling_line(repo, sibling, cwd):
-    """#793: the prompt line that names both paths; '' without a sibling. Rules (FLOW.md) stay readable from a game task."""
+    """#793: the prompt line that names both repos; '' without a sibling. #796: no local path: `cwd` and `sibling` are folders of the factory
+    machine, and a cloud session holds only the repo it starts in."""
     if not sibling: return ""
-    return (f"You start in the checkout of {repo} ({cwd}). The other repo is checked out read-only next to it ({sibling}): read its FLOW.md or "
-            f"tools there, change it only when the issue says so. Read the issue from {repos.INFRA} with its full repo name.\n")
+    other = repos.INFRA if repo != repos.INFRA else repos.GAME
+    if repos.GAME and repo == repos.GAME != repos.INFRA:      # #6890: a game session never adds a repository (game_task.note says where it reports)
+        return f"You start in the checkout of {repo}. The issue is in {repos.INFRA}, which is not in your session and stays out of it.\n"
+    return (f"You start in the checkout of {repo}. The other repo, {other}, is not in your session: add it only when you need to read it, "
+            f"and change it only when the issue says so. The issue is in {repos.INFRA}: name that repo in every command about it.\n")
 
 def routed_start(n, task, labels, start=None, both=False, **kw):
     """#793: start a cloud session in the checkout of the issue's route (repos.route). -> the start result; a missing checkout
@@ -358,8 +362,16 @@ def status(n, run=sh, since=None, now=None, quiet_pr=True):
     """since = ISO UTC time (#133): only comments created at or after it count, so an earlier run's RESULT line is ignored.
     Without since (CLI) the latest 'Runner: started' comment marks the run start (#236).
     #297: no RESULT line but this run's PR is open and quiet QUIET_MIN min -> done (logged 'done by PR (no RESULT line)')."""
-    rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
-    cur = current_run(json.loads(out).get("comments", [])) if rc == 0 else []
+    rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments,labels")
+    got = json.loads(out) if rc == 0 else {}
+    every = got.get("comments", [])
+    if rc == 0:
+        import game_task                             # #6890: a game session reports in the game repo: copy its report to the issue first
+        if game_task.routed(got.get("labels")) or repos.GAME == repos.pr_repo() != REPO:
+            start = next((c.get("createdAt", "") for c in current_run(every)[:1] if (c.get("body") or "").startswith(STARTED)), "")
+            try: every = every + game_task.relay(n, run, every, since or start)
+            except (OSError, ValueError) as e: log_line(f"#{n} game report not read: {e}")
+    cur = current_run(every)
     comments = [c.get("body", "") for c in cur if not since or c.get("createdAt", "") >= since]
     st = state_from(comments, None)
     if st["state"] in ("done", "stuck"):             # #1579: a QUESTION the worker posted before its RESULT still goes to the owner questions (owner_q.post posts once, never again after it was answered)

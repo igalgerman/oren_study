@@ -27,7 +27,7 @@ SCN = "tools/runner/scenarios_5523/%s.py"
 assert any("no test in the PR" in x for x in bad(files=[f("tools/runner/x.py")])) and bad(files=[f("tools/runner/x.py"), f(SCN % "a")]) == [] and bad(files=[f(SCN % "a")]) == []
 assert P.new_fails({**GOOD, "files": [f(SCN % i) for i in range(P.MAX_FILES + 5)]}) == [] and P.new_fails({**GOOD, "files": [f(f"tools/m{i}.py") for i in range(P.MAX_FILES + 1)]})
 assert any("Fixes #7" in x for x in bad(body="no link")) and not bad(body="Closes #7") and any("Fixes #7" in x for x in bad(body="Fixes #77"))
-assert any("blocked" in x for x in bad(labels=[{"name": "blocked"}]))
+assert bad(labels=[{"name": "blocked"}]) == [] and P.review_gate({**GOOD, "labels": [{"name": "blocked"}]}, 7)[0] == "wait", "#6838: a `blocked` PR is a hold, not a failure"
 # the FIX text is a normal RED verdict the runner's loop understands, says no review was started, and a pass text never exists
 txt = P.run({**GOOD, "body": ""}, 7)
 kind, text, _ = R.parse_verdict(txt)
@@ -44,7 +44,7 @@ try:
     for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
         R.gh = prfake.gh({**GOOD, "body": "no link", "state": _st}); assert (R.precheck_text(7, 5) is not None) == _want, _st
     # #4275: the description and labels come from a live REST read of the PR in the current repo, never the shared snapshot (`pr view`, up to 180 s old)
-    for _stale, _fresh in (({**GOOD, "body": "no link"}, GOOD), ({**GOOD, "labels": [{"name": "blocked"}]}, GOOD)):
+    for _stale, _fresh in (({**GOOD, "body": "no link"}, GOOD), ({**GOOD, "files": [f("node_modules/x.js")]}, GOOD)):
         _calls = []; R.gh = prfake.gh(_fresh, stale=_stale, calls=_calls)
         assert R.precheck_text(7, 5) is None, "the stale cached answer decided the verdict"
         assert not [c for c in _calls if c[:2] == ("pr", "view")], _calls
@@ -256,7 +256,7 @@ print("ok #4427 precheck --pr cap from config")
 # #5829: is the conflict with main the only point? (the real pre-check line, a reviewer's line) and the other half: any second point keeps the fix round
 _cf = lambda **k: P.verdict_text(bad(mergeable="CONFLICTING", **k))
 assert P.conflict_only(_cf()), _cf()
-assert not P.conflict_only(_cf(labels=[{"name": "blocked"}])) and not P.conflict_only(REAL) and not P.conflict_only("") and not P.conflict_only("VERDICT: PASS") and not P.conflict_only("VERDICT: FIX")
+assert not P.conflict_only(_cf(body="no link")) and not P.conflict_only(REAL) and not P.conflict_only("") and not P.conflict_only("VERDICT: PASS") and not P.conflict_only("VERDICT: FIX")
 assert P.conflict_only("VERDICT: FIX merge conflict in tools/x.py")
 for t in ("merge conflict in x.py; add a test", "it conflicts with main and add a test for y", "conflicts with main. The parser drops a line", "two lanes conflict in the scheduler"): assert not P.conflict_only("VERDICT: FIX " + t), t
 assert not P.conflict_only("FINDING: 1 @a.py:3 the parser drops a line\nVERDICT: FIX merge conflict with main") and P.conflict_only("FINDING: 1 @a.py:3 merge conflict\nVERDICT: FIX merge conflict with main")

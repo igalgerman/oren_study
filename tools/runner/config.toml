@@ -2,7 +2,7 @@
 # #1837: the OWNER's own overrides go in tools/runner/config.local.toml (untracked; same keys, wins over this file), never here: an edit here blocks the main checkout from fast-forwarding. Move existing edits: owner to-do item config-local-move (tools/owner_scripts/1837_config_local.py, run from the repo folder)
 repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it factory: change ONLY this line
 game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
-route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
+route_to_game = true    # #1122: issues route to GAME only when true (on since 1 Jan 2027, #796 part D); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"
@@ -16,7 +16,7 @@ governor_stop = 99              # 5h at/above this %: no new run (week-only plan
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
-usage_double_until = "2027-01-03 00:00"   # #6455: Israel time. Until then both usage limits count double (holiday usage); from then the plan counts the smaller limit
+usage_double_until = "2027-01-04 02:00"   # #6455: Israel time. Until then both usage limits count double; then the smaller limit. #6799, official end 3 Jan 4 PM PT: https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion
 usage_double_factor = 2                   # #6455: how much bigger the limits are until usage_double_until
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes)
@@ -127,6 +127,7 @@ retro_hour = 23                 # #219: nightly retro + handoff (nightly.py, hea
 retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task opens 'Daily retro <date>'; the watchdog only writes the handoffs; "local" = headless run here
 executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md
 orch_notes_batch = true         # #1216: non-urgent notes to the orchestrator go in ONE message per interval (false = each at once)
+inspector_off = false           # #6835: true = a trial without the inspector: its messages go to the orchestrator and the watchdog leaves its window alone (inspector_off.py). Way back: false
 orch_notes_minutes = 30         # #1216: that interval; owner answers/questions, STUCK, P0, ALARM, NEEDS YOU are never held
 handoff_max_lines = 80          # #923: a role state file over this is refused by handoff.py save
 handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
@@ -170,6 +171,7 @@ live_retry_s = 120              # ... waiting this many seconds between tries; s
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 merge_group_max = 2             # #6540: while main's tests run (last finished run green) up to this many green, reviewed PRs that share no file with the untested commits may merge; 2 is the most; 0 = off, one at a time
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
+small_review = true             # #6793 carry unchanged ordinary PR reviews and review only safe deltas. false restores the previous review flow.
 review_one_context = true       # #4858 / #5615 trial: true = a cloud review of an ODD PR number works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list pasted in, an even PR as before; 48 h later review_trial.py compares the halves on #5615 and switches the odd half off by itself when it is worse (.runs/review_trial.json). false = every PR as before; false, then true again = a new trial
 ci_timeout_minutes = 60      # a PR that shows no checks at all this long = 'CI timed out'; queued or running checks are waited for (#5829)
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
@@ -181,6 +183,7 @@ fix_narrow = true                # #4338: true = a fix round gets ONLY the revie
 github_app_id = 5939551
 github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
+gh_copy = true                  # #6833: every 5 min tasks, PRs and comments go to the branch gh-copy/<day>, read with tools/gh_copy.py; false = off
 
 disk_warn_gb = 10               # #1863: free disk below this: one warning line in watchdog.log
 disk_alarm_gb = 5               # #1863: below this: ONE owner alarm (top consumers + cleanup command), again only after recovery

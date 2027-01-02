@@ -139,10 +139,12 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     _step(b3, chosen, "cap_hold", f"{sum(1 for b in busy if not off(b))} busy of {slots} slot(s)")      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (_R().CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     waiters = {n: l for n, l in lane_count.fix_waiters(_R().RUNS, _R().time.time()).items() if n not in {c["number"] for c in chosen}}
-    if waiters:          # #4694: a fix / resolve round waiting for a lane goes before a new issue of the same or lower priority (P1 / owner order still first)
+    if waiters:          # #4694: a fix / resolve round waiting for a lane goes before a new issue of the same or lower priority (P1 / owner order still first); #6823: after 20 min, before all but a show stopper
         lanes_left = max(0, max(slots, 1) - sum(1 for b in busy if not off(b) and b not in xrun))
-        slot_picks = [c for c in chosen if c not in free and not _R().fast_ok(c.get("labels", [])) and c["number"] not in _R().express_picks(chosen, _R().EXPRESS - len(xrun))]
-        kept, lines = lane_count.fix_first(slot_picks, waiters, lanes_left)
+        slot_picks = [c for c in chosen if c not in free and c["number"] not in _R().express_picks(chosen, _R().EXPRESS - len(xrun))]
+        fast = {c["number"] for c in slot_picks if _R().fast_ok(c.get("labels", []))}
+        waited = lane_count.fix_waited(_R().RUNS, _R().time.time()) if lane_count.allowed_of(gv) else {}      # #6823: no normal lane allowed (stop, budget 0): the fix round may not go either, so only the #4694 rule
+        kept, lines = lane_count.fix_first(slot_picks, waiters, lanes_left, waited, fast)
         b4 = chosen
         chosen = [c for c in chosen if c not in slot_picks or c in kept]
         _step(b4, chosen, "fix_first", "the free lane goes to a waiting fix round (" + ", ".join(f"#{n}" for n in sorted(waiters)) + ")")

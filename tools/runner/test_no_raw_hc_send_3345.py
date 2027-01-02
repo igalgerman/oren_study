@@ -30,4 +30,14 @@ old = d / "p" / "old.jsonl"; old.write_text(line("hc send a b") + "\n", encoding
 r = C.count(d, now=now)
 assert r == {"raw": 2, "msg": 1, "transcripts": 1}, r
 out = C.render(r); assert "SECRET-WORD" not in out and "raw=2" in out, out
+
+# #6831: only a real `hc send` call counts
+REAL = ['hc send inbox "x"', "cd /a && hc send inbox x", "timeout 30 hc send inbox x", "echo a; hc send t:9 b", "if true; then hc send inbox x; fi", "/usr/bin/hc send inbox x",
+        'out=$(hc send inbox x)', 'echo "$(hc send inbox x)"', "bash -c 'hc send inbox x'", "cat <<EOF\nbody\nEOF\nhc send inbox x", 'hc send inbox "see --help"', "hc send inbox a \\\n  b", "hc send inbox x 2>&1 | tail -1"]
+NOT = ["hc send --help", "hc send -h", 'echo "hc send inbox x"', "echo 'a; hc send inbox x'", "cat > f <<'EOF'\nhc send inbox x\nEOF", 'git commit -m "$(cat <<\'EOF\'\nstop (raw) hc send inbox\nEOF\n)"',
+       "cat <<-END\n\thc send inbox x\n\tEND", 'grep -rn "hc send" docs', "rg 'raw|hc send' .", "grep -rn hc send .", "git log --grep=hc\\ send", "# hc send inbox x", "ls # then; hc send inbox x", "command -v hc send", 'python3 -c "print(\'hc send\')"']
+assert [c for c in REAL if not C.is_raw(c)] == [], [c for c in REAL if not C.is_raw(c)]
+assert [c for c in NOT if C.is_raw(c)] == [], [c for c in NOT if C.is_raw(c)]
+d2 = Path(tempfile.mkdtemp()); (d2 / "a.jsonl").write_text("\n".join(line(c) for c in NOT + REAL[:2]) + "\n", encoding="utf-8")
+assert C.count(d2, now=time.time())["raw"] == 2
 print("ok #3345 no raw hc send")

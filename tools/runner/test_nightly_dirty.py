@@ -54,13 +54,14 @@ def api(path):
     if "labels=later" in path: return [{"number": 110}]
     return []
 N.R.RUNS = Path(tempfile.mkdtemp())   # no skip file here
+import projects as P, json as _j
+_rf, _cr = P.repo_for, P.code_repo
+P.repo_for = P.code_repo = lambda name, reg=None: "o/i"      # one repo for both projects
 got = N.dirty_lines_now(api)
 assert got.splitlines() == ["DIRTY PRs with no resolve run (symptom, #4817): 1 (#13)",
                             "DIRTY PRs held on purpose (not counted): #11 issue parked"], got
 # 7. #4870: dirty GAME-repo PRs are read too (their skips are keyed game:<n>); one repo for both projects = read once
-import projects as P, json as _j
-_rf = P.repo_for
-P.repo_for = lambda name, reg=None: {"infra": "o/i", "game": "o/g"}[name]
+P.repo_for = P.code_repo = lambda name, reg=None: {"infra": "o/i", "game": "o/g"}[name]
 seen = []
 def api2(path):
     seen.append(path)
@@ -84,9 +85,9 @@ sym, held = N.dirty_split([pr(5, issue=50, repo="o/g")], {}, parked={50})
 assert sym == [5] and held == [], "a plain number is an infra issue; a game PR needs ('o/g', n)"
 sym, held = N.dirty_split([pr(5, issue=50, repo="o/g")], {}, parked={("o/g", 50)})
 assert sym == [] and held == [(5, "issue parked")], (sym, held)
-P.repo_for = lambda name, reg=None: "o/i"; seen.clear(); N.dirty_lines_now(api2)
+P.repo_for = P.code_repo = lambda name, reg=None: "o/i"; seen.clear(); N.dirty_lines_now(api2)
 assert sum(x.endswith("pulls?state=open&per_page=100") for x in seen) == 1, seen
-P.repo_for = _rf
+P.repo_for, P.code_repo = _rf, _cr
 def broken(path): raise RuntimeError(path)
 assert N.dirty_lines_now(broken) == ""
 # 8. #5431: the cloud task's sentence states the rule: an owner label alone no longer holds a PR

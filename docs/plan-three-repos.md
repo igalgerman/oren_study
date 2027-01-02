@@ -104,7 +104,7 @@ No freeze (decision h). INFRA keeps merging and deploying exactly as today durin
    binding) and each preview is compared with the live site (same sentence list, voice-missing not higher, smoke check). One
    canary issue goes through GAME. Green for 24 hours with at least 3 mirrored merges.
 3. **The flip (#815, #796 part C)**: saves export and row counts to the private folder; preconditions (mirror lag 0, both `tests` green,
-   last comparison green, no deploy running); hold game-tree merges in INFRA -> INFRA `DEPLOY_ENABLED` off -> lag 0 again -> GAME
+   last comparison green, GAME main passes the production deploy path (status `deploy-path`, #6803), no deploy running); hold game-tree merges in INFRA -> INFRA `DEPLOY_ENABLED` off -> lag 0 again -> GAME
    `DEPLOY_ENABLED` on -> one deploy from GAME -> release the hold. **How long it freezes merges: only game-tree merges wait; target
    under 5 minutes, hard limit 15 (the hold expires by itself). Everything else keeps running.** Then the checks: same database
    bound, counts not lower, a test family code still loads, same sentence list, smoke check and regression tour green.

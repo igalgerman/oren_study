@@ -9,6 +9,7 @@ from unittest.mock import patch
 os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "split"))
 import go_line
+go_line.read_rooms = lambda: {"App": 9000, "owner login": 4800}      # #6829
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cutover_stall
 
@@ -24,7 +25,7 @@ def api(preview):
         elif "/workflows/tests.yml/runs" in path:
             data = {"workflow_runs": [{"status": "completed", "conclusion": "success", "head_sha": "head"}]}
         elif path.endswith("/commits/head/status"):
-            data = {"statuses": [{"context": "preview-compare", "state": preview}]}
+            data = {"statuses": [{"context": "preview-compare", "state": preview}, {"context": "deploy-path", "state": "success"}]}
         elif "/workflows/deploy.yml/runs" in path:
             data = {"total_count": 0}
         elif path.endswith("/variables/DEPLOY_ENABLED"):

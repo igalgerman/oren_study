@@ -339,10 +339,12 @@ if(LN){LN.add('mus-len',{title:'כַּמָּה זְמַן נִמְשָׁךְ ת�
     {art:()=>staffSVG([],{minW:240}),t:'אֵלֶּה חֲמִשָּׁה קַוִּים, וְקוֹרְאִים לָהֶם הַחֲמֻשָּׁה. כָּל תָּו יוֹשֵׁב עַל קַו אוֹ בֵּין שְׁנֵי קַוִּים.'},
     {art:()=>staffSVG([{i:0}],{minW:240}),t:'זֶה דּוֹ. הוּא יוֹשֵׁב מִתַּחַת לַחֲמֻשָּׁה, עַל קַו קָטָן מִשֶּׁלּוֹ.'},
     {art:()=>staffSVG([{i:0},{i:1},{i:2}],{minW:240}),t:'כָּל צַעַד לְמַעְלָה הוּא הַתָּו הַבָּא: דּוֹ, רֶה, מִי. מִי יוֹשֵׁב עַל הַקַּו הַתַּחְתּוֹן.'}]});}
-/* #1078 the ear task, gentle first entry: the voice explains, ONE example plays (low, then high), then the first question; shown once */
+/* #6729: one short spoken example. Remember it when the reading finishes, even without Continue. */
 if(LN)LN.add('mus-ear',{title:'מַקְשִׁיבִים לַצְּלִילִים',bg:'final',cards:[
-    {art:()=>'<span class="lcpic">👂</span>',t:'בַּמִּשְׂחָק הַזֶּה מַקְשִׁיבִים לִשְׁנֵי צְלִילִים. אַחַר כָּךְ אוֹמְרִים אִם הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר.'},
-    {art:()=>'<span class="lcpic">🎵 ⬆️ 🎵</span>',t:'דֻּגְמָה: הַצְּלִיל הָרִאשׁוֹן נָמוּךְ, וְהַשֵּׁנִי גָּבוֹהַּ יוֹתֵר. הַקְשֵׁב!',after:()=>{play(60,.6);play(72,.8,1,.9);}}]});
+    {art:()=>'<span class="lcpic">🎵 ⬆️ 🎵</span>',t:'הַקְשֵׁב! צְלִיל נָמוּךְ, וְאַחֲרָיו צְלִיל גָּבוֹהַּ.',after:()=>{
+      LN.mark('mus-ear',true);
+      play(60,.6);play(72,.8,1,.9);
+    }}]});
 /* what the kid knows (#57): reading notes and rhythm, each a ladder of skills over the activity's levels (lv = [from, to]) */
 const KN=window.KNOW;
 const skAt=(key,lvl)=>KN?KN.track('music',key).find(x=>lvl>=x.lv[0]&&lvl<=x.lv[1])||null:null;

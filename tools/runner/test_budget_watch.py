@@ -66,3 +66,62 @@ logs = []
 fl = F(); B.tick(T0, lambda t: 0, lambda t, b: None, [], log=logs.append, runs=fl.runs, raw="critical", pct_=10)
 assert any("not sent" in l for l in logs), logs
 print("ok #3023 refusals count as stall time")
+
+# ---------- #6817: the owner login's hour: a log line per reading, one warning an hour past half ----------
+import json, budget as BG
+RESET = T0 + 30 * M                                               # the window began 30 min before T0
+def raw(core_used, gql_used=100, reset=RESET):
+    return json.dumps({"resources": {k: {"limit": 5000, "used": u, "remaining": max(0, 5000 - u), "reset": reset} for k, u in (("core", core_used), ("graphql", gql_used))}})
+RUN_NOW = {"local": [11], "cloud": [12, 13]}
+def login(used, at=T0, rc=0, out=None, **kw):
+    BG.log_login(BG.login_reading(rc, raw(used, **kw) if out is None else out), RUN_NOW, now=at)
+    return BG.LOG.read_text(encoding="utf-8").splitlines()[-1]
+def warn(runs, at=T0, ok=True):
+    sent = []
+    def send(t):
+        if not ok: raise OSError("down")
+        sent.append(t)
+    B.login_tick(at, send, runs=runs, log=lambda m: None)
+    return sent
+
+# under half: the line has used, limit, reset and the running sessions; no warning
+r = tempfile.mkdtemp(prefix="bw-l-")
+l = login(2000)
+assert l == f"{T0} login core used=2000 limit=5000 reset={RESET} graphql used=100 limit=5000 reset={RESET} running local=1 cloud=2", l
+assert warn(r) == []
+# over half: one warning with the pace, the minute it is empty and what runs (3000 in 30 min = 100/min, 2000 left = 20 min)
+login(3000)
+sent = warn(r)
+assert len(sent) == 1, sent
+for part in ("core 3000/5000", "100/min", B._hm(T0 + 20 * M), "#11", "#12", "#13", B._hm(RESET)):
+    assert part in sent[0], (part, sent[0])
+assert warn(r, T0 + 5 * M) == [] and (login(4000, T0 + 6 * M), warn(r, T0 + 6 * M))[1] == [], "one warning an hour"
+login(2600, RESET + 10 * M, reset=RESET + 60 * M)
+assert len(warn(r, RESET + 10 * M)) == 1, "the next hour warns again"
+# a failed send is retried
+r = tempfile.mkdtemp(prefix="bw-l-"); login(3000)
+assert warn(r, ok=False) == [] and len(warn(r, T0 + 5 * M)) == 1
+# already empty (the login's count passed its own limit)
+r = tempfile.mkdtemp(prefix="bw-l-"); l = login(6272)
+assert "core used=6272 limit=5000" in l, l
+sent = warn(r)
+assert len(sent) == 1 and "empty now" in sent[0] and "6272/5000" in sent[0], sent
+# graphql alone over half warns too
+r = tempfile.mkdtemp(prefix="bw-l-"); login(10, gql_used=4000)
+assert "graphql 4000/5000" in warn(r)[0]
+# unreadable: said in the log, never the previous numbers, no warning
+for bad in (dict(rc=1, out="HTTP 401"), dict(out="not json"), dict(out='{"resources": {}}')):
+    r = tempfile.mkdtemp(prefix="bw-l-"); login(3000)
+    l = login(0, T0 + M, **bad)
+    assert l == f"{T0 + M} login unreadable running local=1 cloud=2", l
+    assert warn(r, T0 + M) == []
+# an old reading, or one whose hour is over, is no warning
+r = tempfile.mkdtemp(prefix="bw-l-"); login(3000)
+assert warn(r, T0 + 20 * M) == [] and warn(r, RESET + 1) == []
+# the login lines never delay the app's 5-minute line, and count no calls
+BG.LOG.unlink()
+assert BG.log_line([], now=T0, prune_now=T0)
+login(3000, T0 + 200); login(3000, T0 + 260)
+assert not BG.log_due(T0 + 299) and BG.log_due(T0 + 300), "due 5 min after the last app line"
+assert B.week_stats({}, BG.LOG.read_text(encoding="utf-8").splitlines(), T0 + 301)[0] == 0
+print("ok #6817 the owner login's hour: log line and warning")

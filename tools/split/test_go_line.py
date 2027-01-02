@@ -8,8 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent)); sys.path.insert(0, str
 import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
+real_rooms = GL.read_rooms; GL.read_rooms = lambda: {"App": 9000, "owner login": 4800}      # #6829
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=()):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=(), path_state="success"):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
@@ -18,7 +19,8 @@ def world(p0=(), tests=("completed", "success"), preview="success", running=Fals
         if path == f"repos/{repo}": return 0, json.dumps({"full_name": repo, "permissions": {"push": (perms or {}).get(repo, True)}})
         if path.endswith("/commits/main"): return 0, json.dumps({"sha": "h1"})
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
-        if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
+        if path.endswith("/commits/h1/status"):
+            return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}] + ([{"context": "deploy-path", "state": path_state}] if path_state else [])})
         if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 1 if running else 0})
         if path == f"repos/{repo}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page=1":
             return 0, json.dumps([{"number": number} for number in canary_p0])
@@ -45,6 +47,13 @@ assert not writes, writes
 # one test per refusal; each names its reason
 for kw, word in (({"tests": ("completed", "failure")}, "tests"), ({"preview": "failure"}, "preview"), ({"running": True}, "deploy.yml")):
     go, bad, _ = chk(**kw); assert not go and len(bad) >= 1 and word in " ".join(bad), (kw, bad)
+# #6803: the game's current main must be able to walk the whole production deploy path (deploy.yml, status `deploy-path`)
+go, bad, lines = chk(path_state="failure")
+assert not go and len(bad) == 1 and "production deploy path" in bad[0] and "o/g" in bad[0] and not F.is_wait(bad[0]) and lines[-1].startswith("NO-GO"), bad
+go, bad, _ = chk(path_state=None)                      # no result (also: a game main without the change): NO-GO, but not a failure yet
+assert not go and len(bad) == 1 and "production deploy path" in bad[0] and F.is_wait(bad[0]), bad
+rc, line = F.flip("o/i", "o/g", run=world(path_state="failure"), runs=tmp / "runs")
+assert rc == 1 and line.startswith("refused") and "production deploy path" in line and not writes, line
 # #6270: the other P0s can stay open while each cutover blocker independently holds NO-GO.
 other_p0s = (5789, 4671, 5772, 5708)
 go, bad, _ = chk(p0=other_p0s)
@@ -71,6 +80,33 @@ go, bad, _ = chk(watch=lambda s, n, f: {"merges": ("FAIL", "o/g: 0"), "access": 
 go, bad, _ = chk(watch=lambda s, n, f: {"merges": ("FAIL", "o/g: 0")}); assert go, bad
 go, bad, _ = chk(watch=lambda s, n, f: {"canary": ("unknown", "?")}); assert go    # unknown is not a FAIL
 def boom(*a): raise RuntimeError("x")
+# #6829: before the flip GitHub's state NOW decides; a stall that ended does not
+import cutover_watch as W
+bf = tmp / "runs" / "gh_budget_watch.json"; bf.parent.mkdir(parents=True, exist_ok=True)
+def stalled(st): bf.write_text(json.dumps(st))
+past = {"level": "normal", "stalls": [[NOW - 4 * H, NOW - 3.5 * H]]}; stalled(past)
+w = lambda s, n, f: {"budget": W.budget(past, s)}
+assert w(NOW - 24 * H, NOW, False)["budget"][0] == "FAIL", "the watch itself is unchanged: after the flip a stall still fails"
+go, bad, _ = chk(watch=w); assert go, bad
+for st in ({"level": "critical", "stall_at": NOW - 60}, {"level": "slow", "stall_at": NOW - H, "stall_sent": True}):      # still running
+    stalled(st); go, bad, _ = chk(watch=w); assert not go and "stall is running" in bad[0], bad
+bf.unlink()
+_rooms = GL.read_rooms
+for left, word in (({"App": 9000, "owner login": GL.ROOM_MIN - 1}, "owner login"), ({"App": GL.ROOM_MIN - 1, "owner login": 4800}, "App"), ({"App": 9000, "owner login": None}, "could not be read")):
+    GL.read_rooms = lambda left=left: left; go, bad, lines = chk()
+    assert not go and len(bad) == 1 and word in bad[0] and lines[-1].startswith("NO-GO"), bad
+assert F.is_wait(bad[0]) and not F.is_wait(GL.github_room(lambda: {"App": 0})), "too few calls is a refusal, one unreadable read passes by itself"
+GL.read_rooms = lambda: {"App": GL.ROOM_MIN, "owner login": GL.ROOM_MIN}; assert chk()[0]
+# the flip command itself refuses too, before anything is read or switched; the way back is never held
+import repos
+GL.read_rooms = lambda: {"App": 9000, "owner login": 10}
+_flip, _g, _i, ran = F.flip, repos.GAME, repos.INFRA, []
+F.flip = lambda *a, **k: (ran.append(a[2]), (0, "x"))[1]; repos.GAME, repos.INFRA = "o/g", "o/i"
+try:
+    assert F.main(["--game", str(tmp)]) == 1 and not ran
+    assert F.main(["--game", str(tmp), "--back"]) == 0 and ran == [True]
+finally: F.flip, repos.GAME, repos.INFRA = _flip, _g, _i
+GL.read_rooms = _rooms
 go, bad, _ = chk(watch=boom); assert not go and "cutover watch" in " ".join(bad), bad      # unreadable = NO-GO, never a guess
 go, bad, _ = chk(run=lambda cmd, input=None: (1, "HTTP 502")); assert not go and len(bad) >= 4
 # #5128: the access the flip itself needs: DEPLOY_ENABLED readable and writable in BOTH repos, else NO-GO naming the repo
@@ -94,6 +130,10 @@ assert rc == 1 and line.startswith("refused") and "may not write" in line and "o
 assert not writes, writes
 # #5128: the real runner sends the switch's reads and writes as the owner's login, everything else as the App
 import runner as R, ghauth
+seen, _run = [], R.run
+R.run = lambda cmd, env=None, **k: (seen.append((env or {}).get(ghauth.OWNER)), (0, json.dumps({"resources": {"core": {"used": 100, "limit": 5000, "remaining": 4900, "reset": 1}}})))[1]
+try: assert real_rooms() == {"App": 4900, "owner login": 4900} and seen == [None, "1"], seen      # #6829: one free reading per login
+finally: R.run = _run
 sent, _run = [], R.run
 R.run = lambda cmd, env=None, **k: (sent.append((" ".join(cmd), (env or {}).get(ghauth.OWNER) == "1")), (1, "HTTP 404"))[1]
 try:

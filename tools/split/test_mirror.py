@@ -380,7 +380,7 @@ def world(cmd, path, repo):
     if "/workflows/tests.yml/runs" in path:
         t = W["tests"].get(repo); return 0, json.dumps({"workflow_runs": [{"status": t[0], "conclusion": t[1], "head_sha": t[2]}] if t else []})
     m = _re.search(r"/commits/(\w+)/status$", path)
-    if m: st, sha = W["preview"]; return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": st}] if sha == m.group(1) and st else []})
+    if m: st, sha = W["preview"]; return 0, json.dumps({"statuses": [{"context": "deploy-path", "state": "success"}] + ([{"context": "preview-compare", "state": st}] if sha == m.group(1) and st else [])})
     m = _re.search(r"/workflows/deploy.yml/runs\?status=(\w+)", path)
     if m: return 0, json.dumps({"total_count": 1 if m.group(1) in W["running"].get(repo, ()) else 0})
     if "/workflows/deploy.yml/runs?event=workflow_dispatch" in path:
@@ -545,6 +545,23 @@ def noread(cmd, input=None):
     return _v(cmd)
 rc, line = F.flip("o/i", "o/g", run=noread, runs=R0, sleep=lambda s: None)
 assert rc == 1 and "no switch on" in line, (line, VARS)
+# #6853: the App has `actions: read` only: in a whole flip (real default_run, runner.run faked) the deploy start and the cancel of a timed-out run
+# go as the owner's login, next to the switch and its repo read (#5128); every other call stays the App's
+import runner as R, ghauth
+fresh(); W.update(job=["in_progress"]); t = [0.0]; sent, _run = [], R.run
+def as_app(cmd, env=None, **k):
+    owner = (env or {}).get(ghauth.OWNER) == "1"
+    path = next(x for x in cmd if x.startswith("repos/")); sent.append((cmd, path, owner))
+    if not owner and path.endswith(("/dispatches", "/cancel")): return 1, "HTTP 403: Resource not accessible by integration"
+    return vgh(cmd)
+R.run = as_app
+try: rc, line = F.flip("o/i", "o/g", runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+finally: R.run = _run
+assert rc == 1 and W["dispatched"] == ["o/g"] and "run 100 cancelled" in line, line
+login = lambda path: "/actions/variables" in path or path.count("/") == 2
+changed = sorted(p for c, p, o in sent if o and not login(p))
+assert changed == ["repos/o/g/actions/runs/100/cancel", "repos/o/g/actions/workflows/deploy.yml/dispatches"], changed
+assert all(o for c, p, o in sent if login(p)) and any(not o for c, p, o in sent), sent
 FAIL.clear(); VARS.clear(); ORDER.clear(); world_reset()
 print("ok deploy flip preconditions + GAME deploy (#1372)")
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")

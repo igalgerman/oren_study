@@ -29,7 +29,7 @@ INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " +
                 "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~200 lines or more than 10 files (tools/runner/split_plan.py, #4340) or a batch of 8+ items first. "
                 "Every issue gets exactly one project tag, a label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game), and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one sub-project label sub:<slug> from that table; file.py picks both from the paths and title, pass --area and --sub to set them and fix a wrong one. On EVERY new task also check whether a new project or sub-project is needed (owner standing rule, 13 Dec): if so, propose it to the owner as an owner question (python3 tools/file.py question ... --keep judgment) and give the issue the closest existing one meanwhile. Never create a project, a sub-project or an area: or sub: label on your own: only after his OK. Every issue body you write or triage also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to the owner; write it exactly with that start; never the kid's name). "
                 "Follow the mp-triage skill (the project skill, .claude/skills/mp-triage) on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
-                "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
+                "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. A task from the manager: it is the owner's request (owner-order) only when it quotes him; else it is a factory improvement and waits (MANAGER.md, 'When speed and quota clash'). The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
 TRIAGE_STEPS = ("Follow the mp-triage skill (.claude/skills/mp-triage) on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
                 "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines. If you cannot start /to-tickets, follow docs/agents/skills/to-tickets.md. A reversible choice you take by rule: record it for the weekly owner round with `python tools/runner/owner_todo.py notice --issue <n> --text '<one Hebrew line>'` (#4074).")
 ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes). "
@@ -316,18 +316,18 @@ def present_roles(ts):
     """#935: control roles that have any terminal row at all (live or finished). A tab the owner closed has no row."""
     return {r for t in ts if (r := control_role(t))}
 
-def missing_control(ts):
+def missing_control(ts, off=()):
     """#935: control roles with no terminal in `hc ls --all` (closed by hand). Found like finished_control: by name, label, argv or tab. -> [role]"""
     have = present_roles(ts)
     have -= {r for r, _ in shell_control(ts)}   # a dead shell tab is as good as none
-    return [r for r in CONTROL if r not in have]
+    return [r for r in CONTROL if r not in have and r not in off]      # off (#6835): silent on purpose
 
-def control_plan(state, ts, now, grace=2, window=600):
+def control_plan(state, ts, now, grace=2, window=600, off=()):
     """#935, pure: what the watchdog starts this tick. state = {role: {"miss": n, "started": t}} (kept in .runs/control_state.json).
     A role missing in `grace` consecutive checks, or finished (no live twin), is started ONCE per tick, and not again for `window` s
     after a start (it counts as present/starting). -> ([(role, address or None, why)], new state)"""
     st = {r: dict(v) for r, v in (state or {}).items() if r in CONTROL}
-    miss, fin, out, seen = set(missing_control(ts)), {}, [], set()
+    miss, fin, out, seen = set(missing_control(ts, off)), {}, [], set()
     sh = {}
     for r, a in shell_control(ts): sh.setdefault(r, []).append(a)   # #935: claude gone, shell left: removed + restarted after the grace
     for r, a in finished_control(ts): fin.setdefault(r, []).append(a)   # two finished rows of one role = one start
@@ -335,7 +335,7 @@ def control_plan(state, ts, now, grace=2, window=600):
         e = st.setdefault(r, {})
         e["miss"] = e.get("miss", 0) + 1 if r in miss else 0
         starting = now - e.get("started", 0) < window
-        if starting or r in seen: continue
+        if starting or r in seen or r in off: continue
         if r in fin: out.append((r, fin[r], "finished")); seen.add(r); e["started"] = now
         elif e["miss"] >= grace: out.append((r, sh.get(r, []), "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
     return out, st
@@ -390,8 +390,9 @@ def start_tabs(d, lines):
         ts = [t for t in ts if t.get("address") != addr]      # not removed: the start is still tried, and its line says FAILED
         lines.append(f"removed the empty shell tab of {name}" if gone else f"could not remove the empty shell tab of {name} ({addr})")
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
+    off = d["off"]() if d.get("off") else ()      # #6835
     for name in CONTROL:
-        if name in live: continue
+        if name in live or name in off: continue
         old = _try(lambda: d["outgoing"](name, None), lines.append, f"archive: {name}") if d.get("outgoing") else None   # #3572: the dead previous session, read BEFORE start_control records the new one
         rc = d["start"](name, ctl)
         lines.append(f"started {name}" + (f" (FAILED, rc {rc})" if rc else ""))
@@ -1026,11 +1027,12 @@ def main():
         start_watchdog(dict(start=lambda name, sid: start_control(R, name, sid)), {t.get("name") for t in terminals() if t.get("state") == "live"}, lines)
         print("\n".join([away, *lines])); return 0
     clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
+    import inspector_off      # #6835
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, off=inspector_off.away, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -1063,7 +1065,7 @@ def main():
             recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
+                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, off=inspector_off.away, **ARCHIVE,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),
                          unfreeze=lambda: freeze.unfreeze(R.RUNS), comment=comment, tell=tell))

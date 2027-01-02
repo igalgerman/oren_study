@@ -51,6 +51,12 @@ with tempfile.TemporaryDirectory() as t:
     live(t, "inbox", "x\n" * 5); assert H.save("inbox", deps(t, max_lines=3))[0] == 2
     live(t, "inbox", "see playlog numbers\n"); r = H.save("inbox", deps(t)); assert r[0] == 2 and "play data" in r[1]
     assert H.save("executor", deps(t))[0] == 2
+    # #6831: a state file that teaches a raw `hc send` is refused: the line and the msg.py form are named
+    for bad in ('Report to the inbox with `hc send inbox "done #5"`.', "Messages: hc send orchestrator <text>", "- send with hc send, not by comment", "MSYS_NO_PATHCONV=1 hc send t:9 hi"):
+        live(t, "inbox", "## Now\nok\n" + bad + "\n"); r = H.save("inbox", deps(t))
+        assert r[0] == 2 and "line 3" in r[1] and "msg.py send <to>" in r[1], (bad, r)
+    for good in ("- #6831 the raw `hc send` count is too high", "- send with msg.py send, not a raw `hc send`", "- do not use hc send", "- `hc send --help` was counted as a send"):
+        live(t, "inbox", "## Now\n" + good + "\n"); r = H.save("inbox", deps(t)); assert r[0] == 0, (good, r)
     # #1488: text piped to save is never dropped silently: refused (rc 2, names the live file), nothing pushed; no piped text = as before
     live(t, "inbox", "## Now\nok\n"); gh = GH(); r = H.save("inbox", deps(t, gh), piped="new notes\n")
     assert r[0] == 2 and "piped" in r[1] and "inbox-state.md" in r[1] and not gh.calls, r

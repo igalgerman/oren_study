@@ -5,11 +5,18 @@ const L = require('./lib');
 const { chromium } = require('playwright');
 (async () => {
   const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+  // #6837: the results are printed only at the end, so near the suite's time limit (tests/budget.txt + 30 s) say where it is; WALK_DEADLINE_S forces it low
+  let at = 'the helper self-check'; const sec = n => { at = n; };
+  const budget = +(require('fs').readFileSync(require('path').join(__dirname, 'budget.txt'), 'utf8').match(/^walk\s+(\d+)/m) || [0, 60])[1];
+  const deadline = +process.env.WALK_DEADLINE_S || budget + 20;
+  setTimeout(() => { const line = 'FAIL walk is near its time limit (' + deadline + ' s) — in section: ' + at; console.log(line); res.push(line); }, deadline * 1000).unref();
   // the helper itself: lists every broken screen, survives a throw, FAILs on an empty walk
-  const w = await W.walkScreens(['a', 'b', 'c', 'd'], async id => { if (id === 'c') throw new Error('boom\nmore'); }, id => id === 'a' ? true : id === 'b' ? 'no back' : false);
+  const w =await W.walkScreens(['a', 'b', 'c', 'd'], async id => { if (id === 'c') throw new Error('boom\nmore'); }, id => id === 'a' ? true : id === 'b' ? 'no back' : false);
   ok('walker lists all broken screens', w.total === 4 && w.broken.join('|') === 'b: no back|c: boom|d', w.broken.join('|'));
   ok('walkLine names them', /^FAIL .*3 break it: b: no back, c: boom, d$/.test(W.walkLine('r', w)), W.walkLine('r', w));
   ok('walkLine passes a clean walk, fails an empty one', /^PASS /.test(W.walkLine('r', { total: 2, broken: [] })) && /^FAIL /.test(W.walkLine('r', { total: 0, broken: [] })));
+  // #6795: the code that opens a screen, without a page (bubblewalk runs it in one step with its seed)
+  ok('screenCode gives the code that opens a screen', W.screenCode && W.screenCode('home') === 'window.OREN.showMap()' && W.screenCode('act:x') === "window.TAL.ACT['x'].run(()=>{})" && W.screenCode('world-2') === 'window.OREN.showWorld(window.OREN.WORLDS[2])');
   // the example walk
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -26,6 +33,7 @@ const { chromium } = require('playwright');
     .map(e => ({ width: e.offsetWidth, height: e.offsetHeight })).filter(r => r.width < 44 || r.height < 44).map(r => r.width + 'x' + r.height));   // layout size: a screen's pop-in animation does not count
   const wSpk = { total: 0, broken: [] };
   const w2 = await W.walkScreens(ids, async id => {
+    sec('every activity (#745, #100): ' + id);
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
     await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(100);
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
@@ -38,13 +46,15 @@ const { chromium } = require('playwright');
   });
   res.push(W.walkLine('every activity shows a back/home control', w2));
   { // the home bubble and the story screen too
+    sec('home and story speaker buttons (#100)');
     const w4 = await W.walkScreens(['home', 'story-0'], async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; if (id === 'home') window.OREN.showMap(); else window.TAL.ACT[id].run(() => {}); }, id); await L.sleep(400); },
       async id => { const bad = await spk(); return bad.length ? bad.join(' ') : true; });
     wSpk.total += w4.total; wSpk.broken.push(...w4.broken);
   }
   res.push(W.walkLine('#100 every speaker button is at least 44x44 px', wSpk));
   // #356 (UX audit #656): 'something else', the world list, a story and an activity all show the SAME back arrow; back / pause carry an accessible label
-  const shape = () => p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
+  sec('the same back arrow (#356)');
+  const shape = () =>p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
   const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT['story-0'].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();
   const SC = { other: () => window.TAL.otherDay(), 'other-door': () => { const g = window.TAL.GROUPS.find(x => x.ids.length > 1); window.TAL.otherDay(g); } };
   const w3 = await W.walkScreens(Object.keys(SC), async id => { await p.evaluate(f => { document.querySelector('#ov').hidden = true; (new Function('return ' + f))()(); }, SC[id].toString()); await L.sleep(100); },
@@ -53,7 +63,8 @@ const { chromium } = require('playwright');
   const lab = await p.evaluate(() => ['btnBack', 'btnPause', 'btnFwd', 'btnHome'].filter(i => { const e = document.getElementById(i); return e && !(e.getAttribute('aria-label') || '').trim(); }));
   ok('#356 every back / pause / forward / home button has an accessible label', lab.length === 0, lab.join(', '));
   // #1083 daily canary (ci/canary.js): the clip rule, then a real Edge + tablet walk of two screens against the local page; broken clips make it red
-  { const C = require('../ci/canary'), fs = require('fs'), path = require('path');
+  { sec('the canary self-test (#1083)');
+    const C = require('../ci/canary'), fs = require('fs'), path = require('path');
     const good = [{ text: 'a', status: 200, type: 'audio/mpeg', bytes: 10 }], played = [{ text: 'a', ok: true }];
     await require('../ci/hush.test');
     ok('#1083 clip rule: good clips pass', C.clipVerdict(good, played).length === 0);
@@ -101,7 +112,8 @@ const { chromium } = require('playwright');
     ok('#1083 canary is red when clips fail to load (both browsers)', r.fails.some(f => /^edge clips/.test(f)) && r.fails.some(f => /^tablet clips/.test(f)), r.fails.join(' | '));
   }
   // #1226 (G8, game health S5) ci/screens.js: every screen id of ci/universe.json opens, shows its main control, throws nothing and has its back control; a seeded broken screen fails the walk with its id
-  { const S = require('../ci/screens'), ids = require('../ci/universe.json').screens; p.errs = errs; const e0 = errs.length;
+  { sec('the universe screens (#1226)');
+    const S = require('../ci/screens'), ids = require('../ci/universe.json').screens; p.errs = errs; const e0 = errs.length;
     const clean = await S.walkTwice(p, ids);
     res.push(W.walkLine('#1226 every screen of universe.json opens (local build)', clean));
     ok('#1226 the clean walk covers every universe screen', clean.total === ids.length && ids.length >= 12 && clean.broken.length === 0, clean.broken.join(' | '));
@@ -110,7 +122,8 @@ const { chromium } = require('playwright');
     ok('#1226 the walk line names the broken screens', /^FAIL .*2 break it: .*sKing.*sTal/.test(W.walkLine('r', seeded)), W.walkLine('r', seeded));
     errs.length = e0; }
   // #2170: every talents-city screen (the hub, each door, each building, 'something else') has a clear back control (uniqueness against the home button is not checked): visible, at least 44x44, labelled, the same place as everywhere, and a tap on it goes one level up
-  { let SAME = null;   // #4400: the expected back position is read from the reference screen (the hub: first in TC), not hard-coded
+  sec('talents screens back control (#2170)');
+  { let SAME = null;// #4400: the expected back position is read from the reference screen (the hub: first in TC), not hard-coded
     const TC = await p.evaluate(() => ['hub', 'other', ...window.TAL.GROUPS.map((g, i) => 'g' + i), ...window.TAL.BUILD.map(x => 'b:' + x.id)]);
     const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; const T = window.TAL; if (id === 'hub') T.openHub(); else if (id === 'other') T.otherDay(); else if (/^g\d/.test(id)) T.openGroup(T.GROUPS[+id.slice(1)]); else T.openBuilding(T.BUILD.find(x => 'b:' + x.id === id)); }, id);
     const here = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .whead'));

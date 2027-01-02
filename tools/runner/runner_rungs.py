@@ -68,7 +68,7 @@ def order_key(issues):
 def ladder_rows(issues):
     """#5720: queue.json `ladder`: [[number, rung words]] of every open task in start order, rung 5 left out."""
     eff, marks = raised_of(issues), prio_ladder.project_marks(); rungs = ladder(issues, eff, marks)
-    return [[i["number"], prio_ladder.RUNGS[rungs[i["number"]]]] for i in sorted(issues, key=lambda i: queue_key(i, eff, marks, rungs)) if rungs[i["number"]] < 5]
+    return [[i["number"], prio_ladder.rung_name(i["labels"], rungs[i["number"]])] for i in sorted(issues, key=lambda i: queue_key(i, eff, marks, rungs)) if rungs[i["number"]] < 5]
 
 def started(n):
     """True when a run of issue n saved its model rung on this machine (write_rung at the start)."""
@@ -253,7 +253,7 @@ def reviewer_model(labels):
 
 # #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
 # review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
-RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
+RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md", "MANAGER.md")
 RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
 
 def diff_files(diff):

@@ -84,4 +84,19 @@ kill -0 "$bystander" 2>/dev/null || fail "the HARD_BUDGET watchdog killed an unr
 kill "$bystander" 2>/dev/null
 pgrep -f "tests/fixtures/budget-hang.test.js" >/dev/null && fail "the hung fixture suite is still running after the watchdog"
 rm -f "$sum"
-echo "RESULT budget 6 0"
+# 6) #6780: the rerun alone has its own budget (RERUN_BUDGET), so a shard ends with a result, never with the job limit's cancel:
+#    a rerun over it is stopped and named, a later failed suite is not rerun (it stays FAILED); a rerun inside it still passes.
+rm -f tests/fixtures/.rehang-once tests/fixtures/.flaky-once; sum=$(mktemp); t0=$(date +%s)
+out=$(SUITES_LIST="fixtures/budget-rehang
+fixtures/budget-flaky" BUDGET_FILE=tests/fixtures/budget.txt HARD_BUDGET=30 RERUN_BUDGET=3 RETRY_ALONE=1 GITHUB_STEP_SUMMARY="$sum" bash tests/run.sh 2>&1); rc=$?
+rm -f tests/fixtures/.rehang-once tests/fixtures/.flaky-once
+[ "$rc" = 1 ] || fail "a rerun over RERUN_BUDGET did not fail the run (rc $rc): $out"
+[ $(( $(date +%s) - t0 )) -lt 25 ] || fail "RERUN_BUDGET did not stop the rerun in time: $out"
+grep -qE 'timed out: shard all, test fixtures-budget-rehang \(rerun alone' "$sum" || fail "the stopped rerun is not named: $(cat "$sum")"
+grep -qF 'not rerun (RERUN_BUDGET spent): fixtures-budget-flaky' <<<"$out" || fail "the next failed suite was not reported: $out"
+grep -qE '^time: [0-9]+s' <<<"$out" && grep -qP '^fixtures-budget-flaky\t\d+\t60\tFAILED$' tests/.tmp/times.tsv || fail "no result after the stopped rerun: $out"
+out=$(SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE=tests/fixtures/budget.txt RERUN_BUDGET=60 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
+rm -f tests/fixtures/.flaky-once
+[ "$rc" = 0 ] || fail "a rerun inside RERUN_BUDGET must still pass: $out"
+rm -f "$sum"
+echo "RESULT budget 7 0"

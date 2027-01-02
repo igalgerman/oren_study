@@ -51,6 +51,69 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('same reward (gems) with and without hints and wrong tries', a.gems > 0 && a.gems === b.gems, a.gems + ' vs ' + b.gems);
   ok('a wrong move changes nothing and offers a retry (the same round, the same board, a gentle line)', b.wrongKept && b.retryMsg, JSON.stringify(b));
   ok('one board per round, no countdown or timer on the screen', a.boards === 1 && await p.evaluate(() => !document.querySelector('#sTal .timer, #sTal .tmr, #sTal [class*="countdown"]')));
+  // #6768 after the third help tap the shown move stays playable: one tap on the green square plays it.
+  // The lesson's next-board timer is held, so the test decides when the next board comes.
+  const hold = () => p.evaluate(() => { const T = window.TAL, w = window.__quiz.wrap; window.__jobs = []; window.__oks = 0;
+    window.__stay0 = window.__stay0 || T.stay; T.stay = (el, fn, ms) => (el === w && (ms === window.OREN.D(1400) || ms === window.OREN.D(2200)) ? window.__jobs.push(fn) : window.__stay0(el, fn, ms));
+    window.__ok0 = window.__ok0 || window.OREN.sfx.ok; window.OREN.sfx.ok = n => { window.__oks++; return window.__ok0(n); }; });
+  const sq = s => `#sTal .cq[data-s="${s}"]`;
+  const TXT = await p.evaluate(() => window.CHESS.RESCUE_TXT);
+  const look = () => p.evaluate(() => ({ i: window.__quiz.i, fen: window.CHESS.cur.fen(), good: [...document.querySelectorAll('#sTal .cq.good')].map(c => +c.dataset.s),
+    sel: [...document.querySelectorAll('#sTal .cq.sel')].map(c => +c.dataset.s), msg: (document.querySelector('#sTal .czmsg') || {}).textContent || '', jobs: window.__jobs.length, oks: window.__oks }));
+  const after = (fen, f, t) => { const q = E.fromFEN(fen); return E.toFEN(E.make(q, E.legal(q).find(m => m.f === f && m.t === t))); };
+  const moves = fen => { const q = E.fromFEN(fen); return E.legal(q).map(m => ({ f: m.f, t: m.t, save: !E.threatened(E.make(q, m), 'w').length })); };
+  // one run of the three boards; play(board) makes the taps and returns '' or what went wrong
+  const shownRun = async play => {
+    await p.evaluate(() => { window.__gems = 0; const s = window.TAL.S(); delete s.tl['chess-rescue']; s.bd.ids = s.bd.ids.filter(x => x !== 'chess-rescue'); });
+    await open(); await L.sleep(100); await hold();
+    const bad = [];
+    for (let r = 0; r < 3; r++) {
+      await p.evaluate(() => { window.__jobs = []; window.__oks = 0; });
+      for (let k = 0; k < 3; k++) { await p.evaluate(() => document.querySelector('#sTal .helpbtn').click()); await L.sleep(30); }
+      const s = await look();
+      if (s.i !== r || s.good.length !== 1 || s.sel.length !== 1) { bad.push(r + ': no shown move ' + JSON.stringify(s)); break; }
+      const why = await play({ fen: s.fen, f: s.sel[0], t: s.good[0], r });
+      if (why) bad.push(r + ': ' + why);
+      if ((await look()).jobs !== 1) { bad.push(r + ': not one next step, ' + (await look()).jobs); break; }
+      await p.evaluate(() => window.__jobs.shift()()); await L.sleep(30);
+    }
+    await p.waitForFunction(() => !document.querySelector('#ov').hidden, null, { timeout: 3000 }).catch(() => {});
+    const end = await p.evaluate(() => { window.TAL.stay = window.__stay0; window.OREN.sfx.ok = window.__ok0;
+      return { shown: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['chess-rescue'] || {}).s | 0, gems: window.__gems }; });
+    return Object.assign(end, { bad }); };
+  const solved = async (fen, f, t) => { const s = await look();
+    return s.fen === after(fen, f, t) && s.msg === TXT.right && s.oks === 1 && s.jobs === 1 ? '' : 'not played: ' + JSON.stringify(s); };
+  const plays = {
+    'one tap on the green square': async b => { await p.click(sq(b.t)); return solved(b.fen, b.f, b.t); },
+    'the marked piece, then the green square': async b => { await p.click(sq(b.f)); const s = await look(); await p.click(sq(b.t));
+      return (s.good.join() === String(b.t) ? '' : 'the green square lost its mark; ') + await solved(b.fen, b.f, b.t); },
+    'another rescue move': async b => { const m = moves(b.fen).find(m => m.save && (m.f !== b.f || m.t !== b.t)); if (!m) return 'no other rescue';
+      await p.click(sq(m.f)); await p.click(sq(m.t)); return solved(b.fen, m.f, m.t); },
+    'a move that does not rescue, then the green square': async b => { const m = moves(b.fen).find(m => !m.save && m.t !== b.t);
+      await p.click(sq(m.f)); await p.click(sq(m.t)); const s = await look(); await p.click(sq(b.t));
+      return (s.fen === b.fen && s.msg === TXT.retry && s.jobs === 0 && s.good.join() === String(b.t) ? '' : 'wrong move: ' + JSON.stringify(s) + '; ') + await solved(b.fen, b.f, b.t); },
+    'a piece that cannot reach the green square, then the green square': async b => { const m = moves(b.fen).find(m => m.f !== b.f && !moves(b.fen).some(x => x.f === m.f && x.t === b.t));
+      if (!m) return 'no such piece'; await p.click(sq(m.f)); await p.click(sq(b.t)); return solved(b.fen, b.f, b.t); },
+    'quick repeated taps': async b => { await p.evaluate(s => { const el = document.querySelector(s); el.click(); el.click(); el.click(); }, sq(b.t)); return solved(b.fen, b.f, b.t); },
+  };
+  for (const parent of [false, true]) {
+    if (parent) { await p.evaluate(() => window.TAL.parentPanel('try')); await p.locator('#sPar .bigbtn', { hasText: 'לשחק כהורה' }).click(); }
+    const mode = parent ? 'parent try-out' : 'kid lesson';
+    ok(mode + ' uses the expected save (#6768)', await p.evaluate(() => window.OREN.isParentPlay) === parent);
+    for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+      await p.setViewportSize(viewport);
+      const where = '#6768 ' + mode + ' ' + viewport.width + 'x' + viewport.height + ', ';
+      // the reference: the same three moves made by picking the piece, then the square
+      const ref = await shownRun(plays['the marked piece, then the green square']);
+      ok(where + 'after three help taps the marked piece then the green square plays the move, the square stays green', !ref.bad.length && ref.shown && ref.stars === 3 && ref.gems > 0, JSON.stringify(ref));
+      // every way of tapping once (kid, desktop); the other screens and the try-out check the reported one tap (time budget)
+      const first = !parent && viewport.width === 1366;
+      for (const name of first ? Object.keys(plays).filter(n => n !== 'the marked piece, then the green square') : ['one tap on the green square']) {
+        const got = await shownRun(plays[name]);
+        ok(where + name + ': played once, same stars and gems', !got.bad.length && got.shown && got.stars === ref.stars && got.gems === ref.gems, JSON.stringify(got) + ' vs ' + ref.stars + '/' + ref.gems);
+      }
+    }
+  }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close();
   console.log(res.join('\n')); const f = res.filter(x => x.startsWith('FAIL')).length;

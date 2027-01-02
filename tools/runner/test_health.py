@@ -789,11 +789,14 @@ assert "T3" in H.load_cfg(), "T3 override in config.toml"
 print("test_health ok")
 
 # #1865: Q5 ignores issues the system reopens on purpose (rolling canary, health filer); a real reopen still counts
-_st = {"seen_closed": {"1": 1, "2": 2, "3": 3}}
+_st = json.loads('{"seen_closed": {"1": 1, "2": 2, "3": 3}, "reopened": [99999, -604801]}')
 _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling end-to-end flow check (#330, #538)", "labels": []},
                                           {"number": 2, "title": "Health: F2 start to PR", "labels": []},
                                           {"number": 3, "title": "Fix the thing", "labels": []}], "closed": []}}, 100000)
-assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
+assert _st["reopened"] == [{"ts": 99999, "issue": None}, {"ts": 100000, "issue": 3}], _st
+assert not _st["seen_closed"], _st
+_saved = json.loads(json.dumps(_st))
+assert val("Q5", {**base, "now": 100000, **H.track(_saved, {"cache": {"open": []}}, 100000)})[0] == 2
 print("test_health #1865 ok")
 
 # #2028 / #4213: the runner's own reopens (finish_issue, logkey_check, game-health filer) are told apart by the `reopen` marker they write in stats.jsonl

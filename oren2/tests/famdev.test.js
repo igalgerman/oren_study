@@ -204,7 +204,13 @@ function fakeD1() {
     ok('#6257 an upload that is not stored does not make a device ready', (await put({ v: 4, gems: 1 }, Object.assign({ 'x-game-dev': 'mumphone.phone' }, K), FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e))).status === 503 && rows().mumphone === '0:phone');
     await U({ v: 4, gems: 41 }, '', { origin: SITE }); const ua = Object.keys(rows()).find(k => k.startsWith('ua:'));
     ok('#6257 a page from before this change (no device id) that uploads is noted by its browser', !!ua && rows()[ua] === '0:', JSON.stringify(rows()));
-    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K); ok('#6257 once that browser is connected the old note goes', !rows()[ua], JSON.stringify(rows()));
+    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K);
+    ok('#6788 a connected upload preserves the legacy note from an identical browser', rows()[ua] === '0:' && rows().kidtab01 === '1:tablet', JSON.stringify(rows()));
+    const K2 = { cookie: ck(await pair(CODE, '7.7.7.8', {}, e)) };
+    await U({ v: 4, gems: 43 }, '', K);
+    await U({ v: 4, gems: 44 }, '', K2);
+    ok('#6788 two connected legacy pages with the same browser each have their own note',
+      Object.keys(rows()).filter(k => k.startsWith('paired:') && rows()[k] === '1:').length === 2 && rows()[ua] === '0:', JSON.stringify(rows()));
     const bad = await f('/api/save/' + FAM, { headers: { 'x-game-dev': 'newdev01.phone' } }, broken(q => /famuse/.test(q), e));
     ok('#6257 a refused note never fails the read', bad.status === 200, bad.status);
     const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await G('mumphone.phone');
@@ -215,6 +221,12 @@ function fakeD1() {
     ok('#6257 switch on: the server copy still reads with its connection', (await G('server', K)).status === 200);
     e.DB.db.prepare("UPDATE meta SET v='0' WHERE k='fam_enforce'").run();
     ok('#6257 undo: every device reads and uploads again, the newest save stays', (await (await G('mumphone.phone')).json()).gems === 50 && (await U({ v: 4, gems: 51 }, 'mumphone.phone')).status === 200 && rowOf(e, 'famsave').gems === 51 && rowOf(e, 'saves').gems === 51); }
+
+  // ---------- the address of one deployment has no family save ----------
+  { const e = fresh6(), at = (h, p, o = {}) => m.default.fetch(new Request('https://' + h + p, Object.assign({}, o, { headers: { 'content-type': 'application/json', origin: 'https://' + h } })), e), SV = '/api/save/' + FAM, one = 'abcd1234.oren-game.pages.dev', main = 'oren-game.pages.dev', body = JSON.stringify({ v: 4, gems: 9 });
+    await at(main, SV, { method: 'PUT', body }); const n = await Promise.all([at(one, SV), at(one, SV, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) }), at(one, '/api/savehist'), at(one, '/api/savehist/restore', { method: 'POST', body: '{"hid":1}' })]);
+    ok('a deployment address: no read, upload, list or restore of the family save', n.every(r => r.status === 403) && rowOf(e, 'saves').gems === 9, n.map(r => r.status).join());
+    ok('... the main address reads it, and the smoke check\'s own save works on both', (await at(main, SV)).status === 200 && (await at(one, '/api/save/' + 'b1'.repeat(16), { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x' }) })).status === 200); }
 
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();

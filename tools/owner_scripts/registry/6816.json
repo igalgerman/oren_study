@@ -1,0 +1,9 @@
+{
+ "id": "6816",
+ "file": "6816_manager_orders.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2027-01-01T11:30:00Z",
+ "note": "#6816: one line in config.local.toml, so that the check script accepts the manager's instructions; backup, --check, --undo"
+}

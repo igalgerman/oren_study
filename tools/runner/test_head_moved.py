@@ -254,7 +254,6 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         if edit == "body": meta[0] = "body1 (Refs, not Fixes)"        # a fix round that only edits the PR description
         if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
         if edit == "link": meta[0] = f"Summary\nFixes #{n}"           # #4275: the fix round adds the missing closing line
-        if edit == "unblock": meta[1] = "pack"                        # #4275: the fix round removes the `blocked` label
         return fixres
     mechs = []
     def fake_mech(*a, **k):                                   # #5829: call 1 = before the review, call 2 = the script merge of main before the fix round
@@ -396,11 +395,13 @@ s0 = crap.pr_state("a" * 40, "b", ["x", "y"])
 assert s0 == crap.pr_state("a" * 40, "b", ["y", "x"]) and len({s0, crap.pr_state("c" * 40, "b", ["x", "y"]), crap.pr_state("a" * 40, "B", ["x", "y"]), crap.pr_state("a" * 40, "b", ["x"])}) == 4
 assert crap.fix_pushed(4183, s0, crap.pr_state("a" * 40, "b2", ["x", "y"])) and not crap.fix_repeats(4183, "a" * 40)
 assert not crap.fix_pushed(4183, s0, s0) and crap.fix_repeats(4183, "a" * 40), "the mark holds the head, as before"
-# #4275: the pre-check bounced the PR for its description / a `blocked` label; the fix round changed only that. The next pre-check reads the PR live (REST),
+# #4275: the pre-check bounced the PR for its description; the fix round changed only that. The next pre-check reads the PR live (REST),
 # not the shared cache that still holds the old text: no second fix round, no BLOCKED, the review starts
-for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nFixes #4276", "pack,blocked"], 4276)):
-    out, seen = flow1219([PASS], push=False, edit=what, n=nn, meta0=m0, pc=True)
-    assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == ["fix", "review", "test", "ci"], (what, out, seen)
+out, seen = flow1219([PASS], push=False, edit="link", n=4275, meta0=["body0", "pack"], pc=True)
+assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == ["fix", "review", "test", "ci"], (out, seen)
+# #6838: a `blocked` label is a deliberate hold: no fix round (no worker takes the label off), no review, a wait
+out, seen = flow1219([PASS], push=False, n=4276, meta0=["Summary\nFixes #4276", "pack,blocked"], pc=True)
+assert out.startswith("WAITING") and not seen, (out, seen)
 print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
 print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")

@@ -27,7 +27,8 @@ require('./mute.js');                               // every test browser is sil
    reaches this stub (a later catch-all route, e.g. a route for every address, must fulfill the prod /api/log address itself or the post falls through to the network), and the suite then fails at exit with the list. L.prodLogHits() / L.prodLogClear() let the guard's own test read and reset the list. */
 const PROD_LOG_HITS = [];
 { const PROD = /^https?:\/\/([^/]*\.)?oren-game\.pages\.dev\/api\/log(\/|\?|$)/;
-  const guard = async c => { await c.route(u => PROD.test(u.toString()), r => { PROD_LOG_HITS.push(r.request().method() + ' ' + r.request().url().slice(0, 80));
+  const guard = async c => { await c.addInitScript(() => { window.__hand = true; });   // the suites drive the page by code, so they count as touched; handsync.test.js sets it to false and uses real taps
+    await c.route(u => PROD.test(u.toString()), r => { PROD_LOG_HITS.push(r.request().method() + ' ' + r.request().url().slice(0, 80));
     r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); }); return c; };
   try { const { chromium } = require('playwright'), launch = chromium.launch.bind(chromium);
     chromium.launch = async function (...a) { const b = await launch(...a), nc = b.newContext.bind(b);

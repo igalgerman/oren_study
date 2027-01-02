@@ -3,7 +3,6 @@ activities 1 208
 feel-desktop 1 131
 voice-stats 1 94
 learn-phone 1 88
-sfx 1 77
 cue 1 63
 backgammon-desktop 1 58
 qa-fix-desktop 1 53
@@ -142,12 +141,14 @@ voice-audit-1 5 137
 eventlog 5 116
 walk 5 90
 levelup-desktop 5 81
+sfx 5 77
 help-phone 5 67
 routes-desktop 5 67
 arcwalk-phone 5 61
 kidcmd 5 53
-timelimit-desktop 5 52
-pday 5 40
+timelimit-desktop 1 52
+pday 4 40
+chess7-desktop 5 36
 runner-desktop 5 35
 network 5 34
 read-bank2 5 32
@@ -189,7 +190,6 @@ four-phone 6 32
 voice-stop 6 31
 trio-phone 6 27
 sudokuunique-desktop 6 23
-chess7-desktop 6 21
 kidtext 6 20
 sandbox-voice-desktop 6 18
 chess5-desktop 6 16
@@ -207,3 +207,9 @@ sudokutap-desktop 6 2
 famdev 6 1
 mcp 6 1
 voice-move 6 1
+bubblewalk-1 5 100
+bubblewalk-2 6 100
+bubblewalk-3 4 100
+bubblewalk-4 1 100
+bubblewalk-5 2 100
+bubblewalk-6 3 100

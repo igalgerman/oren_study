@@ -10,7 +10,7 @@ import json, re, shutil, sys, tempfile, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import gate_backoff, merge_rules, placement, review_cut, reviewed_head, tester, trust, usage_monitor
+import gate_backoff, merge_rules, placement, precheck, review_cut, reviewed_head, tester, trust, usage_monitor
 import merge_rules as MR
 
 def _R():
@@ -777,8 +777,9 @@ def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
-    why = _R()._split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
-    if why: return why
+    if _R().cur_repo() == _R().REPO:                             # #6888: only a PR of THIS repo; inside `with in_repo(GAME):` the PR read above is already the game repo's own
+        why = _R()._split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
+        if why: return why
     head, plain = sha or d.get("headRefOid") or "", not merge_ok_labels(d.get("labels")); import owner_q as OQ      # #5428: plain = this head needs no owner OK
     if plain: OQ.carry_first(pr, head, _R().pr_issues(body))      # #5559: a session's own merge of main carries first, so the reject check and the card drop see the older head
     why = _R().stack_refusal(_R().pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, _R().pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
@@ -957,14 +958,18 @@ def _approver_ask_locked(pr, sha, issues, d, log=None):
         live = _R().head_oid_live(pr)      # #6547: read fresh right before the start: no run for a head that moved; no marker is written. An unreadable head (not a sha) starts as before
         if re.fullmatch(r"[0-9a-f]{40}", live) and live != sha:
             _approver_note(pr, sha, issues, log, f"the PR head moved to {live[:7]}"); return False
+        cwd, err = _R().pr_checkout()      # #6801: the approver starts in the PR's own repo; no checkout = no run, nothing reserved
+        if err:
+            _R().log_to(log, f"[runner] #6801: approver for PR #{pr} not started: {err}")
+            _approver_note(pr, sha, issues, log, err); return False
         code = approver.new_code(kinds := approver.approver_kinds(files, d.get("labels"), pt))
-        prompt = approver.prompt(n, pr, sha, _R().REPO, code, _R().remote.NO_MERGE, kinds, pr_repo=_R().cur_repo())
+        prompt = _R().pr_prefix(n) + approver.prompt(n, pr, sha, _R().REPO, code, _R().remote.NO_MERGE, kinds, pr_repo=_R().cur_repo())
         mark.write_text(code, encoding="utf-8")
         # Reserve before launching so a runner restart cannot lose an in-flight start.
         run = {"head": sha, "code": code, "started": True}
         runs.append(run)
         _R().starts.save_approver_budget(n, pr, _R().cur_repo(), budget, _R().RUNS)
-        res = _R().remote.start(n, prompt, str(_R().MAIN_CHECKOUT),     # #3049: the kind's own rule
+        res = _R().remote.start(n, prompt, str(cwd),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
         if not (started := approver.note_start(_R(), res, pr, sha, log)):      # #5114
             if res.get("limit"): runs.pop()
@@ -1055,7 +1060,8 @@ def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, revi
     #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     __import__("provider_run").note_review(_R(), n, plan)      # #5061
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")))      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", _R().RUNS, tokens=_R().TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""), arm=(plan or {}).get("arm", ""), joined=bool((plan or {}).get("joined")),
+            scope=(plan or {}).get("scope", ""), scope_reason=(plan or {}).get("scope_reason", ""), repo=(plan or {}).get("repo", ""))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -1253,7 +1259,16 @@ def carry_main_moves(pr, br, wt, sha, log=None):
     git = lambda a: _R().run(["git", *a], cwd=wt)
     _R().run(["git", "fetch", "-q", _R().REMOTE, _R().BRANCH, br], cwd=wt, log=log)
     if _R().head_moved(git, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}") != "main": return sha
-    try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)
+    try:
+        import small_review
+        main = f"{_R().REMOTE}/{_R().BRANCH}"
+        read = lambda a: git(a)[:2]
+        scoped = small_review.carry_policy(pr, sha, cur, _R().RUNS, _R().CFG, read, main)
+        if scoped is False:
+            return sha
+        carried = small_review.record_sync_carry(_R(), pr, sha, cur, read, proof=scoped)
+        if scoped and not carried:
+            return sha
     except Exception: return sha
     _R().log_to(log, f"[runner] #2943: head {sha[:7]} -> {cur[:7]} is only merges of main: the review carries")
     return cur
@@ -1289,6 +1304,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
+    if precheck.held(d): _R().hold_pr(pr, log)                  # #6838: before any card, approver or main merge
     d["labels"], bad = _R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     issues = _R().pr_issues(d.get("body"))
@@ -1516,7 +1532,9 @@ def mech_update(pr, br, log=None, urgent=False):
                     if merge_ok.carry(pr, old_head, new): _R().log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: _R().log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
         if new and not rc and old_head:
-            try: import review_log; review_log.carry(pr, old_head, new, _R().RUNS)      # #2644: a main-only merge keeps the Opus review of the old head
+            try:
+                import small_review
+                small_review.record_sync_carry(_R(), pr, old_head, new, lambda a: _R().run(["git", *a], cwd=wt)[:2])
             except Exception: pass
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         _R().log_to(log, "[runner] #840 " + line)
@@ -1571,14 +1589,19 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
         return _ci_integrate(n, wt, log, over, sha, pr, br)      # #1610: the whole merge path (merge-OK, guard, head, checks, state) is never held by slow mode
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
-    if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
-    sha = _R().carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
+    if not sha:
+        _R().hold_if_labelled(pr, log)                           # #6838: no re-review of a held PR
+        return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
+    sha =_R().carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
+    covered = True
     try:
         import review_log
-        if not review_log.head_covered(pr, sha, _R().RUNS):            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
-            _R().log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
-            return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
+        covered = review_log.head_covered(pr, sha, _R().RUNS)
     except Exception as e: _R().log_to(log, f"[runner] #4127: review gate skipped: {type(e).__name__}: {e}")
+    if not covered:            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
+        _R().hold_if_labelled(pr, log)                           # #6838: not while it is held
+        _R().log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
+        return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
     try:
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = _R().held_red(pr, log)
@@ -1595,7 +1618,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().disable_auto(pr, log); _R().log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
         return 6, "CI RED\n" + "\n".join(red)
     why = _R().merge_block(pr, log, sha=sha)
-    if why == APPROVER_CAP: _wait_for_approver_cap(pr, sha, [n])
+    _R().hold_if_refused(why, pr, log)                           # #6838
+    if why ==APPROVER_CAP: _wait_for_approver_cap(pr, sha, [n])
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         _R().log_to(log, guard_wait_line(pr, why, _R().ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
@@ -1630,6 +1654,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def refused():
         w = _R().merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
+        _R().hold_if_refused(w, pr, log)                         # #6838: held while CI ran: a wait, not 'gh pr merge failed'
         if w and MODEL_GATE_REFUSAL in w:                        # #2943: the gate wants an Opus review / approver on this head: start the approver (waits, never BLOCKED) instead of 'gh pr merge failed'
             _R().merge_ok_wait(pr, sha, log)                          # raises MergeOkWaiting when the approver is asked / running / an owner card
             w = _R().merge_block(pr, log, sha=sha)
@@ -1652,12 +1677,22 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         cur = pr_field(_R().gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
         if re.fullmatch(r"[0-9a-f]{40}", cur) and cur != sha:       # a gh error text is not a moved head
             _R().run(["git", "fetch", "-q", _R().REMOTE, _R().BRANCH, br], cwd=wt, log=log)
-            if _R().head_moved(git, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}") != "main" and not __import__("rereview").carry_if_same(git, pr, sha, cur, f"{_R().REMOTE}/{_R().BRANCH}", _R().RUNS):   # #2879: the PR's own lines identical (resolve, rebuild, pre-check fix): the review carries, no model run
+            import small_review
+            main = f"{_R().REMOTE}/{_R().BRANCH}"
+            read = lambda a: git(a)[:2]
+            scoped = small_review.carry_policy(pr, sha, cur, _R().RUNS, _R().CFG, read, main)
+            if scoped is None:
+                unchanged = (_R().head_moved(git, sha, cur, main) == "main"
+                             or __import__("rereview").carry_if_same(git, pr, sha, cur, main, _R().RUNS))
+            else:
+                unchanged = scoped and small_review.record_sync_carry(_R(), pr, sha, cur, read, proof=scoped)
+            if not unchanged:
                 _R().disable_auto(pr, log)
-                return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
-            _R().log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
-            try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)      # #2644
-            except Exception: pass
+                return 8, f"HEAD MOVED after the review: {cur[:7]} has no transferable review from {sha[:7]}; re-review"
+            _R().log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} keeps the review, waiting for CI on it")
+            if scoped is None:
+                try: import review_log; review_log.carry(pr, sha, cur, _R().RUNS)
+                except Exception: pass
             sha = cur
         timeout_s = int(_R().CFG.get("ci_timeout_minutes", 60)) * 60
         try:

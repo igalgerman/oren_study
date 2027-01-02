@@ -163,6 +163,8 @@ def tick(runs, alarm, now=None):
         now = time.time() if now is None else now; r = _runs(runs)
         try: trim(r, now)
         except OSError: pass      # the next tick tries again
+        import inspector_off
+        if inspector_off.on(): return False      # #6835: silent on purpose
         recs, _ = _unread(r)
         if not recs or now - recs[0].get("ts", now) < STALE_S: return False
         first = str(recs[0].get("ts"))

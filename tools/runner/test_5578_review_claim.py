@@ -59,7 +59,7 @@ assert C.take("/proc/nope/x", 1, H1, D1, "x")[0] == "go" and C.take(d, 1, "", ""
 sv = R.pr_diff, R.head_oid_live, R.hand_review_note
 R.pr_diff = lambda pr: D1; R.head_oid_live = lambda pr: H1; R.hand_review_note = lambda *a, **k: True
 started = []
-view = lambda p: {"number": p, "headRefName": "lane/9", "body": "Fixes #9", "headRefOid": H1, "labels": []}
+view = lambda p: {"number": p, "headRefName": "lane/9", "body": "Fixes #9", "headRefOid": H1, "labels": []} if R.cur_repo() == R.REPO else None      # #6801: asked in every repo; this PR is the factory's
 hand = lambda ok=True: R.cloud_job(9, "review", pr=70, pr_view=view, start=lambda *a, **k: started.append(a) or {"ok": ok, "url": "u", "error": "e"})
 d = fresh()
 assert hand(ok=False).startswith("cloud start failed") and hand().startswith("started"), "a failed start leaves no claim"

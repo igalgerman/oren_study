@@ -45,6 +45,8 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 
 **`blocked` means only: waits for another open task (#6594).** Scripts and agents may still set `blocked` for any hold (the two first rows above); each minute `wait_labels.py` (watchdog) swaps it, on a task that names no open task, for one of the labels below, which the picker skips like `blocked` and which are never counted as blocked. `ready-for-human`, `needs-orchestrator` and `hand` stay beside them. `ready-for-agent` or `in-progress` ends the state.
 
+On a pull request, `blocked` is a deliberate hold (#6838): no merge, review or fix round until the label comes off; then it goes on by itself.
+
 | Label | Meaning |
 |---|---|
 | `verifying` | merged code, only a live reading is left (`Due:` says when); it blocks no other task (#6445) |
@@ -57,7 +59,7 @@ The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-tri
 
 ## Route labels (#793)
 
-One rule picks the repo a cloud session works in (`repos.route`): `project:<name>` (an added project with its own repo, `docs/add-project.md`) -> that repo, before every other label; else `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. Triage sets it at intake. A session that finds no files to change ends with `RESULT: STUCK wrong repo`; the runner flips the label once (`route-flipped`) and restarts; a second time goes to the orchestrator. Game starts use `game_checkout` (config.toml) as cwd.
+One rule picks the repo a cloud session works in (`repos.route`): `project:<name>` (an added project with its own repo, `docs/add-project.md`) -> that repo, before every other label; else the first that is there decides: `game` -> GAME; `infra` -> INFRA; the `area:` tag (`area:game` -> GAME, any other area -> INFRA, also with `core`); `core` -> GAME; none -> INFRA. `tools/file.py` sets the `area:` tag at filing, so a new game task needs no other label. A worker in GAME gets its own prompt (`runner_projects.game_worker_prompt`, #796): it may order only files that are in the exported tree. A session that finds no files to change ends with `RESULT: STUCK wrong repo`; the runner flips the label once (`route-flipped`) and restarts; a second time goes to the orchestrator. Game starts use `game_checkout` (config.toml) as cwd. Every session for a PR (review, fix round, tester, approver, name redo, resolve) starts in the checkout of the PR's OWN repo (`runner.pr_checkout`, #6801), wherever its issue is routed; a missing checkout = no start and one line.
 
 ## Priority labels
 

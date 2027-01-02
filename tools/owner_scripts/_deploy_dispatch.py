@@ -17,5 +17,5 @@ def dispatch_deploy(http, workflow="deploy.yml", project="game"):
     import projects
     t = gh_token()
     if not t: return 0, None
-    return http("POST", "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (projects.repo_for(project), workflow),
+    return http("POST", "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (projects.code_repo(project), workflow),
                 {"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json", "User-Agent": "owner-script-2091"}, {"ref": "main"})

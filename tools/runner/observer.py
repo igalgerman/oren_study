@@ -8,6 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import blocker_hygiene as BH
 import no_lane as NL
 import task_hygiene as TH
 import runner as R, findwork
@@ -196,6 +197,18 @@ def label_fix(i):
     add = TH.priority_for(i.get("title"), i["labels"])
     return add, [], [f"no P label: added {add[0]} (default)"] if add else []
 
+def _body_held(issue, issues):
+    body = issue.get("body") or ""
+    return bool(BH.BODY_HOLD.search(body) or R.open_blockers(body, issues))
+
+
+def _old_label(issue, issues):
+    labels = issue["labels"]
+    if p_only(labels): return None
+    old, _ = contradiction(labels, issue.get("label_times") or {})
+    return None if old == "blocked" and _body_held(issue, issues) else old
+
+
 def rules(snap):
     """Pure: [(action, issue, reason)] from the deterministic rules. Nothing that restarts work while integrating."""
     acts, idle = [], snap["orchestrator_idle_min"]
@@ -206,9 +219,10 @@ def rules(snap):
         if not snap.get("integrating") and not NL.no_lane(L):   # #5711: a relabel would change the labels of a `hand` / `manual` issue
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
             if ("needs-orchestrator" in L or (("blocked" in L or "stuck" in L) and "P0" in L and "auto-wait" not in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
-                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
+                    and not _body_held(i, snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
-            elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design
+            elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN \
+                    and not ("blocked" in L and _body_held(i, snap["issues"])):   # #203: a cloud lane has no local window by design
                 acts.append(("rerun", n, f"in-progress with no live run-{n} terminal for {i['no_run_min']} min"))
         if normalize_body(i["body"])[1]: acts.append(("fix_blocked_by", n, "malformed dependency line"))
     return acts
@@ -219,7 +233,7 @@ def label_rules(snap, acts=()):
     for i in snap["issues"]:
         L, n = i["labels"], i["number"]
         add, rem, fixes = label_fix(i)
-        old = None if p_only(L) else contradiction(L, i.get("label_times") or {})[0]
+        old = _old_label(i, snap["issues"])
         if old and not any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts):   # make_ready/rerun resolve ready+blocked themselves
             rem = rem + [old]; fixes = fixes + [f"ready-for-agent together with {'blocked' if 'blocked' in L else 'ready-for-human'}: removed the older label {old}"]
         if add or rem: out.append(("fix_labels", n, "; ".join(fixes)))
@@ -254,6 +268,10 @@ def close_issue_windows(n, terms):
 
 def execute(a, n, why, snap):
     if a in ("make_ready", "rerun") and integrating(): return False       # lock re-read right before acting
+    if a in ("make_ready", "rerun", "fix_labels"):
+        iss = next((i for i in snap.get("issues", []) if i["number"] == n), {"labels": []})
+    if (a == "make_ready" or (a == "rerun" and "blocked" in iss["labels"])) and _body_held(iss, snap.get("issues", [])):
+        return False
     if a == "make_ready":
         R.set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator", "in-progress"]); comment(n, a, why)
     elif a == "rerun":
@@ -265,9 +283,8 @@ def execute(a, n, why, snap):
         if not ch: return False
         R.gh("issue", "edit", str(n), "--body", body); comment(n, a, why)
     elif a == "fix_labels":
-        iss = next((i for i in snap["issues"] if i["number"] == n), {"labels": []})
         add, rem, _ = label_fix(iss)
-        old = None if p_only(iss["labels"]) else contradiction(iss["labels"], iss.get("label_times") or {})[0]
+        old = _old_label(iss, snap.get("issues", []))
         if old and old not in rem: rem = rem + [old]
         if not (add or rem): return False
         R.set_labels(n, add=add, remove=rem); comment(n, a, why)

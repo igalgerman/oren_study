@@ -34,7 +34,7 @@ shots 90                  # #462 screenshots: worker + fake D1, then the real pa
 pday 100                  # #359 (+ #614 a third parent copy, skip-now feedback, offline + undo: ~30 s) two devices through a fake save server: plan changes, skips, undo, offline queue, skip-now waiting for an answer + #438 learned today, the question, the week picture (~5 s): ~50 s alone + #621 a fresh family: playing, no rows
 kidcmd 100               # #617 two devices through a fake save server: message, reminder, skip only on the kid device + delivery status (~25 s alone) + #648 new day (~10 s) + #746 mission done on B while A is on a mission screen (~3 s) + #659 pause/resume from the parent panel (~15 s) + #679 live day tab (~5 s)
 livepanel 90              # #612 three pages through a fake save server: 4 activities, a save outage (capped retry), screen lock/unlock, the "no update since" line: ~18 s alone + #1080 watch-along marks: 3 taps, flush, kid device check (~2 s)
-network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone
+network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone ; #6841 23 -> 35 s is right: the voice download button checks (#6559 #6576 #6601 #6602, ~10 s), and the throttled first load grows with the page (~14 s)
 english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round wait (5 s): ~44 s under load
 english2-phone 60         # same file on the phone viewport: ~43 s
 reading 85                # #6157 the same walk in "tries first" and "reads alone" (4 nikud steps, ~2500 questions) + 4 checks, two with a real wait: ~+6 s, 75 -> 85; #6112 the same walk in "read to him" (words, sentences, story questions, 4 nikud steps, ~1500 questions, ~3 s) + 3 checks; #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
@@ -46,7 +46,7 @@ lessoncard-desktop 60       # #258 adds 10 more lessons (each: first time, tap t
 lessoncard-phone 60         # same file on the phone viewport
 parent-desktop 60          # #61 suggestions block (sample skills data per kind) added: ~19 s
 parent-phone 60            # same file on the phone viewport: ~18 s
-resume-desktop 75          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): 61-62 s in a CI shard
+resume-desktop 75          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): 61-62 s in a CI shard ; #6841 38 -> 65 s came from the #6049 reload checks (detective, 3x nik-mix, 3x yr-gk); the repeat runs now go side by side: 62 -> 54 s alone
 resume-phone 75            # same file on the phone viewport
 build 90                  # #2372 +reward->build walk (~3 s); #64 building world: two viewports + 3 small pages, place/remove/unlock/merge/parent picture: ~15 s
 instructions-desktop 100   # every activity instruction (~50 s) + #266 the 21 choice screens (each clip in the pregen list) name their choices: ~75 s
@@ -57,8 +57,8 @@ listen-phone 60           # same file on the phone viewport (#435 included)
 day-path-desktop 165       # #3396 story shelf checks ~8 s (148 s seen at 150); #1024 sticker album checks (2 finales + album + 12-sticker walk + reload page, ~10 s); #1021 weekly trip checks (map node, 4 screens, quiz, ~6 s); #1023 week-journey checks (~1 s); #1009 garden checks (3 finished steps, a day roll-over, a reload page, ~3 s); #996 locked level + goal checks (~6 s); #677 level map: one more page with an old save (~3 s); #664 bag: 3 finales + 12 artifact uses + reload (~12 s); #634 path missions are full length now (the walk plays them): ~71 s under full load; #424 English scene checks (~3 s) + #388 3-mission path walk + time-limit stop, #391 ship checks (finale piece, gem choice, reload) + #392 tap a piece / story door (~1 s): ~31 s together
 day-path-phone 165         # #3396 story shelf checks ~8 s (151 s seen at 150); same file on the phone viewport
 worker 60                 # cf worker bundle + fake KV/D1, #1069 G6 health page api + 2 screenshots (one headless browser, ~3 s), #949 topics view api + card (no new suite), #570 voicecheck rules, #885 console OAuth + card + one-time code, #879 Web Push (node:sqlite, no browser): ~4 s
-learn-desktop 97          # #6709 +5: the 800x620 help walk over every number-pad mission (~5 s).#6672 `learn` split by viewport (as one suite 132-183 s on a budget of 180: over it, the rerun alone pushed the shard past its 12 min job limit); 92 + 88 = the old 180, shared by the loaded CI times (~84 s and ~81 s). Skill model sims (this half only) + the desktop screens + the #6624 walk over every number-pad mission at 3 sizes
-learn-phone 88            # #6672 the phone screens + the #6438 number-pad walk at 5 heights; no node-only checks (learn-desktop runs them)
+learn-desktop 150         # #6787 97 -> 150: 82-96 s on main CI, 109 s in the CI of PR #6790 (failed under load, passed alone at 82 s), 127 s in a cloud box with 3 suites at once.#6709 +5: the 800x620 help walk over every number-pad mission (~5 s).#6672 `learn` split by viewport (as one suite 132-183 s on a budget of 180: over it, the rerun alone pushed the shard past its 12 min job limit); 92 + 88 = the old 180, shared by the loaded CI times (~84 s and ~81 s). Skill model sims (this half only) + the desktop screens + the #6624 walk over every number-pad mission at 3 sizes
+learn-phone 120           # #6787 88 -> 120: 73-78 s on CI, 90 s with 2 suites at once in the review of PR #6790, 97 s with 3.#6672 the phone screens + the #6438 number-pad walk at 5 heights; no node-only checks (learn-desktop runs them)
 unlock-desktop 60         # #403 first tap unlocks audio (Chrome policy mimicked) + blocked-audio hint: ~5 s
 unlock-tablet 60          # same on the Android tablet profile (Galaxy Tab S4, touch)
 oldsaves 60               # #432 opens the game on 20 old or damaged saves (4 browsers at once): start, home, world map: ~25 s
@@ -80,7 +80,7 @@ pinball-desktop 60       # #667 plays 3 balls to the drain with no input: ~10-20
 pinball-phone 60         # same file on the phone viewport
 arcade-desktop 140         # #668 air hockey round + #1557 friends tower (~20 s) + #2171 slow-kid hockey simulation
 arcade-phone 140           # same on the phone viewport
-walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
+walk 150                  # #6837 100 -> 150 (a 180 s limit): 55-78 s on CI, 115 s in one loaded run and stopped at 120 s in another (PR #6807); near 170 s the suite prints the section it is in. ; #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
 famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser); #6120 refused writes, failed lookups, a pause and an upload at the same moment: ~2 s
 famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages); #6120 the real page on the real worker, a pause between read and upload (~4 s): ~36 s
@@ -98,11 +98,12 @@ chess5-desktop 60          # #2381 chess "is my piece safe?": engine hints (node
 chess5-phone 60            # same file on the phone viewport
 chess6-desktop 60          # #2390 chess compare two boards + replay one position: engine checks (node) + both screens in the browser: ~15 s
 chess6-phone 60            # same file on the phone viewport
-chess7-desktop 90         # #2464 chess help ladder: walks every chess lesson (look, idea, exact move; wrong tries climb one step): ~40 s
-chess7-phone 90           # same file on the phone viewport
+chess7-desktop 180        # #2464 chess help ladder: walks every chess lesson (look, idea, exact move; wrong tries climb one step); #6740 +4 walks of every board question (kid and parent, taps and auto): ~95 s alone ; #6841 21 -> 36 s is right: #6692 added a third walk of all chess lessons (every shown answer is tapped, ~13 s of 35)
+chess7-phone 180          # same file on the phone viewport ; #6841 21 -> 35 s is right: the same #6692 walk of shown answers
+restoreui 60               # #6841 16 -> 30 s is right: #5772 (in #5791) added a backup import, a full reset and lost answers over two devices (~19 s), each waiting for a real sync; #5828 and #6419 ~1 s
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
 chess8-phone 40            # same file on the phone viewport
-chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
+chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first) + #6768 taps on the shown square (kid and try-out, two sizes): ~26 s
 chess9-phone 60            # same file on the phone viewport
 backgammon-desktop 90      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s; #6135 the voice checks wait in real time (2.5 s and 6 s lines): ~53 s
 backgammon-phone 60        # same file on the phone viewport
@@ -140,4 +141,11 @@ math6129 60                 # #6129 generators + the review list played on one p
 rqsync6161 90               # #6161 the review list over two copies: real misses and right answers, merges in a fixed order, a fake family save: ~25 s alone
 touch6130 60                 # #6130 real two-finger touches (CDP) + every letter's triple tap on done: ~6 s
 calm6132 60                 # #6132 one page: the calm minute on a test clock, silent / mute / lock / pause, the maze line: ~25 s alone
+bubblewalk-1 220            # #6754 a sixth of the ~300 help screens at 21 window sizes, every help step, 3 windows side by side: ~55 s alone, ~110 s with three on one box; +chess light/dark and the self-checks in part 1
+bubblewalk-2 220            # #6754 same, second sixth
+bubblewalk-3 220            # #6754 same, third sixth
+bubblewalk-4 220            # #6754 same, fourth sixth
+bubblewalk-5 220            # #6754 same, fifth sixth
+bubblewalk-6 220            # #6754 same, last sixth
 setsync 120                 # #6565 one page per control of every parent tab (~35 pages), a synced change before each tap
+handsync 90                 # #6867 eight fresh browser profiles and real waits for uploads that must not come (40 s alone)

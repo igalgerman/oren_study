@@ -38,6 +38,21 @@ def _plain_sh(cmd):
     r = utf8run.run(cmd, capture_output=True)
     return r.returncode, (r.stdout if r.returncode == 0 else r.stderr or r.stdout)
 
+def _rest_sh(cmd):
+    """#796: `gh issue|pr view <n> --repo <repo> ...` of a GAME checkout over REST: a cloud session refuses the GraphQL of `gh issue view`, and the runner's
+    wrapper (remote.py) is not there. A PR's text and comments are on the issues address too. Any failed page = that error, never a part of the comments."""
+    base = f"repos/{cmd[cmd.index('--repo') + 1]}/issues/{cmd[3]}"
+    rc, out = _plain_sh(["gh", "api", base])
+    if rc: return rc, out
+    d, got, page = json.loads(out), [], 1
+    while True:
+        rc, out = _plain_sh(["gh", "api", f"{base}/comments?per_page=100&page={page}"])
+        if rc: return rc, out
+        new = json.loads(out)
+        got += [{"user": c.get("user"), "body": c.get("body"), "createdAt": c.get("created_at", "")} for c in new]
+        if len(new) < 100: return 0, json.dumps({**{k: d.get(k) for k in ("number", "title", "body", "user")}, "comments": got})
+        page += 1
+
 def _emit(text):
     """#4389: write UTF-8 bytes even when stdout is cp1255 (Windows); the agent needs no PYTHONIOENCODING."""
     b = getattr(sys.stdout, "buffer", None)
@@ -50,9 +65,9 @@ def main(argv, run=None):
     try:
         import remote                       # INFRA: the runner's gh wrapper (App token, cache) and its repo
         sh, repo = run or remote.sh, remote.REPO
-    except ImportError:                     # #1371: a GAME checkout has no runner: plain gh, the repo from its small config.toml (repos.py)
+    except ImportError:                     # #1371: a GAME checkout has no runner: plain gh over REST, the repo from its small config.toml (repos.py)
         import repos
-        sh, repo = run or _plain_sh, repos.INFRA
+        sh, repo = run or _rest_sh, repos.INFRA
     p = sh(["gh", "issue" if argv[0] == "acceptance" else argv[0], "view", argv[1], "--repo", repo, "--json", "number,title,body,author,comments"])
     if p[0]: _emit(p[1]); return 1
     _emit(acceptance(json.loads(p[1])) if argv[0] == "acceptance" else render(json.loads(p[1]), argv[0])); return 0

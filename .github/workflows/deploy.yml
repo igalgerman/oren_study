@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 35      # #1226: build + tour (up to 20) + the every-screen walk (up to 10, never fails the job)
     environment:
       name: production        # one GitHub deployment per real deploy: the dashboard reads them (ok/failed, time, URL)
-      url: ${{ steps.report.outputs.url }}
+      url: https://oren-game.pages.dev   # always the main address: public logs and deployments carry no deployment address
     concurrency:
       group: deploy-main
       cancel-in-progress: false   # a running deploy is never cancelled (an older run could then put its sha live); GitHub keeps only the newest pending run
@@ -107,7 +107,7 @@ jobs:
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}   # #1377: deploy.sh refuses the production branch unless this is 1
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: the owner adds the repo secret CLOUDFLARE_API_TOKEN" > "$RUNNER_TEMP/deploy.log"; exit 0; fi
-          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" || true
+          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" | sed -uE 's#https?://[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev#(deployment address)#g' || true   # the full line stays in the file, the public log has no deployment address
       - name: Summary
         if: steps.guard.outputs.current == 'true'
         id: report
@@ -122,7 +122,7 @@ jobs:
           KID_NAME_REQUIRED: '1'
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
           RECOVER_CMD: cd oren2 && bash cf/tools/deploy.sh 2>&1
-        run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
+        run: python3 oren2/ci/deploy_ci.py smoke "$(awk 'END{print $NF}' "$RUNNER_TEMP/deploy.log")" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
       - name: Cloudflare quota stop (#6247, no tour and no screen walk until the reset)
@@ -270,6 +270,25 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx)
         with:
           node-version: 22
+      # #6803: the preview skips the production-only steps of deploy.sh (console check, voice databases), so the whole production path of this main
+      # is walked here with fake network commands (no secret, nothing reaches Cloudflare); tools/split/deploy_flip.py --check reads the status.
+      - name: Walk the production deploy path (fake network)
+        id: path
+        if: hashFiles('oren2/ci/deploy_path.py') != ''
+        continue-on-error: true   # the preview still runs; the red result is the status below
+        shell: bash               # pipefail: tee must not hide a red walk
+        run: python3 oren2/ci/deploy_path.py | tee "$RUNNER_TEMP/path.log"
+      - name: Post the walk as the commit status `deploy-path` (#6803)
+        if: always() && hashFiles('oren2/ci/deploy_path.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          OUTCOME: ${{ steps.path.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure; [ "$OUTCOME" = success ] && state=success
+          desc=$(tail -n 1 "$RUNNER_TEMP/path.log" 2>/dev/null | cut -c1-140); [ -n "$desc" ] || desc="production deploy path walk $OUTCOME"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=deploy-path -f description="$desc" -f target_url="$RUN_URL"
       - name: Deploy the preview of main
         id: pv
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''   # #1378: no game tree = no preview, the steps below follow pv.outputs.ran
@@ -285,7 +304,7 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           echo "ran=true" >> "$GITHUB_OUTPUT"
-          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" | sed -uE 's#https?://[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev#(deployment address)#g'
       - name: Summary
         if: steps.pv.outputs.ran == 'true'   # game-tree-ok (#1378): only after the guarded step pv ran
         id: report
@@ -296,7 +315,7 @@ jobs:
         shell: bash
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: python3 oren2/ci/deploy_ci.py compare "${{ steps.report.outputs.url }}" https://oren-game.pages.dev | tee "$RUNNER_TEMP/compare.log"
+        run: python3 oren2/ci/deploy_ci.py compare "$(awk 'END{print $NF}' "$RUNNER_TEMP/deploy.log")" https://oren-game.pages.dev | tee "$RUNNER_TEMP/compare.log"
       - if: always() && steps.pv.outputs.ran == 'true'
         name: Post the comparison as the commit status `preview-compare` (#1372; no comparison, or a failed one = not green)
         env:
@@ -424,9 +443,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node oren2/cf/tools/voicekey.js
       - name: Voice check (#405)
-        # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
-        # (Gemini via the site, no Gemini key here); job summary = counts + short ids (#5770), full findings on the review page; never fails the job
-        # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
+        # #6806 Gemini is paused: no sentence is listened to (the summary says so); the parent's choices and the listening and review
+        # pages are still handled. Job summary = counts + short ids (#5770), full findings on the review page; never fails the job
         if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 50
