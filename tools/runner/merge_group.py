@@ -1,11 +1,12 @@
-"""#6813 Ready PRs of one repo are tested together ONCE and merge together. merge._ci_integrate calls join() for every PR that passed its gates.
+"""#6813 Ready PRs of one repo are tested together ONCE and merge together. merge._ci_integrate asks for every PR that passed its gates.
   candidate   main + 2 to 4 PRs, oldest first, merged by GitHub itself (the `merges` call) on a temporary branch; its tip becomes `merge-group/<id>`, where tests.yml runs everything once.
   green       the PRs squash-merge in that order, only while main is still the candidate's base, every head is the tested one and every gate says yes again; after each merge main's tree is compared
               with the tree the candidate had at that point. Anything else stops the group: what is left is built and tested again.
   red         the group is split in half and tested again until the bad PR is alone; it leaves with the reason (a PR comment, its fix round). A PR that conflicts leaves too and goes the normal way.
 The built game files are merged as text like every file and built once, in the candidate's own run (the `Build check` of tests.yml is red when a fresh build differs); no PR is rebuilt for it.
 One state file, lock and merge lock per repo, so the repos never wait for each other. `merge_group_size` (config.toml): 0 = off, one at a time. 2 at first, more only after a day with no red main
-that a group made. A PR alone is never held back to fill a group; join() -> None = go on as without groups, also after any failure here."""
+that a group made. A PR alone is never held back to fill a group: join() -> None = go on as without groups. It stays in the line, so the next ready PR can take it into a group while it waits (for a
+green main, for the CI queue); claim() takes it out right before its own push or merge, free() puts it back when that has to wait. merge._ci_integrate uses alone() = join() + claim()."""
 import base64, json, re, time
 import atomic_io
 
@@ -110,9 +111,11 @@ def _look(pr, sha):
 def why_alone(n, pr, sha):
     """'' = PR `pr` may be tested and merged in a group, else why it goes the way of today."""
     from doublework import red_p0
+    import review_log
     R, MG = _R(), _MG()
     p, why = _look(pr, sha)
     if why: return why
+    if not review_log.head_covered(pr, sha, R.RUNS): return "no review PASS is recorded on this head"      # the runner just merged main into it: _gates would refuse it after the test
     labels = {l.get("name") for l in p.get("labels") or []}
     if "mirror" in labels or (p.get("headRefName") or "").startswith("mirror/"): return "a mirror PR"
     files, patches, state = R._approver_files_read(pr)
@@ -254,6 +257,53 @@ def _land(repo, st):
     return True
 
 # ---------- the call of a ready PR ----------
+def _lock(repo, pr): return _R().FileLock(f"merge-group-{_slug(repo)}", wait=True, note=f"PR #{pr} merge group", every=2)
+
+def _tested(st, pr):
+    """The heads of PR `pr` in the candidate under test and in the halves that wait for theirs."""
+    return [m["sha"] for prs in [(st.get("group") or {}).get("prs", []), *st.get("todo", [])] for m in prs if m["pr"] == int(pr)]
+
+def claim(pr, sha):
+    """Right before PR `pr` does something by itself (a push of main into its branch, its own merge): no group picks it from here on, until free() or its next join().
+    -> False: a group has it (or merged it) at this head, so it must ask join() again."""
+    repo, k = _R().cur_repo(), str(pr)
+    if not top() or repo not in (_R().REPO, _R().repos.GAME): return True
+    with _lock(repo, pr):
+        st = load(repo)
+        heads = _tested(st, pr)
+        if sha in heads or st.get("merged", {}).get(k) == sha: return False
+        if heads:      # a candidate with an older head of it can never merge: over now
+            rest = lambda prs: [m for m in prs if m["pr"] != int(pr)]
+            st["todo"] = [r for prs in st.get("todo", []) if (r := rest(prs))]
+            if any(m["pr"] == int(pr) for m in (st.get("group") or {}).get("prs", [])): _end(st, rest(st["group"]["prs"]))
+        if k in st.get("ready", {}): st["ready"][k]["alone"] = True
+        save(repo, st)
+    return True
+
+def free(pr, sha):
+    """The own way of PR `pr` has to wait and its head is still `sha`: a group may pick it again. (After a push the head is a new one: its next join() brings it back.) Never raises: a failure only leaves it alone."""
+    repo = _R().cur_repo()
+    if not top() or repo not in (_R().REPO, _R().repos.GAME): return
+    try:
+        with _lock(repo, pr):
+            st = load(repo); m = st.get("ready", {}).get(str(pr))
+            if m and m["sha"] == sha and m.pop("alone", None): m["seen"] = CLOCK.time(); save(repo, st)
+    except Exception as e: _say(f"PR #{pr} stays out of the line: {type(e).__name__}")
+
+def alone(n, pr, sha, log, over=None):
+    """Ask for a group, else claim the PR for its own way, as one answer. -> None: claimed, go on alone | (rc, out) of its group. A PR is never in a candidate and on its own way at the same time."""
+    R, MG = _R(), _MG()
+    while True:
+        failed = ""
+        try: got = join(n, pr, sha, log, over)
+        except (MG.GateUnreadable, R.Ended): raise
+        except Exception as e: got, failed = None, f"{type(e).__name__}: {e}"; R.log_to(log, f"[runner] #6813: PR #{pr}: the merge group failed: {failed}")
+        if got is not None: return got
+        try: mine = claim(pr, sha)
+        except Exception as e: raise MG.GateUnreadable(f"PR #{pr}: its merge group could not be read: {type(e).__name__}: {e}") from e
+        if mine: return None
+        if failed: raise MG.GateUnreadable(f"PR #{pr}: it is in a merge group that failed: {failed}")
+
 def _turn(repo, n, pr, sha):
     """One look of PR `pr`. -> 'wait' | None (it goes on alone) | (rc, out). Raises GateUnreadable when its gates must be asked again."""
     k, now = str(pr), CLOCK.time()
@@ -273,7 +323,7 @@ def _turn(repo, n, pr, sha):
                 return None
             if st.get("group"):
                 if not _check(repo, st): return "wait"
-            elif not _start(repo, st): line[k]["alone"] = True; return None
+            elif not _start(repo, st): return None      # it stays in the line: a group may pick it until claim() says that its own way starts
             save(repo, st)
         return "wait"
     finally: save(repo, st)
@@ -282,11 +332,13 @@ def join(n, pr, sha, log, over=None):
     """PR `pr` of task `n` is reviewed at `sha` and its guard says yes. -> None: merge it alone, as without groups | (rc, out) like merge._ci_integrate. Waits while a group is under test."""
     R = _R(); repo = R.cur_repo()
     if not top() or repo not in (R.REPO, R.repos.GAME): return None
-    started = CLOCK.time()
-    if load(repo).get("merged", {}).get(str(pr)) != sha and (why := why_alone(n, pr, sha)):
+    started, st = CLOCK.time(), load(repo)
+    if st.get("merged", {}).get(str(pr)) != sha and sha not in _tested(st, pr) and (why := why_alone(n, pr, sha)):      # in a candidate already: _gates judges it before the merge
+        if str(pr) in st.get("ready", {}):      # it was in the line before: no group picks it now
+            with _lock(repo, pr): st = load(repo); st.get("ready", {}).pop(str(pr), None); save(repo, st)
         R.log_to(log, f"[runner] #6813: PR #{pr} merges alone: {why}"); return None
     while True:
-        with R.FileLock(f"merge-group-{_slug(repo)}", wait=True, note=f"PR #{pr} merge group", every=2), R.ghcache.live_prs(), R.ghcache.merge_reads(): got = _turn(repo, n, pr, sha)      # live: main as it is now, never a cached one
+        with _lock(repo, pr), R.ghcache.live_prs(), R.ghcache.merge_reads(): got = _turn(repo, n, pr, sha)      # live: main as it is now, never a cached one
         if got != "wait": return got
         if over and over(): raise R.Ended("merge group")
         if CLOCK.time() - started > WAIT_MAX_S: raise _MG().GateUnreadable(f"PR #{pr}: still waiting for its merge group")

@@ -278,4 +278,41 @@ for other in ("", "another tree"): assert "main is not the tree" in MG.group_ref
 hub.down = "check-runs"
 try: MG.group_merge(1, R.gh, sha=hub.prs[1]["head"], repo=hub.repo, cand=g["cand"], before=before); raise AssertionError("an unreadable candidate merged")
 except MG.StaleCI: assert hub.merged == []
+
+# 17. the line fills by itself: no seeded state from here on, the PRs arrive only through join. The first goes alone at once and stays available; the next one takes it into ONE candidate
+def arrive(count, **more):
+    hub = fresh(**more)
+    for n in range(1, count + 1): hub.pr(n, {f"tools/f{n}.py": str(n)})
+    return hub
+def own(hub, n, call, *a):
+    with R.in_repo(hub.repo): return call(n, *a or (hub.prs[n]["head"],))
+for repo in (R.REPO, GAME):
+    for apart in (0, 1, 60, 590):
+        hub = arrive(2, repo=repo); assert one(hub, 1) == "alone" and not hub.runs, "one ready PR goes alone at once"
+        clock[0] += apart; assert one(hub, 2) == "waits" and len(hub.runs) == 1, apart
+        assert rounds(hub, 1, 2) == {1: MERGED(1), 2: MERGED(2)} and hub.merged == [1, 2] and len(hub.runs) == 1, (apart, hub.merged)
+    # ... four that each went alone and had to wait (main was red): one candidate of four when main is fine again
+    hub = arrive(4, repo=repo); hub.red_main = True
+    for n in (1, 2, 3, 4):
+        assert one(hub, n) == "alone" and own(hub, n, T.claim); own(hub, n, T.free); clock[0] += 1
+    hub.red_main = False; got = rounds(hub, 3, 1, 4, 2)
+    assert got == {n: MERGED(n) for n in (1, 2, 3, 4)} and hub.merged == [1, 2, 3, 4] and len(hub.runs) == 1, (got, hub.runs)
+# ... four at the same moment: nobody waits to fill a group, two and then the other two
+hub = arrive(4); hub.cand_state = "pending"; first = [one(hub, n) for n in (1, 2, 3, 4)]; assert first == ["alone", "waits", "waits", "waits"] and len(hub.runs) == 1, first
+hub.cand_state = None; rounds(hub, 1, 2, 3, 4); assert hub.merged == [1, 2, 3, 4] and len(hub.runs) == 2
+
+# 18. never in a candidate and on its own way at the same time
+hub = arrive(3); one(hub, 1); assert own(hub, 1, T.claim) and one(hub, 2) == "alone" and not hub.runs, "its own merge started: no group takes it"
+own(hub, 1, T.free, "f" * 40); assert one(hub, 2) == "alone", "its head moved on: it comes back with its next join"
+own(hub, 1, T.free); hub.cand_state = "pending"; assert one(hub, 2) == "waits" and len(hub.runs) == 1, "its own way has to wait: available again"
+assert not own(hub, 1, T.claim) and one(hub, 1) == "waits", "in the candidate: it may not start its own way, it asks join again"
+hub.prs[1]["labels"] = ["owner-merge"]; assert one(hub, 1) == "waits", "also when it may not join any more: the gates judge the candidate"
+hub.prs[1]["labels"] = []; hub.cand_state = None; rounds(hub, 1, 2); assert not own(hub, 1, T.claim), "merged by its group: no second merge"
+hub = arrive(2); one(hub, 1); hub.cand_state = "pending"; one(hub, 2); hub.prs[1]["head"] = "d" * 40
+assert own(hub, 1, T.claim) and not T.load(hub.repo).get("group"), "a candidate with an old head of it is over before it goes alone"
+hub = arrive(2); one(hub, 1); hub.prs[1]["labels"] = ["owner-merge"]; assert one(hub, 1) == "alone" and one(hub, 2) == "alone" and not hub.runs, "it may not join any more: out of the line"
+for off in (0, None): hub = arrive(1, size=off); assert own(hub, 1, T.claim) and not hub.log and "ready" not in T.load(hub.repo), "the switch is off"
+hub = arrive(1); real, T.join = T.join, lambda *a, **k: 1 / 0
+with R.in_repo(hub.repo): assert T.alone(1, 1, hub.prs[1]["head"], None) is None, "the group code failed: alone, as before"
+T.join = real
 print("OK test_merge_train #6813")

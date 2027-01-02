@@ -1644,13 +1644,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     if not _R().disable_auto(pr, log):
         raise GateUnreadable(f"PR #{pr}: waiting for auto-merge to be disarmed")
-    try: grouped = __import__("merge_group").join(n, pr, sha, log, over)      # #6813: ready PRs are tested and merged together; None = alone, as below
-    except (GateUnreadable, _R().Ended): raise
-    except Exception as e: grouped = None; _R().log_to(log, f"[runner] #6813: PR #{pr} merges alone, the merge group failed: {type(e).__name__}: {e}")
-    if grouped is not None: return grouped
-    _R().queue_merge_hold(pr, sha, n); rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
+    import merge_group
+    if (grouped := merge_group.alone(n, pr, sha, log, over)) is not None: return grouped      # #6813: ready PRs are tested and merged together; None = alone, as below, and no group takes it meanwhile
+    def queue_hold(*task):
+        try: _R().queue_merge_hold(pr, sha, *task)
+        except GateUnreadable: merge_group.free(pr, sha); raise      # #6813: while it waits a group may take it
+    queue_hold(n); rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
-    if not new: _R().queue_merge_hold(pr, sha)                   # #6427: nothing pushed: while the queue is long even an urgent PR is never merged behind main
+    if not new: queue_hold(); merge_group.free(pr, sha)          # #6427: nothing pushed: while the queue is long even an urgent PR is never merged behind main
     if new:
         sha = new                                                # #185: the runner's own merge-main commit is the new head to match
         _R().time.sleep(20)                                           # let GitHub start the new run
@@ -1683,12 +1684,15 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         if w: why["merge"] = w[:160]; _R().log_to(log, f"[runner] #2943: PR #{pr}: merge refused: {w[:200]}")   # the real reason in the run log and the blocked note
         return w
     def merge():                                                 # #5651: check main just before the direct merge
+        if (got := merge_group.alone(n, pr, sha, log, over)) is not None: why["group"] = got; return False      # #6813: others may have become ready while its CI ran; before main_lock: a group takes that one inside its own
         if refused(): return False
-        with main_lock(pr):
-            _R().queue_merge_hold(pr, sha)                       # #6427: main may have advanced while this head's CI ran
-            if why_main := main_merge_hold(_R().gh, [n], pr=pr, sha=sha):
-                raise GateUnreadable(why_main)
-            rc_, o_ = checked_merge(pr, pr_command, sha=sha)
+        try:
+            with main_lock(pr):
+                _R().queue_merge_hold(pr, sha)                   # #6427: main may have advanced while this head's CI ran
+                if why_main := main_merge_hold(_R().gh, [n], pr=pr, sha=sha):
+                    raise GateUnreadable(why_main)
+                rc_, o_ = checked_merge(pr, pr_command, sha=sha)
+        except GateUnreadable: merge_group.free(pr, sha); raise  # #6813: while it waits a group may take it
         if rc_ == 0 or state() == "merged": return True          # #302: another merge may have finished it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
@@ -1724,14 +1728,16 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             _R().log_to(log, f"[runner] #5451 PR #{pr}: {e}")
             if not _R().disable_auto(pr, log):
                 raise GateUnreadable(f"PR #{pr}: stale CI, waiting to disarm auto-merge") from e
-            _R().queue_merge_hold(pr, sha, n)
+            queue_hold(n)
             rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))
             if rc or not new:
+                if not rc: merge_group.free(pr, sha)
                 raise GateUnreadable(f"PR #{pr}: stale CI, waiting for a branch update ({out})") from e
             sha = new
             _R().time.sleep(20)
             res = ("stale",)
             continue
+        if "group" in why: return why["group"]                   # #6813
         if res[0] != "moved": break
     if res[0] == "stale": raise GateUnreadable(f"PR #{pr}: waiting for CI after refreshing the branch")
     if res[0] == "ended": raise _R().Ended("CI merge")
