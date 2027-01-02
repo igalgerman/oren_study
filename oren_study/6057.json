@@ -1044,11 +1044,32 @@
 "event": "unlabeled",
 "id": 41335221607,
 "label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:05:15Z",
+"event": "labeled",
+"id": 41543614582,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:05:16Z",
+"event": "unlabeled",
+"id": 41543615370,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:05:17Z",
+"event": "unlabeled",
+"id": 41543616297,
+"label": "waiting-owner"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The silent session is not stopped first (PR #5649).\n2. Its own comments restart the clock.\n3. The waiter gives up after 10 min; a refused restart reads as silent.\n4. They still do.\n\nFiles: tools/runner/main_red.py, tools/runner/gap_check.py\n\n## Acceptance\n- [ ] A silent fix session is stopped before its replacement starts\n- [ ] Comments made by the main-red step do not restart the silence clock, and the first silence is recorded\n- [ ] A fix-lock waiter does not give up while the holder is alive, and a refused restart is not reported as silent\n- [ ] The stall probe and gap check do not count a red P0 as same-file work\n\nOut of scope: anything not listed above.\n\nIf never done: a red main can stay red with two fix sessions or none\n\nשם בעברית: ענף ראשי אדום: תיקון תקוע מטופל נכון\n\n\nOwner answer 29 Dec (owner-q:80cc31ab2783): no, the factory does not read or send the login token. Take `remote.stop` out of PR #6068 and finish the other points (silence clock, fix lock, same-file rule).\nDue: 2027-01-02 18:00 (orchestrator: PR 6068 was brought up to date with main at 13:55; check CI and that the review holds on the new head, then send the inspector the one card from the manager's comment of 1 Jan on #6570: 'the part you declined was taken out; merge the rest?')\n\nWaits for: the merge OK of its open PR (auto)",
+"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The silent session is not stopped first (PR #5649).\n2. Its own comments restart the clock.\n3. The waiter gives up after 10 min; a refused restart reads as silent.\n4. They still do.\n\nFiles: tools/runner/main_red.py, tools/runner/gap_check.py\n\n## Acceptance\n- [ ] A silent fix session is stopped before its replacement starts\n- [ ] Comments made by the main-red step do not restart the silence clock, and the first silence is recorded\n- [ ] A fix-lock waiter does not give up while the holder is alive, and a refused restart is not reported as silent\n- [ ] The stall probe and gap check do not count a red P0 as same-file work\n\nOut of scope: anything not listed above.\n\nIf never done: a red main can stay red with two fix sessions or none\n\nשם בעברית: ענף ראשי אדום: תיקון תקוע מטופל נכון\n\n\nOwner answer 29 Dec (owner-q:80cc31ab2783): no, the factory does not read or send the login token. Take `remote.stop` out of PR #6068 and finish the other points (silence clock, fix lock, same-file rule).\nDue: 2027-01-02 18:00 (orchestrator: PR 6068 was brought up to date with main at 13:55; check CI and that the review holds on the new head, then send the inspector the one card from the manager's comment of 1 Jan on #6570: 'the part you declined was taken out; merge the rest?')",
 "closed_at": null,
 "comments_total": 64,
 "created_at": "2026-12-25T21:00:08Z",
@@ -1056,18 +1077,17 @@
 "labels": [
 "P1",
 "area:factory",
-"auto-wait",
 "creator:groomer",
 "effort:medium",
 "model:opus",
 "pack",
-"sub:health",
-"waiting-owner"
+"ready-for-agent",
+"sub:health"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Red main: silent fix session, silence clock and fix lock",
-"updated_at": "2027-01-02T11:58:36Z"
+"updated_at": "2027-01-02T12:05:17Z"
 },
 "number": 6057
 }
