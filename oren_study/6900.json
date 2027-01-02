@@ -78,6 +78,13 @@
 "event": "labeled",
 "id": 41518513801,
 "label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T05:07:19Z",
+"event": "labeled",
+"id": 41521217705,
+"label": "verifying"
 }
 ],
 "issue": {
@@ -97,12 +104,13 @@
 "model:sonnet",
 "owner-order",
 "pack",
-"sub:voice"
+"sub:voice",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Game voice: stop at 800,000 characters a month, well inside Google's free tier",
-"updated_at": "2027-01-02T04:15:38Z"
+"updated_at": "2027-01-02T05:07:19Z"
 },
 "number": 6900
 }
