@@ -13,6 +13,13 @@
 "created_at": "2027-01-02T16:04:39Z",
 "id": 8310874698,
 "updated_at": "2027-01-02T16:04:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2027-01-02T16:09:29Z",
+"id": 8310969843,
+"updated_at": "2027-01-02T16:09:29Z"
 }
 ],
 "events": [
@@ -22,18 +29,26 @@
 "event": "reopened",
 "id": 41558725153,
 "label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:09:10Z",
+"event": "labeled",
+"id": 41559138900,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Owner order 14 Dec: workers are off although much of the week budget is left; the two earlier weeks were fine. He expects a daily limit: used up today = stop for today, a new day starts with a fresh share.\n\n## Findings (read-only check, 14 Dec)\n- Cause: budget zero (PR #3508, shares added in PR #3544, both 11 Dec). First fired 13 Dec evening. It runs after the daily auto limit and holds 0 lanes across days.\n- The per-agent cost it uses (1.75 %/h, carried, not fitted) looks inflated: measured 0.58-0.68 on 12-13 Dec, rough 9-day fit 0.32 (medium confidence). It rose while busy lanes fell, and below 0.25 busy it cannot be re-measured.\n- The computed restart time ignores base usage while waiting, so it slips later.\n- Quick option without code (not applied): in tools/runner/config.local.toml budget_on_share = 0.10 and budget_off_share = 0.09. A worker starts for about 3 h, later short blocks. Undo: delete both lines.\n\n## Acceptance\n- [ ] With budget left in the week, workers never stay off for days: each new day gets a fresh share, tested.\n- [ ] The per-agent cost matches measured usage, and a carried value that is far from the measurements is not used to switch workers off (test).\n- [ ] The restart time includes base usage while waiting (test).\n- [ ] A replay of the last two weeks shows the week ends near 100 percent.\n\nDue: 2027-01-02 21:00 (orchestrator: reopened 18:05; check what the #6488 fix leaves, then release the rest)",
 "closed_at": null,
-"comments_total": 5,
+"comments_total": 6,
 "created_at": "2026-12-14T05:14:56Z",
 "is_pr": false,
 "labels": [
 "P0",
 "effort:high",
+"in-progress",
 "model:opus",
 "owner-order",
 "pack",
@@ -42,7 +57,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "Governor: budget zero stops workers for days on an inflated worker cost",
-"updated_at": "2027-01-02T16:04:39Z"
+"updated_at": "2027-01-02T16:09:29Z"
 },
 "number": 3993
 }
