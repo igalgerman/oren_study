@@ -9,7 +9,7 @@ import rundir
 FLAGS = {   # name -> default state
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
     "alarm-text": "on",
-    "auto-batch": "on",   # #4917 (owner, #4788): the hourly tick files a batch for 3-8 ready small P2/P3 issues of one area + sub (batch_plan.auto): on | off (off = manual /batch only)
+    "auto-batch": "on",   # #4917 (owner, #4788): every 10 min a batch for 2-5 ready small P2/P3 issues of one area + sub, together about 150 lines at most (batch_plan.auto, #6814): on | off (off = manual /batch only)
     "batch": "on",   # 1B: one flag per creator fix, "off" = today's behaviour
     "board-rules": "off",   # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
     "bug-reports": "on",

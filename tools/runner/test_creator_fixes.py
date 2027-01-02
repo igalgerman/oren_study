@@ -93,6 +93,11 @@ check(how == ("reopened", 5) and rule["reopened"] == {"5": 1}, f"row 6: new evid
 g = GH([item]); how = A.file_express("Z1", "Health: Z1 x", "b", g, "o/r", now=T0 + 10 ** 6, rule=rule)
 check(how == ("line", 5) and lines and not [c for c in g.calls if c[1] == "PATCH"], f"row 6: the second reopen becomes one line in the rolling list ({how})")
 check(any(e["issue"] == 5 for e in logged("health_act")), "row 6: the line is logged")
+seen = len(lines); logs = len(logged("health_act"))
+again = lambda id, at: A.file_express(id, f"Health: {id} x", "b", GH([{**item, "title": f"Health: {id} x"}]), "o/r", now=at, rule=rule)
+check(again("Z1", T0 + 10 ** 6 + 360) == ("line", 5) and len(lines) == seen and len(logged("health_act")) == logs, "the next health tick of the same day adds no second line and no second log entry")
+check(again("Z1", T0 + 10 ** 6 + 86400) == ("line", 5) and len(lines) == seen + 1, "a metric still red the next day gets its one line for that day")
+check(again("Z2", T0 + 10 ** 6 + 86400) == ("line", 5) and len(lines) == seen + 2, "another metric on the same day gets its own line")
 with flag("health", "off"):
     g = GH([item]); how = A.file_express("Z1", "Health: Z1 x", "b", g, "o/r", now=T0 + 10 ** 6, rule={"since": 0, "reopened": {"5": 3}, "line": lambda *a: 1 / 0})
     check(how == ("reopened", 5), f"row 6: flag off reopens as today ({how})")

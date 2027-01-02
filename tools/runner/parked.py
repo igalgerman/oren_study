@@ -323,6 +323,47 @@ def _carry(gh, i, rest, collecting, api=None):
     except Exception: undo(); raise
     return undo
 
+BATCH_EVERY_S, BATCH_HOLD_S = 600, 3600     # #6814: look for batches every 10 min; a member of a fresh batch is left out for an hour, a cached list may not show the batch yet
+BATCH_FILE = R.RUNS / "auto-batch.json"
+
+def _batch_state(st, disk):
+    got = st.get("auto_batch") or {}
+    if disk and not got:                                    # after a restart: from the file; a missing or broken one = never ran
+        try: got = json.loads(BATCH_FILE.read_text())
+        except (OSError, ValueError): got = {}
+    if not isinstance(got, dict): got = {}
+    try: return {"at": float(got.get("at") or 0), "members": {int(k): float(v) for k, v in (got.get("members") or {}).items()}}
+    except (AttributeError, TypeError, ValueError): return {"at": 0.0, "members": {}}
+
+def _auto_batch(issues, prs, gh, log, st, now, disk):
+    """#4917, #6814: ready small P2/P3 issues of one area + sub -> one batch issue (flag auto-batch). -> notes. Never raises."""
+    import batch_plan, atomic_io
+    s = _batch_state(st, disk)
+    held = {n: t for n, t in s["members"].items() if now - t < BATCH_HOLD_S}
+    seen = []
+    def note(*a, input=None):                               # a member counts as batched only once its batch exists
+        if a[:2] == ("issue", "comment") and str(a[2]).isdigit(): seen.append(int(a[2]))
+        return gh(*a, input=input)
+    made = []
+    try: made = batch_plan.auto([i for i in issues if i["number"] not in held], prs, note, log)
+    except Exception as e: log(f"auto-batch failed: {e!r}"[:200])
+    st["auto_batch"] = {"at": now, "members": {**held, **{n: now for n in seen}}}
+    if disk:
+        try: R.RUNS.mkdir(exist_ok=True); atomic_io.write_text(BATCH_FILE, json.dumps(st["auto_batch"]))
+        except OSError: pass
+    return [f"auto-batch #{n} filed" for n in made]
+
+def batch_tick(gh=None, log=print, now=None, st=None):
+    """#6814, watchdog, every 10 min: only the batches, on the shared open list (no closed issues, no live read). A new task waits at most this long for company; a ready one is never held for it."""
+    disk = st is None
+    gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
+    if not HF.on("auto-batch") or now - _batch_state(st, disk)["at"] < BATCH_EVERY_S: return None
+    got = fetch(gh, "open")
+    if got is None: log("auto-batch: GitHub unreadable"); return None
+    notes = _auto_batch(*got, gh, log, st, now, disk)
+    if notes: log("parked: " + " · ".join(notes))
+    return notes
+
 def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
     """Watchdog, once an hour: orphaned batch members and ONE due polish list per lane get ready-for-agent; parked issues -> ONE note
     to the orchestrator. Any gh error: nothing is done."""
@@ -346,10 +387,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
             elif p["action"] == "close" and gh("issue", "close", str(p["batch"]), "--comment", "Every member of this batch is closed (fixed on the side): nothing left to run, batch closed (#4343).")[0] == 0:
                 hygiene_log.log_action("close", p["batch"], "parked", "batch with no open member closed", {"reopen": p["batch"], "old_body": old, "members": p["closed"]})
                 notes.append(f"batch #{p['batch']} closed (no open member)")
-    try:                                                   # #4917: ready small P2/P3 issues of one area + sub -> one batch issue (flag auto-batch)
-        import batch_plan
-        notes += [f"auto-batch #{n} filed" for n in batch_plan.auto(issues, prs, gh, log)]
-    except Exception as e: log(f"auto-batch failed: {e!r}"[:200])
+    notes += _auto_batch(issues, prs, gh, log, st, now, disk)
     for n, b in orphans(issues, bm):
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
@@ -388,6 +426,11 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
             notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
     for _, t in parked_alarms(issues, prs, qs, now):      # #1028: through alerts.py, the same notice at most once a day
         (alarm or (lambda *a, **k: None))("parked", re.search(r"#\d+", t)[0], t, every=PARKED_ALERT_MIN)
+    try:                                                   # #6814: an estimate above the limit that is neither split nor explained; at most once a day per task
+        import batch_plan
+        for n, est in batch_plan.oversize(issues):
+            (alarm or (lambda *a, **k: None))("parked", f"size#{n}", f"#{n} is estimated at ~{est} lines (limit ~{batch_plan.SIZE_MAX}): split it (split_plan.py plan) or write `Cannot split: <why>`; it may start meanwhile", every=PARKED_ALERT_MIN)
+    except Exception as e: log(f"size check failed: {e!r}"[:200])
     if notes:
         tell("PARKED (watchdog, #282): " + " · ".join(notes)); log("parked: " + " · ".join(notes))
     return notes

@@ -57,7 +57,7 @@ alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json 
 usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
 gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
 console_mirror.json console_msgs.json console_now.json console_probe.json console_state.json console_fastclose.json owner_count.json report_registry.json logkey_check.json
-dot_request_seen.json roy_push.json slack_state.json slack_cutover.json spam_seen.json msg_line.json parked-at.json value_gate.json skill_usage_state.json privacy_scrub.json
+dot_request_seen.json roy_push.json slack_state.json slack_cutover.json spam_seen.json msg_line.json parked-at.json auto-batch.json value_gate.json skill_usage_state.json privacy_scrub.json
 script_gate_pending.json world_map_fail.json topics_notified.json inspector_queue.alarmed health/act.json handsend/[0-9]*.json reports/*.read acceptance_ask.txt observer.last ai_observer.last garden.last
 reviewer_eval.json reviewer_eval_replies.jsonl review_trial.json rule_trial.json rule_acts.jsonl auto_wait_pr.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)

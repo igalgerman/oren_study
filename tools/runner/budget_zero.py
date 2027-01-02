@@ -97,9 +97,18 @@ def readable(gv: GovernorState, now) -> bool:
     """pure: the week can be judged: measured rates, a week reading and a week that has not ended."""
     return bool(gv.get("rates") and gv.get("week_pct") is not None and gv.get("week_reset") and gv["week_reset"] > now)
 
+def old_costs(gv: GovernorState, now) -> bool:
+    """pure (#3993): True when this week has no measurement of its own yet: the base burn and the cost were measured before its start, or it is the week's first day
+    and they are still an estimate. A base burn carried over the reset is a guess over all the hours of the week: it made a week 1% used look over budget."""
+    try:
+        r, start = gv["rates"], float(gv["week_reset"]) - 7 * 86400      # type: ignore[arg-type]  # a missing reset is caught below
+        return r.get("source", "measured") != "measured" and (now - start < 86400 or float(r.get("at", start)) < start)      # type: ignore[union-attr]
+    except (TypeError, ValueError, KeyError, AttributeError): return False
+
 def pays(gv: GovernorState, now, target, floor, line) -> bool:
     """pure: THE one rule (#6592), before and after the brake: the week pays workers at this share `line` (>= 1 = nonstop). A carried cost (not measured, #3993)
-    never switches workers off while there is spare. Needs readable(gv)."""
+    never switches workers off while there is spare; with costs from before this week (old_costs) only the meter counts: used + the owner's kept points. Needs readable(gv)."""
+    if old_costs(gv, now): return float(gv["week_pct"]) + float(gv.get("owner_kept") or 0.0) < target      # type: ignore[arg-type]
     share, spare, _ = share_of(gv, now, target, floor)
     return spare > 0 and (share >= min(line, 1.0) or gv["rates"].get("source") in ("carried", "estimate"))      # type: ignore[index]
 
@@ -125,11 +134,15 @@ def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE,
             return {**out, "lanes": lanes if most is None else min(lanes, most), "why": f"{why}; {out.get('why', '')}"}
         if gv.get("stop") or not readable(gv, now): return out
         # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share (pays); #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero.
-        # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
+        # A new week without a measured cost of its own (old_costs): the spare is a guess too, so only the meter decides.
+        # Else a cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
         f = forecast_at(gv, now, floor)
         if f is None: return out
         share, spare, h = share_of(gv, now, target, floor)
         if pays(gv, now, target, floor, on if prev_zero else off):
+            if old_costs(gv, now):
+                if spare <= 0 or share < off: out["why"] = f"no 0 on an estimate alone: this week's costs are not measured yet; {out.get('why', '')}"
+                return out
             if gv["rates"].get("source") in ("carried", "estimate"): return out
             sh = stop_in(gv, now, target, floor, off)
             if sh is not None and share < 1.0:
