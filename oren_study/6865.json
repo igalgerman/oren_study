@@ -6,6 +6,13 @@
 "created_at": "2027-01-01T18:04:23Z",
 "id": 8287456147,
 "updated_at": "2027-01-01T18:04:23Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2 Jan 14:47 (Israel), answer to the manager alarm on this task:\n- Why it waits: the weekly budget is almost used (week 99% projected), one worker at a time, and about 11 tasks are ahead. It is P1 without express or owner-order, as answered on 1 Jan.\n- Next step: a worker writes the study document once lanes open after the 17:00 reset today.\n- When: tool estimate Mon 4 Jan about 00:37 (1 lane allowed, 11 ahead, 0.3 merges/h, one cycle 0.8 h). That is at today's rate; it can be earlier after the reset.\n- Check: 2 Jan 21:00 (Due line). If no worker has started by then and a lane is free, I start it by hand.\n",
+"created_at": "2027-01-02T12:49:02Z",
+"id": 8307188076,
+"updated_at": "2027-01-02T12:49:02Z"
 }
 ],
 "events": [
@@ -82,9 +89,9 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the factory runs as one central design. Nobody has weighed which parts would be better as separate small services or on a separate server. Source: the manager's request of 1 Jan 2027 (not a quote of the owner).\n\nGain: quality and speed: a written choice of what to split, move or keep, before anything is rebuilt.\n\nMeasured: 1 request (1 Jan 2027). No fault or number behind it yet; the study says where it finds one.\n\nRepeated: 1 time.\n\nTarget: one recommendation document that answers every point below.\n\nCheck date: 2027-01-15\n\nIf never done: the design stays central without the question having been weighed.\n\nmanager-request: 178\n\n## Acceptance\n- [ ] A document under `docs/plans/` lists the factory's parts (runner, watchdog, message queue, console, boards, stores) and for each says: split, move to a separate server, or keep, with the reason.\n- [ ] It says for which moved parts fewer restrictions would help, which restriction, and what new risk that brings.\n- [ ] It gives the cost (money, work, upkeep) and an order of steps, and says which choices only the owner can make (money, permissions, logins).\n- [ ] It reads the related decisions first and does not reopen them without a reason: #6443, #6444, #5833, `docs/plans/plan-4912-runner-split.md`, `docs/plans/plan-6504-server-upgrades.md`.\n\n## Out of scope\n- Building or moving anything, and changing any permission, guard or setting. The repo split (#796) is a different thing.\n\nשם בעברית: מחקר: לפצל את המפעל לחלקים נפרדים?",
+"body": "Problem: the factory runs as one central design. Nobody has weighed which parts would be better as separate small services or on a separate server. Source: the manager's request of 1 Jan 2027 (not a quote of the owner).\n\nGain: quality and speed: a written choice of what to split, move or keep, before anything is rebuilt.\n\nMeasured: 1 request (1 Jan 2027). No fault or number behind it yet; the study says where it finds one.\n\nRepeated: 1 time.\n\nTarget: one recommendation document that answers every point below.\n\nCheck date: 2027-01-15\n\nIf never done: the design stays central without the question having been weighed.\n\nmanager-request: 178\n\n## Acceptance\n- [ ] A document under `docs/plans/` lists the factory's parts (runner, watchdog, message queue, console, boards, stores) and for each says: split, move to a separate server, or keep, with the reason.\n- [ ] It says for which moved parts fewer restrictions would help, which restriction, and what new risk that brings.\n- [ ] It gives the cost (money, work, upkeep) and an order of steps, and says which choices only the owner can make (money, permissions, logins).\n- [ ] It reads the related decisions first and does not reopen them without a reason: #6443, #6444, #5833, `docs/plans/plan-4912-runner-split.md`, `docs/plans/plan-6504-server-upgrades.md`.\n\n## Out of scope\n- Building or moving anything, and changing any permission, guard or setting. The repo split (#796) is a different thing.\n\nשם בעברית: מחקר: לפצל את המפעל לחלקים נפרדים?\n\nDue: 2027-01-02 21:00 (orchestrator: has a worker started? If not and a lane is free, start it by hand)\n",
 "closed_at": null,
-"comments_total": 1,
+"comments_total": 2,
 "created_at": "2027-01-01T12:16:30Z",
 "is_pr": false,
 "labels": [
@@ -100,7 +107,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Study: which factory parts to split into separate services or move to another server",
-"updated_at": "2027-01-01T18:04:23Z"
+"updated_at": "2027-01-02T12:49:03Z"
 },
 "number": 6865
 }
