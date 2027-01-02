@@ -62,6 +62,13 @@
 "event": "labeled",
 "id": 41508456470,
 "label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T04:15:36Z",
+"event": "labeled",
+"id": 41518514510,
+"label": "game"
 }
 ],
 "issue": {
@@ -78,6 +85,7 @@
 "bug",
 "creator:agent",
 "effort:medium",
+"game",
 "model:sonnet",
 "pack",
 "sub:voice"
@@ -85,7 +93,7 @@
 "state": "open",
 "state_reason": null,
 "title": "New voice clips all fail with Google 400 since the 64 kbps format",
-"updated_at": "2027-01-02T01:13:08Z"
+"updated_at": "2027-01-02T04:15:36Z"
 },
 "number": 6901
 }
