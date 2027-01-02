@@ -10,7 +10,7 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Refs igalgerman/oren_study#5710\n\n## Summary\nThe CI part of igalgerman/oren_study#6919 (point P2-1) for this repo, which runs the live game.\n\n- `oren2/ci/kidname_ci.py`: `mask` runs as the first step of each job that gets the name secret; `hide` before a state cache save, `show` after a restore. A cache is saved only when `hide` worked.\n- `deploy_ci.py` scrubs each form of the name.\n- Test: `oren2/ci/test_kidname_ci.py` (also pins that the PR preview gets no secret).\n\n## Evidence\nAll `oren2/ci/test_*.py` pass locally. The workflow steps themselves run for real only after merge.\n\n## Merge Danger\n**Door:** two-way (a revert restores it).\n**Blast Radius:** deploy and voice workflows. A failing hide step means the voice state is not saved that run.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+"body": "Refs igalgerman/oren_study#5710\n\n## Summary\nThe CI part of igalgerman/oren_study#6919 (point P2-1) for this repo, which runs the live game.\n\n- `oren2/ci/kidname_ci.py`: `mask` runs as the first step of each job that gets the name secret; `hide` before a state cache save, `show` after a restore. A cache is saved only when `hide` worked.\n- `deploy_ci.py` scrubs each form of the name.\n- Test: `oren2/ci/test_kidname_ci.py` (also pins that the PR preview gets no secret).\n\n## Evidence\nAll `oren2/ci/test_*.py` pass locally. The workflow steps themselves run for real only after merge.\n\n## Merge Danger\n**Door:** two-way (a revert restores it).\n**Blast Radius:** deploy and voice workflows. A failing hide step means the voice state is not saved that run.\n\nLIVE-PROOF: after the merge, the first deploy run on main (pregen and voicecheck jobs) is green with the mask, hide and show steps run.\n\nState saved before this merge still holds the forms as text: the first run restores it unchanged (show finds nothing to swap) and saves it with placeholders. The older cache entries are not deleted here; GitHub drops them by its own age and size limits.\n\nReview notes handled in 610c202: compiled files removed (and ignored), show/hide guarded like mask, the voice check waits for the restore step, the exact-match choice is written in the script. The other points of igalgerman/oren_study#5710 are in igalgerman/oren_study#6919.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
 "closed_at": null,
 "comments_total": 1,
 "created_at": "2027-01-02T17:09:02Z",
@@ -19,14 +19,14 @@
 "state": "open",
 "state_reason": null,
 "title": "CI: mask the kid's name in job logs and keep it out of the state caches (oren_study #5710)",
-"updated_at": "2027-01-02T17:33:35Z"
+"updated_at": "2027-01-02T17:38:28Z"
 },
 "number": 196,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6911-kidname",
-"head_sha": "c4f4f6b953c0990210df35c6fb649404e300f002",
+"head_sha": "610c2026465685f7ff5c1acd63e24ba1f4bbe41d",
 "merge_sha": null,
 "merged_at": null
 }
