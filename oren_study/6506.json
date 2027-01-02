@@ -1254,6 +1254,104 @@
 "event": "unlabeled",
 "id": 41547221621,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:08:15Z",
+"event": "labeled",
+"id": 41547389236,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:08:30Z",
+"event": "unlabeled",
+"id": 41547404490,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:09:02Z",
+"event": "labeled",
+"id": 41547436800,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:09:10Z",
+"event": "unlabeled",
+"id": 41547443896,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:09:40Z",
+"event": "labeled",
+"id": 41547474317,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:09:51Z",
+"event": "unlabeled",
+"id": 41547484969,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:10:20Z",
+"event": "labeled",
+"id": 41547514117,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:10:31Z",
+"event": "unlabeled",
+"id": 41547524774,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:11:00Z",
+"event": "labeled",
+"id": 41547553254,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:11:12Z",
+"event": "unlabeled",
+"id": 41547565002,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:11:41Z",
+"event": "labeled",
+"id": 41547594057,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:11:52Z",
+"event": "unlabeled",
+"id": 41547604795,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:12:21Z",
+"event": "labeled",
+"id": 41547634316,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T13:12:33Z",
+"event": "unlabeled",
+"id": 41547646195,
+"label": "in-progress"
 }
 ],
 "issue": {
@@ -1277,7 +1375,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Server: connect the factory commands to the one-tap approval service",
-"updated_at": "2027-01-02T13:05:31Z"
+"updated_at": "2027-01-02T13:12:33Z"
 },
 "number": 6506
 }
