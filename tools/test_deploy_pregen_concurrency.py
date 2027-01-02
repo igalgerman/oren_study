@@ -35,8 +35,9 @@ def if_of(step):
     m = re.search(r"^        if: (.*)$", step, re.M)
     return m.group(1) if m else ""
 names, by = steps_of(p)
-assert names[names.index("Voice pregen") + 1] == "Save pregen state", "the state is saved right after the pregen step: %s" % names
-assert "steps.pgstate.outcome == 'success'" in if_of(by["Save pregen state"])
+i = names.index("Voice pregen")   # #5710: only the step that takes the kid's name out of the state stands between pregen and its save
+assert names[i + 1].startswith("Take the kid's name out") and names[i + 2] == "Save pregen state", "the state is saved right after the pregen step: %s" % names
+assert "steps.hide.outcome == 'success'" in if_of(by["Save pregen state"]) and "steps.pgstate.outcome == 'success'" in if_of(by[names[i + 1]])
 # #5415: the voice check is its own job: a newer deploy cancels the pregen job, not the sweep
 assert "voicecheck.js" not in p, "the voice check must not sit in the pregen job: a newer deploy cancels that job"
 v = job("voicecheck")

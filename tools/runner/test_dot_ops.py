@@ -21,7 +21,7 @@ def check(c, m):
 
 # allow-list: every op in tiers.json runs for the dot an unknown op is refused
 EX = {"why": "בדיקה", "keep": "judgment", "reco": "כן", "yes": "ייעשה", "no": "לא ייעשה", "role": "orchestrator", "title": "Add a test", "body": "Acceptance: x", "window": "inspector", "question": "Which one?", "text": "please look", "number": 5,
-      "label": "needs-triage", "project": "game", "steps": "one step", "key": "k1234", "answer": "yes", "quote": "yes please"}
+      "label": "pack", "project": "game", "steps": "one step", "key": "k1234", "answer": "yes", "quote": "yes please"}
 table = TI.rules()["dot_ops"]
 for op, spec in table.items():
     calls.clear(); r = go(op, {k: EX[k] for k in spec["args"]})
@@ -54,6 +54,11 @@ for lab in sorted(D.GATE_LABELS):
         calls.clear(); alarms.clear(); r = go(op, {"number": 5, "label": lab})
         check(not r["ok"] and not calls and "gate_label" in r["reason"] and len(alarms) == 1, f"{op} {lab} must be a hard stop: {r}")
 calls.clear(); r = go("issue_label", {"number": 5, "label": "needs-triage"}); check(r["ok"] and calls, "an ordinary label still works")
+# #5710 queue and priority labels are refused; needs-triage cannot be removed
+check({"ready-for-agent", "bug", "p0", "p1", "p2", "p3"} <= D.GATE_LABELS, "queue labels are gate labels")
+for lab in ("P1", "Ready-For-Agent"):
+    calls.clear(); r = go("issue_label", {"number": 5, "label": lab}); check(not r["ok"] and not calls, f"{lab} refused")
+calls.clear(); r = go("issue_unlabel", {"number": 5, "label": "needs-triage"}); check(not r["ok"] and not calls, "needs-triage stays until triage")
 
 # add_task: through file.py (duplicate check lives there), needs-triage, never owner-order
 calls.clear(); go("add_task", {"title": "Add a test", "body": "Acceptance: x"}); c = calls[0]

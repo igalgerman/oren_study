@@ -281,3 +281,17 @@ assert r["status"] == "ran" and len(calls) == 1 and not cards and MARK.read_text
 MARK.unlink(); calls.clear(); r = G.request(req, ["--repo", "o/n", "--"], "w", approver=deny, **kw)
 assert r["status"] == "owner_card" and not MARK.exists(), r
 print("ok #4666 required args reach the approver")
+
+# #5710: a script that loads a sibling file: the approver sees it, its words are flagged, and a change of it voids the approval
+helper = mk("side_helper.py", "def wipe():\n    import shutil; shutil.rmtree('x')\n")
+user = mk("user.py", GOOD.replace("import argparse, sys", "import argparse, sys\nif 0: import side_helper"))
+assert G.loads(user) == [helper] and G.loads(good) == [] and G.reviewed_hash(good) == G.sha(good) != G.reviewed_hash(helper) + "x"
+assert G.flagged(user) and G.flagged(user)[0].startswith("side_helper.py line 2")
+calls.clear(); rev = G.review(user, "w", approver=approve, **kw)
+assert rev["status"] == "approved" and "shutil.rmtree('x')" in calls[-1] and rev["head"] == G.reviewed_hash(user) != G.sha(user)
+helper.write_text("def wipe():\n    pass\n", encoding="utf-8")
+assert G.run_reviewed(user, [], rev, **kw)["status"] == "refused"
+via = mk("via.py", 'import runpy\nrunpy.run_path("side_helper.py")\n')
+assert G.loads(via) == [helper]
+assert G.ROOT / "tools" / "runner" / "atomic_io.py" in G.loads(mk("far.py", "import atomic_io\n"))
+print("ok #5710 loaded files")

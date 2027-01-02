@@ -120,6 +120,12 @@ assert cmd_of("api", "repos/o/r/issues/1", "-XGET")[0][-1] == "-XGET"
 
 # #5925 the sweep also reads the game repo's PRs, and edits them there
 import watchdog as W, ghcache as GC
+said = []; W.tell = lambda text, *a, **k: said.append(text)      # never a real message from a test
+# #5710: no private project names: one warning a day
+keep_p = os.environ.pop("PRIVATE_PROJECT_NAMES", None)
+assert S.project_names() == []
+assert S.warn_projects_once(1e9, W.tell) and not S.warn_projects_once(1e9 + 3600, W.tell) and S.warn_projects_once(1e9 + 90000, W.tell) and said == [S.NO_PROJECTS] * 2, said
+if keep_p is not None: os.environ["PRIVATE_PROJECT_NAMES"] = keep_p
 got = []; before5 = S._load()
 keep = (S.require, S.sweep_due, GC.GAME, S.names, os.environ.get("PRIVATE_NAMES"))
 S.require = lambda *a: 1; S.sweep_due = lambda *a: True; GC.GAME = "o/game"; os.environ["PRIVATE_NAMES"] = LAT

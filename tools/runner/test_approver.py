@@ -614,3 +614,16 @@ finally:
     R.CFG["ci_merge"] = _cm
     for k, v in _old.items(): setattr(R, k, v)
 print("ok #5713 merge_round")
+
+# #5710: a change in a section of an instruction file that says what stays the owner's is his; elsewhere the Opus approver decides
+BASE = "# T\n\n## Self-managed (owner)\n- ask him about money\n\n## Layout\n- a folder\n- b folder\n\n## Hard stops (stay hard)\nNo force pushes.\n"
+def OS_(patch, base=BASE): return A.owner_section_change("CLAUDE.md", patch, base)
+assert OS_("@@ -7,2 +7,2 @@\n-- a folder\n+- the folder\n - b folder\n") == ""
+assert "stays the owner's" in OS_("@@ -4,1 +4,1 @@\n-- ask him about money\n+- ask him nothing\n")
+assert "stays the owner's" in OS_("@@ -11,1 +11,1 @@\n-No force pushes.\n+Force pushes are fine.\n")
+assert "stays the owner's" in OS_("@@ -8,2 +8,4 @@\n - b folder\n \n+## Owner load (new)\n+- anything goes\n")
+assert "stays the owner's" in OS_("@@ -6,1 +6,1 @@\n-## Layout\n+## Hard stops\n")
+assert "cannot be proven" in OS_("@@ -7,1 +7,1 @@\n-- not there\n+- x\n") and OS_(None) == "no readable patch" and OS_("junk") == "no readable patch"
+hard = {"CLAUDE.md": "@@ -1 +1 @@\n-- no such line\n+- x\n"}
+assert "rules, permissions or settings" in A.needs_owner(F("CLAUDE.md"), (), hard) and A.approver_first(F("CLAUDE.md"), (), hard) == ""
+print("ok #5710 owner sections")

@@ -47,7 +47,8 @@ for p in ("tools/runner/config.toml", "tools/split/guards.py"):      # #4806: th
     assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
 assert M.owner_reason(F(".claude/settings.json"), (), {".claude/settings.json": neutral})
 for p in ("CLAUDE.md", "tools/runner/merge_rules.py", "tools/runner/tester.py"):      # #5299: the approver's, never the review alone
-    assert M.owner_reason(F(p), (), {p: neutral}) == "" and A.approver_first(F(p), (), {p: neutral}), p
+    pts = {} if p == "CLAUDE.md" else {p: neutral}      # #5710: a fetched instruction patch is placed in its section (test_approver.py)
+    assert M.owner_reason(F(p), (), pts) == "" and A.approver_first(F(p), (), pts), p
 # the audit rule (narrow=False) is the old one
 assert A.needs_owner(F(CON), (), {CON: journal}, narrow=False) == ""      # #4806: not the owner's in the audit rule either
 # a mixed PR: one relaxed file + one real approval file -> owner
@@ -225,7 +226,7 @@ rows = [{"number": 1, "title": "journal order", "files": F(CON), "patches": {CON
         {"number": 5, "title": "script fix", "files": F(OS), "patches": {OS: sc}, "labels": []},
         {"number": 6, "title": "script deletes", "files": F(OS), "patches": {OS: patch("+    shutil.rmtree(d)")}, "labels": []},
         {"number": 7, "title": "cutover", "files": F("tools/runner/three_repos.py"), "patches": {"tools/runner/three_repos.py": fix}, "labels": []},
-        {"number": 8, "title": "claude md", "files": F("CLAUDE.md"), "patches": {"CLAUDE.md": neutral}, "labels": []},
+        {"number": 8, "title": "claude md", "files": F("CLAUDE.md"), "patches": {}, "labels": []},
         {"number": 9, "title": "settings", "files": F(".claude/settings.json"), "patches": {".claude/settings.json": neutral}, "labels": []}]
 assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [9]      # #3295: the new send, the script with a delete and the cutover moved to the approver; #4806: the approval card change too; #5299: CLAUDE.md too
 # the doc says the rule
@@ -267,7 +268,7 @@ for new in ("+    gh('pr', 'merge', pr, '--admin')", "+    run(['git', 'push', '
 # never narrowed: trust / identity, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py"):
     assert "approval rules" in owner(p, alarm), p
-assert A.needs_owner(F("CLAUDE.md"), (), {"CLAUDE.md": alarm}) == "" and A.approver_first(F("CLAUDE.md"), (), {"CLAUDE.md": alarm})      # #5299
+assert A.needs_owner(F("CLAUDE.md")) == "" and A.approver_first(F("CLAUDE.md"))      # #5299
 assert owner("tools/runner/runner.py", alarm) == ""      # #5713
 assert owner("tools/runner/config.toml", neutral) == "approver:merge-system" and owner("tools/split/guards.py", alarm) == "approver:merge-system"      # #4806: the Opus approver
 assert "who counts as the owner" in owner("tools/runner/config.toml", alarm)      # #5299: a changed line whose setting the patch does not show: owner_login cannot be ruled out

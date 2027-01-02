@@ -22,9 +22,13 @@ import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse,
 UA = {"user-agent": "oren-deploy-smoke"}
 
 def scrub(text):
-    """#783: the kid's name never reaches a GitHub write (here: a status description). Names from env PRIVATE_NAMES (comma list, a secret)."""
-    import re
-    ns = [n.strip() for n in os.environ.get("PRIVATE_NAMES", "").split(",") if n.strip()]
+    """#783: the kid's name never reaches a GitHub write (here: a status description). Names from env PRIVATE_NAMES (comma list, a secret)
+    and the forms of env KID_NAME (#5710)."""
+    ns = os.environ.get("PRIVATE_NAMES", "").split(",")
+    if os.environ.get("KID_NAME"):
+        import kidname_ci
+        ns += kidname_ci.forms().values()
+    ns = [n.strip() for n in ns if n.strip()]
     if not ns: return text
     rx = re.compile("|".join(re.escape(n) for n in sorted(ns, key=len, reverse=True)), re.I)
     return rx.sub(lambda m: "הילד" if re.search("[\u0590-\u05ff]", m.group(0)) else "the kid", text)
@@ -612,6 +616,7 @@ def main(argv, attempted=attempted_cache):
         return 0 if good else 1
     if len(argv) == 2 and argv[0] == "tour":
         res, repro = tour_result(open(argv[1], encoding="utf-8", errors="replace").read())
+        repro = scrub(repro)
         _append("GITHUB_OUTPUT", f"tour={res}\nrepro={repro.replace(chr(10), ' ')[:500]}\n")
         text = f"\n## Regression tour on production: {'ok' if res == 'pass' else 'FAILED'}\n\n{repro}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

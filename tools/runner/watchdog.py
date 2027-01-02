@@ -1349,6 +1349,7 @@ def privacy_tick(now=None, cache=None, gh=None):
     now = now or time.time()
     try: scrub.require()
     except RuntimeError: scrub.warn_once(now, say=tell); return 0     # #876: loud, one alarm per hour (a day before)
+    if not scrub.project_names(): scrub.warn_projects_once(now, say=tell)      # #5710: half of the scrub is off
     if not scrub.sweep_due(now): return 0
     gh = gh or R.gh
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0

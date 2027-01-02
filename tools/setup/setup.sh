@@ -295,6 +295,8 @@ grep -q '^[[:space:]]*\(export \)\{0,1\}CLOUDFLARE_API_TOKEN=["'"'"']\{0,1\}[^"'
 [ -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ] || OWNER+=("log in to Claude Code: claude /login")
 [ -s "${PRIV}app.pem" ] || OWNER+=("put the GitHub App key in ${PRIV}app.pem, then chmod 600 it")
 [ -s "${PRIV}private_names.txt" ] || OWNER+=("put the private names list in ${PRIV}private_names.txt")
+# #5710: a private project here (both files come with the move) must have its names list, or its name is not removed from GitHub text
+[ ! -s "${PRIV}projects.local.toml" ] || [ -s "${PRIV}private_projects.txt" ] || OWNER+=("put the private project names list in ${PRIV}private_projects.txt")
 
 echo
 if [ "$fixed" = 0 ] && [ "$missing" = 0 ] && [ ${#OWNER[@]} = 0 ]; then echo "nothing to do"

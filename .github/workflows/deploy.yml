@@ -65,6 +65,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - name: Mask the kid's name in this job's log (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py mask
       - name: Guard (still the newest green commit and not tried? an older one never overwrites a newer one)
         # #6561: a re-run of this run (GITHUB_RUN_ATTEMPT above 1, e.g. the watchdog's re-run of a flaky deploy) may deploy a tried sha again
         id: guard
@@ -142,6 +147,8 @@ jobs:
         id: tour
         if: steps.guard.outputs.current == 'true' && steps.quota.outputs.paused != 'true'
         timeout-minutes: 20
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}          # #5710: the repro line is scrubbed before it leaves the step
         run: |
           echo "prev=$(cat ~/.tour/last 2>/dev/null)" >> "$GITHUB_OUTPUT"
           { npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium; } > "$RUNNER_TEMP/pw.log" 2>&1 || tail -20 "$RUNNER_TEMP/pw.log"
@@ -264,6 +271,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Mask the kid's name in this job's log (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py mask
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
@@ -346,6 +358,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - name: Mask the kid's name in this job's log (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py mask
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -367,6 +384,10 @@ jobs:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}
           restore-keys: pregen-state-
+      - name: Put the kid's name back into the restored state (#5710)
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen
       - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -376,12 +397,23 @@ jobs:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: pregen's own sentences with the name; it refuses a dummy build
         run: node oren2/cf/tools/pregen.js
       # #5350: saved right here, so a cancel in a later step keeps what this run recorded; never over a state that was not restored
-      - name: Save pregen state
+      - name: Take the kid's name out of the state (#5710)
+        id: hide
         if: always() && steps.pgstate.outcome == 'success'
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-pregen
+      - name: Save pregen state
+        if: always() && steps.hide.outcome == 'success'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Put the kid's name back for the report (#5710)
+        if: always() && steps.hide.outcome == 'success'
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen
       - name: Voice missing report
         # #400: read-only; count + short ids of the first 20 kid sentences with no recording yet (log + job summary; #5770 never text). A count is not a failure.
         if: always()
@@ -393,8 +425,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TEXT: ${{ steps.voicemiss.outputs.text }}
         run: gh api "repos/${{ github.repository }}/statuses/${{ needs.plan.outputs.sha }}" -f state=success -f context=voice-missing -f description="$TEXT" >/dev/null || echo "could not post the voice-missing status"
-      - name: Save the daily voice line   # voicemissing adds daily.json to the pregen folder after the state was saved above
+      - name: Take the kid's name out again (#5710)
+        id: hide_daily
         if: always() && steps.pgstate.outcome == 'success'
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-pregen
+      - name: Save the daily voice line   # voicemissing adds daily.json to the pregen folder after the state was saved above
+        if: always() && steps.hide_daily.outcome == 'success'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/oren-pregen
@@ -418,6 +456,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - name: Mask the kid's name in this job's log (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py mask
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -436,6 +479,10 @@ jobs:
           path: ~/.cache/oren-voicecheck
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
+      - name: Put the kid's name back into the restored state (#5710)
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen ~/.cache/oren-voicecheck
       - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
         if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
         continue-on-error: true        # the check never fails the job; without a key it stops by itself with one line
@@ -453,8 +500,14 @@ jobs:
           WRITES: 150   # KV writes/day: the free tier is shared with pregen, queue and family saves (default 250 was too many)
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # #3967: changed audio = it adds 1 to the audio version in the site's database; header only, never printed
         run: node oren2/cf/tools/voicecheck.js
-      - name: Save voice check state
+      - name: Take the kid's name out of the state (#5710)
+        id: hide
         if: always() && steps.vcstate.outcome == 'success'
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-voicecheck
+      - name: Save voice check state
+        if: always() && steps.vcstate.outcome == 'success' && steps.hide.outcome == 'success'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/oren-voicecheck
