@@ -22,6 +22,13 @@
 "event": "labeled",
 "id": 41449756031,
 "label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T15:06:26Z",
+"event": "unlabeled",
+"id": 41554931115,
+"label": "blocked"
 }
 ],
 "issue": {
@@ -31,13 +38,11 @@
 "comments_total": 2,
 "created_at": "2027-01-01T10:06:20Z",
 "is_pr": true,
-"labels": [
-"blocked"
-],
+"labels": [],
 "state": "open",
 "state_reason": null,
 "title": "Task sizes: join small tasks up to about 150 lines, split above it (#6814)",
-"updated_at": "2027-01-01T10:24:42Z"
+"updated_at": "2027-01-02T15:06:26Z"
 },
 "number": 6856,
 "pr": {

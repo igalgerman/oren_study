@@ -55,11 +55,32 @@
 "event": "labeled",
 "id": 41482713737,
 "label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T15:06:37Z",
+"event": "labeled",
+"id": 41554943606,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T15:06:37Z",
+"event": "labeled",
+"id": 41554943664,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T15:06:38Z",
+"event": "unlabeled",
+"id": 41554944690,
+"label": "ready-for-agent"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the commit e-mail check (#814, `commit_refusal`) runs only on the `repo=` path of `_merge_block` in `tools/runner/merge.py`, and no non-test caller passes `repo=`. A game repo pull request merged by a lane is never checked. Found by the review of PR 6893 (finding 3); it was already so before that PR.\n\nGain: privacy: a commit with a non-neutral author or committer e-mail cannot reach the public game repo unnoticed.\n\n## Acceptance\n- [ ] A lane merge of a game repo pull request runs `commit_refusal` and refuses a non-neutral author or committer e-mail (test).\n- [ ] A game repo pull request with only neutral commits still merges (test).\n- [ ] If the commits cannot be read, the merge is refused (test).\n\nFiles: tools/runner/merge.py, tools/split/guards.py\n\nשם בעברית: בדיקת כתובות הדואר לא רצה על מיזוגים במאגר המשחק",
+"body": "Problem: the commit e-mail check (#814, `commit_refusal`) runs only on the `repo=` path of `_merge_block` in `tools/runner/merge.py`, and no non-test caller passes `repo=`. A game repo pull request merged by a lane is never checked. Found by the review of PR 6893 (finding 3); it was already so before that PR.\n\nGain: privacy: a commit with a non-neutral author or committer e-mail cannot reach the public game repo unnoticed.\n\n## Acceptance\n- [ ] A lane merge of a game repo pull request runs `commit_refusal` and refuses a non-neutral author or committer e-mail (test).\n- [ ] A game repo pull request with only neutral commits still merges (test).\n- [ ] If the commits cannot be read, the merge is refused (test).\n\nFiles: tools/runner/merge.py, tools/split/guards.py\n\nשם בעברית: בדיקת כתובות הדואר לא רצה על מיזוגים במאגר המשחק\n\nWaits for #6813: same file tools/runner/merge.py (auto)",
 "closed_at": null,
 "comments_total": 0,
 "created_at": "2027-01-01T18:36:01Z",
@@ -67,17 +88,18 @@
 "labels": [
 "P1",
 "area:3-repos",
+"auto-wait",
+"blocked",
 "creator:followup",
 "effort:medium",
 "model:sonnet",
 "pack",
-"ready-for-agent",
 "sub:move"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Game repo merges by a lane skip the commit e-mail check",
-"updated_at": "2027-01-01T18:36:01Z"
+"updated_at": "2027-01-02T15:06:38Z"
 },
 "number": 6894
 }
