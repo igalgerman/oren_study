@@ -132,6 +132,20 @@
 "created_at": "2027-01-01T22:03:37Z",
 "id": 8292009441,
 "updated_at": "2027-01-01T22:03:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2027-01-02 17:00). Reminder from the watchdog (#241).",
+"created_at": "2027-01-02T15:43:53Z",
+"id": 8310475809,
+"updated_at": "2027-01-02T15:43:53Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK failed (2027-01-02): the log window of 31 Dec had 2 false alarms in 8 flagged PRs (limit under 1 in 10), the switch stays off. Released for the two cases in the body (PRs 6689 and 6611); a worker takes it when a lane is allowed.\n",
+"created_at": "2027-01-02T15:44:22Z",
+"id": 8310485126,
+"updated_at": "2027-01-02T15:44:22Z"
 }
 ],
 "events": [
@@ -337,13 +351,27 @@
 "event": "unlabeled",
 "id": 41392792859,
 "label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T15:44:23Z",
+"event": "labeled",
+"id": 41557454679,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T15:44:23Z",
+"event": "unlabeled",
+"id": 41557455481,
+"label": "verifying"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: No check was found for removed or weakened tests, so an agent can get green by testing less.\n\nFrom the research report of #5834 (sources there).\n\n## Acceptance\n- [ ] `precheck.py` reports a deleted test file, a net loss of checks in an existing test, or a new skip.\n- [ ] A line `Tests removed: <why>` in the PR body allows it, and the reviewer is told to judge the reason.\n- [ ] Moved or renamed tests do not count as removed.\n- [ ] Log mode for 3 days, then on if false alarms are under 1 in 10.\n- [ ] Unit tests cover delete, move, skip and the allowed case.\n\nשם בעברית: בדיקה שמונעת החלשה שקטה של בדיקות\n\n\n## Fix round (28 Dec): log mode showed 3 false alarms in 7 flagged PRs, so the switch stays off\nCause: `tools/runner/weakened.py` judges net loss per test file and only identical moved lines cancel out; its TEST_FILE pattern misses helper files such as `tools/runner/scenarios_5523/*.py`.\n- [ ] Checks moved or rewritten into another test file of the same PR offset the loss (cases: PRs 6036, 5774).\n- [ ] Asserts moved into test helper files count (case: PR 5774).\n- [ ] A source-text check replaced by behaviour tests in another file is not flagged (case: PR 5620).\n- [ ] The real removals stay flagged, in unit tests (PRs 5844, 5754, 5853, 6288).\nAfter the fix, log mode runs 3 more days before the switch.\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\n\n\n\nEarlier date: 2027-01-01 10:00 (judge the nightly tests-weakened report on this task, then show Acceptance point 4)\nNext step: orchestrator: after the 2 Jan 17:00 reset release this for the two false-alarm cases in the body; after the fix judge the flags again (switch on only under 1 false alarm in 10).\n\n## Second log window (read 31 Dec 2026): 2 false alarms in 8 flagged PRs, so the switch stays off\nFalse: PR 6611 (checks of a removed unused function, replaced by a page test), PR 6689 (one suite split into two names read as taken off the list). True: 5844, 6398, 6415, 6614, 6719, 6760 (6415 and 6614 borderline).\n- [ ] A suite in `oren2/tests/run.sh` split into variants that all still run is not flagged (case: PR 6689).\n- [ ] Checks of a removed function replaced by behaviour tests in another file are not flagged (case: PR 6611).\nAfter the fix, log mode runs 3 more days before the switch.\n\nDue: 2027-01-02 17:00 (orchestrator: usage limit and pause over? take off `blocked` and `needs-orchestrator`, add `ready-for-agent` for the two cases above)\n",
+"body": "Problem: No check was found for removed or weakened tests, so an agent can get green by testing less.\n\nFrom the research report of #5834 (sources there).\n\n## Acceptance\n- [ ] `precheck.py` reports a deleted test file, a net loss of checks in an existing test, or a new skip.\n- [ ] A line `Tests removed: <why>` in the PR body allows it, and the reviewer is told to judge the reason.\n- [ ] Moved or renamed tests do not count as removed.\n- [ ] Log mode for 3 days, then on if false alarms are under 1 in 10.\n- [ ] Unit tests cover delete, move, skip and the allowed case.\n\nשם בעברית: בדיקה שמונעת החלשה שקטה של בדיקות\n\n\n## Fix round (28 Dec): log mode showed 3 false alarms in 7 flagged PRs, so the switch stays off\nCause: `tools/runner/weakened.py` judges net loss per test file and only identical moved lines cancel out; its TEST_FILE pattern misses helper files such as `tools/runner/scenarios_5523/*.py`.\n- [ ] Checks moved or rewritten into another test file of the same PR offset the loss (cases: PRs 6036, 5774).\n- [ ] Asserts moved into test helper files count (case: PR 5774).\n- [ ] A source-text check replaced by behaviour tests in another file is not flagged (case: PR 5620).\n- [ ] The real removals stay flagged, in unit tests (PRs 5844, 5754, 5853, 6288).\nAfter the fix, log mode runs 3 more days before the switch.\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\n\n\n\nEarlier date: 2027-01-01 10:00 (judge the nightly tests-weakened report on this task, then show Acceptance point 4)\nNext step: orchestrator: after the 2 Jan 17:00 reset release this for the two false-alarm cases in the body; after the fix judge the flags again (switch on only under 1 false alarm in 10).\n\n## Second log window (read 31 Dec 2026): 2 false alarms in 8 flagged PRs, so the switch stays off\nFalse: PR 6611 (checks of a removed unused function, replaced by a page test), PR 6689 (one suite split into two names read as taken off the list). True: 5844, 6398, 6415, 6614, 6719, 6760 (6415 and 6614 borderline).\n- [ ] A suite in `oren2/tests/run.sh` split into variants that all still run is not flagged (case: PR 6689).\n- [ ] Checks of a removed function replaced by behaviour tests in another file are not flagged (case: PR 6611).\nAfter the fix, log mode runs 3 more days before the switch.\n\nDue: 2027-01-02 21:00 (orchestrator: 0 lanes at 17:45; if lanes are above 0, check the fix for the two false-alarm cases started)\n",
 "closed_at": null,
-"comments_total": 23,
+"comments_total": 25,
 "created_at": "2026-12-24T22:28:29Z",
 "is_pr": false,
 "labels": [
@@ -354,13 +382,13 @@
 "model:sonnet",
 "owner-order",
 "pack",
-"sub:merge",
-"verifying"
+"ready-for-agent",
+"sub:merge"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Pre-check: a PR may not quietly weaken tests",
-"updated_at": "2027-01-01T22:03:37Z"
+"updated_at": "2027-01-02T15:44:23Z"
 },
 "number": 5904
 }
