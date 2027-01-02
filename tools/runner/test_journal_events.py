@@ -130,6 +130,11 @@ check((lv["requested"]["value"], lv["cap"]["value"], lv["actual"]["value"]) == (
 E.record_lanes(RUNS, T + 530, [])
 lv = E.lanes_view(RUNS, T + 530)
 check(lv["cap"]["value"] == 0 and lv["actual"]["value"] == 0, "stop = cap 0 (the runner's own rule), actual 0: %r" % lv)
+# #2910 over the week's budget n_week is negative (runner_gov.lane_plan): the request is 0, never negative; the governor's dict stays as it was
+for label, kw in (("plain", {}), ("save", {"override": {"mode": "save"}})):
+    g = gov(T, n_week=-3.2, **kw)
+    check(E.requested_of(g) == 0 and g["n_week"] == -3.2, "%s: over budget asks 0: %r" % (label, E.requested_of(g)))
+check(E.requested_of(gov(T, override={"mode": "save"}, n_week=5)) == 3, "save under budget still asks 60 percent")
 
 # --- Acceptance 4: unknown or stale values are marked as such; nothing filled in backwards
 (RUNS / "governor.json").write_text(json.dumps(gov(T + 600)), encoding="utf-8")

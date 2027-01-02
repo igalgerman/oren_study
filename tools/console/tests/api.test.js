@@ -685,6 +685,10 @@ const path = require('path');
         const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
         const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
         ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, !('events' in FL) && Number.isInteger(FL.store.n) && rf.status === 200); }
+      { // #2910 over the week's budget (negative n_week): the request is 0 and the real conJournalClean takes the push (no HTTP 400 "lanes.item")
+        const TI = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'tight'], { encoding: 'utf8' }));
+        const rn = await jp(TI); const rnt = rn.status === 200 ? '' : await rn.text();
+        ok('journal api: a payload built while over budget is accepted (no HTTP 400 "lanes.item"): ' + rnt, TI.lanes.requested.v === 0 && TI.lanes.requested.state === 'ok' && rn.status === 200); }
       { // #3564 a PC that slept 25 times in a week: journal_view sends only the newest 20 gaps, so the push is accepted (no HTTP 400) and the console never goes stale
         const PO = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'pcoff'], { encoding: 'utf8' }));
         const rp = await jp(PO); const rpt = rp.status === 200 ? '' : await rp.text();

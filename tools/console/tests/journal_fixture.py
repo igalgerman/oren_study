@@ -34,7 +34,10 @@ if ODD:
     JE.incident_resolve(TMP, "odd-1", "\U0001F512" * 60, NOW - 1000)
 FLOAT = len(sys.argv) > 2 and sys.argv[2] == "float"        # #2910: the real journal stamps float seconds (time.time()); the oldest routine event becomes store.routine_from
 if FLOAT: J.append(source="runner", event="float_ts", ts=NOW - 20000.123456, runs=TMP)
-PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"       # #3564 a PC that slept 25 times this week: more gaps than the API takes
+if len(sys.argv) > 2 and sys.argv[2] == "tight":      # #2910 over the week's budget: the governor's n_week is negative; recorded by the real minute step
+    Path(TMP, "governor.json").write_text(json.dumps({"lanes": 2, "now": NOW - 30, "n_week": -3.2, "n_hi": 2, "stop": False}), encoding="utf-8")
+    JE.record_lanes(TMP, NOW - 20, [])
+PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"      # #3564 a PC that slept 25 times this week: more gaps than the API takes
 if PCOFF:
     PD._save([(NOW - 6 * 86400 + i * 3 * 3600, NOW - 6 * 86400 + i * 3 * 3600 + 1800) for i in range(25)], TMP)
 TL = "tl" in sys.argv[2:]             # #3407 the timeline: real `sample` events through the real writer, 15-min buckets counted back from B0 (k = how many buckets before the newest)
