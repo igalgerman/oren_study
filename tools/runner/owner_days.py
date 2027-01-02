@@ -91,6 +91,11 @@ def _typical(full, set_):
 
 def _set(s): return {i: max(0.0, float(s.get(n, 0) or 0)) for i, n in enumerate(NAMES)}
 
+def normal_day(days, cfg):
+    """pure (#6488): the points of a normal day, the part the busy-day extras do not keep; None = not known, or nothing is kept for them."""
+    s = settings(cfg)
+    return _typical(_full(days), _set(s))[0] if s["enabled"] else None
+
 def detail(days, cfg):
     """pure: -> {weekday 0=Monday: (extra points, days used, newest day used 'YYYY-MM-DD' or None, source)}. source = 'history' (the days decided), 'floor'
     'config' (no history for that weekday: days = 0). #3616: a window of
@@ -158,7 +163,7 @@ def idle(hist, rates, now):
     pts, hours, busy = forecast.burned(hist, now, IDLE_WINDOW_S)
     if hours < 3: return False
     by = rates.get("by_cause") or {}
-    own = by.get("other", 0.0) + by.get("unknown", 0.0)      # #6592: unrecorded use (the owner's chats among it) is not factory use
+    own = rates.get("owner_h", by.get("other", 0.0) + by.get("unknown", 0.0))      # #6592: unrecorded use (the owner's chats among it) is not factory use; #6488: only the part base_h holds
     return pts - (max(0.0, rates["base_h"] - own) + rates["cost"] * busy) * hours < 1.0
 
 def holdable(hist, rates, now, reset, ceiling=24):
