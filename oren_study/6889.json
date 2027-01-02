@@ -113,6 +113,20 @@
 "event": "unlabeled",
 "id": 41558772734,
 "label": "later"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:17:24Z",
+"event": "labeled",
+"id": 41563880138,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:17:24Z",
+"event": "labeled",
+"id": 41563880199,
+"label": "model:sonnet"
 }
 ],
 "issue": {
@@ -126,6 +140,8 @@
 "P1",
 "area:factory",
 "creator:canary",
+"effort:medium",
+"model:sonnet",
 "pack",
 "ready-for-agent",
 "sub:health"
@@ -133,7 +149,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Canary: step 'merge' of the flow is broken",
-"updated_at": "2027-01-02T16:08:14Z"
+"updated_at": "2027-01-02T17:17:24Z"
 },
 "number": 6889
 }

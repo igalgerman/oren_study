@@ -596,7 +596,6 @@
 "area:factory",
 "canary",
 "express",
-"in-progress",
 "model:sonnet",
 "pack",
 "ready-for-agent"
@@ -604,7 +603,7 @@
 "state": "closed",
 "state_reason": "completed",
 "title": "Canary: rolling end-to-end flow check (#330, #538)",
-"updated_at": "2027-01-02T17:11:35Z"
+"updated_at": "2027-01-02T17:11:50Z"
 },
 "number": 653
 }

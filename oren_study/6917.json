@@ -13,27 +13,41 @@
 "created_at": "2027-01-02T16:58:02Z",
 "id": 8311927192,
 "updated_at": "2027-01-02T16:58:02Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6917 (issue #6506), head f3450fa. Skill mp-code-review loaded; Standards and Spec were reviewed separately.\n\nThe normal paths are right: card payload, inspector only, done / failed / refused / no / old with a known card id, and every \"off\" case gives the one command. I ran `test_tap_card`, `test_state_formats`, `test_switch`, all `test_owner_run*`, `test_alarm_names`, `test_alerts`, `test_owner_todo`, `test_qwin` and `test_no_playdata_to_github` on the PR head: all pass. CI is green.\n\nOne thing blocks: a card whose offer did not end cleanly is never read back. The spec says an offer \"can take minutes\" and that the card id must be recorded at the offer.\n\n## Spec\n\nI reproduced both cases with a fake `tapctl` (no real card):\n\n- **Offer times out after the service made the card.** The record has no card id, so the next tick sets `unknown, closed: True` although the list shows the card as `open`. It raises an alarm, and the next `--cmd` gives the command while the card is still live. When the card then became `done`, the script was not marked done and the to-do item was not closed.\n- **The caller is killed during the offer** (for example by a shell time limit shorter than the 600 s of `OFFER_S`; the skill text names no longer limit). Nothing is recorded, because the record is written only after the offer returns. The next ask is refused (\"one factory card is open\") and gives the command while that card is open. Its later `failed` raised no alarm.\n\nEffect: one script with full rights can be started twice, from the card and from the pasted command. Part 5 of `test_tap_card.py` misses this because it empties the card list before the tick.\n\nConcrete fix, one change:\n1. In `offer`, write a pending record (title, time, no id) BEFORE calling `tapctl offer`. Remove it on a clear `NOT DONE:` refusal; add the id on success.\n2. In `tick`, when a record has no id, look for the card in the list by kind `factory`, the title and `at` not before the offer. Found: store the id and go on as usual. Not found: `unknown` only after the offer time limit has passed.\n3. Test both cases: a timed-out offer whose card stays listed and then becomes `done`, and a caller killed during the offer.\n\nFINDING: 2 [acceptance] @tools/runner/tap_card.py:82 a card from an offer without a clear answer is set to unknown and closed while it is still listed as open; its later done does not close the to-do item, and the command is given next to a live card (Acceptance 3)\nFINDING: 2 [acceptance] @tools/runner/tap_card.py:65 the record is written only after the offer returns; a caller killed during the offer leaves a live card with no record, so done closes nothing, failed raises no alarm and the command is given too (Acceptance 3)\nFINDING: 3 [code] @tools/runner/tap_card.py:47 the off / unreadable check comes before the record check, so a short service fault gives the command while an earlier card may be live; check the record first\nFINDING: 3 [code] @tools/owner_run.py:252 a plain `--cmd <id>` (also the one OWNER-RUN-PENDING asks for) ignores a live card and gives the command; check for an unclosed card whatever the flags\nFINDING: 3 [code] @tools/runner/tap_card.py:87 the alarm says \"not done\" for failed and unknown, but the script may have run; say \"may have run, check first\"\nFINDING: 3 [code] @tools/runner/tap_card.py:78 when the list stays unreadable the tick returns with no log line or alarm, and the script stays blocked as already offered\nFINDING: 4 [code] @tools/runner/tap_card.py:38 read-modify-write of tap_cards.json without a lock, shared by the inspector's process and the watchdog: an update can be lost\n\n## Standards\n\nFINDING: 4 [code] @tools/runner/tap_card.py:16 \"the same check as his chat answers\" is not exact: `qwin._not_inspector` also refuses on Codex (#6177); share one predicate in qwin.py\nFINDING: 4 [code] @tools/runner/tap_card.py:83 a state outside the known ones ends silently; name `no` and `old` and alarm on anything else\nFINDING: 5 [code] @tools/runner/watchdog.py:3619 the docstring does not mention the card read-back\n\nNo hard breach of a standard that blocks. No scope creep. No play data and no kid's name. The Hebrew alarm name is fine. The LIVE-CHECK line shows only that the tick is wired in.\n\nSummary: Spec 7 findings (worst: unclear offers are never read back), Standards 3 findings (worst: the inspector check differs from the one it names).\n\nTOKENS: input=315054 output=20464 cache_read=1207444 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: FIX tools/runner/tap_card.py:82 a card from a timed-out offer is written off as unknown while still listed as open, so done does not close the to-do item and the command is given next to a live card, match the card in the list by kind, title and time (Acceptance 3); tools/runner/tap_card.py:65 the record is written only after the offer returns, so a killed caller leaves a live card that is never read back, write a pending record before the offer and add tests for both cases (Acceptance 3)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2027-01-02T17:13:59Z",
+"id": 8312243298,
+"updated_at": "2027-01-02T17:13:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2027-01-02T17:15:15Z",
+"id": 8312268237,
+"updated_at": "2027-01-02T17:15:15Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "## Summary\n\n```text\nowner_run.py --cmd <id> --card <file>        (inspector only, #5286)\n  tapctl missing / off / any refusal  -> the one command, as today\n  card made (or maybe made)           -> no command; record script -> card id (never the link)\n  already offered once                -> no second card\n\nwatchdog owner_run_tick -> tap_card.tick     (every 10 min)\n  done                      -> script marked done, to-do item closed\n  failed / refused / unlisted -> one OWNER-TAP-FAILED alarm (orchestrator)\n  no / old                  -> nothing ran\n```\n\nThe card texts (title, what, risk, undo, review, plain Hebrew) come from the inspector's card file. The service's accept rule is not copied: every refusal falls back to the command. To-do cards and other roles are unchanged.\n\n## Evidence\n\n- **Before:** `python3 tools/runner/test_tap_card.py` fails: `ModuleNotFoundError: No module named 'tap_card'`\n  **After:** `ok one-tap card for owner scripts (#6506)`\n\nAcceptance:\n1. `tools/runner/test_tap_card.py` part 1 (card with kind, script number and the five texts; refusal gives the command); `tools/owner_run.py` `give`, `tools/runner/tap_card.py` `offer`.\n2. `tools/runner/test_tap_card.py` part 4 (only the inspector offers; without a card file, agent and PC-only scripts are as before); `.claude/skills/owner-round/SKILL.md`, `docs/agents/owner-apply.md`.\n3. `tools/runner/test_tap_card.py` parts 2 and 6 (done closes, failed / refused / unlisted alarm once, not offered again; through the real `watchdog.owner_run_tick`).\n4. `tools/runner/test_tap_card.py` part 3 (service off, factory kind off, service down, `tapctl` missing).\n5. `tools/runner/test_tap_card.py` uses a fake `tapctl` that refuses what the real one refuses; no real card is offered.\n\nChoices to check in review:\n- An offer that times out may have made a card, so no command is handed out and the watchdog reads it back.\n- A script whose card ended (also declined or unanswered) is never offered again; it gets the command.\n\nLIVE-CHECK: grep -n \"tap_card.tick\" tools/runner/watchdog.py\n\n## Merge Danger\n\n**Door:** two-way (revert; the only new state is `tap_cards.json`)\n\n**Blast Radius:** owner-steps\n\nTouches `tools/owner_run.py`, one of the gate files (`docs/agents/owner-only-areas.md`). Without `--card` its behaviour is unchanged.\n\nRefs #6506\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
 "closed_at": null,
-"comments_total": 2,
+"comments_total": 4,
 "created_at": "2027-01-02T16:34:39Z",
 "is_pr": true,
 "labels": [],
 "state": "open",
 "state_reason": null,
 "title": "Factory: one-tap approval card for owner scripts (#6506)",
-"updated_at": "2027-01-02T16:58:26Z"
+"updated_at": "2027-01-02T17:15:15Z"
 },
 "number": 6917,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6506",
-"head_sha": "f3450fa5cf615e27fcf869f48716b823ede12843",
+"head_sha": "d3fb01cb810c2b9bd8f7dfc052314151e46be852",
 "merge_sha": null,
 "merged_at": null
 }
