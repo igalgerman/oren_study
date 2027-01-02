@@ -3130,6 +3130,90 @@
 "event": "unlabeled",
 "id": 41554206488,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:55:57Z",
+"event": "labeled",
+"id": 41554239170,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:56:16Z",
+"event": "unlabeled",
+"id": 41554261424,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:56:46Z",
+"event": "labeled",
+"id": 41554293605,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:56:59Z",
+"event": "unlabeled",
+"id": 41554307496,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:57:30Z",
+"event": "labeled",
+"id": 41554341189,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:57:47Z",
+"event": "unlabeled",
+"id": 41554359107,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:58:17Z",
+"event": "labeled",
+"id": 41554392000,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:58:30Z",
+"event": "unlabeled",
+"id": 41554406849,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:59:00Z",
+"event": "labeled",
+"id": 41554439675,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:59:19Z",
+"event": "unlabeled",
+"id": 41554460133,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T14:59:47Z",
+"event": "labeled",
+"id": 41554490818,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T15:00:03Z",
+"event": "unlabeled",
+"id": 41554507425,
+"label": "in-progress"
 }
 ],
 "issue": {
@@ -3153,7 +3237,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Server: connect the factory commands to the one-tap approval service",
-"updated_at": "2027-01-02T14:55:28Z"
+"updated_at": "2027-01-02T15:00:03Z"
 },
 "number": 6506
 }
