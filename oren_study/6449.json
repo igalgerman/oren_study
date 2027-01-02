@@ -78,6 +78,197 @@
 "updated_at": "2026-12-29T05:02:01Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:05Z",
+"event": "labeled",
+"id": 41028308134,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:06Z",
+"event": "labeled",
+"id": 41028308451,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:06Z",
+"event": "labeled",
+"id": 41028308689,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:06Z",
+"event": "labeled",
+"id": 41028308953,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:06Z",
+"event": "labeled",
+"id": 41028309192,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:06Z",
+"event": "labeled",
+"id": 41028309444,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:07Z",
+"event": "labeled",
+"id": 41028309733,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:07Z",
+"event": "labeled",
+"id": 41028309982,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:50:07Z",
+"event": "labeled",
+"id": 41028310238,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:51:41Z",
+"event": "labeled",
+"id": 41028464284,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "unlabeled",
+"id": 41028713554,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "labeled",
+"id": 41028713592,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "unlabeled",
+"id": 41028713599,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "unlabeled",
+"id": 41028713644,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "labeled",
+"id": 41028713710,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "labeled",
+"id": 41028713789,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:54:13Z",
+"event": "labeled",
+"id": 41028713846,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T19:57:39Z",
+"event": "labeled",
+"id": 41029053930,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:23:53Z",
+"event": "labeled",
+"id": 41037450235,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:23:53Z",
+"event": "labeled",
+"id": 41037450321,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:23:54Z",
+"event": "unlabeled",
+"id": 41037451916,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:40Z",
+"event": "unlabeled",
+"id": 41037524854,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:24:40Z",
+"event": "unlabeled",
+"id": 41037524910,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:02:09Z",
+"event": "unlabeled",
+"id": 41069056777,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:19:11Z",
+"event": "labeled",
+"id": 41070295680,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T05:02:02Z",
+"event": "closed",
+"id": 41073343508,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T05:02:04Z",
+"event": "unlabeled",
+"id": 41073345406,
+"label": "needs-triage"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: עצירה כשאין אף משימה מוכנה מגיעה לטלפון\n\nGain: quality - a standstill at 0 ready tasks reaches the owner's phone instead of staying silent for hours.\nProblem: tools/runner/progress_alarm.py decide() never sends when ready <= 0.\nMeasured: 28 Dec, about 5 hours (11:00 to 15:59 Israel) with the orchestrator blocked by a pop-up and 0 phone alarms from this path; at 21:15, 0 ready tasks with 60 of 99 blocked.\nStopper: all work stands and the owner is not told.\nWhy not remove: no other path sends this to the phone.\nThe manager's own check writes /home/factory/link/watch/beat.json every minute (at, standing, id, since, told_at; epoch seconds). The factory alarm sends one phone line only when 'at' is older than 10 minutes and the factory itself sees a standstill, or when 'standing' is true and told_at is still null 30 minutes later. At any hour. (Comment of 28 Dec 21:34 on #6416.)\n\n## Terms used below\n- **Open work**: at least one open task (`no_lane.is_task`) that is not labelled `later`.\n- **0 ready**: the watchdog's one count, `progress_alarm.startable_count`, is 0.\n- **Factory standstill**: open work, 0 ready, and no progress (`last_progress`) for `progress_alarm_min` minutes.\n- **Manager silent**: beat `at` older than 10 minutes, or the file is missing or unreadable.\n\n## Acceptance\n- [ ] Manager silent + factory standstill: one phone line, once per factory standstill (it ends when progress returns or a task is ready; no reminders).\n- [ ] Fresh beat, `standing` true, `told_at` null, `since` at least 30 minutes old, with open work and 0 ready: one phone line, once per beat `id`.\n- [ ] Nothing is sent for: a fresh beat with `standing` false; a fresh beat with `told_at` set; `since` under 30 minutes; 1 or more ready tasks; no open work; a frozen factory.\n- [ ] One stop gives one line: a standstill already sent is not sent again when the manager goes silent or comes back, or after a watchdog restart.\n- [ ] The line is Hebrew, rings the phone (`owner_push.ring`), ignores `progress_quiet_hours`, and also goes to the orchestrator. A send that returns 0 is not marked as sent and is tried again on the next check.\n- [ ] The existing alarm for ready > 0 behaves as before.\n- [ ] `python3 tools/runner/test_progress_alarm.py` covers every case above with a fake beat file, a fake clock and fake senders: no real message and no read of the real beat file.\n\n## Out of scope\n- The manager's check (`/home/factory/link/watch/`) and its own messages.\n- Finding or fixing the cause of a standstill, and unblocking tasks.\n- A new config setting, panel row or dashboard item.\n- A gh cache older than 10 minutes: no verdict, as today.\n\nFiles: tools/runner/progress_alarm.py, tools/runner/watchdog.py, tools/runner/test_progress_alarm.py\n\nDue: 2026-12-29 12:00\n\nReason: all work stands and the owner is not told.\n",

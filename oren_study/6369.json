@@ -8,6 +8,78 @@
 "updated_at": "2026-12-27T23:14:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:23Z",
+"event": "labeled",
+"id": 40915003971,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:23Z",
+"event": "labeled",
+"id": 40915004196,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:23Z",
+"event": "labeled",
+"id": 40915004415,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:23Z",
+"event": "labeled",
+"id": 40915004629,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:24Z",
+"event": "labeled",
+"id": 40915004844,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:24Z",
+"event": "labeled",
+"id": 40915005031,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:24Z",
+"event": "labeled",
+"id": 40915005247,
+"label": "creator:alarm"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:10:40Z",
+"event": "labeled",
+"id": 40919489244,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:12:31Z",
+"event": "labeled",
+"id": 40919609414,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:28:30Z",
+"event": "closed",
+"id": 40920646053,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the weekly full pass of 26 Dec was cut over the run token limit (reviewer included) and all its decisions were dropped.\nGain: speed and usage, the spent run is not thrown away.\nMeasured: 631989 tokens, scope 161 tasks, 0 applied, 26 Dec 01:02 (.runs/groom_runs.jsonl).\nStopper: the next weekly run on 2 Jan would be cut the same way.\nIf never done: the weekly pass spends tokens and changes nothing.\nFiles: tools/runner/groom.py\n\n## Acceptance\n- The weekly scope is split or sized so one run fits its token limit, reviewer included; a test proves it.",

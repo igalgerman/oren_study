@@ -127,6 +127,15 @@
 "updated_at": "2026-12-27T00:44:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:44:34Z",
+"event": "closed",
+"id": 40836080601,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "OPEN\nThe checkers and four-in-a-row screens set their Hebrew lines, but no pre-generation source includes them, so their audio does not exist in advance. Confirmed on main (ddedf6d) by reading the code: oren2/checkers.js and oren2/four.js call neither T.addSay nor T.addChoices and have no speakList; oren2/cf/tools/pregen.js takes registered lines from T.choiceList() and its walk does not open the thinking-games hub. Missing audio was not reproduced by ear.\n\n## Do\nIn oren2/checkers.js and oren2/four.js, register for voice pre-generation, with T.addSay (as other packs do): every value of the TEXT table (sentences, button and menu labels, result titles) and the checkers button label הַמְשֵׁךְ, which is written outside its TEXT table. Use addSay, not addChoices: addChoices strips the end punctuation and also makes \"או ...\" clips that these screens never say. Do not change any text. No change to pregen.js is needed.\n\n## Acceptance\n- [ ] A test fails with the list of values of `CHECKERS.TEXT` that are not in `T.choiceList()` (compared through `T.spk`); test in oren2/tests/checkers.test.js\n- [ ] The same for `FOUR.TEXT`, including the menu and button labels and all result titles; test in oren2/tests/four.test.js\n- [ ] The checkers demo button label (הַמְשֵׁךְ) is in the set; test in oren2/tests/checkers.test.js\n- [ ] A test walks every screen of both games (oren2/tests/walk.js, #745) and fails with the list of screens whose shown line is not in the set; tests in the two files above\n- [ ] The visible and spoken texts are unchanged: the existing checkers and four suites stay green in CI\n\n## Out of scope\n- Backgammon (#6135)\n- Any change to oren2/cf/tools/pregen.js or the voice worker\n- Changing or adding texts, screens, or what is read aloud\n- The game names on the thinking-games hub tiles\n- Creating the audio itself after deploy (the pregen run does it; catch-up is #4076)\n\nFiles: oren2/checkers.js, oren2/four.js, oren2/tests/checkers.test.js, oren2/tests/four.test.js\n\nשם בעברית: קול מוכן מראש לדמקה ולארבע בשורה\n\n\n\n\n\n\n\nDue: 2026-12-27 02:30 (orchestrator: merged and deployed; live check waits for the site outage #6240. Once it answers 200: python3 oren2/ci/deploy_ci.py smoke https://oren-game.pages.dev, check the Acceptance points (spoken lines in checkers and four in a row), post the LIVE: line and close.)\n",

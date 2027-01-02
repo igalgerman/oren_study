@@ -71,6 +71,15 @@
 "updated_at": "2026-12-27T07:34:14Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:34:15Z",
+"event": "closed",
+"id": 40858510299,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Leftovers of the review of PR #6125 (issue #6116, closed). Both confirmed by reading the code on main on 26 Dec; not reproduced in a browser.\n\n## What is wrong\n1. Tap and copy games (`oren2/music2.js`): the key handler skips only a repeated Space. A held Enter on the focused drum makes the browser click the button again and again, so it adds many taps.\n2. Runner (`oren2/runner.js`, `oren2/arcade.js`): when a practice round ends, the real round starts while the practice round is still marked as running, so the screen change writes a false \"left the round\" event (`mleft`) to the play log.\n\n## Acceptance\n- [ ] Tap game: a held Enter on the focused drum counts as one tap; test in `oren2/tests/music2.test.js`\n- [ ] Copy game: the same; same test file\n- [ ] Both games: separate Enter presses count one tap each, a held Space still counts as one, and a click or touch on the drum still counts; same test file\n- [ ] A practice round that ends by itself and moves to the real round logs no `mleft`; test in `oren2/tests/runner.test.js`\n- [ ] Leaving with Back during the practice round, or during the real round that follows it, still logs exactly one `mleft`; same test file\n\nThe Enter tests use the real keyboard (`keyboard.down('Enter')` several times, then up): a dispatched `KeyboardEvent` does not click a button, so it passes without the fix. Tests run in CI or a cloud session only.\n\n## Out of scope\n- The drum round `mus-rhythm` in `oren2/talents.js`: #6233 (after #6205)\n- New play-log events, or logging the practice round itself\n- Held keys in other games (#6136)\n- Runner speed, rules and texts; drum scoring\n\nFiles: oren2/music2.js, oren2/runner.js, oren2/arcade.js, oren2/tests/music2.test.js, oren2/tests/runner.test.js\n\nIf never done: a held Enter makes a right rhythm count as wrong, and the play log says the kid left a round that he did not leave.\n\nשם בעברית: תופים: Enter מוחזק נספר פעם אחת; ריצה: בלי רישום שגוי של יציאה אחרי אימון\n\n\nDue: 2026-12-27 09:00 (orchestrator: PR 6236 merged; check the LIVE line from the deploy tour or tester, then close)",

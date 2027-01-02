@@ -71,6 +71,239 @@
 "updated_at": "2026-12-29T02:50:17Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:54Z",
+"event": "labeled",
+"id": 41036407577,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:54Z",
+"event": "labeled",
+"id": 41036407845,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:54Z",
+"event": "labeled",
+"id": 41036408160,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:54Z",
+"event": "labeled",
+"id": 41036408433,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:55Z",
+"event": "labeled",
+"id": 41036408798,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:55Z",
+"event": "labeled",
+"id": 41036409059,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:55Z",
+"event": "labeled",
+"id": 41036409323,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:55Z",
+"event": "labeled",
+"id": 41036409590,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:12:55Z",
+"event": "labeled",
+"id": 41036409867,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:48:20Z",
+"event": "labeled",
+"id": 41039734237,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:50:41Z",
+"event": "unlabeled",
+"id": 41039949020,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:50:41Z",
+"event": "unlabeled",
+"id": 41039949064,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:50:41Z",
+"event": "labeled",
+"id": 41039949104,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:50:41Z",
+"event": "labeled",
+"id": 41039949171,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:57:04Z",
+"event": "labeled",
+"id": 41040531916,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:42:23Z",
+"event": "closed",
+"id": 41044540351,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:43:53Z",
+"event": "labeled",
+"id": 41044667827,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:43:53Z",
+"event": "labeled",
+"id": 41044667889,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:43:54Z",
+"event": "unlabeled",
+"id": 41044669570,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:32:04Z",
+"event": "reopened",
+"id": 41053434071,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:32:05Z",
+"event": "unlabeled",
+"id": 41053435068,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:32:05Z",
+"event": "unlabeled",
+"id": 41053436088,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:34:18Z",
+"event": "labeled",
+"id": 41053603766,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:34:18Z",
+"event": "labeled",
+"id": 41053603837,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:34:20Z",
+"event": "unlabeled",
+"id": 41053605854,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:34:39Z",
+"event": "unlabeled",
+"id": 41053630325,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:34:39Z",
+"event": "unlabeled",
+"id": 41053630362,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T00:34:39Z",
+"event": "labeled",
+"id": 41053630365,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:38:15Z",
+"event": "labeled",
+"id": 41053905016,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:38:38Z",
+"event": "unlabeled",
+"id": 41053932993,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:00:43Z",
+"event": "labeled",
+"id": 41055600042,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:50:18Z",
+"event": "closed",
+"id": 41063868620,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:50:19Z",
+"event": "unlabeled",
+"id": 41063869345,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בודק הקוד בענן מפרסם את פסק הדין בצורה אחת שהשומר מתיר\n\nProblem: a finished cloud review is lost because the command guard (#800) refuses the command that posts its comment.\nGain: speed; reviews post their verdict on the first run instead of ending STUCK.\nMeasured: 3 lost reviews on 28 Dec (PR #6424 twice, PR #6461 once), after the guard fix #6439.\nStopper: a PR cannot merge without its review comment.\nReason: a PR cannot merge without its review comment.\n\nFiles: tools/runner/runner.py, tools/runner/review_cut.py, tools/runner/severity.py, tools/runner/test_6463_review_post.py\n\n## What we know (intake, 28 Dec)\n- The refused command was looked for in the run logs of #5299 and #5651 on the runner machine and is not there: the reviews ran in cloud sessions, and the logs keep only the STUCK line. So the cause below is likely, not proven.\n- The analysis comment on #5299 tried sample commands on main's guard: a literally named file ending in `.md`, posted by one literal comment command, passes. A file with no ending, a shell variable in the path or repo, or the text inline in the command are refused.\n- The cloud review prompts say only `--body-file <file>`, so each reviewer picks its own shape. The STUCK line is even asked for as inline `--body` text.\n\n## What to build\nOne shared sentence that says how a cloud reviewer posts, used by every cloud review prompt: write the comment with the Write tool to a file in the scratch dir whose name ends in `.md`, then run one command of its own, `gh pr comment <pr> --repo <repo> --body-file <full path written out>`: no variable, no inline text, nothing chained to it. No guard change.\n\n## Acceptance\n- [ ] The shared sentence is in the main cloud review prompt, the one-context block, and the second-reviewer and tie-breaker prompts of a cloud run. Test: `tools/runner/test_6463_review_post.py` builds each prompt and fails with the list of prompts without it.\n- [ ] The sentence is still whole in the one-context prompt after the launch length cap (`remote.cap_prompt`). Test: the same file.\n- [ ] A refused or failed post: the STUCK line is posted on the issue the same file way (not inline `--body`) and says in words which shape was refused, without quoting the command. The reviewer still stops and tries no other shape. Test: the same file.\n- [ ] The exact shape the sentence names passes guard.py when the comment text names a merge step and the merge module. Test: the same file, through the guard's hook input.\n- [ ] If the guard refuses that exact shape in the test, the worker stops and says so as a guard fault; the guard is not edited here.\n\n## Out of scope\n- Any change of the command guard (the fix-run refusal is #6467).\n- The local reviewer and the API credit reviewer prompts (the runner posts for the API one).\n- Worker and tester post prompts.\n- Starting the lost reviews of PR #6424 and PR #6461 again: the orchestrator does that after the merge. If one is refused again with the named shape, that is a guard fault and gets its own guard task.\n\n\n## Second round (reopened 29 Dec; #6473 is merged and did not fix it)\nThe analysis is in the reopen comment of 29 Dec: the named `gh pr comment` needs GraphQL, which is off in cloud sessions. The guard stays as it is.\n- [ ] The cloud prompts (`post_how`, and `stuck_how` with the issue number) name the REST command from the reopen comment (`gh api repos/<repo>/issues/<n>/comments -F body=@<full path>.md`, run alone) instead of `gh pr comment` / `gh issue comment`. Local prompts stay.\n- [ ] A test runs the named command, with a review text that names the merge step, through guard.py's check and it passes; a real merge call stays refused.\n- [ ] Look for other paths to the lost verdict and post one comment line `CAUSES: <n> (<cause>; <cause>)`.\n- [ ] LIVE (after the merge): one cloud review posts its verdict on the first try.\n",

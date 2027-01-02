@@ -8,6 +8,15 @@
 "updated_at": "2026-12-27T06:08:22Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T06:08:23Z",
+"event": "closed",
+"id": 40853888823,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Record of an owner order, filed by the executor from inspector task mcf3de1 (24 Dec 17:44), which quotes the owner: \"please run the following in exce and give me reports all in parllel and all in fabel 5.2 high\". Model named by the owner: Fable 5.2, effort high. Run by hand by the executor sub-agents, not by a lane. Reports: speed and manageability, utilization, token waste, repo code review, a move to Rust, retro. Reports are private files; only task proposals reach GitHub.\n\n## Acceptance\n- [ ] Six reports exist in the private reports folder, each starting with a plain summary and a recommendation.\n- [ ] Each summary and path was sent to the inspector as soon as that report was done.\n\nשם בעברית: שישה דוחות על המפעל לפי בקשתך\n\nWaits for: the orchestrator to close it once the report findings are filed (run by hand by the executor)\n",

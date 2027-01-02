@@ -85,6 +85,253 @@
 "updated_at": "2026-12-27T10:05:28Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:32Z",
+"event": "labeled",
+"id": 40841669727,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:32Z",
+"event": "labeled",
+"id": 40841669774,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:21:33Z",
+"event": "unlabeled",
+"id": 40841670971,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:34Z",
+"event": "labeled",
+"id": 40843431663,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:34Z",
+"event": "unlabeled",
+"id": 40843432367,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:53:35Z",
+"event": "unlabeled",
+"id": 40843433146,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:54:45Z",
+"event": "labeled",
+"id": 40843493747,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:21:24Z",
+"event": "unlabeled",
+"id": 40848188267,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:31Z",
+"event": "labeled",
+"id": 40850006669,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:32Z",
+"event": "labeled",
+"id": 40850006754,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:55:34Z",
+"event": "unlabeled",
+"id": 40850008965,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:52Z",
+"event": "labeled",
+"id": 40851829246,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:53Z",
+"event": "unlabeled",
+"id": 40851829970,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:54Z",
+"event": "unlabeled",
+"id": 40851830726,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:10:26Z",
+"event": "labeled",
+"id": 40860501624,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:28:22Z",
+"event": "unlabeled",
+"id": 40861520181,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:47:29Z",
+"event": "labeled",
+"id": 40862613750,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:48:04Z",
+"event": "unlabeled",
+"id": 40862647346,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:54:39Z",
+"event": "labeled",
+"id": 40863024370,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:54:39Z",
+"event": "labeled",
+"id": 40863024422,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:54:40Z",
+"event": "unlabeled",
+"id": 40863025338,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:07:00Z",
+"event": "labeled",
+"id": 40863748529,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:07:01Z",
+"event": "unlabeled",
+"id": 40863749423,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:07:02Z",
+"event": "unlabeled",
+"id": 40863750336,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:17:30Z",
+"event": "labeled",
+"id": 40864372279,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:18:25Z",
+"event": "unlabeled",
+"id": 40864425275,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:21:56Z",
+"event": "labeled",
+"id": 40864630017,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:21:56Z",
+"event": "labeled",
+"id": 40864630060,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:21:58Z",
+"event": "unlabeled",
+"id": 40864632026,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:10Z",
+"event": "labeled",
+"id": 40865886956,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:11Z",
+"event": "unlabeled",
+"id": 40865887900,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:43:12Z",
+"event": "unlabeled",
+"id": 40865888858,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:03:28Z",
+"event": "labeled",
+"id": 40867095826,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:05:30Z",
+"event": "closed",
+"id": 40867218260,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:05:31Z",
+"event": "unlabeled",
+"id": 40867219357,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: ניקוד שגוי בקול של משחק המבוך\n\nThe voice line that opens the think maze (`maze()` in `oren2/talents.js`, the `O.sayNow` string, near line 1105) has לַחָתוּל. It should be לֶחָתוּל. The sentence shown on the same screen (near line 1117) is already correct. Confirmed by reading origin/main, not heard.\n\nOriginally from the rolling lists #5569 and #5804 (fp:77af11e3). The other part of this issue (maths sign words without nikud in `speech()`, `oren2/help.js`) is covered by #6107 (PR #6159) and is not part of this issue. `OPW` in `oren2/core.html` already has nikud.\n\n## Acceptance\n- [ ] The opening voice line of the think maze says לֶחָתוּל; no לַחָתוּל is left in the game sources.\n- [ ] The spoken line and the sentence on screen use the same words and nikud (the \"you can also use the arrows\" hint may stay screen-only).\n- [ ] A test in `oren2/tests/activities.test.js` opens `think-maze` and fails when the spoken line and the on-screen sentence differ in words or nikud. It fails before the fix.\n- [ ] CI is green, including `voice-audit`, and the built copies are rebuilt with `python3 oren2/build_talents.py`.\n- [ ] After deploy, the corrected sentence has its recording (`node oren2/cf/tools/pregen.js`).\n\n## Out of scope\n- `speech()` in `oren2/help.js` and the nikud audit (#6107).\n- `OPW` in `oren2/core.html` and merging the duplicate sign-word lists.\n- Any other maze text, voice setting or behaviour.",

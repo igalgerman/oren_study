@@ -8,6 +8,50 @@
 "updated_at": "2026-12-27T21:22:32Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:14:58Z",
+"event": "labeled",
+"id": 40911875474,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:14:58Z",
+"event": "labeled",
+"id": 40911875720,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:14:58Z",
+"event": "labeled",
+"id": 40911875853,
+"label": "rolling-list"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:14:59Z",
+"event": "labeled",
+"id": 40911876012,
+"label": "creator:retro"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:18:00Z",
+"event": "labeled",
+"id": 40912073855,
+"label": "not-a-task"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:22:31Z",
+"event": "labeled",
+"id": 40912376324,
+"label": "P2"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "2026-12-27 23:14 [retro] Review: a PR built on another open PR is held after its first PASS until the base merges | Problem: a PR built on another open PR is reviewed again after every main merge, with nearly the same notes. Gain: speed and usage. Measured: PR #6300 got 7 full reviews and PR #5996 got 4 (retro 2026-12-27, #4346). Repeated: 2 times Target: 1 review after the base merges Check date: 2027-01-04 Files: tools/runner/runner.py ## Acceptance - After its first PASS a stacked PR gets no review and no main merge while the PR under it is open; a test proves it. - Once the base merges it gets one resolve and one review.",

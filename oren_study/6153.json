@@ -113,6 +113,29 @@
 "updated_at": "2026-12-27T01:41:48Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:55:35Z",
+"event": "labeled",
+"id": 40836728599,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:39:38Z",
+"event": "closed",
+"id": 40839306248,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:41:49Z",
+"event": "unlabeled",
+"id": 40839425664,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: נעילה שההורה ביטל חוזרת פעם נוספת\nFiles: oren2/core.html, oren2/health.js, oren2/tests/lockask.test.js\n\n\n## Problem\nFound while testing PR #6141 (tester run). Not caused by that PR: the same result on a preview without its changes (PR #6127).\n\n1. Kid device: the game sends a lock request; the parent answers \"lock\"; the kid sees the lock screen.\n2. Parent phone: at once, in the parent panel, press the green \"he has N more minutes\" button (the lock stays).\n3. Kid device: the parent button on the lock screen, password, \"continue playing today\".\n4. The lock disappears and comes back within a moment. A second press unlocks.\n\n## Likely cause (from reading the code, not reproduced by a run)\nThe family merge in `oren2/core.html` replaces the whole `set` when the other save has a newer `setT`. `set.pc`, `set.rcpt` and `set.show` are then joined item by item, but `set.lq.q` (the lock requests) is not. A phone save made before it received the kid device's \"already applied\" mark (`k`) drops that mark, and `lqCheck` in `oren2/health.js` applies the same \"lock\" answer again.\n\nFix direction: join `set.lq.q` by request id, like `set.show`. A field already set (`a`, `at`, `by`, `k`) is never lost; if two answers differ, the earlier `at` wins.\n\n## Acceptance\n- [ ] After steps 1-3 one press unlocks and the lock stays off, also after the next syncs.\n- [ ] A \"nudge\" already said is not said again after a newer parent save that lacks the mark.\n- [ ] A new request made on the kid device survives a newer parent save that does not have it yet.\n- [ ] A parent's answer survives a newer save from the kid device that does not have it yet.\n- [ ] A pull with nothing new does not change `setT`, and the two devices end with the same request list (at most 20, as today).\n- [ ] Tests: new two-device cases in `oren2/tests/lockask.test.js`, one for each of the first four points, plus the no-change pull; the first one fails without the fix. `lockask` and `family-sync` pass in CI.\n\nNote for the test: its `reset()` empties `set.lq` on one device only; with a join the old requests come back from the other copy, so the reset has to clear the shared copy too.\n\n## Out of scope\n- Screens, wording and buttons of the lock screen and the parent panel.\n- When the game asks for a lock, the 3-a-day limit and the 2-hour expiry.\n- How other settings lists are merged.\n- Push notifications.\n\n\n",

@@ -29,6 +29,225 @@
 "updated_at": "2026-12-29T02:11:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:53Z",
+"event": "labeled",
+"id": 41036598982,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:53Z",
+"event": "labeled",
+"id": 41036599268,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:54Z",
+"event": "labeled",
+"id": 41036599596,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:54Z",
+"event": "labeled",
+"id": 41036599999,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:54Z",
+"event": "labeled",
+"id": 41036600308,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:54Z",
+"event": "labeled",
+"id": 41036600662,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:55Z",
+"event": "labeled",
+"id": 41036600943,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:55Z",
+"event": "labeled",
+"id": 41036601251,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:14:55Z",
+"event": "labeled",
+"id": 41036601530,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:22:53Z",
+"event": "labeled",
+"id": 41042873707,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "unlabeled",
+"id": 41043086683,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "unlabeled",
+"id": 41043086724,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "labeled",
+"id": 41043086744,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "unlabeled",
+"id": 41043086760,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "labeled",
+"id": 41043086844,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:25:18Z",
+"event": "labeled",
+"id": 41043086920,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:27:37Z",
+"event": "labeled",
+"id": 41043288698,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:27:37Z",
+"event": "labeled",
+"id": 41043288777,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:27:38Z",
+"event": "unlabeled",
+"id": 41043290777,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:45:30Z",
+"event": "labeled",
+"id": 41044807977,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:45:31Z",
+"event": "unlabeled",
+"id": 41044809440,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:45:33Z",
+"event": "unlabeled",
+"id": 41044811344,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T01:42:35Z",
+"event": "labeled",
+"id": 41058745215,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:12:32Z",
+"event": "unlabeled",
+"id": 41061028937,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:13:03Z",
+"event": "labeled",
+"id": 41061068215,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:13:03Z",
+"event": "labeled",
+"id": 41061068288,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:13:04Z",
+"event": "unlabeled",
+"id": 41061070003,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:21:17Z",
+"event": "labeled",
+"id": 41061704349,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:21:18Z",
+"event": "unlabeled",
+"id": 41061705546,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:21:19Z",
+"event": "unlabeled",
+"id": 41061706790,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:30:11Z",
+"event": "closed",
+"id": 41062380105,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "## What happened\nThe command guard (rule #800) refused one command in the cloud fix run of #5299 (PR #6424, 28 Dec). The command wrote a small Python script to the scratch folder and ran it. The script only replaced text in `tools/runner/merge.py`, `merge_ok.py` and `approver.py`; it called no GitHub command.\n\n## What we know (intake, 29 Dec, by reading main's guard.py and test_guard.py; the refused command was not run again)\n- Writing a script to a `.py` file and running it in the same command is judged whole, so text that only names a merge step is refused. This is on purpose: the same shape is how a real merge could be hidden. #5787 also keeps it out of its scope.\n- An edit script fed to Python on standard input already passes under strict rules (test_guard.py, the #5311 rows), and so does the file edit tool.\n- PR #6424 is no longer held: a new fix round pushed head 9087bd15 on 29 Dec 01:15 with its tests green.\n\n## Decision (by rule, reversible)\nNo guard change. The cloud worker and fix prompts say up front to change files with the file edit tool, so the refused shape is not used.\n\n## What to build\nOne shared sentence, used by every cloud prompt whose run changes files: change and create files with the Edit and Write tools, never with a script or heredoc sent through the shell; if the guard refuses a command, stop and report, and try no other way.\n\n## Acceptance\n- [ ] The sentence is in the cloud worker prompt, the cloud fix prompt, the fresh-session fix brief, the narrow fix prompt, the CI-fix prompt and the conflict-resolve prompt (cloud runs). Test: `tools/runner/test_6467_edit_tool_prompt.py` builds each prompt and fails with the list of prompts without the sentence.\n- [ ] The sentence is still whole after the launch length cap (`remote.cap_prompt`), also with a very long list of review points. Test: the same file.\n- [ ] The sentence keeps the rule that a refusal is final (stop and report). Test: the same file.\n- [ ] `.claude/hooks/guard.py` and its two test files are not changed, and `python3 tools/run_tool_tests.py` passes (proof: the PR's file list and CI).\n\n## Out of scope\n- Any change of the command guard, including letting a written-then-run script pass (other guard false stops: #5787, #5918, #5242).\n- Local worker prompts and reviewer post prompts (#6463).\n- The fix round of #5299 itself.\n\nProblem: a cloud fix run that edits files by a shell script is refused by the guard, although nothing is called.\nGain: speed: fix rounds finish on the first run.\nMeasured: refused commands in the runs of #5299 on 27 and 28 Dec.\nRepeated: 3 times\nTarget: 0 cloud runs stopped by a refused file-writing command\nCheck date: 2027-01-12\nStopper: none (PR #6424 got its fixes on 29 Dec)\n\nFiles: tools/runner/runner.py, tools/runner/narrow_fix.py, tools/runner/test_6467_edit_tool_prompt.py\n\n\nשם בעברית: עובדים בענן משנים קבצים בכלי העריכה ולא בסקריפט",

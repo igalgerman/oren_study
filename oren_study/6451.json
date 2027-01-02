@@ -298,6 +298,76 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-28T19:53:13Z",
+"event": "labeled",
+"id": 41028614173,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:13Z",
+"event": "labeled",
+"id": 41028614515,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:13Z",
+"event": "labeled",
+"id": 41028614865,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:13Z",
+"event": "labeled",
+"id": 41028615255,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:14Z",
+"event": "labeled",
+"id": 41028615553,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:14Z",
+"event": "labeled",
+"id": 41028615847,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:14Z",
+"event": "labeled",
+"id": 41028616178,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:14Z",
+"event": "labeled",
+"id": 41028616516,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:14Z",
+"event": "labeled",
+"id": 41028616901,
+"label": "creator:owner"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:53:15Z",
+"event": "labeled",
+"id": 41028617273,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-30T10:08:45Z",
 "event": "closed",
 "id": 41230414897,

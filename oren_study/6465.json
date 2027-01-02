@@ -22,6 +22,141 @@
 "updated_at": "2026-12-28T23:11:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036478818,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036479108,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036479460,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:39Z",
+"event": "labeled",
+"id": 41036479792,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:39Z",
+"event": "labeled",
+"id": 41036480054,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:39Z",
+"event": "labeled",
+"id": 41036480383,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:39Z",
+"event": "labeled",
+"id": 41036480702,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:39Z",
+"event": "labeled",
+"id": 41036481026,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:40Z",
+"event": "labeled",
+"id": 41036481411,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:48:24Z",
+"event": "labeled",
+"id": 41039740167,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "unlabeled",
+"id": 41040939787,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "labeled",
+"id": 41040939809,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "unlabeled",
+"id": 41040939818,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "unlabeled",
+"id": 41040939844,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "labeled",
+"id": 41040939886,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T22:01:39Z",
+"event": "labeled",
+"id": 41040939996,
+"label": "sub:merge"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T22:41:14Z",
+"event": "labeled",
+"id": 41044444343,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:44:18Z",
+"event": "unlabeled",
+"id": 41049641791,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T23:54:45Z",
+"event": "closed",
+"id": 41050461536,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a test that breaks on a later date reaches main unseen and turns main red with no code change.\nGain: quality; date-bound tests are found before they turn main red.\nMeasured: 2 cases on 28 Dec (test_private_jobs_5516 turned main red, #6394; PR #6436 would fail after 19 days).\nStopper: a red main holds every merge.\nIf never done: main turns red again on some later date with no change to blame.\nWhy not remove: nothing existing runs tests at a later date.\n\nשם בעברית: בדיקה לילית שמוצאת בדיקות שיישברו בתאריך עתידי\n\nFiles: .github/workflows/tests-nightly.yml, tools/run_tool_tests.py, tools/runner/nightly_ci_watch.py (and their tests)\n\n## Acceptance\n- [ ] The nightly CI workflow `tests-nightly` (CI only, never on the PC) runs all Python tool tests (the `--all` list) with the clock moved 30 days and 90 days forward. Child processes (python, node, git) see the moved date too; timeouts and durations still use real elapsed time. Proof: a CI test under `tools/` with a fixture test that passes today and fails from a later date; the moved run reports it, the normal run does not.\n- [ ] A clock that did not move is never a green result: before the moved run, the job checks that python and node see the moved date and fails if they do not. Proof: a test of that check with the clock not moved.\n- [ ] Only date-bound failures count: a file that fails with the clock moved is run again in the same job without the move, and is reported only if it then passes. Proof: a test with three fixtures (always passes, always fails, fails only later) that reports only the third.\n- [ ] Each reported test file gets one task, covering both offsets: the file name, the offsets that fail, the run link, the lines `ready-for-agent`, `pack`, `P1` and an Acceptance list. No second task while one for that file is open, on the next night or after a watchdog restart. Proof: a fake-gh test running two nights in a row.\n- [ ] No flood and no silent loss: more than 5 date-bound files in one night make one task that lists them all; an unreadable result files nothing and is read again on the next pass. Proof: fake-gh tests for both cases.\n- [ ] Finding a date-bound test does not turn the `tests-nightly` run red (its task is the only signal). A broken mechanism does, and reaches the orchestrator through the existing NIGHTLY CI FAILED alarm. Proof: tests of the step's exit code for both cases, and the existing `tools/runner/test_nightly_ci_watch.py`.\n\n## Out of scope\n- Game suites (`oren2/tests/`): tool tests only.\n- Running the moved clock on PR runs.\n- Other offsets or time zones, and a setting to change the offsets.\n- Fixing the date-bound tests found: each has its own task.\n- A new workflow or a new alarm type.\n\n## Notes (hints, not requirements)\n- `libfaketime` with a relative offset (`FAKETIME=+30d`, `DONT_FAKE_MONOTONIC=1`), set on each test process and not on `run_tool_tests.py` itself, so its time budgets stay real.\n- The watchdog can file the tasks (`tools/file.py issue`, as `main_red.py` does), reading the job's `::error` annotations, so the workflow needs no write permission.\n- A test that cannot run under a moved clock at all may go on a short skip list in the code, each entry with its reason.\n- `tools/runner/nightly.py` (the first filing's `Files:` line) does not run the CI tests and needs no change.\n\nReason: a red main holds every merge.\n",

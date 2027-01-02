@@ -8,6 +8,85 @@
 "updated_at": "2026-12-27T05:05:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:45Z",
+"event": "labeled",
+"id": 40850345641,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:45Z",
+"event": "labeled",
+"id": 40850345809,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:45Z",
+"event": "labeled",
+"id": 40850345937,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:45Z",
+"event": "labeled",
+"id": 40850346108,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:46Z",
+"event": "labeled",
+"id": 40850346439,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:46Z",
+"event": "labeled",
+"id": 40850346578,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:46Z",
+"event": "labeled",
+"id": 40850346692,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:46Z",
+"event": "labeled",
+"id": 40850346838,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T05:01:46Z",
+"event": "labeled",
+"id": 40850346978,
+"label": "creator:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:04:13Z",
+"event": "labeled",
+"id": 40850487685,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:25:39Z",
+"event": "closed",
+"id": 40851612207,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "The daily backlog upkeep compares ready tasks with remote_lanes x 2 (watchdog.py passes remote_lanes = 24, so 48). The governor decides the real count: on 27 Dec it allowed 1 lane, and 16 ready tasks still raised 'ready work is low, file tasks'. That asks the orchestrator to create work nobody can run, which costs usage.\n\n## Acceptance\n- [ ] The threshold uses the lanes the governor allows over the next 24 h (at least 1), not remote_lanes.\n- [ ] A test: 1 lane allowed and 16 ready sends no message; fewer ready than the threshold still sends it.\n\nIf never done: false 'file more tasks' messages keep arriving and can fill the backlog with filler tasks.",

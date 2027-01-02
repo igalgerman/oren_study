@@ -246,6 +246,15 @@
 "updated_at": "2026-12-27T00:26:46Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:26:47Z",
+"event": "closed",
+"id": 40835001753,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Leftover review notes from rolling list #5804 (PR #6083) and #5634 (PR #6025). Confirm each on main first; drop a point with a reason if it no longer holds.\n\n## Acceptance\n- [ ] The nikud audit counts a wrong answer only when the game really got the tap (the answer button changes), and the first tap waits past the quiz's ignore time (fp:11b2666a)\n- [ ] The 'every building menu opens' check fails when a menu does not open (fp:bdd2d108)\n- [ ] The wrong-number-form check catches a noun outside its list and arithmetic with tens or 'how many' (fp:cc7086f2)\n- [ ] The same check does not flag correct text where the next word is not the counted noun (fp:50f20e12)\n- [ ] A missing vowel before yod or alef is reported as not pointed (fp:987d6d89)\n- [ ] The duplicated 'pair gives another text' filter is written once (fp:c27a71f6)\n- [ ] A math help line is sent to the voice with the sign words pointed (`speech()` in `oren2/help.js`)\n\nOut of scope: `pregen.js`, `core.html`, anything not listed.\n\nFiles: oren2/cf/tools/nikud.js, oren2/tests/nikud.test.js, oren2/help.js\n\nשם בעברית: בדיקת הניקוד והקול: תיקון חורים\n\nIf never done: a missing or wrong spoken form passes the tests and the kid hears it.\n\n\n\nBlocked by: #5449\n\nDue: 2026-12-27 02:30 (orchestrator: PR 6159 is merged; once the live game answers 200 run the smoke check, post the LIVE line and close. No preview run or review needed.)\n\n\n",

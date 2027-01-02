@@ -169,6 +169,64 @@
 "updated_at": "2026-12-27T07:55:07Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:12:24Z",
+"event": "unlabeled",
+"id": 40834108642,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:16:23Z",
+"event": "labeled",
+"id": 40834358812,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:16:23Z",
+"event": "labeled",
+"id": 40834358861,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:16:24Z",
+"event": "unlabeled",
+"id": 40834359956,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:28:21Z",
+"event": "labeled",
+"id": 40835097630,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:28:22Z",
+"event": "unlabeled",
+"id": 40835098801,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:28:23Z",
+"event": "unlabeled",
+"id": 40835100027,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:55:08Z",
+"event": "closed",
+"id": 40859652432,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: every sound, icon and fixed file goes through the Worker and counts against the daily request limit; with the limit used up the whole game stops.\nGain: stability: far fewer requests per play, and the game page stays up when the limit is reached.\nMeasured: 26 Dec, the live game and console answered 404 from about 13:25 UTC (#6240).\n\nשם בעברית: הקבצים הקבועים של המשחק נטענים בלי לצרוך את המכסה היומית\n\n\n## Found at intake\n- `oren2/cf/tools/deploy.sh` uploads only `_worker.js` with an empty asset manifest (`manifest={}`), so the site has no static files at all: `_routes.json` alone changes nothing. The deploy must upload the files (recommended: `wrangler pages deploy`, version pinned).\n- `oren2/cf/tools/make_worker.py` serves `/`, `/index.html`, `/sw.js`, the manifest, both icons and `/sfx/*` from strings inside the Worker, with the kid-name tokens filled and the service-worker registration added to the page.\n- Cloudflare Pages: excluded paths never call the Worker and are free. With no top-level `404.html`, an unknown path answers 200 with `index.html`.\n- #6163 changes the same deploy script and adds a local preview server that must serve these files too.\n\n## Acceptance\n- [ ] The game page (`/`), `sw.js`, the manifest, both icons and `/sfx/*.mp3` are uploaded as static Pages assets and excluded in `_routes.json`; every `/api/*` path and `/pair` still reaches the Worker. Test: run the build and check the upload folder and `_routes.json` path by path.\n- [ ] The upload folder is made from a fixed list of files, with the same content the Worker served before (name filled in, service-worker registration in the page, no `{{KID_NAME` token left) and nothing else from the repo. Test: compare the folder with the list and the content.\n- [ ] A `404.html` is uploaded, so an unknown path, and an `/api/*` request that bypasses a used-up Worker, answers 404 and never 200 with the game page (the service worker would save that as a voice clip). Test: in the folder check and in the live check.\n- [ ] A `_headers` file keeps today's headers: content types, `cache-control` of page, `sw.js`, icons and sounds, `nosniff` and `referrer-policy` on the page. Test: compare the file with the expected headers, and read them in the live check.\n- [ ] Offline use, the service worker and page load behave as before, also on the local preview server of #6163. Test: `oren2/tests/network.test.js` and `worker.test.js` pass, serving the static files the way the live site does.\n- [ ] Family saves and bindings are not changed: the save routes and the database binding stay as they are. Test: the existing save tests and the live save round trip pass.\n- [ ] After the deploy, an automatic live check reads `/`, `sw.js` and one sound (200, right headers) and one unknown path (404); a failure fails the deploy as the existing smoke check does. Test: `oren2/ci/test_deploy_ci.py`.\n\n## Out of scope\n- The meter and alarms for the daily limit (#6243).\n- Skipping the deploy when nothing shipped changed (#6241).\n- Fewer console requests (#6244, #6164, #6167).\n- Making any `/api/*` route (voice clips included) static, or caching it in another way.\n- Changing the project's fail open / closed setting, the plan, or moving from Pages to Workers.\n- The old console address.\n\nFiles: oren2/cf/tools/deploy.sh, oren2/cf/tools/make_worker.py, oren2/ci/deploy_ci.py, oren2/ci/test_deploy_ci.py, oren2/ci/local_preview.js, oren2/tests/worker.test.js, oren2/tests/network.test.js\n\n\n\n\n\nDue: 2026-12-27 12:00",

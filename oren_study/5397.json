@@ -92,6 +92,267 @@
 "updated_at": "2026-12-28T12:58:52Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "labeled",
+"id": 40875999587,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "unlabeled",
+"id": 40875999641,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "labeled",
+"id": 40875999642,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "unlabeled",
+"id": 40875999665,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "labeled",
+"id": 40875999691,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "unlabeled",
+"id": 40875999692,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T12:27:41Z",
+"event": "unlabeled",
+"id": 40875999735,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:36Z",
+"event": "labeled",
+"id": 40876186258,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:36Z",
+"event": "labeled",
+"id": 40876186308,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T12:30:37Z",
+"event": "unlabeled",
+"id": 40876187368,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:05Z",
+"event": "labeled",
+"id": 40916127132,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:06Z",
+"event": "unlabeled",
+"id": 40916128014,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:19:07Z",
+"event": "unlabeled",
+"id": 40916128918,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:20:49Z",
+"event": "labeled",
+"id": 40916239787,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:21:23Z",
+"event": "unlabeled",
+"id": 40916275456,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:31:49Z",
+"event": "labeled",
+"id": 40916946328,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:31:49Z",
+"event": "labeled",
+"id": 40916946375,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:31:50Z",
+"event": "unlabeled",
+"id": 40916947549,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:38:32Z",
+"event": "labeled",
+"id": 40917387628,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:38:32Z",
+"event": "unlabeled",
+"id": 40917388630,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:38:33Z",
+"event": "unlabeled",
+"id": 40917389523,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:07:44Z",
+"event": "labeled",
+"id": 40923122279,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:08:57Z",
+"event": "unlabeled",
+"id": 40923206194,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:11:00Z",
+"event": "labeled",
+"id": 40923351558,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:11:00Z",
+"event": "labeled",
+"id": 40923351605,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:11:01Z",
+"event": "unlabeled",
+"id": 40923352740,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:31:49Z",
+"event": "labeled",
+"id": 40982674645,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:31:50Z",
+"event": "unlabeled",
+"id": 40982676391,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:31:51Z",
+"event": "unlabeled",
+"id": 40982677893,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:33:20Z",
+"event": "labeled",
+"id": 40982815268,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:33:39Z",
+"event": "unlabeled",
+"id": 40982845438,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:55:18Z",
+"event": "labeled",
+"id": 40984897427,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:57:08Z",
+"event": "labeled",
+"id": 40985075014,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:57:08Z",
+"event": "labeled",
+"id": 40985075080,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:57:09Z",
+"event": "unlabeled",
+"id": 40985076666,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T12:57:10Z",
+"event": "unlabeled",
+"id": 40985078131,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T12:58:34Z",
+"event": "closed",
+"id": 40985212471,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Seen while working on #5285. A worker's shell command used a heredoc to write a new test file under tools/runner and then run it. The guard refused the whole command as a change of its own settings.\n\nMeasured: 1 failing run, in the #5285 worker session, 23 Dec.\n\nLikely cause (from reading the guard, not reproduced separately): inside the heredoc body, the test passed the project-dir variable as a Python keyword argument to a child process environment. The guard reads that text as a shell assignment of its protected variable.\n\nEffect: the block is final, so #5285 stopped before any file was written.\n\n## Acceptance\n- [ ] A heredoc body that only passes that name as a keyword argument, written to a test file, is allowed.\n- [ ] A real shell assignment or export of the protected variables is still refused.\n- [ ] A test in tools/runner/test_guard.py covers both.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nשם בעברית: ההגנה חוסמת בטעות כתיבת קובץ בדיקה\n\n\nDelivery (orchestrator, 27 Dec): no direct guard edit; a cloud run cannot make it. The change comes as an owner script, as in #5888. One script for #5370, #5397, #5499, #5494 and the remaining cases of #5311; #5370 carries it.",

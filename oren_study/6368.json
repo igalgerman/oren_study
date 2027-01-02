@@ -15,6 +15,99 @@
 "updated_at": "2026-12-27T22:45:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:20Z",
+"event": "labeled",
+"id": 40915000762,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:20Z",
+"event": "labeled",
+"id": 40915000939,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:20Z",
+"event": "labeled",
+"id": 40915001110,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:20Z",
+"event": "labeled",
+"id": 40915001271,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:20Z",
+"event": "labeled",
+"id": 40915001403,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:21Z",
+"event": "labeled",
+"id": 40915001568,
+"label": "sub:alarms"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:02:21Z",
+"event": "labeled",
+"id": 40915001715,
+"label": "creator:alarm"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:36:46Z",
+"event": "labeled",
+"id": 40917273469,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:40:50Z",
+"event": "unlabeled",
+"id": 40917543061,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:40:50Z",
+"event": "labeled",
+"id": 40917543101,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:40:51Z",
+"event": "labeled",
+"id": 40917543143,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:43:33Z",
+"event": "labeled",
+"id": 40917721840,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:06:10Z",
+"event": "closed",
+"id": 40919190268,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: groom_events.tick raises the 26 h queue alarm also while the nightly run is skipped on purpose (week budget tight); the D7 rule says no alarm while runs wait on purpose (groom._waiting).\nGain: speed and usage, no false alarm work for the inspector and orchestrator.\nMeasured: 1 incident, 28 Dec 00:01: 51 tasks reported while the 27 Dec nightly run was skipped for budget (.runs/groom_runs.jsonl).\nWhy not remove: the alarm still catches a nightly run that stopped by fault.\nStopper: a false alarm repeats every day while the week budget is tight.\nIf never done: daily false alarm.\nFiles: tools/runner/groom_events.py\n\nשם בעברית: בלי אזעקת תור ניקוי בזמן המתנה מכוונת\n\nSame rule as #5617 (which fixed the idle alarm only). groom.tick already stores `waited_at` in the groomer state while groom._waiting gives a reason, then calls groom_events.tick, whose queue alarm ignores it.\n\n## Acceptance\nTests go in tools/runner/test_groom_queue_prune.py, driven through groom.tick with a fake week reading (as the #5617 case in test_groom.py does).\n- [ ] While groom._waiting gives a reason (test: tight week budget), a task queued more than 26 h ago raises no `groom-queue` alarm, over several ticks on different days.\n- [ ] When the wait ends, the 26 h count starts over: a task queued before or during the wait raises no alarm while less than 26 h have passed since the last waiting tick. Test.\n- [ ] More than 26 h after the wait ended, a task still not judged raises the alarm again, once per day. Test.\n- [ ] With no wait at all, a task queued more than 26 h ago still alarms; the existing cases in test_groom_queue_prune.py pass unchanged.\n- [ ] A wait removes nothing from the night queue and keeps each entry's `ts` and `why`. Test.\n\n## Out of scope\n- What counts as waiting on purpose (groom._waiting, week_tight and their limits).\n- When the nightly run is skipped, and the event triggers that fill the queue (they keep queueing during a wait).\n- The idle alarm (#5617) and the failed-run alarm (groom health).\n- The weekly run over its token limit (#6369).\n",

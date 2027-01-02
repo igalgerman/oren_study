@@ -99,6 +99,176 @@
 "updated_at": "2026-12-28T17:03:25Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:15:46Z",
+"event": "unlabeled",
+"id": 40993676218,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:15:46Z",
+"event": "labeled",
+"id": 40993676684,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:45:50Z",
+"event": "labeled",
+"id": 40996875837,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:55:49Z",
+"event": "unlabeled",
+"id": 40997937142,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:47:52Z",
+"event": "unlabeled",
+"id": 41003491537,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:53:10Z",
+"event": "labeled",
+"id": 41004045697,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:53:10Z",
+"event": "labeled",
+"id": 41004045803,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:53:11Z",
+"event": "unlabeled",
+"id": 41004047781,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:59:05Z",
+"event": "labeled",
+"id": 41004695490,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:59:06Z",
+"event": "unlabeled",
+"id": 41004697444,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:59:07Z",
+"event": "unlabeled",
+"id": 41004699173,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:00:42Z",
+"event": "labeled",
+"id": 41004867480,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:01:12Z",
+"event": "unlabeled",
+"id": 41004922263,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:04:18Z",
+"event": "labeled",
+"id": 41005260741,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:46:57Z",
+"event": "unlabeled",
+"id": 41009659404,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:52:46Z",
+"event": "labeled",
+"id": 41010264459,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:52:46Z",
+"event": "labeled",
+"id": 41010264544,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:52:47Z",
+"event": "unlabeled",
+"id": 41010266721,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:59:56Z",
+"event": "labeled",
+"id": 41011044961,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:59:57Z",
+"event": "unlabeled",
+"id": 41011047019,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:59:58Z",
+"event": "unlabeled",
+"id": 41011048733,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:01:24Z",
+"event": "labeled",
+"id": 41011199808,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:03:26Z",
+"event": "closed",
+"id": 41011414884,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:03:26Z",
+"event": "unlabeled",
+"id": 41011416586,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: הרצת משימות על Antigravity\n\nGain: tasks can run on agy.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\nSize: may be above ~200 lines; split with tools/runner/split_plan.py at planning, before building.\n\n## Acceptance\n- [ ] A headless run with model, effort and time limit ends in the same RESULT line as other harnesses (test with a fake CLI).\n- [ ] Success needs a result event, a non-empty answer and a real change; a silently denied tool, empty output or a hang is a failure (test).\n- [ ] Limit, login, outage, timeout and task errors are told apart (test); tokens, model and effort are in the run log.\n- [ ] [providers.agy] has the full table and start grades; it stays disabled until the owner adds it; marked not safe for private data.\n- [ ] Before any unattended `agy` task, the plan's terms on unattended runs are read and the answer is written here (docs/agents/antigravity.md reports one disabled account).\n- [ ] Before agy can be switched on (left open by #6184): task run folders are outside the agy user's home, and the login is proven unreadable from inside its sandbox (check or test).\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\nSmall Google plan (owner, 27 Dec): tests use fakes; real `agy` model calls on the server are as few as the Acceptance needs, one at a time. `[providers.agy]` stays off.",

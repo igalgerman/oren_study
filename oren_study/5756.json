@@ -71,6 +71,15 @@
 "updated_at": "2026-12-28T15:40:17Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T15:40:18Z",
+"event": "closed",
+"id": 41002703664,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "OPEN\nThe owner does the free usage reset tonight and is away tomorrow. The factory must use the whole allowance without him, then behave normally again.\n\n## Acceptance\n- [ ] Facts after a reset checked: what the meter and reset time show, and that the governor, the 97 percent stop, the boost (ends 25 Dec 09:54) and the budget_zero override (switches back 25 Dec 09:54) do not leave lanes idle.\n- [ ] Enough startable work for the whole window (same-file holds, blocked and waiting tasks counted); shortfall fixed.\n- [ ] Merge gate, reviews and control sessions keep moving with nobody answering cards.\n- [ ] A forecast of the week percent at Sat 17:00 and an automatic check with a deterministic alarm when the pace falls behind, acting by itself (not asking him).\n- [ ] After the window everything returns to normal by itself.\n\nOwner order (his words): another thing i want to talk about: tommorw i will not connected and i will do reset, so we will have two days for 100% we need to use it please do investagtion to make sure it will be the case after i will do reset soon it should back to normal but it must use all make sure\n\nBlocked by: #5758\n\n\nDue: 2026-12-28 17:15 (orchestrator: after the plan change, check that cap rule 37, reserve 10 and day_max 10 have ended and that lanes are back to normal; then judge the Acceptance points and close or name what is missing)\n\n\n\n\n\n\n\n\n\n",

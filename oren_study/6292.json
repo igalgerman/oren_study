@@ -29,6 +29,78 @@
 "updated_at": "2026-12-27T10:52:36Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:00Z",
+"event": "labeled",
+"id": 40839211506,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:00Z",
+"event": "labeled",
+"id": 40839211708,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:01Z",
+"event": "labeled",
+"id": 40839211889,
+"label": "P2"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:01Z",
+"event": "labeled",
+"id": 40839212053,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:01Z",
+"event": "labeled",
+"id": 40839212208,
+"label": "area:game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:01Z",
+"event": "labeled",
+"id": 40839212387,
+"label": "sub:fixes"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:38:01Z",
+"event": "labeled",
+"id": 40839212566,
+"label": "creator:groom"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:17:34Z",
+"event": "labeled",
+"id": 40864376233,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:52:14Z",
+"event": "closed",
+"id": 40870065766,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T10:52:37Z",
+"event": "unlabeled",
+"id": 40870089280,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Members (each keeps its own acceptance; read every member issue with --comments):\n- [ ] #6138  Game core leftovers: unit name nikud, music preview, Latin word in offline voice\n(Issue 6148 was removed from this batch: already done by PR 6198 and closed. No Fixes line for it.)\n- [x] ~~#6233  Drum round mus-rhythm: a held Enter counts as many taps~~ (closed)\n## Acceptance\nEvery member's acceptance is met; all suites green; ONE PR with one 'Fixes' line per member. Review stays the normal one (Opus medium or higher).\n## How to work (worker)\n- Members that touch DIFFERENT files are independent: you may hand each to a sub-agent with the member issue, the files it may touch and 'do not commit'. Members on the same files: do them yourself, one after the other.\n- You integrate: review every sub-agent diff, run the tests once for all, commit, push, open the ONE PR.\n- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put ready-for-agent back on it, and say so in the PR.\n\n\n",

@@ -8,6 +8,15 @@
 "updated_at": "2026-12-29T06:15:26Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T06:18:16Z",
+"event": "closed",
+"id": 41079063927,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Fixes #5980\n\nSplit out of #6022: only the server setup tool part, on today's main.\n\n## Summary\n\n```diff\n tools/move/data_user.py\n-  every job run fetches the newest code first\n+  the jobs run the version put there at setup\n+  --update moves it to the newest main; --check --update only says from which version to which\n```\n\n## Evidence\n\n- **Before:** the new checks in `tools/move/test_data_user.py` fail on the old tool (a unit still fetches code).\n  **After:** the whole test passes: no job fetches code, a newer main changes nothing without `--update`, `--check --update` changes nothing, an older unit is replaced. `tools/runner/test_private_jobs_5516.py` passes too.\n- Known local failures, not from this change: `test_repos.py`, `test_watchdog_guard.py` and `test_quiet.py` (all in `tools/runner/`) fail on this server and fail the same way on a clean `origin/main` there. The other 18 pre-push rule tests pass.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** small\n\nMerging alone changes nothing on the server: the installed timers change when the setup command is run there again. After that, a fix to these jobs reaches them only with `--update`.\n\nLIVE-CHECK: grep -n \"moved only by --update\" tools/move/data_user.py\n\nOWNER-ACTION: after the merge, run the setup once more so the server's timers take the new version. Paste in PowerShell: ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory\nOWNER-KEEP: privacy\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",

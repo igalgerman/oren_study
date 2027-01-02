@@ -239,6 +239,225 @@
 "updated_at": "2026-12-28T14:14:53Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:05:25Z",
+"event": "unlabeled",
+"id": 40833660925,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:56:14Z",
+"event": "labeled",
+"id": 40863113556,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:56:14Z",
+"event": "labeled",
+"id": 40863113601,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:08:36Z",
+"event": "unlabeled",
+"id": 40899314418,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:08:36Z",
+"event": "unlabeled",
+"id": 40899314447,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T18:08:36Z",
+"event": "unlabeled",
+"id": 40899314472,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:01:52Z",
+"event": "labeled",
+"id": 40968599410,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:01:52Z",
+"event": "labeled",
+"id": 40968599479,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:01:54Z",
+"event": "unlabeled",
+"id": 40968601639,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:48:48Z",
+"event": "labeled",
+"id": 40972950668,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:48:49Z",
+"event": "unlabeled",
+"id": 40972951875,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:48:50Z",
+"event": "unlabeled",
+"id": 40972953168,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:51:34Z",
+"event": "labeled",
+"id": 40973197067,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:13:11Z",
+"event": "labeled",
+"id": 40975286688,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:13:11Z",
+"event": "labeled",
+"id": 40975286780,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:13:12Z",
+"event": "unlabeled",
+"id": 40975288403,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:13:50Z",
+"event": "unlabeled",
+"id": 40975349275,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:13:50Z",
+"event": "unlabeled",
+"id": 40975350574,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:15:23Z",
+"event": "labeled",
+"id": 40975499711,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:15:38Z",
+"event": "labeled",
+"id": 40975524106,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:15:38Z",
+"event": "labeled",
+"id": 40975524182,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:15:39Z",
+"event": "unlabeled",
+"id": 40975525776,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:21:30Z",
+"event": "unlabeled",
+"id": 40976107976,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:21:31Z",
+"event": "unlabeled",
+"id": 40976109385,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:22:06Z",
+"event": "labeled",
+"id": 40976169134,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:22:18Z",
+"event": "labeled",
+"id": 40976188626,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:22:18Z",
+"event": "labeled",
+"id": 40976188732,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T11:22:19Z",
+"event": "unlabeled",
+"id": 40976190670,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:14:55Z",
+"event": "closed",
+"id": 40993585838,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:15:10Z",
+"event": "unlabeled",
+"id": 40993611999,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T14:15:10Z",
+"event": "unlabeled",
+"id": 40993612055,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: חסימות בטיחות וארגז חול ל-Antigravity\n\nGain: agy cannot do what Claude may not do.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\n\n## Acceptance\n- [x] Deny rules plus a PreToolUse hook that applies the same guard rules; any error or bad input in the hook = deny (test).\n- [x] The agy user cannot change its own rules or hook files (test).\n- [x] A check command tries forbidden actions (merge, push to main, delete, sudo, reading secrets) and passes only when all are blocked; an ignored (unreadable) rule fails the check.\n- [x] The sandbox is proven to be really active on the server; if it is not, agy is refused and the reason is shown.\n- [x] The skip-all-permissions flag is never used (test).\n- [x] The check command also runs `agy_launch.py status`, so a login lost over a server restart fails it (#6183).\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\n\nOwner order (his words): do research online for antygravirty i will add it soon so we should have infra\n\nSmall Google plan (owner, 27 Dec): tests use fakes; real `agy` model calls on the server are as few as the Acceptance needs, one at a time. `[providers.agy]` stays off.\n\n\n## For the next fix round (hand check, 27 Dec 02:49; details in the issue comments)\n- [ ] The hook denies `run_command` unless `BypassSandbox` is absent or false (consider `IsDaemon` too); rows in `test_agy_guard.py` and in the check's cases\n- [ ] The sandbox probe can PASS on a real machine (no `/dev/stdout` opened as another user), as the last review asks\n- [ ] The AppArmor profile the agy sandbox needs is a step of owner script 6183 (`--check`, backup, undo); the owner runs it\n\nDue: 2026-12-28 12:00 (orchestrator: fix round for the failed sandbox probe; when merged, the executor runs agy_safety.py check once)\n\nBefore agy is switched on (review of 55a3fc8): the hook still allows some reads of the agy login; keep run folders outside the agy home and prove the login is unreadable inside the agy sandbox.\n\n\n## Next fix round (27 Dec 20:10, after the server check failed)\n- [ ] The check shows the sandbox probe step output, scrubbed (test)\n- [ ] Fix why the probe did not run, as far as the code shows it; if the output is needed first, ship the reporting alone and say so\n- Cloud worker: no real agy call. After the merge the executor runs `agy_safety.py check` once on the server; no rerun before a code change. See the executor comment of 27 Dec 20:0x.\n\n",

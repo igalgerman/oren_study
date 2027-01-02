@@ -127,6 +127,15 @@
 "updated_at": "2026-12-27T11:14:09Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:17:31Z",
+"event": "closed",
+"id": 40871601523,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: גם המאשר והבודקים בוחרים כלי הרצה\n\nGain: the steps that call a model once can also move off Claude.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\n\n## Acceptance\n- [ ] One function makes every one-shot model call; a test fails on a direct `claude -p` start outside the Claude adapter.\n- [ ] [role_routing] rows approver, groomer, checkers; the default gives the same model and effort as today (test).\n- [ ] The chosen harness fails -> the same call runs on Claude (test).\n- [ ] A gate never passes on a failed, empty or cut-off answer (test).\n- [ ] A step that sees private data refuses a harness not marked safe for it (test).\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic\n\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic\n\nWaits for: the merge OK of its open PR (auto)",

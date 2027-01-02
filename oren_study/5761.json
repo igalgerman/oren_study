@@ -365,6 +365,15 @@
 "updated_at": "2026-12-27T11:21:35Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:22:10Z",
+"event": "closed",
+"id": 40871886287,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nA machine listens to every clip: target phonemes are made from the nikud and compared with what a local model hears.\n\nIf never done: wrong Hebrew is found only when someone happens to hear it.\n\n## Acceptance\n- [ ] Target sounds are built from the source nikud (with the override word list) by an open Hebrew phoneme tool.\n- [ ] Each clip is transcribed to phonemes by a local open model and also checked for missing or extra words; no sentence or audio goes to an outside service.\n- [ ] A failed clip is retried in another input form; if it still fails it is listed for a person to hear.\n- [ ] Logs and CI output carry ids and counts only.\n\nMoved to #6016 (orchestrator, 26 Dec): the accuracy measurement against human marks. The checker stays off until it passes there.\n\nFiles: oren2/cf/tools/voicecheck.js\n\n\nDue: 2026-12-28 10:00 (orchestrator: PR 5994 head ddcdb25 has TEST PASS and its merge card is queued for the owner; merge only after the recorded OK for that head)\n\nWaits for room under a run cap (auto)",

@@ -64,6 +64,211 @@
 "updated_at": "2026-12-27T23:14:40Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891605764,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891605985,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891606189,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891606377,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891606578,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:54Z",
+"event": "labeled",
+"id": 40891606792,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:55Z",
+"event": "labeled",
+"id": 40891606990,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:17:55Z",
+"event": "labeled",
+"id": 40891607193,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:52:54Z",
+"event": "labeled",
+"id": 40894041251,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:55:43Z",
+"event": "unlabeled",
+"id": 40894239419,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:55:43Z",
+"event": "labeled",
+"id": 40894239455,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:55:43Z",
+"event": "unlabeled",
+"id": 40894239462,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:55:43Z",
+"event": "labeled",
+"id": 40894239526,
+"label": "enhancement"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:55:43Z",
+"event": "labeled",
+"id": 40894239576,
+"label": "sub:backlog"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:24:09Z",
+"event": "labeled",
+"id": 40896241468,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:52:15Z",
+"event": "labeled",
+"id": 40898185123,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:52:15Z",
+"event": "labeled",
+"id": 40898185182,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:45Z",
+"event": "unlabeled",
+"id": 40911927115,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:46Z",
+"event": "unlabeled",
+"id": 40911928719,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:15:47Z",
+"event": "unlabeled",
+"id": 40911929556,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:14:50Z",
+"event": "labeled",
+"id": 40915844606,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:15:47Z",
+"event": "unlabeled",
+"id": 40919823803,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:17:47Z",
+"event": "labeled",
+"id": 40919948265,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:17:47Z",
+"event": "labeled",
+"id": 40919948314,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:17:48Z",
+"event": "unlabeled",
+"id": 40919949404,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:29:50Z",
+"event": "labeled",
+"id": 40920728516,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:29:51Z",
+"event": "unlabeled",
+"id": 40920729379,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:29:52Z",
+"event": "unlabeled",
+"id": 40920730328,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:49:58Z",
+"event": "closed",
+"id": 40921985245,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: after #5283, file.py still misses its time target (under 2 s median, under 5 s at the 90th percentile). Measured 24 Dec 17:00 to 26 Dec 18:00 Israel, from shell call to result in the local session records, successful calls only: run alone, 31 calls, median 1.8 s, 90th percentile 13.3 s; all calls including chained ones (upper bound), 177 calls, median 3.8 s, 90th percentile 18.4 s. msg.py send meets the target (0.5 s / 1.7 s alone).\n\nTwo things seen, cause not yet found:\n- Filings that were queued still took a median of 2.6 s and a 90th percentile of 12.4 s (30 calls, chained included): something before the queue write is slow.\n- 93 of the 177 calls passed `--wait`, which posts at once by design.\n\nGain: speed; sessions stop waiting on filing.\nMeasured: local session records, 70 successful file.py calls over 5 s out of 177 in 2 days.\nRepeated: 70 times (successful file.py calls over 5 s in those 2 days)\nTarget: 5 seconds at the 90th percentile\nCheck date: 2026-12-31\n\nIf never done: sessions keep waiting 13 to 18 seconds on the slowest tenth of filings.\n\nFiles: tools/file.py, tools/runner/jobq.py, tools/runner/intake_cap.py, tools/runner/task_hygiene.py, tools/test_file.py, tools/runner/test_jobq_5283.py\n\nשם בעברית: פתיחת משימה עדיין לוקחת יותר מדי זמן\n\n## Findings at intake (27 Dec)\n- A read-only dry run with a fresh cache takes about 0.4 s. Under the profiler, most of the time is the similar-title comparison, which runs twice (`similar_warning` and the intake rules).\n- A parked filing (value gate) and an over-cap filing write to the rolling list on GitHub before returning; they do not use the queue.\n- With a stale cache the duplicate check reads the issue list live. This read stays.\n- Two queued filings run alone took 13 to 15 s with a fresh cache. Cause not found. Session records also count time outside file.py (permission checks, hooks, other chained commands), so they cannot tell where it went.\n\n## Acceptance\n- [ ] Each run of `file.py` appends one line to a file in the local run folder: total time, time per step (imports, list read with cache or live, value gate, similar-title check, intake rules, cap and alarm checks, overlap note, queue write) and how it ended (queued, parked, listed, refused, posted). No title, body or other filing text. A logging failure never stops a filing. Test: `tools/test_file.py`.\n- [ ] While the watchdog drains the queue, a parked or over-cap filing makes no GitHub write before it returns: it queues the rolling-list line and prints that it was parked, with the queued id. The drain adds the line once (not twice on a retry); if the list cannot be written, the task is filed as not ready, never lost. Without the watchdog or with `--wait` it behaves as today. Tests: `tools/test_file.py`, `tools/runner/test_jobq_5283.py`.\n- [ ] The similar-title comparison runs once per filing and both users of it give the same result as today. Test: `tools/test_file.py`.\n- [ ] With a fresh cache, a queued, parked or refused filing by a creator other than `alarm` makes zero `gh` calls before it returns; with a stale cache, only the issue list read. Test: a fake `gh` that fails the test on any other call, in `tools/test_file.py`.\n- [ ] A comment on this issue names the slow steps from the new log, says for any filing over 5 s which step took the time or that it was outside `file.py`, and names each slow step left in, with the reason.\n- [ ] LIVE: over 2 days, from the new log, median under 2 s and 90th percentile under 5 s for `issue`, `pr` and `comment` calls without `--wait` or `--owner-order`; count, median and 90th percentile are posted.\n\n## Out of scope\n- `--wait`, `question` and `--owner-order`: they post at once by design. How often sessions pass `--wait` is not changed here.\n- `msg.py send` (already meets the target).\n- Changing what the duplicate check, value gate, intake rules or cap decide.\n- Time spent outside `file.py` (permission checks, hooks, other commands in the same shell call).",

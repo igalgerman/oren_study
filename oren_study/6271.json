@@ -29,6 +29,43 @@
 "updated_at": "2026-12-27T01:32:07Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:13:44Z",
+"event": "unlabeled",
+"id": 40834194681,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:13:44Z",
+"event": "labeled",
+"id": 40834194731,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:13:44Z",
+"event": "labeled",
+"id": 40834194795,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:21:17Z",
+"event": "labeled",
+"id": 40834660741,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T01:59:38Z",
+"event": "closed",
+"id": 40840412731,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Follow-up of #4707, under #2161 (idle alarm C2 stays red).\n\nשם בעברית: התראת הבטלה סופרת משימות שהמערכת מסרבת להתחיל\n\nProblem: the idle count and the runner pass disagree on \"startable\". `ready_hold.cached_lookup` returns None when an open PR's cached comments are cut, so the task stays counted as startable while the pass refuses it (pr-wait).\nGain: speed: a red idle alarm means real idle time, so real waste is visible.\nMeasured: 26 Dec: 330 idle minutes in 24 h (green up to 60); #5795 (PR 5992) refused with pr-wait 123 times between 10:00 and 16:59. How many minutes this alone explains is not proven.\n\nDirection (intake, may change if the code says otherwise): when the cached PR is cut (unknown), use the pass's own latest refusal of that task (pr-wait or same-file), if it is recent; do not add GitHub reads.\n\n## Acceptance\n- [ ] Open PR with cut comments, and a recent runner pass refused the task with pr-wait: `ready_hold.split` puts it in `pr_wait`, not in `startable`, so C2 and the idle alarm do not count it (test).\n- [ ] A recent same-file refusal by the pass that `split` cannot see by itself is put in `same_file`, not in `startable` (same test file).\n- [ ] Open PR with cut comments and no recent refusal: the task stays `startable`, so real idle time is not hidden (test).\n- [ ] A refusal stops counting once it is old or a later pass no longer refuses the task (test).\n- [ ] No new GitHub read in `split`, the C2 metric or the idle alarm (test with `gh` faked to fail).\n- [ ] Tests: the new cases in `tools/runner/test_ready_hold.py`; it and `tools/runner/test_4707_start_checks.py` pass in CI.\n\n## Out of scope\n- Changing when the pass itself refuses a task (`pr_waits`, same-file rule).\n- Fetching the missing comments or changing the gh cache.\n- The idle clock and the alarm text (#5263, in batch #5302).\n- Other pass refusals (start-gate, acceptance-quality, stale-session); noted on #5263.\n- C2 thresholds and governor numbers.\n\nRepeated: 3+ times (pr-wait refusals of #5795 alone: 123 on 26 Dec; C2 red at the reads of 24, 25 and 26 Dec)\nTarget: 60\nCheck date: 2026-12-28\nFiles: tools/runner/ready_hold.py, tools/runner/runner.py, tools/runner/test_ready_hold.py\nBlocked by: none\n\nIf never done: the idle alarm stays red and hides real idle lanes.\n",

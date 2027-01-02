@@ -71,6 +71,106 @@
 "updated_at": "2026-12-28T09:44:55Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:49Z",
+"event": "labeled",
+"id": 40850185596,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:50Z",
+"event": "labeled",
+"id": 40850185989,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:50Z",
+"event": "labeled",
+"id": 40850186155,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:50Z",
+"event": "labeled",
+"id": 40850186379,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:50Z",
+"event": "labeled",
+"id": 40850186515,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:50Z",
+"event": "labeled",
+"id": 40850186675,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:51Z",
+"event": "labeled",
+"id": 40850186829,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:51Z",
+"event": "labeled",
+"id": 40850186969,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T04:58:51Z",
+"event": "labeled",
+"id": 40850187135,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:00:06Z",
+"event": "labeled",
+"id": 40850253828,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:28:26Z",
+"event": "labeled",
+"id": 40851755441,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:28:26Z",
+"event": "labeled",
+"id": 40851755498,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T06:32:46Z",
+"event": "labeled",
+"id": 40855187221,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T09:44:50Z",
+"event": "closed",
+"id": 40966937790,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found in the review of PR #6298 (#6212). The fix there stops at a 680 px window height; the same overlap remains above it: hint, help and skip are covered at 1366x681 (mul-0-1, word-0-1) and 1366x700 (mul-0-1).\n\n## Do\nMeasure up to 800 px and widen the range in oren2/learn.css. No new button or setting.\n\n## Acceptance\n- [ ] At 1366x681, 1366x700 and 1366x800 the hint, help and skip buttons are fully visible and clickable while the number pad is open.\n- [ ] A test in oren2/tests/learn.test.js checks those sizes.\n\n\nDue: 2026-12-28 10:00 (orchestrator: PR 6304 merged 27 Dec 18:09; check the deploy wrote the LIVE line, which closes this)\n\n",

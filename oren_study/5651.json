@@ -106,6 +106,141 @@
 "updated_at": "2026-12-29T03:13:55Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:31Z",
+"event": "labeled",
+"id": 41029233421,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:32Z",
+"event": "unlabeled",
+"id": 41029234460,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T20:34:35Z",
+"event": "labeled",
+"id": 41032745360,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:56:04Z",
+"event": "unlabeled",
+"id": 41040441375,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:09:38Z",
+"event": "labeled",
+"id": 41060786810,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:12:03Z",
+"event": "labeled",
+"id": 41065472204,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:12:03Z",
+"event": "labeled",
+"id": 41065472253,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:12:04Z",
+"event": "unlabeled",
+"id": 41065473333,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:12:53Z",
+"event": "unlabeled",
+"id": 41065530960,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:12:54Z",
+"event": "unlabeled",
+"id": 41065531961,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:13:40Z",
+"event": "labeled",
+"id": 41065587819,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:16:17Z",
+"event": "unlabeled",
+"id": 41065771857,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:18:25Z",
+"event": "labeled",
+"id": 41065922202,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:18:25Z",
+"event": "labeled",
+"id": 41065922257,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:18:26Z",
+"event": "unlabeled",
+"id": 41065923608,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:23:09Z",
+"event": "labeled",
+"id": 41066262139,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:23:10Z",
+"event": "unlabeled",
+"id": 41066263386,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:23:11Z",
+"event": "unlabeled",
+"id": 41066264775,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:23:24Z",
+"event": "closed",
+"id": 41066280136,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Point 3 of #5576. Its edit was refused by the worker guard (false positive, #5499), so it waits for that fix and is not tried another way. The design is in the body of draft PR 5649.\n\n\n## Acceptance\n- No other PR merges while main is red; a test covers the refusal and the release.\n\nIf never done: more PRs keep merging onto a red main and it stays red longer.\nFiles: tools/runner/runner.py, tools/runner/merge.py, tools/runner/main_red.py\nMeasured: 23 Dec, four PRs merged onto a red main while the fix waited.\n\nשם בעברית: עצירת מיזוגים כשהענף הראשי שבור\n\n\nDue: 2026-12-29 07:00 (orchestrator: PR 6461 red on tools and tests; fix refused at 02:18, 0 lanes (next worker ~06:35). If no new head: runner.py 5651 --cloud-fix)",

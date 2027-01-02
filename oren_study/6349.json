@@ -43,6 +43,92 @@
 "updated_at": "2026-12-27T18:06:36Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:28:05Z",
+"event": "labeled",
+"id": 40892320613,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:28:06Z",
+"event": "labeled",
+"id": 40892320811,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:28:06Z",
+"event": "labeled",
+"id": 40892320988,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:28:06Z",
+"event": "labeled",
+"id": 40892321225,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:28:06Z",
+"event": "labeled",
+"id": 40892321416,
+"label": "creator:canary"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:29:04Z",
+"event": "unlabeled",
+"id": 40892385862,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:29:05Z",
+"event": "labeled",
+"id": 40892386824,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:42:10Z",
+"event": "labeled",
+"id": 40893295817,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:42:10Z",
+"event": "labeled",
+"id": 40893295871,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:56:41Z",
+"event": "labeled",
+"id": 40894306162,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:06:18Z",
+"event": "closed",
+"id": 40899153987,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:06:36Z",
+"event": "unlabeled",
+"id": 40899175856,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Follows #6011 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'start': missed its 10 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",

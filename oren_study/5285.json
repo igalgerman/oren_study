@@ -162,6 +162,190 @@
 "updated_at": "2026-12-29T04:34:05Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:24Z",
+"event": "labeled",
+"id": 41029222141,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T19:59:25Z",
+"event": "unlabeled",
+"id": 41029223406,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:46:48Z",
+"event": "labeled",
+"id": 41054560835,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:06:09Z",
+"event": "unlabeled",
+"id": 41060515072,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:10:23Z",
+"event": "labeled",
+"id": 41060850654,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:54:06Z",
+"event": "labeled",
+"id": 41064153048,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:54:06Z",
+"event": "labeled",
+"id": 41064153097,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:54:07Z",
+"event": "unlabeled",
+"id": 41064154107,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:55:00Z",
+"event": "unlabeled",
+"id": 41064220372,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:55:01Z",
+"event": "unlabeled",
+"id": 41064221246,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:00:29Z",
+"event": "labeled",
+"id": 41064621304,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:00:55Z",
+"event": "labeled",
+"id": 41064655221,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:00:56Z",
+"event": "unlabeled",
+"id": 41064656291,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:00:57Z",
+"event": "unlabeled",
+"id": 41064657294,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:13Z",
+"event": "labeled",
+"id": 41068357862,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:52:14Z",
+"event": "unlabeled",
+"id": 41068358737,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T03:58:32Z",
+"event": "labeled",
+"id": 41068801820,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:01:18Z",
+"event": "unlabeled",
+"id": 41068995208,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:03:47Z",
+"event": "labeled",
+"id": 41069172423,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:18:59Z",
+"event": "unlabeled",
+"id": 41070281160,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:33:34Z",
+"event": "labeled",
+"id": 41071337892,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:33:34Z",
+"event": "labeled",
+"id": 41071337953,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T04:33:35Z",
+"event": "unlabeled",
+"id": 41071339465,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:34:06Z",
+"event": "unlabeled",
+"id": 41071376397,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:34:07Z",
+"event": "unlabeled",
+"id": 41071377377,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T04:34:08Z",
+"event": "closed",
+"id": 41071378802,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 22 Dec, 5 runs with no test load: the part of the hook before the guard itself takes 2.2 to 3.4 s for every shell or edit call. The sessions on this PC made 17301 shell calls in 7 days. One start of an empty Python takes 0.4 to 0.7 s. The PC runs at 96 to 99% CPU with under 1 GB of memory free.\n\nCause: the hook line in the project settings tries `python3` (a broken Store alias on this PC), then `python`, then the right Python, and then starts it again for the guard: up to four program starts per call.\n\nThe settings file is the owner's, so the result is one ready owner script, not a PR that edits the file.\n\n## Acceptance\n- [ ] An owner script (from the template, registered, with `--check`, a backup and an undo) changes the hook lines so that the right Python is started once, directly, and the old search is used only when that file is missing (cloud sessions, other PCs).\n- [ ] The guard's own rules and answers do not change. A test runs the new line with an allowed and a refused call, and with the Python file missing: it never lets a call pass unchecked.\n- [ ] The script prints the measured hook time before and after.\n- [ ] One owner to-do item holds the one command.\n- [ ] LIVE: the hook part takes under 0.8 s at the median of 10 runs; the number is posted here.\n\nIf never done: every command of every session on this PC starts with about 2 to 3 s of waiting.\n\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

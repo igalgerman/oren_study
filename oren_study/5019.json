@@ -344,6 +344,78 @@
 "updated_at": "2026-12-28T10:02:02Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:19:24Z",
+"event": "labeled",
+"id": 40895907739,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:19:25Z",
+"event": "unlabeled",
+"id": 40895908815,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:19:26Z",
+"event": "unlabeled",
+"id": 40895909776,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:57Z",
+"event": "labeled",
+"id": 40896084448,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:57Z",
+"event": "labeled",
+"id": 40896084489,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:21:58Z",
+"event": "unlabeled",
+"id": 40896085550,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:08:13Z",
+"event": "labeled",
+"id": 40899287756,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:08:14Z",
+"event": "unlabeled",
+"id": 40899289019,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T18:08:15Z",
+"event": "unlabeled",
+"id": 40899290119,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T10:02:03Z",
+"event": "closed",
+"id": 40968616074,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'PR #n: a test check is still running: tools: no review is st' blocked 5 issues in the last 6 h: #4973, #4976, #4987, #4988, #4992. A failure that repeats is real: find the cause, fix it once.\n\n## Likely cause (read in the code on main, not reproduced in a run)\n- `wait_tools_green` (tools/runner/runner.py:4575) should wait up to `precheck_wait_min` (default 20 min) for the test checks. It reads `gh pr view --json statusCheckRollup`, which the shared cache can answer.\n- The cache keeps only ONE nameless state per PR (tools/runner/ghcache.py:624), and a pending one stays cached (`_collapsed_red`, ghcache.py:631, sends only a red one to the real gh).\n- `precheck.tests_pending` looks for checks by name (`tools`, `tests`, `check`), so a nameless pending state counts as not pending and the wait returns \"green\" at once.\n- `precheck_text` then reads the PR live by REST (#4275, PR 5007), sees the running check and raises Blocked (runner.py:4463).\n- A second way to the same block: below the normal GitHub budget the wait returns \"green\" without polling (runner.py:4584).\n\n## Fix\nLet the wait read the named checks live, the same way as the pre-check (`pr_rest.view`), or treat a nameless pending state as pending. Keep the rule that no review starts while a test check is pending (#3676, #3906).\n\n## Acceptance\n- [ ] The cause above is confirmed or corrected from the runner logs of at least one of #4973, #4976, #4987, #4988, #4992.\n- [ ] A test: the cache holds one nameless PENDING state while the live `tools` check is running -> the runner waits, and the review starts once the check is green, with no Blocked.\n- [ ] A test: the check is still pending after the full wait -> Blocked as today, no review is started.\n- [ ] The low-budget path is covered by a test: no review starts on a pending check, and the number of GitHub reads stays bounded.\n- [ ] Live: after the merge, no 'a test check is still running' block on 3 or more different issues within 6 h (the trend watcher does not comment here again).\n\n\nDue: 2026-12-28 12:00 (orchestrator: PR 5899 head 55a66df has a conflict and red tests, tools; the runner resolves and fixes when the lane is free, else runner.py 5019 --cloud-fix; then review, new merge card, merge on the owner OK, then the Live point)",

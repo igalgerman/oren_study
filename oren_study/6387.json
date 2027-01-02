@@ -22,6 +22,120 @@
 "updated_at": "2026-12-28T03:32:28Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:29Z",
+"event": "labeled",
+"id": 40933733088,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:29Z",
+"event": "labeled",
+"id": 40933733275,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:30Z",
+"event": "labeled",
+"id": 40933733466,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:30Z",
+"event": "labeled",
+"id": 40933733647,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:30Z",
+"event": "labeled",
+"id": 40933733852,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:30Z",
+"event": "labeled",
+"id": 40933734085,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:30Z",
+"event": "labeled",
+"id": 40933734332,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:31Z",
+"event": "labeled",
+"id": 40933734543,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:31Z",
+"event": "labeled",
+"id": 40933734753,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:31Z",
+"event": "labeled",
+"id": 40933734982,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:42:31Z",
+"event": "labeled",
+"id": 40933735188,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:44:14Z",
+"event": "labeled",
+"id": 40933855042,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:44:31Z",
+"event": "unlabeled",
+"id": 40933875051,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:01:41Z",
+"event": "labeled",
+"id": 40935026412,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:32:16Z",
+"event": "closed",
+"id": 40937119608,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:32:29Z",
+"event": "unlabeled",
+"id": 40937133353,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a REJECT with `OWNER-ONLY: no` still became an owner merge card (6bc736312203, PR 6377, 28 Dec 03:56) because the reviewer described a script as owner-only (\"it is owner-only\", \"`pending` and owner-only\"). severity.RE_OWNER_ONLY excludes only the phrase \"owner-only registry\" (#6316, merged 27 Dec).\nGain: quality, fewer false asks to the owner.\nMeasured: card 6bc736312203; second false card from this word (the first is #6316); 8 owner asks on 28 Dec against a limit of 1.\nStopper: yes, the fault of #6316 still happens.\n\n## Acceptance\n- [ ] With `OWNER-ONLY: no`, \"owner-only\" used to describe a script, file or entry does not make the reject stand as the owner's. Test uses the two quoted sentences.\n- [ ] A reject that says the decision is the owner's (only the owner may approve, etc.) still stands, also with `OWNER-ONLY: no`; a missing or `yes` flag still stands. Tests.\n- [ ] Check the approver's own sentence \"for an owner script the approver's REJECT stands\": if a rule sends every rejected owner-script PR to the owner although the fix is a worker's, name it on the issue and send fixable findings to a fix round.\n\nIf never done: false merge cards keep reaching the owner.\nFiles: tools/runner/severity.py, tools/runner/approver.py\n\nReason: yes, the fault of #6316 still happens.",

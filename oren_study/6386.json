@@ -64,6 +64,190 @@
 "updated_at": "2026-12-28T03:06:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:18Z",
+"event": "labeled",
+"id": 40933383901,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:18Z",
+"event": "labeled",
+"id": 40933384214,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:18Z",
+"event": "labeled",
+"id": 40933384521,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933384698,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933384868,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933385052,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933385251,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933385470,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:19Z",
+"event": "labeled",
+"id": 40933385734,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:37:20Z",
+"event": "labeled",
+"id": 40933385902,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:38:24Z",
+"event": "labeled",
+"id": 40933460756,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:40:48Z",
+"event": "unlabeled",
+"id": 40933620854,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:41:26Z",
+"event": "labeled",
+"id": 40933665415,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:03:07Z",
+"event": "labeled",
+"id": 40935121575,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:03:07Z",
+"event": "labeled",
+"id": 40935121625,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:03:08Z",
+"event": "unlabeled",
+"id": 40935122807,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:03:45Z",
+"event": "unlabeled",
+"id": 40935166072,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:03:46Z",
+"event": "unlabeled",
+"id": 40935166940,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:05:56Z",
+"event": "labeled",
+"id": 40935314881,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:06:15Z",
+"event": "labeled",
+"id": 40935336573,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:06:15Z",
+"event": "labeled",
+"id": 40935336618,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:06:16Z",
+"event": "unlabeled",
+"id": 40935337716,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:07:12Z",
+"event": "closed",
+"id": 40935401677,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:11:06Z",
+"event": "unlabeled",
+"id": 40935671241,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:11:06Z",
+"event": "unlabeled",
+"id": 40935671271,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T03:11:06Z",
+"event": "unlabeled",
+"id": 40935671296,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the console questions card (refresh_questions, every 30 s) makes the console database read about 1 million rows an hour. 28 Dec 02:36 UTC: 2.56M of the 5M daily limit; at this rate the limit is hit about 06:50 Israel time and saves, the event log and new voice audio fail until 02:00.\nGain: quality, the game and console keep working.\nMeasured: Query Insights since 00:00 UTC: DELETE FROM con_otc WHERE exp<? 1.61M rows in 1,051 runs (no index on exp); merge_cards LEFT JOIN merge_card_links LIMIT 400 0.81M rows in 1,017 runs.\nStopper: yes, the daily database limit is reached today.\nTop-reader round of #4671. Keep the change this small, ship fast.\n\n## Acceptance\n- [ ] Index on con_otc(exp): a new migration file in tools/console/migrations and in CONA_SQL. Test: the DELETE query plan uses the index.\n- [ ] conMergeCards reads only the merge cards of the shown question and todo keys (in chunks, as the code near line 500 does), for every caller that needs only those. Test: rows of keys not shown are not read; the card shows the same merge data.\n- [ ] The questions card refreshes every 300 s, not 30 s (console_part.js ~719), still loading at once when it becomes visible. Test.\n\nIf never done: the daily limit is hit again whenever the card is left open.\nFiles: tools/console/console_part.js, tools/console/migrations\n\nDue: 2026-12-28 06:05\n(Orchestrator: after the 05:07 console deploy, read the newest lines of ~/.oren/d1_hourly.log and the meter, counts only. Before the fix: about 1.0M rows read in one hour. If still high, find why before 06:50; open cards may run the old page until reloaded.)\n",

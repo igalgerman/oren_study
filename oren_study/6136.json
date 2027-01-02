@@ -29,6 +29,15 @@
 "updated_at": "2026-12-28T18:13:38Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T18:13:39Z",
+"event": "closed",
+"id": 41018700000,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Arcade input problems, read from the code, not reproduced: confirm each on main first; drop a point with one line saying why.\n\n## What is wrong\n1. `oren2/chase.js`: the run key handler ignores key repeat, so holding Space, Enter or an arrow runs the hero to the runner with no tapping (the game says to tap again and again).\n2. `oren2/jump.js`: an arrow or an on-screen arrow held while the window loses focus gets no key-up, so the hero keeps walking when the kid comes back (and can walk into a mission door).\n3. `oren2/arcade.js`, friends tower: the same as 2. A held key (or on-screen button) stays held after the window loses focus, so a character keeps moving.\n\n## Acceptance\n- [ ] Chase: one key held (first keydown, then 30 keydown events with `repeat: true`) moves the hero one step only; test in `oren2/tests/arcade.test.js`\n- [ ] Chase: separate presses still count one step each, and the on-screen run button still works; same test file\n- [ ] Jump world: an arrow key held, then a window `blur`: the hero stands still, and a new press walks again; test in `oren2/tests/jump.test.js`\n- [ ] Jump world: the same with an on-screen arrow held during the `blur`; same test file\n- [ ] Friends tower: a key or on-screen button held, then a window `blur`: both characters stop, and a new press moves again; test in `oren2/tests/arcade.test.js`\n- [ ] After leaving the jump world or the tower, no `blur` handler of that screen is left on the window; test\n\nTests run in CI or a cloud session only.\n\n## Out of scope\n- Game speed, levels and drawing\n- Pausing a game on focus loss (only the held input is released)\n- The held-Space drum taps in `rhythm()` in `oren2/talents.js`: already noted on the pack polish list (#5634)\n- Key repeat in other games\n\nFiles: oren2/chase.js, oren2/jump.js, oren2/arcade.js, oren2/tests/arcade.test.js, oren2/tests/jump.test.js\n\nשם בעברית: ארקייד: מקש לחוץ והליכה שלא נעצרת\n",

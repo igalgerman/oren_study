@@ -78,6 +78,141 @@
 "updated_at": "2026-12-27T22:34:17Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T20:00:51Z",
+"event": "reopened",
+"id": 40906908083,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:08:00Z",
+"event": "labeled",
+"id": 40911408186,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:13:33Z",
+"event": "unlabeled",
+"id": 40911783786,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:13:33Z",
+"event": "unlabeled",
+"id": 40911783804,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:13:33Z",
+"event": "labeled",
+"id": 40911783846,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:13:33Z",
+"event": "labeled",
+"id": 40911783906,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T21:13:33Z",
+"event": "labeled",
+"id": 40911783959,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:14:57Z",
+"event": "labeled",
+"id": 40911873930,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T21:21:29Z",
+"event": "unlabeled",
+"id": 40912305525,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:20:50Z",
+"event": "labeled",
+"id": 40916240809,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:22Z",
+"event": "closed",
+"id": 40916535729,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:39Z",
+"event": "reopened",
+"id": 40916553081,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:40Z",
+"event": "labeled",
+"id": 40916554654,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:40Z",
+"event": "labeled",
+"id": 40916554704,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:41Z",
+"event": "unlabeled",
+"id": 40916555673,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:25:42Z",
+"event": "unlabeled",
+"id": 40916556562,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:25:54Z",
+"event": "unlabeled",
+"id": 40916569189,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:34:18Z",
+"event": "closed",
+"id": 40917111136,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:34:20Z",
+"event": "unlabeled",
+"id": 40917112913,
+"label": "blocked"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "שם בעברית: מדדי הזמן של המפעל מתאפסים בכל התחלה מחדש של משימה\n\nSystem health (#1068): metric F4 (issue to merge, median 24 h) moved the wrong way (drift), reopened 27 Dec (value 195, yellow). The alert names \"config.toml changed\"; that is only the fallback label for any config edit and is not the cause.\n\n## Cause (traced 28 Dec, Israel time)\n- `tools/runner/health.py` `run_table` keeps only the LATEST `start` of a task. A resume (conflict resolve, review, test step) writes a new `start`, so in the last 24 h most merged tasks had more than one.\n- So F2 reads 0 min, and F3 and F4 miss the earlier runs.\n- F4 is also uneven: for a task with a ready-clock record, the \"wait\" runs from that record to the latest start, so all earlier runs are counted as waiting; a task without a record loses them. The yellow reading comes from this mix.\n- The real slowdown is there and larger than shown: counted from the first start, F3 and F4 are far above their red lines in the last 24 h (local health store).\n\n## What to build\nOne fix in `run_table`: a task's clock starts at the first `start` of its current cycle (the first one, or the first after its previous `merged`). F2, F3 and F4 all use it. F4 wait = ready clock to that first start, per docs/design/1068-system-health.md (F1 wait + merged - start).\n\n## Acceptance\n- [ ] A task with 3 `start` events and one merge: F2, F3 and F4 are measured from the first `start` and the first `worker_done` after it. Test: `tools/runner/test_health.py`.\n- [ ] A task that merged, then was reopened and started again, is measured from the first `start` after that merge. Test: same file.\n- [ ] F4 wait ends at the cycle's first `start`; no run time is counted as wait, and a ready-clock record newer than that start adds 0. The brake / full-lane tests (#3161) still pass. Test: same file.\n- [ ] A first `start` older than 24 h still counts for a task merged in the last 24 h. Test: same file.\n- [ ] The F2-F4 rows of docs/design/1068-system-health.md say \"first start of the cycle\".\n- [ ] The PR body says the readings are expected to get WORSE (F3 and F4 red on 27 Dec data), and that a drift or step alert on F2-F4 in the first week can come from the new counting.\n\n## Out of scope\n- Making merges faster or cutting conflict rounds (#5281, #5931 cover conflicts). A red F3 or F4 after this fix is handled by the health ladder.\n- Changing thresholds in `config.toml`.\n- Subtracting blocked, parked or brake time that comes after the first start.\n- Rewriting old rows of the health history.\n- The \"config.toml changed\" wording of the cause line.\n\nBlocked by: none\n\n---\nEarlier rounds of this issue (7 and 9 Dec) were closed as expected; see the comments.\n",

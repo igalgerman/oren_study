@@ -148,6 +148,15 @@
 "updated_at": "2026-12-27T00:26:30Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:26:30Z",
+"event": "closed",
+"id": 40834985109,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found while working on #6105 (seen on main too, not caused by it). Same screen and lines as #6105.\n\n## What is wrong\nReading help \"read to him\": when the full spelling of the word differs from its nikud spelling, the voice says the word twice: \"ציפור ציפור איזו תמונה מתאימה למילה?\" (also \"מיטה מיטה ...\"). In `oren2/reading.js`, `T.rdQ`, the `m==='read'` line adds the text to read unless the spoken line already holds it. It looks for the full spelling (ציפור) in a line that only had its nikud stripped (צפור), so it adds it again. The same line matches by substring, so a short word (אִי) can also be found inside another word (איזו).\n\n## Acceptance\n- [ ] In \"read to him\" every bank word is said exactly once, before the question, and the question stays whole; this includes צִפּוֹר and מִטָּה\n- [ ] In \"read to him\" every bank sentence is said exactly once, before its question, also when the question has its own spoken line (`say`)\n- [ ] In \"read to him\" every story question (the question itself is the text to read) is said exactly once\n- [ ] A short word is never counted as already said because its letters sit inside another word: with a spoken line that holds only the instruction, אִי is still said\n- [ ] \"Tries first\" and \"reads alone\" say what they say today: the #6026 and #6105 checks still pass\n\nTests: `oren2/tests/reading.test.js` (CI). Extend the #6026 check to count the word (exactly once, not only \"included\"), and run the #6105 walk over words, sentences and story questions in \"read to him\" too; it fails with the list of texts that break the rule. The אִי case gets its own check.\n\n## Out of scope\n- The \"tries first\" sentence question spoken without full spelling (listed in #5634)\n- No 🔊 on the word after a wrong answer in \"reads alone\" (listed in #5634)\n- Which activities count as reading (the `read` flag), wording, levels and timing\n\nFiles: oren2/reading.js, oren2/tests/reading.test.js\n\nשם בעברית: המילה נאמרת פעמיים במצב \"מקריאים לו\"\n\nIf never done: the kid hears the word twice, a small annoyance.\n\nDue: 2026-12-27 02:30\n",

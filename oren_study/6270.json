@@ -15,6 +15,15 @@
 "updated_at": "2026-12-27T00:00:40Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:13:39Z",
+"event": "closed",
+"id": 40834189141,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Under the repo move (#796). The owner said yes (26 Dec 23:50, inspector chat) to changing the switch rule 'no open P0 issue'.\n\nProblem: every open P0 blocks the move, also ones that do not put it at risk.\nGain: speed: the move waits only for what can break it.\nMeasured: 26 Dec: open P0s #5789, #4671, #5772/#5708 block next to the 2 real blockers.\n\n## Acceptance\n- [ ] Of the open P0 issues only the broken end-to-end canary (#5314, #6260) and the live site outage (#6240) block the move (test).\n- [ ] #5789, #4671, #5772 and #5708 stay open P0 and no longer block (test).\n- [ ] All other GO checks are unchanged (test).\n\nOwner order (his words): yes",

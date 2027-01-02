@@ -22,6 +22,64 @@
 "updated_at": "2026-12-27T00:42:05Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:06:07Z",
+"event": "labeled",
+"id": 40833707879,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:06:07Z",
+"event": "labeled",
+"id": 40833707915,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:06:08Z",
+"event": "unlabeled",
+"id": 40833709547,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:52Z",
+"event": "unlabeled",
+"id": 40834139151,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:53Z",
+"event": "unlabeled",
+"id": 40834140088,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:12:53Z",
+"event": "labeled",
+"id": 40834140838,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T00:40:51Z",
+"event": "labeled",
+"id": 40835853297,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T02:32:51Z",
+"event": "closed",
+"id": 40842294178,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric Q2 (CI fail rate on PRs, 24 h) moved the wrong way (step). Current value 0.2958, colour y. Numbers only, no play data.\nChange point 2026-12-13 16:00 UTC: median 0.0968 before (24 h), 0.25 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #3926, #3929, #3934, #3818, #3624, #3558, #3823.\nLikely cause: config.toml changed.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n## Acceptance\n- The failed PR test runs of the 24 h from 13 Dec 16:00 UTC are read from GitHub Actions (the local rollup is not readable from a cloud run) and each is grouped: the PR's own code, a flaky test, or a shared cause (main red, infra, a config change in git history).\n- Every shared or flaky cause is fixed in the PR, or has an open issue named in a comment.\n- No such cause found: a comment says the rise is expected, with the counts per group, and the issue is closed.\n\n## Out of scope\n- Changing the metric or its thresholds to hide the rise.\n\n## Remaining cause (orchestrator 27 Dec)\nMost shared causes are fixed (#5146, #5029, 2bd2f3a2, #5965, #5620, #6220, #6198); red-main handling is open in #6057. Still open: the repo-rule list run before push (tools/pre_push_rules.py) does not run test_machine_paths, which failed 6 PR runs on 2 branches.\n\n- [ ] The pre-push rules run test_machine_paths (test).\n- [ ] The PR adds a comment on this issue: CAUSES: 4 (repo-rule tests not run before push; main red from broken tests, handling open in #6057; flaky or time-dependent tests; PRs' own code defects, expected)",

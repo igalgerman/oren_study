@@ -57,6 +57,197 @@
 "updated_at": "2026-12-28T02:01:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:35Z",
+"event": "labeled",
+"id": 40920208292,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:35Z",
+"event": "labeled",
+"id": 40920208609,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920208852,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920209108,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920209367,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920209591,
+"label": "area:console"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920209823,
+"label": "sub:console-screens"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:36Z",
+"event": "labeled",
+"id": 40920210025,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:37Z",
+"event": "labeled",
+"id": 40920210193,
+"label": "value:stopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T23:21:43Z",
+"event": "labeled",
+"id": 40920218207,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:23:00Z",
+"event": "labeled",
+"id": 40920301470,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:24:57Z",
+"event": "unlabeled",
+"id": 40920423321,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:26:47Z",
+"event": "labeled",
+"id": 40920539166,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:01:47Z",
+"event": "unlabeled",
+"id": 40922721302,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:05:17Z",
+"event": "labeled",
+"id": 40922954294,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:05:17Z",
+"event": "labeled",
+"id": 40922954341,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:05:18Z",
+"event": "unlabeled",
+"id": 40922955467,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:16:28Z",
+"event": "labeled",
+"id": 40923730994,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:16:29Z",
+"event": "unlabeled",
+"id": 40923732479,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:16:31Z",
+"event": "unlabeled",
+"id": 40923734036,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:18:44Z",
+"event": "labeled",
+"id": 40923890672,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:20:03Z",
+"event": "labeled",
+"id": 40923982220,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:20:03Z",
+"event": "labeled",
+"id": 40923982289,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:20:05Z",
+"event": "unlabeled",
+"id": 40923984469,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T00:20:07Z",
+"event": "unlabeled",
+"id": 40923987247,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T00:20:33Z",
+"event": "unlabeled",
+"id": 40924018328,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T02:01:15Z",
+"event": "closed",
+"id": 40930895913,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: PR #6210 is merged but point 7 of #5696 is not met on the server: the Slack step is still slow and the console views step has slow runs.\nGain: speed, shorter watchdog loops.\nMeasured: server watchdog log 2026-12-27 14:00-15:00 Israel time: Slack step slow 5 times (median 5 s, max 19 s); console views 26 slow runs over 5 s (their median 7.0 s, max 27 s). https://github.com/igalgerman/oren_study/issues/5696#issuecomment-8133041738\nStopper: yes, #5696 cannot close without it.\nIf never done: a steady share of every watchdog loop stays spent on work nobody reads.\nFiles: tools/runner/slack_bridge.py, tools/runner/watchdog.py, tools/runner/console_now.py\n\n## Acceptance\n- First find why the Slack step is still slow with Slack not configured, and whether the server ran the merged code in that hour.\n- With Slack not configured the step returns before any file walk or git log; a test covers the path the server takes.\n- The console views step logs enough to prove its median over all runs, then one hour on the server shows it under 3 s and no slow Slack step, both quoted on #5696.\n\nReason: yes, #5696 cannot close without it.\n\nDue: 2026-12-28 04:00\n",

@@ -64,6 +64,106 @@
 "updated_at": "2026-12-27T07:07:49Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:23:57Z",
+"event": "labeled",
+"id": 40848326135,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:23:58Z",
+"event": "unlabeled",
+"id": 40848327029,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:23:58Z",
+"event": "unlabeled",
+"id": 40848327756,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T04:51:32Z",
+"event": "labeled",
+"id": 40849778515,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:28:18Z",
+"event": "unlabeled",
+"id": 40851748926,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:50Z",
+"event": "labeled",
+"id": 40851826873,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:50Z",
+"event": "labeled",
+"id": 40851826917,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:29:51Z",
+"event": "unlabeled",
+"id": 40851827789,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:42:56Z",
+"event": "labeled",
+"id": 40852507973,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:42:57Z",
+"event": "unlabeled",
+"id": 40852508883,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:42:58Z",
+"event": "unlabeled",
+"id": 40852509634,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T06:50:38Z",
+"event": "labeled",
+"id": 40856154419,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:04:28Z",
+"event": "closed",
+"id": 40856887789,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:07:50Z",
+"event": "unlabeled",
+"id": 40857073784,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings 8 and 9 of the review in #6124. Checked against main by reading the code at intake (26 Dec).\n\n## What is wrong\n1. Calm sounds (`sounds()` in `oren2/talents.js`): the minute is wall time from the first tap. When the kid stops the sound, the time goes on in silence; after a minute of silence the next tap ends the activity at once.\n2. Calm sounds: the loop (`makeAmb`, connected straight to `a.master`) ignores the game's sound state. With the game on silent (`snd` 0) it still starts; muting while it plays does not stop it; it also goes on under the time-up lock and the parent pause (the world sounds stop there, `ambSync` in `core.html`). The last two were found at intake by reading the code, not reproduced.\n3. Dead code: `patGen` and `PS` (`think.js` replaces that activity's `run`), the `t` / `a` results of `suggestion()` for favourite, last and new activities (the hub uses only the new-building result `b`), the two `cand.unshift` lines of `clockQ` (**in `oren2/core.html`**; they add times already in the list), and the class choice `pairs>6?4:pairs>4?4:4` in `memory()`.\n4. The maze speaks \"to the cat\" with a different vowel sign (`O.sayNow`) than the screen line. The screen line is the correct one.\n\n## Decisions (by rule; reversible)\n- One rule: a sound button is marked only while its sound is heard, and only those seconds count down.\n- On silent, a tap starts nothing and marks nothing; the screen line becomes `הַצְּלִילִים כְּבוּיִים. לְחַץ עַל הָרַמְקוֹל לְמַעְלָה.` (spoken the same way as the other screen lines), so the kid is not left with a dead button. With sound on again the usual line returns and the kid taps a sound.\n- Muting, a lock or a pause while a sound plays stops it and unmarks the button (within about a second); the time left is kept. The kid taps again to go on.\n\n## Acceptance\n- [ ] Stopping the sound freezes the time left; it goes on from the same value when a sound plays again, and the minute ends only after 60 seconds of sound (test)\n- [ ] On silent a tap starts no sound loop, marks no button, does not count time and shows the line above; with effects on the loop starts (test)\n- [ ] Muting while a sound plays, and a time-up lock or parent pause over the screen, stop the loop and the count (test)\n- [ ] The dead parts named in point 3 are gone; the thinking tower shows the same activities in the same order; the suite is green\n- [ ] The spoken maze line and the screen line have the same words and vowel signs (test)\n\nTests: new `oren2/tests/calm6132.test.js` (listed in `oren2/tests/suites-extra.txt`) for points 1, 2, 3 and 5; the existing `oren2/tests/activities.test.js` and the CI suite for point 4.\n\n## Out of scope\n- New sounds, another length, new buttons or settings\n- The world background sounds, music and the game voice settings\n- A hidden tab or a switched-off screen\n- Private point of the same review (#6133)\n\n## Notes for the worker\n- Keep the `think-pat` entry in the thinking tower's `acts` list (it holds the tile's place; `think.js` overwrites it). Remove only the generator and its use.\n- New or changed spoken lines need their audio made in advance (`oren2/cf/tools/pregen.js`, after deploy).\n\nFiles: oren2/talents.js, oren2/core.html, oren2/tests/calm6132.test.js, oren2/tests/suites-extra.txt\n\n\nשם בעברית: צלילים מרגיעים: הזמן רץ גם בשקט, וניקוי קוד\n\nIf never done: the calm minute ends without the kid hearing it, sound plays when the game is muted or locked, and unused code stays in the game.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\nDue: 2026-12-27 09:45 (orchestrator: PR 6308 reviewed at 911dc1c 07:55; check the tester ran; merge only after TEST: PASS for that head)\n",

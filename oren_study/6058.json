@@ -71,6 +71,15 @@
 "updated_at": "2026-12-27T11:14:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:17:48Z",
+"event": "closed",
+"id": 40871618867,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. Starts lost to network errors count against the cap (PR #5630).\n2. The note says refused and the cause can be hidden.\n3. `note_started` rewrites it without a lock.\n4. Its note on this is stale.\n\nFiles: tools/runner/remote.py, docs/agents/remote.md\n\n## Acceptance\n- [ ] A network error gives the start back, so a long outage does not use up the run cap; test\n- [ ] The note says network error with its cause, not refused\n- [ ] The start state file is written under the lock\n- [ ] docs/agents/remote.md matches the behaviour\n\nOut of scope: anything not listed above.\n\nIf never done: an outage parks healthy tasks until someone notices\n\nשם בעברית: תקלת רשת בהפעלה בענן לא תחנה משימה תקינה\n\nWaits for: the orchestrator's decision (auto)",

@@ -43,6 +43,78 @@
 "updated_at": "2026-12-28T15:37:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:24:04Z",
+"event": "reopened",
+"id": 40987952478,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:26:10Z",
+"event": "labeled",
+"id": 40988179311,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:26:10Z",
+"event": "labeled",
+"id": 40988179393,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T13:26:12Z",
+"event": "unlabeled",
+"id": 40988181811,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:26:45Z",
+"event": "labeled",
+"id": 40994857846,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:26:46Z",
+"event": "unlabeled",
+"id": 40994859410,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T14:26:47Z",
+"event": "unlabeled",
+"id": 40994861113,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:06:05Z",
+"event": "labeled",
+"id": 40999024846,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:37:18Z",
+"event": "closed",
+"id": 41002388206,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:37:32Z",
+"event": "unlabeled",
+"id": 41002415530,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F6 (review fix rate, 24 h) is red: 0.4156 , red since 2026-12-03 22:50 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.",

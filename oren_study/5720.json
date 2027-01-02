@@ -344,6 +344,190 @@
 "updated_at": "2026-12-27T08:47:38Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:13:45Z",
+"event": "labeled",
+"id": 40857400537,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:13:46Z",
+"event": "unlabeled",
+"id": 40857401646,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:13:47Z",
+"event": "unlabeled",
+"id": 40857402542,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:20:34Z",
+"event": "labeled",
+"id": 40857772340,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:29:33Z",
+"event": "closed",
+"id": 40858254175,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:31:20Z",
+"event": "reopened",
+"id": 40858349749,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:31:22Z",
+"event": "labeled",
+"id": 40858351474,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:31:22Z",
+"event": "labeled",
+"id": 40858351518,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:31:23Z",
+"event": "unlabeled",
+"id": 40858352580,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:31:25Z",
+"event": "unlabeled",
+"id": 40858354322,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:34:58Z",
+"event": "unlabeled",
+"id": 40858549275,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:34:59Z",
+"event": "unlabeled",
+"id": 40858549942,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:35:00Z",
+"event": "labeled",
+"id": 40858550647,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:37:11Z",
+"event": "labeled",
+"id": 40858670937,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:37:43Z",
+"event": "unlabeled",
+"id": 40858700054,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:46:35Z",
+"event": "labeled",
+"id": 40859189057,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:08:32Z",
+"event": "unlabeled",
+"id": 40860396749,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:14Z",
+"event": "labeled",
+"id": 40860601749,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:14Z",
+"event": "labeled",
+"id": 40860601800,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:12:15Z",
+"event": "unlabeled",
+"id": 40860602981,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:42Z",
+"event": "labeled",
+"id": 40861254629,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:43Z",
+"event": "unlabeled",
+"id": 40861255558,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:23:44Z",
+"event": "unlabeled",
+"id": 40861256419,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:28:36Z",
+"event": "labeled",
+"id": 40861534530,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:44:10Z",
+"event": "closed",
+"id": 40862428232,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:47:43Z",
+"event": "unlabeled",
+"id": 40862627306,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "No 14-day factory freeze (retro report rejected by the owner). One ladder decides what workers start, for every project:\n1. Show stopper (blocks work, breaks the product, safety/privacy)\n2. Owner orders\n3. Projects (the game and new ones the owner will add)\n4. High: proven gain in quality or speed\n5. Nice to have: the list no worker starts (value gate, #5716)\n\n## Acceptance\n- Every open task has exactly one rung; the start order follows the ladder.\n- Reuse the existing priority and project labels and remove duplicates of them rather than adding a parallel system.\n- A new project can be added in projects.toml and ranks at rung 3 without code changes.\n- The console and status lists show the rung in plain words.\n\nOwner order (his words): no no .. i dont have much to do on the game, soon i will give more project but meanwhile .. we work on prio as we said we should add same priority system show stoper > projects | high > ... or samething liek that\n\n\n\nDue: 2026-12-27 18:00 (orchestrator: the remaining point is fixed and merged; post LIVE and close)\n\n## Remaining (27 Dec, after PR 5754 merged)\n- [ ] A task whose only project label is `project:<name>` (set by tools/add_project.py) ranks at rung 3; test in tools/runner. Fix only this, in tools/runner/prio_ladder.py.",

@@ -36,6 +36,169 @@
 "updated_at": "2026-12-29T02:34:05Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:37Z",
+"event": "labeled",
+"id": 41036476538,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:37Z",
+"event": "labeled",
+"id": 41036477053,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:37Z",
+"event": "labeled",
+"id": 41036477419,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:37Z",
+"event": "labeled",
+"id": 41036477727,
+"label": "showstopper"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036478072,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036478438,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036478748,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036479089,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:13:38Z",
+"event": "labeled",
+"id": 41036479420,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T21:48:22Z",
+"event": "labeled",
+"id": 41039737347,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:58:57Z",
+"event": "unlabeled",
+"id": 41040701419,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:58:57Z",
+"event": "labeled",
+"id": 41040701441,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:58:57Z",
+"event": "unlabeled",
+"id": 41040701467,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:58:57Z",
+"event": "labeled",
+"id": 41040701533,
+"label": "enhancement"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T21:58:57Z",
+"event": "labeled",
+"id": 41040701608,
+"label": "sub:merge"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T00:32:39Z",
+"event": "labeled",
+"id": 41053478302,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:34:03Z",
+"event": "labeled",
+"id": 41062672179,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:34:03Z",
+"event": "labeled",
+"id": 41062672245,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:34:04Z",
+"event": "unlabeled",
+"id": 41062673577,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:34:37Z",
+"event": "unlabeled",
+"id": 41062715974,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T02:36:08Z",
+"event": "closed",
+"id": 41062829691,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T02:36:24Z",
+"event": "unlabeled",
+"id": 41062848927,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-29T02:36:25Z",
+"event": "unlabeled",
+"id": 41062848964,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a tester FAIL holds a PR although every Acceptance point passes and the same fault is already on main.\nGain: speed; finished PRs stop waiting on fix rounds that cannot help.\nMeasured: PR #6414 failed 3 times this way on 28 Dec and was parked at 5 starts; the follow-up #6438 waits for it (retro #4346).\nStopper: the PR cannot merge while the FAIL stands.\nIf never done: PRs with passing Acceptance points stay parked and their follow-ups stay blocked.\nWhy not remove: the tester step itself stays; only its verdict rule changes.\n\nFiles: tools/runner/tester.py, tools/runner/provider_run.py, tools/runner/codex_judge.py, tools/runner/test_tester.py, tools/runner/test_codex_linux.py, .claude/skills/flow-tester/SKILL.md, docs/agents/flow-runner.md\n\n## Facts (intake, 28 Dec)\n- Two testers share the play steps: the cloud one (`tester.prompt`) and the Codex one (`provider_run.test_ask`). Both say today that wrong behaviour in any scenario is a FAIL.\n- The Codex tester works in a plain copy of the PR with no git and no GitHub access: it cannot fetch main or file a task by itself. The factory has to give it main and file for it.\n- `codex_judge.faults` refuses a `TEST: PASS` that has a failed `SCENARIO` line, and counts only lines ending in `pass` or `fail`.\n\n## Acceptance\n- [ ] Both testers, the flow-tester skill and 'Tester details' in flow-runner.md say: a fault that is outside the Acceptance list (points the owner added in comments count as the list) and also happens on main does not make a FAIL. This holds for the tester's own scenarios, the regression tour and the fit check. Its scenario line reads `-> pass (fault also on main)`. Test: tools/runner/test_tester.py on both prompts.\n- [ ] These stay `TEST: FAIL`: a missed Acceptance point (also when main has it too), a fault the PR adds or makes worse, and a fault not shown on main (main could not be run, or did not show the same symptom). Test: tools/runner/test_tester.py on both prompts.\n- [ ] 'Also on main' is proven by the same steps at the same screen size on a local preview of current main, running beside the PR's preview. The report names the main commit and what was seen. Both testers can do this. Test: tools/runner/test_tester.py (cloud) and tools/runner/test_codex_linux.py (Codex gets main).\n- [ ] Each such fault ends in exactly one open task with the repro, the main commit and the PR: an existing open task gets a comment, otherwise a new one is filed through tools/file.py. This works for both testers, and the PR comment or the factory's next PR line names the task. Test: new fault, known fault, and the same PASS read twice.\n- [ ] A filing that fails does not hold the PR and does not lose the fault: it is tried again, and if it still fails the orchestrator gets one line with the repro. Test: tools/runner/test_tester.py.\n\n## Out of scope\n- Lifting a `TEST: FAIL` that already stands on a head (#6364 rules stay).\n- What the tester plays and how it writes scenarios (#5906).\n- Reviewer verdicts, CI failures and the merge gates.\n- Fixing the faults found on main.\n\nשם בעברית: בודק: תקלה ישנה שקיימת גם בגרסה הראשית לא עוצרת שינוי, ונפתחת עליה משימה\n\nReason: the PR cannot merge while the FAIL stands.\n\nWaits for: the orchestrator's decision (auto)",

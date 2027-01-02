@@ -29,6 +29,15 @@
 "updated_at": "2026-12-27T00:07:54Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T00:07:55Z",
+"event": "closed",
+"id": 40833826460,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Deploy of 094868eadf082718f62b5f6c501b3da12a9d4515 failed (deploy or live smoke check). Log: https://github.com/igalgerman/oren_study/actions/runs/51994399322 (the log says whether a recovery redeploy ran and whether production answers now)\n\nDue: 2026-12-27 02:30 (orchestrator: same cause as #6240. Once the site answers 200, confirm the next deploy smoke passes and close.)\n",

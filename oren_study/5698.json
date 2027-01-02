@@ -127,6 +127,134 @@
 "updated_at": "2026-12-28T07:12:35Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:45:32Z",
+"event": "labeled",
+"id": 40852641390,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:45:32Z",
+"event": "labeled",
+"id": 40852641430,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:45:33Z",
+"event": "unlabeled",
+"id": 40852642223,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:48:56Z",
+"event": "labeled",
+"id": 40852822277,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:48:57Z",
+"event": "unlabeled",
+"id": 40852823009,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T05:48:58Z",
+"event": "unlabeled",
+"id": 40852823773,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:08:24Z",
+"event": "labeled",
+"id": 40857104146,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:09:21Z",
+"event": "unlabeled",
+"id": 40857155544,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:01:15Z",
+"event": "labeled",
+"id": 40952265369,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:03:11Z",
+"event": "unlabeled",
+"id": 40952430521,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:11:00Z",
+"event": "labeled",
+"id": 40953077566,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:06Z",
+"event": "labeled",
+"id": 40953173025,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:07Z",
+"event": "labeled",
+"id": 40953173104,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:07Z",
+"event": "unlabeled",
+"id": 40953174389,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T07:12:37Z",
+"event": "closed",
+"id": 40953216045,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T07:12:38Z",
+"event": "unlabeled",
+"id": 40953218638,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T07:12:38Z",
+"event": "unlabeled",
+"id": 40953218674,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T07:12:38Z",
+"event": "unlabeled",
+"id": 40953218715,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nOn the server the factory skips the hourly game health check, the daily archive, the parent digest, the play review and the weekly review, and trusts that their own user and timers run them (`private_jobs.skip`, the design of #5516). That separate user and its timers were never set up, and the PC's factory is stopped by the move, so the jobs run on no machine. The missing-report alarm is switched off for them too. #5516 was closed with a live check that was only a grep of the doc. Setting the user up needs an admin command, the read key and a login: that one step is the owner's (keys and logins); the rest is not.\n\nMeasured: (server, 24 Dec) 0 timers and 0 units of the play-data jobs exist; the watchdog log holds 19 'play-log jobs skipped' lines; no owner to-do item names the setup step.\n\n## Acceptance\n- [ ] On a machine that is not the PC, when the play-data timers are not enabled, ONE named alarm a day goes to the orchestrator (today it only logs). A test covers it.\n- [ ] One owner to-do card exists for the setup (one command with its `--check`, and a done check that reads the timers), filed through the owner to-do list as a keys/logins step.\n- [ ] After the setup the game health page and the daily archive are fresh again (the task closes only with that proof, no play numbers in it).\n- Out of scope: changing the separation of the play data from the factory.\n\nIf never done: no game health alarms, no daily archive, no parent digest and no play review for as long as the factory lives on the server.\nFiles: tools/runner/private_jobs.py, tools/move/data_user.py, docs/agents/two-machines.md\n\nשם בעברית: משימות יומן המשחק לא רצות מאז המעבר\n\n\nDue: 2026-12-28 09:00 (orchestrator: check play-timers again; it was false on 27 Dec, waits for the owner setup card already open, no re-ask)\n",

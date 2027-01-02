@@ -155,6 +155,162 @@
 "updated_at": "2027-01-01T22:03:42Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:42:10Z",
+"event": "labeled",
+"id": 40846075565,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:42:45Z",
+"event": "unlabeled",
+"id": 40846106484,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:28:41Z",
+"event": "labeled",
+"id": 40861539006,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:47:18Z",
+"event": "unlabeled",
+"id": 40862603399,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T09:02:44Z",
+"event": "labeled",
+"id": 40863482091,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:30Z",
+"event": "labeled",
+"id": 40872092340,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T11:25:30Z",
+"event": "labeled",
+"id": 40872092392,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:20:33Z",
+"event": "unlabeled",
+"id": 40887606021,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:20:35Z",
+"event": "unlabeled",
+"id": 40887607771,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T15:20:35Z",
+"event": "unlabeled",
+"id": 40887608721,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:12:48Z",
+"event": "labeled",
+"id": 40891248379,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:32:07Z",
+"event": "labeled",
+"id": 40892594330,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:32:07Z",
+"event": "labeled",
+"id": 40892594367,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T16:32:08Z",
+"event": "unlabeled",
+"id": 40892595655,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:32:36Z",
+"event": "labeled",
+"id": 40892629106,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:32:45Z",
+"event": "unlabeled",
+"id": 40892638717,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:32:46Z",
+"event": "unlabeled",
+"id": 40892640568,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:32:47Z",
+"event": "unlabeled",
+"id": 40892641513,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T16:32:49Z",
+"event": "labeled",
+"id": 40892643709,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:45:55Z",
+"event": "unlabeled",
+"id": 40897756245,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T17:45:55Z",
+"event": "labeled",
+"id": 40897756266,
+"label": "later"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T20:28:13Z",
+"event": "unlabeled",
+"id": 41032141172,
+"label": "ready-for-agent"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752. Takes over acceptance point 3 of #5761 (accuracy against human marks). Moved here by the orchestrator on 26 Dec.\n\nThe local pronunciation checker (PR #5994) works, but its first real measurement failed on both halves, and there are fewer than 10 fair bad marks (many clips marked bad were probably made again since). So it stays switched off: it changes no clip and lists none until `--local --measure` prints PASS. A worker cannot make the missing marks; a person must hear clips on the listening page (`/api/tts/listen`).\n\nWhat is known: most false alarms are one wrong sound in a word, the same in both listens. Allowing one wrong sound a word would hide real errors. PR #5994 now also counts an extra short word (`lo`, `ze`); its effect on the false alarms is not measured yet.\n\nIf never done: the checker stays off and wrong Hebrew is found only when someone happens to hear it.\n\n\n## Acceptance\n- [ ] At least 10 bad and 10 good marks on current clips (not made again after the mark).\n- [ ] The limits are tuned on one part of the marks and checked on another part that was kept aside.\n- [ ] `voicecheck.js --local --measure` prints PASS: at least 9 of 10 bad clips caught, at most 1 false alarm in 10 good clips.\n- [ ] The counts stay in the private file; GitHub, the CI log and the open review page show the verdict only.\n\nFiles: oren2/cf/tools/voicelocal.js\n\n\n\n\nDue: 2027-01-05 10:00\n\nNext step: orchestrator: on 5 Jan 10:00 count the human marks on current clips: at least 10 good and 10 bad = start the tuning, else it stays on later until there are.\n\nAt that time (orchestrator): count the current marks, after the voice changes of this week. 10 bad and 10 good = remove the later label and start the tuning. Fewer = decide then: ask for a listening session, or close as not worth it. No second date.\n\nשם בעברית: בודק הקול: עוד דוגמאות, ואז כיוון עד שהמדידה עוברת\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

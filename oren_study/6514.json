@@ -29,6 +29,15 @@
 "updated_at": "2026-12-29T09:03:10Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-29T09:13:48Z",
+"event": "closed",
+"id": 41094175585,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Docs only: writes the three read-only server readings of 29 Dec into docs/plans/plan-6504-server-upgrades.md (the live proof of point 1 and 2).\n\nRefs #6504\n\nLIVE-CHECK: grep -n \"^Read from the server on\" docs/plans/plan-6504-server-upgrades.md\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYPwGdDuMfNhEkW7rRs",

@@ -43,6 +43,190 @@
 "updated_at": "2026-12-28T17:31:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:44Z",
+"event": "labeled",
+"id": 41006976444,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:44Z",
+"event": "labeled",
+"id": 41006976902,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:44Z",
+"event": "labeled",
+"id": 41006977266,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:44Z",
+"event": "labeled",
+"id": 41006977605,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:44Z",
+"event": "labeled",
+"id": 41006977991,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:45Z",
+"event": "labeled",
+"id": 41006978352,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:45Z",
+"event": "labeled",
+"id": 41006978688,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T16:20:45Z",
+"event": "labeled",
+"id": 41006979045,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:29:32Z",
+"event": "labeled",
+"id": 41007879279,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T16:57:27Z",
+"event": "unlabeled",
+"id": 41010782956,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:00:01Z",
+"event": "labeled",
+"id": 41011053903,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:00:01Z",
+"event": "labeled",
+"id": 41011053994,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:00:02Z",
+"event": "unlabeled",
+"id": 41011056052,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:11:45Z",
+"event": "labeled",
+"id": 41012336097,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:11:46Z",
+"event": "unlabeled",
+"id": 41012337702,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:11:46Z",
+"event": "unlabeled",
+"id": 41012339099,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:13:20Z",
+"event": "labeled",
+"id": 41012510286,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:29:47Z",
+"event": "closed",
+"id": 41014238496,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:31:09Z",
+"event": "reopened",
+"id": 41014375291,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:31:10Z",
+"event": "labeled",
+"id": 41014378133,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:31:10Z",
+"event": "labeled",
+"id": 41014378219,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:31:11Z",
+"event": "unlabeled",
+"id": 41014379815,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T17:31:12Z",
+"event": "unlabeled",
+"id": 41014381452,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:31:32Z",
+"event": "closed",
+"id": 41014413398,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:31:34Z",
+"event": "unlabeled",
+"id": 41014416257,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T17:31:34Z",
+"event": "unlabeled",
+"id": 41014416305,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "A worker that correctly ends `RESULT: DONE no change needed: <reason>` pushes no commit. The no-progress stop (#5280) counts that as \"no progress\", and it runs before the result is read. So the second such run on a task is blocked and sent to a planner instead of being finished.\n\nSeen on #2540 (health regression F3): the runs of 25 Dec and 28 Dec each answered a different alarm, both ended `RESULT: DONE no change needed` with the causes listed. 20 seconds after the second one the task was blocked with \"no progress: two worker or fix runs in a row with no new commit\".\n\nCause, read in the code (not run):\n- `tools/runner/runner.py:4252` calls `hold_rules.worker_ran` for every result except `QUESTION:`, and `hold_rules.ran` stops at the second run with no commit.\n- The three normal ends without a PR come later and are never reached: `findwork.is_health_regression_with_finding`, `findwork.is_health_expected_no_pr`, `findwork.no_change_reason` (runner.py, about line 4295 to 4305). Grooming tasks (`is_groom_title`) end there too.\n\n## Acceptance\n- [ ] 1. A run whose result is one of those normal ends without a PR (health regression with a finding, health EXPECTED, no change needed with a stated reason, grooming) is not counted as a run without progress, and the task reaches its existing end in the runner. Reuse the existing `findwork` checks, no second rule.\n- [ ] 2. Test: a second run in a row that ends `RESULT: DONE no change needed: <reason>` with no commit does not stop the task. The test fails on the code before the change.\n- [ ] 3. Test: the stop still holds for two runs with no commit that end `RESULT: DONE` with no reason, `RESULT: STUCK`, or no RESULT line.\n- [ ] 4. `python3 tools/runner/test_hold_rules.py` and `python3 tools/runner/test_findwork.py` pass.\n\n## Out of scope\n- The limits themselves (starts, token ceiling) and the review-point stop.\n- F3 and its causes (#2540).\n\nIf never done: tasks that are really finished keep being blocked, and each one costs an extra planner run and an orchestrator look.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

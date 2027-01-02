@@ -211,6 +211,358 @@
 "updated_at": "2026-12-28T15:14:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:05:21Z",
+"event": "labeled",
+"id": 40894912358,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T17:05:22Z",
+"event": "unlabeled",
+"id": 40894913587,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T20:19:03Z",
+"event": "labeled",
+"id": 40908143148,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:36:01Z",
+"event": "labeled",
+"id": 40917224669,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:36:01Z",
+"event": "labeled",
+"id": 40917224722,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:36:02Z",
+"event": "unlabeled",
+"id": 40917225984,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:36:20Z",
+"event": "unlabeled",
+"id": 40917245723,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T22:36:20Z",
+"event": "unlabeled",
+"id": 40917245756,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:37:04Z",
+"event": "labeled",
+"id": 40917293541,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T22:37:05Z",
+"event": "unlabeled",
+"id": 40917294489,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:15:45Z",
+"event": "labeled",
+"id": 40919820972,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:30:45Z",
+"event": "unlabeled",
+"id": 40920785745,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:35:55Z",
+"event": "labeled",
+"id": 40921116073,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:35:55Z",
+"event": "labeled",
+"id": 40921116116,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T23:35:56Z",
+"event": "unlabeled",
+"id": 40921117137,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:12:36Z",
+"event": "labeled",
+"id": 40927600178,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:12:37Z",
+"event": "unlabeled",
+"id": 40927601325,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:12:38Z",
+"event": "unlabeled",
+"id": 40927602535,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T01:14:30Z",
+"event": "labeled",
+"id": 40927733551,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:00:29Z",
+"event": "unlabeled",
+"id": 40930844095,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:01:13Z",
+"event": "labeled",
+"id": 40930893314,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:01:13Z",
+"event": "labeled",
+"id": 40930893372,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T02:01:14Z",
+"event": "unlabeled",
+"id": 40930894478,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:22:16Z",
+"event": "labeled",
+"id": 40936447270,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:22:17Z",
+"event": "unlabeled",
+"id": 40936448222,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:22:18Z",
+"event": "unlabeled",
+"id": 40936449266,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:30:49Z",
+"event": "labeled",
+"id": 40937024635,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:33:09Z",
+"event": "unlabeled",
+"id": 40937177915,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:35:42Z",
+"event": "labeled",
+"id": 40937348047,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:35:42Z",
+"event": "labeled",
+"id": 40937348090,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T03:35:43Z",
+"event": "unlabeled",
+"id": 40937349219,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:06:47Z",
+"event": "labeled",
+"id": 40952731446,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:06:48Z",
+"event": "unlabeled",
+"id": 40952732715,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:06:49Z",
+"event": "unlabeled",
+"id": 40952733934,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:08:19Z",
+"event": "labeled",
+"id": 40952857316,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:10:15Z",
+"event": "unlabeled",
+"id": 40953015424,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:38Z",
+"event": "labeled",
+"id": 40953218234,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:38Z",
+"event": "labeled",
+"id": 40953218326,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T07:12:39Z",
+"event": "unlabeled",
+"id": 40953219776,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:37:41Z",
+"event": "labeled",
+"id": 40960593157,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:37:42Z",
+"event": "unlabeled",
+"id": 40960594459,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T08:37:43Z",
+"event": "unlabeled",
+"id": 40960595861,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:24:21Z",
+"event": "labeled",
+"id": 40964934787,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:30:31Z",
+"event": "unlabeled",
+"id": 40965531241,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:35:14Z",
+"event": "labeled",
+"id": 40966011473,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:35:14Z",
+"event": "labeled",
+"id": 40966011554,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T09:35:15Z",
+"event": "unlabeled",
+"id": 40966013328,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T15:13:49Z",
+"event": "unlabeled",
+"id": 40999886818,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-28T15:13:49Z",
+"event": "unlabeled",
+"id": 40999886880,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T15:13:59Z",
+"event": "closed",
+"id": 40999904285,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. `merge_where = \"pc\"` was set once (#1696) and never changed, yet `.github/workflows/merge.yml` still starts on every finished `tests` run, every verdict comment and 4 times an hour. Each real run does a checkout and a Python setup in two jobs, one only to print `merge_where=pc`, the other to run the disarm sweep. That sweep applies the runner's merge guard where the review log and the approver's marker do not exist (its runs folder is an empty temp folder), so the model gate can never read as passed there; every sweep test replaces that check with a fake. `automerge_check` raises the MERGE-ACTIONS 'off' alarm every 24 h for ever.\n2. `tools/ci/test_no_personal_email.py` (the personal e-mail guard, '# CI (#889)') and `tools/herdr/factory-board/test_away_view.py` are run by no workflow. Both pass on main today.\n3. `main_red.py` reads every check run on main's head and exempts only `pregen`. A failed deploy job already files its own 'Deploy failed' P0, so one fault gets two P0 tasks.\n4. `review_log.opus_pass` is true for any qualifying PASS row on a head, also when a later row on the same head is FIX (`pass_on_head` and `head_covered` look at the latest row, #3902). The hand-merge path asks only `opus_pass`.\n\nMeasured: of the last 100 runs of the merge workflow on 24 Dec (29 minutes), 28 ran with 2 jobs each, 71 were skipped and 1 was cancelled: about 1,400 pointless runs a day on the shared runner pool. 2 test files are outside every CI pattern. 1 of 2,894 reviewed heads in the review log has a PASS row followed by a FIX row.\n\n## Decisions (intake)\n- Item 1: remove the Actions merge path (simplicity first; `git revert` brings it back). The disarm sweep stays, as the only job of `merge.yml`: it is the safety net that needs no live runner.\n- The sweep judges only what a GitHub runner can read (review verdict and tester result for the current head, draft, labels, owner gate, stale CI). It no longer asks the model gate, whose log is not there.\n- The sweep starts on the 15-minute schedule and on a trusted `VERDICT: FIX` comment only.\n- One batch PR; no split.\n\n## Acceptance\n- [ ] The Actions merge path is gone: the `merged-tools` job, the merge step, `merged_tests.py`, `automerge_check.py` with its watchdog tick, `merge_where` with every `actions` branch, their tests and their doc lines. `merge.py` stays as the hand-merge and sweep tool. A test fails if any of these names comes back.\n- [ ] `merge.yml` has one job, the disarm sweep, with the triggers above. A test reads the workflow and fails on a `workflow_run` trigger or a second job.\n- [ ] A test runs the sweep with the real gate (no fake) and an empty runs folder: an armed PR with a PASS for its current head stays armed; one with no verdict for its current head, or a FIX, is disarmed.\n- [ ] Both skipped test files run in CI on every PR, and a test fails with the list of `test_*.py` files under `tools/` that no CI step or pattern runs. An assertion that forbids it (`oren2/ci/test_selfcontained.py`) is updated if the change trips it.\n- [ ] The main-red alarm judges only the check runs of the `tests` and `kidname` workflows. Tests show that a failed deploy check opens no main-red task and a failed `tests` check still does.\n- [ ] `opus_pass` is false when the newest `review` / `rereview` row on the head is FIX. A test covers PASS then FIX, and a later PASS after that FIX.\n\n## Out of scope\n- How the runner merges, and moving the merge gate out of `runner.py` (#5713).\n- Switching merging back to GitHub Actions.\n- The deploy job's own 'Deploy failed' task.\n\nIf never done: hundreds of pointless job starts a day slow real CI, a false alarm a day trains everyone to ignore alarms, a personal e-mail can be committed with its guard not looking, and a hand merge can pass on a head whose newest review said FIX.\nFiles: .github/workflows/merge.yml, tools/runner/merge.py, tools/runner/merge_rules.py, tools/runner/automerge_check.py, tools/runner/merged_tests.py, tools/runner/watchdog.py, tools/run_tool_tests.py, .github/workflows/tests.yml, tools/runner/main_red.py, tools/runner/review_log.py, tools/runner/config.toml\n\nשם בעברית: חבילת תיקונים למיזוג ולבדיקות\n\n\n\n\nBlocked by: #5370\n\nWaits for: the merge OK of its open PR (auto)",

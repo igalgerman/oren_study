@@ -8,6 +8,85 @@
 "updated_at": "2026-12-27T13:06:18Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:17Z",
+"event": "labeled",
+"id": 40878280511,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:17Z",
+"event": "labeled",
+"id": 40878280715,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:17Z",
+"event": "labeled",
+"id": 40878280920,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:17Z",
+"event": "labeled",
+"id": 40878281164,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:17Z",
+"event": "labeled",
+"id": 40878281360,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:18Z",
+"event": "labeled",
+"id": 40878281531,
+"label": "effort:medium"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:18Z",
+"event": "labeled",
+"id": 40878281713,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:18Z",
+"event": "labeled",
+"id": 40878281927,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:03:18Z",
+"event": "labeled",
+"id": 40878282103,
+"label": "creator:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:04:24Z",
+"event": "labeled",
+"id": 40878355589,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T13:38:56Z",
+"event": "closed",
+"id": 40880620294,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F8 (worker time, slowest model median 24 h (min)) is red: 4165.85 min, red since 2026-12-27 14:58 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading.",

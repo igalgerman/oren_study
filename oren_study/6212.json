@@ -36,6 +36,43 @@
 "updated_at": "2026-12-28T18:12:54Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:45:59Z",
+"event": "labeled",
+"id": 40846280313,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:46:00Z",
+"event": "unlabeled",
+"id": 40846281096,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:46:01Z",
+"event": "unlabeled",
+"id": 40846282034,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T03:46:27Z",
+"event": "labeled",
+"id": 40846305097,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-28T18:12:55Z",
+"event": "closed",
+"id": 41018625689,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "In desktop windows about 610-680 px high, the sticky number pad covers the hint, help and skip buttons. From the rolling list #5804 (PR #6113 review, fp:3889b718); not reproduced on screen.\n\n## Do\nKeep the three buttons visible and clickable at these heights, in oren2/learn.css. No new button or setting.\n\n## Acceptance\n- [ ] At 1366x641 the hint, help and skip buttons are fully visible and clickable while the number pad is open.\n- [ ] A test in oren2/tests/learn.test.js checks that size (fp:f20d1fd6).",

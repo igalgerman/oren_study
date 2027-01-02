@@ -22,6 +22,106 @@
 "updated_at": "2026-12-27T08:10:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:50Z",
+"event": "labeled",
+"id": 40857237551,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:50Z",
+"event": "labeled",
+"id": 40857237690,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:51Z",
+"event": "labeled",
+"id": 40857237812,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:51Z",
+"event": "labeled",
+"id": 40857237964,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:51Z",
+"event": "labeled",
+"id": 40857238114,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:51Z",
+"event": "labeled",
+"id": 40857238280,
+"label": "sub:merge"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:51Z",
+"event": "labeled",
+"id": 40857238422,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T07:10:52Z",
+"event": "labeled",
+"id": 40857238588,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T07:56:37Z",
+"event": "labeled",
+"id": 40859731680,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:07:13Z",
+"event": "labeled",
+"id": 40860323147,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:07:13Z",
+"event": "unlabeled",
+"id": 40860323150,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-27T08:07:13Z",
+"event": "labeled",
+"id": 40860323195,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:08:50Z",
+"event": "labeled",
+"id": 40860413045,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-27T08:38:51Z",
+"event": "closed",
+"id": 40862117585,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: PR שנדחה הגיע לבעלים בגלל המילים owner-only registry\n\nProblem: `owner_only_reject` (`tools/runner/severity.py`, the text net `RE_OWNER_ONLY`) reads the words \"owner-only registry entry\" in an approver REJECT as \"only the owner decides\", although its flag line says `OWNER-ONLY: no`. There the words name a kind of entry in `tools/owner_scripts/registry.json`, not who decides. So `reject_to_fix` does not send the PR back to its worker.\nStopper: PR 6288 (#6257) with a data-loss finding waits on an owner card instead of getting a fix round.\nGain: speed: a rejected PR is fixed without the owner.\nMeasured: 27 Dec, 1 card (aa9c24a02b00) after 2 rejects that both said `OWNER-ONLY: no`. Replayed on the current code: in both comments the only match of the text net is `owner-only` before `registry`.\n\nSmallest fix: in `RE_OWNER_ONLY`, `owner-only` / `owner only` directly followed by the word `registry` does not match. Every other phrase and the flag rules stay as they are.\n\n## Acceptance\n- [ ] A REJECT with `OWNER-ONLY: no` whose words include \"the owner-only registry entry are fine\" is not owner-only (`owner_only_reject` is False), with a space or a hyphen in \"owner only\". Test in `tools/runner/test_owner_only_reject.py`, with the text of the real PR 6288 comment.\n- [ ] That REJECT on the current head goes back to the worker: `reject_to_fix` returns True and posts one `VERDICT: FIX` comment. Test in `tools/runner/test_4850_reject_to_fix.py`.\n- [ ] Words that say the call is the owner's still keep the REJECT with him, also when the same comment mentions the owner-only registry (\"... owner-only registry ... this change is owner-only\"; \"only the owner\"). Test.\n- [ ] A REJECT that mentions the owner-only registry with `OWNER-ONLY: yes`, a missing line or two different lines stays with the owner. Test.\n- [ ] The three real rejections of PRs 4115, 3917 and 3618 stay rejections: `python3 tools/runner/test_owner_only_reject.py` passes with its current cases unchanged.\n\n## Out of scope\n- The classification of a PR's changed files as owner-only before the approver starts (`approver.needs_owner`): #6000.\n- Any other phrase of the text net, the `OWNER-ONLY:` flag rules, and the approver's prompt.\n- The data-loss finding in PR 6288 itself: it gets its own fix round under #6257.\n- The script registry and `script_gate.py`.\n\nFiles: tools/runner/severity.py, tools/runner/test_owner_only_reject.py, tools/runner/test_4850_reject_to_fix.py\n",
