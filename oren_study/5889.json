@@ -302,6 +302,386 @@
 "updated_at": "2026-12-25T13:03:10Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:20:26Z",
+"event": "labeled",
+"id": 40640213251,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:20:26Z",
+"event": "labeled",
+"id": 40640213313,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:20:29Z",
+"event": "unlabeled",
+"id": 40640216883,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:28:42Z",
+"event": "unlabeled",
+"id": 40640867022,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:28:43Z",
+"event": "unlabeled",
+"id": 40640868087,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:37Z",
+"event": "labeled",
+"id": 40641167039,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:53:17Z",
+"event": "labeled",
+"id": 40642716248,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:53:17Z",
+"event": "labeled",
+"id": 40642716316,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:53:18Z",
+"event": "unlabeled",
+"id": 40642718286,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:53:40Z",
+"event": "unlabeled",
+"id": 40642744418,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:53:40Z",
+"event": "unlabeled",
+"id": 40642745484,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:58:15Z",
+"event": "labeled",
+"id": 40643094197,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:01:49Z",
+"event": "unlabeled",
+"id": 40643367064,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:06:41Z",
+"event": "labeled",
+"id": 40648184431,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:27:21Z",
+"event": "labeled",
+"id": 40649716784,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:27:21Z",
+"event": "labeled",
+"id": 40649716846,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:27:23Z",
+"event": "unlabeled",
+"id": 40649719313,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:27:41Z",
+"event": "unlabeled",
+"id": 40649741249,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:27:42Z",
+"event": "unlabeled",
+"id": 40649742306,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:36:13Z",
+"event": "labeled",
+"id": 40650359885,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:05:10Z",
+"event": "labeled",
+"id": 40652559509,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:05:10Z",
+"event": "labeled",
+"id": 40652559564,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:05:13Z",
+"event": "unlabeled",
+"id": 40652562612,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:24:07Z",
+"event": "unlabeled",
+"id": 40662966914,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T05:24:08Z",
+"event": "unlabeled",
+"id": 40662967941,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:25:27Z",
+"event": "labeled",
+"id": 40663059804,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:46:08Z",
+"event": "labeled",
+"id": 40664507747,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:46:08Z",
+"event": "labeled",
+"id": 40664507794,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:46:10Z",
+"event": "unlabeled",
+"id": 40664509865,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T06:33:30Z",
+"event": "unlabeled",
+"id": 40668042610,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T06:33:31Z",
+"event": "unlabeled",
+"id": 40668043887,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:38:35Z",
+"event": "labeled",
+"id": 40668454240,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:55:35Z",
+"event": "unlabeled",
+"id": 40669794185,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:03:07Z",
+"event": "labeled",
+"id": 40670382105,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:03:24Z",
+"event": "labeled",
+"id": 40675135612,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:03:24Z",
+"event": "labeled",
+"id": 40675135695,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:03:25Z",
+"event": "unlabeled",
+"id": 40675136983,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:03:26Z",
+"event": "unlabeled",
+"id": 40675138276,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:18:15Z",
+"event": "labeled",
+"id": 40676279750,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:18:16Z",
+"event": "unlabeled",
+"id": 40676280965,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:18:17Z",
+"event": "unlabeled",
+"id": 40676282552,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:21:28Z",
+"event": "labeled",
+"id": 40676525871,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:37Z",
+"event": "closed",
+"id": 40677611371,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:53Z",
+"event": "reopened",
+"id": 40677632505,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:55Z",
+"event": "labeled",
+"id": 40677634831,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:55Z",
+"event": "labeled",
+"id": 40677634895,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:56Z",
+"event": "unlabeled",
+"id": 40677636099,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:35:56Z",
+"event": "unlabeled",
+"id": 40677637034,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:14Z",
+"event": "labeled",
+"id": 40691729468,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:15Z",
+"event": "unlabeled",
+"id": 40691730619,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:17Z",
+"event": "unlabeled",
+"id": 40691733037,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:59:04Z",
+"event": "labeled",
+"id": 40692299531,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:59:42Z",
+"event": "unlabeled",
+"id": 40692347134,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:03:11Z",
+"event": "closed",
+"id": 40697117813,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: owner-ordered review tasks stop before reading their own issue or files, so the run is wasted and the review is not done.\nGain: speed, the stopped reviews run to the end and no more model runs are spent on a refusal.\n\nThe read-only guard for owner-order review tasks (tools/runner/owner_order.py) refuses every python3 command except a plain view.py call. Two effects: the stop hook (.claude/hooks/tokens_gate.py) asks the worker to run tools/runner/run_tokens.py, which the guard refuses; and workers join the two prescribed reads in one command, get refused, and stop with nothing investigated.\n\nStopper: review tasks #5836 and #5859 are blocked now for this reason.\n\n## Acceptance\n- [ ] The guard allows exactly the plain run_tokens.py call, and still refuses it with anything joined or added. Test in test_owner_order.py.\n- [ ] The review order text tells the worker to run each prescribed read as its own command, one per call.\n- [ ] After the change, #5836 and #5859 are unblocked.\n\nIf never done: owner-ordered code reviews keep stopping without doing any work.\nFiles: tools/runner/owner_order.py, tools/runner/test_owner_order.py\nMeasured: 2 stopped review tasks on 24 Dec (#5836, #5859)\n\nDue: 2026-12-25 03:45 (orchestrator: PR 5908 had one check pending at 01:45; if green, unblock.py 5889 and runner.py 5889 --cloud-review --pr=5908 only if the head has no verdict; after merge unblock.py 5859 and 5836; else move this 1 h)\n\n",

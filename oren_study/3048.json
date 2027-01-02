@@ -38,6 +38,13 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:05:14Z",
+"event": "reopened",
+"id": 40718363695,
+"label": null
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-26T03:36:18Z",
 "event": "labeled",

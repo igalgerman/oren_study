@@ -150,6 +150,34 @@
 ],
 "events": [
 {
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:49Z",
+"event": "labeled",
+"id": 40642836656,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:49Z",
+"event": "labeled",
+"id": 40642836721,
+"label": "ready-for-human"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:51Z",
+"event": "unlabeled",
+"id": 40642838544,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:44:04Z",
+"event": "unlabeled",
+"id": 40659865047,
+"label": "ready-for-agent"
+},
+{
 "actor": "igalgerman",
 "created_at": "2026-12-27T00:27:08Z",
 "event": "unlabeled",

@@ -57,6 +57,218 @@
 "updated_at": "2026-12-25T16:50:50Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:12Z",
+"event": "labeled",
+"id": 40686368188,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:12Z",
+"event": "labeled",
+"id": 40686368424,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:12Z",
+"event": "labeled",
+"id": 40686368653,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:12Z",
+"event": "labeled",
+"id": 40686368917,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:13Z",
+"event": "labeled",
+"id": 40686369155,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:13Z",
+"event": "labeled",
+"id": 40686369351,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:34:13Z",
+"event": "labeled",
+"id": 40686369592,
+"label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:35:48Z",
+"event": "labeled",
+"id": 40686482417,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:38:25Z",
+"event": "labeled",
+"id": 40686665176,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:38:25Z",
+"event": "labeled",
+"id": 40686665233,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:38:25Z",
+"event": "labeled",
+"id": 40686665296,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T10:38:25Z",
+"event": "unlabeled",
+"id": 40686665430,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:39:36Z",
+"event": "labeled",
+"id": 40686748554,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:39:59Z",
+"event": "unlabeled",
+"id": 40686776457,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:35:29Z",
+"event": "unlabeled",
+"id": 40699400418,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:35:29Z",
+"event": "labeled",
+"id": 40699400450,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:44:37Z",
+"event": "labeled",
+"id": 40700042759,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:06:32Z",
+"event": "unlabeled",
+"id": 40701609820,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:11:22Z",
+"event": "labeled",
+"id": 40701957993,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:11:22Z",
+"event": "labeled",
+"id": 40701958062,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:11:23Z",
+"event": "unlabeled",
+"id": 40701959467,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:24Z",
+"event": "labeled",
+"id": 40704759057,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:25Z",
+"event": "unlabeled",
+"id": 40704760213,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:51:25Z",
+"event": "unlabeled",
+"id": 40704761295,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:50:39Z",
+"event": "labeled",
+"id": 40713279525,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:51:36Z",
+"event": "unlabeled",
+"id": 40713341686,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:56:18Z",
+"event": "labeled",
+"id": 40713662531,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:56:18Z",
+"event": "labeled",
+"id": 40713662583,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:56:19Z",
+"event": "unlabeled",
+"id": 40713663599,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T17:45:36Z",
+"event": "closed",
+"id": 40717047584,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: בלם התקציב נשאר עד חצות גם כשכבר יש מקום\n\nProblem: once the 1 h budget-0 brake is used up, the governor allows one worker until the next Israel midnight, even after the forecast is corrected and shows room. A boost rule with the owner quote cannot raise it, because the brake step runs after the rules step. Seen 25 Dec 12:33.\nGain: speed - the week allowance is used instead of left over.\nStopper: the owner order to use the whole week (#5756) cannot be met while the brake holds.\nMeasured: 2 lanes working with 6 to 7 tasks startable at 12:33 on 25 Dec.\nIf never done: one wrong forecast costs up to a whole day of workers.\nFiles: tools/runner/budget_zero.py, tools/runner/runner.py, tools/runner/test_budget_zero.py, docs/agents/flow-runner.md\n\n## Decisions\n- This changes a rule that is written and tested today (#4035: \"a recovered share does not lift it\"; `test_budget_zero.py` section 13, pass p4).\n- \"The forecast shows room\" = share >= 1 (`share_of`: the week can pay one worker nonstop), the same line the normal rule uses. A share between the stop and start dials does not lift the floor.\n- \"Owner boost rule\" = an active `boost` rule with author `owner`. While the share is below 1 it lifts the floor to its own number, not to the formula's count.\n- The day's `budget_zero_capped` mark stays after a lift, so there is never a second budget 0 the same day.\n- Keep the logic in `budget_zero.py` (pure; `runner.budget_zero_step` only passes the owner's boost number in): `runner.py` has a length test.\n\n## Acceptance\nAll points are for the state \"brake used up (or capped earlier today)\". Tests are in `tools/runner/test_budget_zero.py`.\n- [ ] Share >= 1: the budget step leaves the lane count the earlier steps set. Test: unit case; section 13 pass p4 now expects the formula's count, not 1.\n- [ ] Share < 1 and an owner boost rule of N: allowed = min(count from the earlier steps, max(floor, N)). A boost by the governor agent does not lift the floor. Test: replay of 25 Dec through `governor_pass` (corrected base burn, owner boost 3, brake used up) gives 3; the same with a governor boost gives 1.\n- [ ] After a lift, the same day: if the share falls below 1 again and no owner boost is active, the floor of 1 is back, never 0. Test: passes one after the other through `governor.json`; the capped mark survives them.\n- [ ] Share < 1 with no owner boost, or no measured rates / week reading: one worker, as today. Test: the existing section 12 cases stay; add the missing-rates case.\n- [ ] The week stop, the pace brake's 0, an owner pause and a cap rule still hold or lower the count. Test: one case each with the brake used up and share >= 1.\n- [ ] When the floor is lifted, the decision's `why` line says so and names the reason (forecast room or owner boost). Test: assert on `why`.\n- [ ] The \"Budget 0\" paragraph in `docs/agents/flow-runner.md` states the new rule. Proof: the PR diff.\n\n## Out of scope\n- The first hour of a budget 0: a boost does not lift it.\n- `BRAKE_S`, the start and stop shares, the forecast and how base burn is measured.\n- The week stop, the pace brake and governor-agent boosts.\n\nWaits for: the merge OK of its open PR (auto)",

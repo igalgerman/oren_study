@@ -22,6 +22,64 @@
 "updated_at": "2026-12-26T09:57:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:51:50Z",
+"event": "closed",
+"id": 40660480564,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:53:13Z",
+"event": "reopened",
+"id": 40660596174,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:53:15Z",
+"event": "labeled",
+"id": 40660598787,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:53:15Z",
+"event": "labeled",
+"id": 40660598881,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:53:21Z",
+"event": "unlabeled",
+"id": 40660607559,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:53:49Z",
+"event": "closed",
+"id": 40660647720,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:53:51Z",
+"event": "unlabeled",
+"id": 40660650126,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:53:51Z",
+"event": "unlabeled",
+"id": 40660650170,
+"label": "needs-orchestrator"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Review of PR #3801 (PASS-NOTES). The new retired-card filter in merge_state uses closed_stale, which accepts ANSWERED lines from trust.only, and that includes the owner login. trust.answer_ok says only the App bot may write an ANSWERED line. Impact is low: the filter runs only on a head the Opus approver already approved with no owner-only reason.\n\n## Acceptance\n- The retired-card filter requires trust.answer_ok; a test shows that a non-bot 'retired:' line does not drop a card.\n- The case 3 gate_open assert in test_merge_ok.py includes RET(ka3), so it proves a retired card is never an approval.\n- test_merge_ok.py restores carry_map in try/finally.\n- If PR #3606 still gets no merge card after PR #3801, file the real cause as its own issue.\n\n\n\n\nBlocked by: #4882\n\n",

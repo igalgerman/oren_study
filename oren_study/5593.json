@@ -113,6 +113,85 @@
 "updated_at": "2026-12-25T06:44:55Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:12:34Z",
+"event": "labeled",
+"id": 40639609758,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:59:51Z",
+"event": "unlabeled",
+"id": 40647650995,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:09:50Z",
+"event": "labeled",
+"id": 40648427794,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:27:14Z",
+"event": "unlabeled",
+"id": 40654204336,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:38:59Z",
+"event": "labeled",
+"id": 40655036061,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:08:23Z",
+"event": "unlabeled",
+"id": 40657171396,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:16:02Z",
+"event": "labeled",
+"id": 40657749909,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:56:10Z",
+"event": "unlabeled",
+"id": 40660835930,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:01:41Z",
+"event": "labeled",
+"id": 40661258801,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:44:03Z",
+"event": "closed",
+"id": 40668891705,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:45:01Z",
+"event": "unlabeled",
+"id": 40668968296,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: שלושה תיקונים לבדיקת המיזוג\n\nMembers (each keeps its own acceptance; read every member issue with --comments):\n- [ ] #5429  Owner gate command answers for the PR head like the merge guard; the refusal names the waiting card\n- [ ] #5544  A review held for still-pending tests resumes by itself\n- [ ] #5559  Merge guard: three gaps left by the retired-card fix\n\n## Acceptance\nEvery member's acceptance is met; all suites green; ONE PR whose body has `Fixes #<this batch>` plus one line per member: Fixes #5429, Fixes #5544, Fixes #5559\n\n## How to work (worker)\n- Members that touch DIFFERENT files are independent: you may hand each to a sub-agent (Agent tool) with the member issue,\n  the files it may touch and 'do not commit'. Members on the same files: do them yourself, one after the other.\n- You integrate: review every sub-agent diff, run the tests once for all, commit, push, open the ONE PR.\n- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put\n  ready-for-agent back on it, and say so in the PR.\n\nFiles: tools/runner/owner_q.py, tools/runner/runner.py, tools/runner/merge_ok.py\n\nMeasured: three ready members in one area and sub (#5429, #5544, #5559), proposed by batch_plan.py.",

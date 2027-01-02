@@ -36,6 +36,71 @@
 "updated_at": "2026-12-25T18:50:39Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:19:23Z",
+"event": "labeled",
+"id": 40671711135,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:19:23Z",
+"event": "labeled",
+"id": 40671711187,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:19:25Z",
+"event": "unlabeled",
+"id": 40671713109,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:13:26Z",
+"event": "labeled",
+"id": 40718916166,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:13:27Z",
+"event": "unlabeled",
+"id": 40718917498,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:13:28Z",
+"event": "unlabeled",
+"id": 40718918686,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:22:50Z",
+"event": "labeled",
+"id": 40719554076,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:50:26Z",
+"event": "closed",
+"id": 40721377571,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T18:50:40Z",
+"event": "unlabeled",
+"id": 40721391685,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: ספירה יומית של כל בקשה ממך\n\nowner_count (#5487) counts question cards and to-do steps only, with a higher alarm limit. Asks made in chat, login requests and owner scripts are not all counted. Related: #5661 (the ask ledger on the server).\n\n## Acceptance\n- [ ] One daily number counts every ask of the owner: question and merge cards, to-do steps, owner scripts, chat lines that need the owner, login requests; each counted once. Test.\n- [ ] More than 1 in a day raises one alarm that day to the agents, never to the owner. Test.\n- [ ] Each ask outside the owner-only kinds is listed in that alarm as a fault to fix. Test.\n- [ ] Only counting and alarming change; no ask is blocked or allowed differently.\n\n## Value gate (#5716)\nGain: every unneeded ask is visible to the agents the same day.\nMeasured sign: the daily count itself: target at most 1 a day. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\n\nFiles: tools/runner/owner_count.py, tools/runner/ask_ledger.py, tools/runner/config.toml",

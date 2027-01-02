@@ -99,6 +99,155 @@
 "updated_at": "2026-12-25T03:33:24Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:49:17Z",
+"event": "labeled",
+"id": 40642424133,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:49:17Z",
+"event": "labeled",
+"id": 40642424188,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:49:19Z",
+"event": "unlabeled",
+"id": 40642426402,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:50:09Z",
+"event": "unlabeled",
+"id": 40642486685,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:50:10Z",
+"event": "unlabeled",
+"id": 40642487671,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:55:24Z",
+"event": "labeled",
+"id": 40642880955,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:10:43Z",
+"event": "unlabeled",
+"id": 40644025251,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:22:14Z",
+"event": "labeled",
+"id": 40644908190,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:22:54Z",
+"event": "unlabeled",
+"id": 40644957303,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:59:22Z",
+"event": "labeled",
+"id": 40647616330,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:17:14Z",
+"event": "labeled",
+"id": 40653456813,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:17:14Z",
+"event": "labeled",
+"id": 40653456874,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:17:15Z",
+"event": "unlabeled",
+"id": 40653458514,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:17:26Z",
+"event": "unlabeled",
+"id": 40653472456,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:17:26Z",
+"event": "unlabeled",
+"id": 40653472473,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:31:54Z",
+"event": "labeled",
+"id": 40654537054,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:31:54Z",
+"event": "labeled",
+"id": 40654537108,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:31:55Z",
+"event": "unlabeled",
+"id": 40654539034,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:33:26Z",
+"event": "unlabeled",
+"id": 40654649686,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:33:26Z",
+"event": "unlabeled",
+"id": 40654649730,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:33:27Z",
+"event": "closed",
+"id": 40654651672,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From closed code reviews, security or privacy findings. Read from the code, not reproduced: confirm each first.\n\nPoints (9), by review and finding number or count only: #5863 (4); #5864 findings 1, 2, 3; #5866 finding 5; #5869 finding 8.\n\nNo details are kept in public text.\n\nGain: quality. Each point gets a decision.\n\n## Fix\nRe-read the files named by each review, confirm each point, write details to the private data folder only, fix or answer each, and report to the orchestrator privately.\n\n## Acceptance\n- [ ] The orchestrator has the private report and each of the 9 points has a decision (fixed or answered).\n\nProblem: 9 review points are open with no decision.\nMeasured: 9 findings of code reviews, 24 Dec.\nIf never done: the points stay unfixed and undecided.\n\nשם בעברית: בדיקה פרטית של ממצאים בהודעות ובקונסולה\n",

@@ -57,6 +57,134 @@
 "updated_at": "2026-12-25T06:17:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:33Z",
+"event": "labeled",
+"id": 40651205019,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651205206,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651205402,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651205609,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651205804,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651206026,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:47:34Z",
+"event": "labeled",
+"id": 40651206238,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:50:58Z",
+"event": "labeled",
+"id": 40651459294,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:54:10Z",
+"event": "labeled",
+"id": 40651713610,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:33:33Z",
+"event": "labeled",
+"id": 40654658405,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:29:24Z",
+"event": "labeled",
+"id": 40658763081,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:29:24Z",
+"event": "labeled",
+"id": 40658763137,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:29:25Z",
+"event": "unlabeled",
+"id": 40658764562,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:29:45Z",
+"event": "unlabeled",
+"id": 40658788662,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:29:46Z",
+"event": "unlabeled",
+"id": 40658789608,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:35:45Z",
+"event": "labeled",
+"id": 40659246687,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:16:50Z",
+"event": "closed",
+"id": 40666790449,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:17:42Z",
+"event": "unlabeled",
+"id": 40666854631,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: one wrong cell records a wrong answer and finishing records another (the answer is recorded twice).\nGain: quality: the progress record is right.\n## Acceptance\n- [ ] A round with one wrong cell records exactly one wrong\n- [ ] A clean round records one right\n- [ ] A test covers both\nIf never done: the recorded answers stay inflated.\nFiles: oren2/explore2.js\nMeasured: read on origin/main 2026-12-25, no test run. From PR 3265.\n\n\nשם בעברית: בוני קוביות: טעות אחת נרשמת פעמיים\n",

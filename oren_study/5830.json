@@ -148,6 +148,183 @@
 "updated_at": "2026-12-25T13:14:34Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:54:09Z",
+"event": "labeled",
+"id": 40656124047,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:55:42Z",
+"event": "unlabeled",
+"id": 40656245490,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:12:55Z",
+"event": "labeled",
+"id": 40657519330,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:14:35Z",
+"event": "unlabeled",
+"id": 40657647253,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:20Z",
+"event": "labeled",
+"id": 40660356257,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:58:55Z",
+"event": "unlabeled",
+"id": 40661041409,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:09:03Z",
+"event": "labeled",
+"id": 40661827162,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:10:42Z",
+"event": "unlabeled",
+"id": 40661954882,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:26:11Z",
+"event": "labeled",
+"id": 40663110272,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:27:34Z",
+"event": "unlabeled",
+"id": 40663204620,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:22:39Z",
+"event": "labeled",
+"id": 40667208719,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:33:41Z",
+"event": "unlabeled",
+"id": 40668056946,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:43:39Z",
+"event": "labeled",
+"id": 40668862000,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:14:58Z",
+"event": "labeled",
+"id": 40671353863,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:14:58Z",
+"event": "labeled",
+"id": 40671353945,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:14:59Z",
+"event": "unlabeled",
+"id": 40671355732,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:15:00Z",
+"event": "unlabeled",
+"id": 40671357286,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:01:36Z",
+"event": "labeled",
+"id": 40692489507,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:01:37Z",
+"event": "unlabeled",
+"id": 40692490671,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:01:38Z",
+"event": "unlabeled",
+"id": 40692491799,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:05:52Z",
+"event": "labeled",
+"id": 40692816197,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:06:08Z",
+"event": "unlabeled",
+"id": 40692835753,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T12:53:27Z",
+"event": "labeled",
+"id": 40696453689,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:14:34Z",
+"event": "closed",
+"id": 40697920805,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:14:35Z",
+"event": "unlabeled",
+"id": 40697921758,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Owner wants each open, not-running task to read as ready or blocked, with what it waits for.\n\n## Acceptance\n- [ ] A ready task that cannot start because running work or an open PR holds one of its files shows as blocked, naming that task; the mark is set and removed automatically when the file is free.\n- [ ] Every blocked task names what it waits for (another task, or an owner step).\n- [ ] The count of ready tasks then matches the tasks that can actually start.\n- [ ] A test covers set and remove.\n\nOwner order (his words): make all tasks or ready or blocked.. not sure why need other status / 2 it mean blocked on other task\n\n\n",

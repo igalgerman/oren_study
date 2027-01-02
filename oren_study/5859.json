@@ -50,6 +50,50 @@
 "updated_at": "2026-12-25T13:20:08Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:03:25Z",
+"event": "unlabeled",
+"id": 40697133458,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:03:26Z",
+"event": "unlabeled",
+"id": 40697134426,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T13:03:26Z",
+"event": "labeled",
+"id": 40697135519,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:16:46Z",
+"event": "labeled",
+"id": 40698073715,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:20:09Z",
+"event": "closed",
+"id": 40698306204,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T13:20:10Z",
+"event": "unlabeled",
+"id": 40698307314,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "\nRead-only review of the files named below. Change no file, open no PR.\nLook for: real bugs, crash and data-loss paths, silent failures, security and privacy gaps, wasted work (API calls, tokens, time), dead code, needless complexity, missing tests.\n\nReport: ONE issue comment with the findings, most serious first. For each: file and line, what goes wrong, the concrete fix, one checkable Acceptance line, and the open or closed issue that already covers it (if any).\nThis worker is read-only and cannot file tasks. After the report, the inbox files each new finding as a fix task with the filing tool, after the duplicate check; a finding an issue already covers gets a comment there, never a second task.\nThe repo is public: no play data, no secrets, no kid name, no dollar amounts in any text. For a security or privacy hole write only the file and one neutral line (\"needs a private report\"), with no way to exploit it.\n\n## Acceptance\n- [ ] Every file named in this task was read; any file not read is listed with why.\n- [ ] One findings comment in the format above (or \"no findings\" with what was checked).\n- [ ] No finding repeats a listed related issue. If the guard refuses an issue search, do not retry or work around it: say so in the report and end RESULT: DONE; the inbox runs the duplicate check when it files the findings (24 Dec, orchestrator).\n- [ ] No file changed; the comment holds no private data.\n\nFiles (groomer-guessed): tools/file.py, tools/runner/intake_cap.py, tools/runner/intake_trace.py, tools/runner/value_gate.py, tools/runner/task_hygiene.py, tools/runner/task_class.py, tools/runner/triage_auto.py, tools/runner/label_lint.py, tools/runner/label_rules.py, tools/runner/no_lane.py, tools/runner/creator.py, tools/runner/mission.py, tools/runner/task_request.py, tools/runner/task_trigger.py, tools/runner/still_true.py, tools/runner/guess_files.py, tools/runner/churn.py, tools/runner/spam_gate.py\n\n## Related open issues\n#5832, #5830, #5805, #5712, #5711, #5704, #5283, #5623\n\nשם בעברית: סקירת קוד 13: קליטת משימות ופתיחתן\n\n\nOwner order (his words): add code-review of parts of the system at least 20 tasks like this so we improve the system\n\n",

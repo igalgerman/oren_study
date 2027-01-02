@@ -36,6 +36,57 @@
 "updated_at": "2026-12-29T06:07:55Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:35Z",
+"event": "labeled",
+"id": 40641164459,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:13:05Z",
+"event": "labeled",
+"id": 40648678981,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:13:05Z",
+"event": "labeled",
+"id": 40648679033,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:13:06Z",
+"event": "unlabeled",
+"id": 40648680550,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:13:29Z",
+"event": "unlabeled",
+"id": 40648711092,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:13:30Z",
+"event": "unlabeled",
+"id": 40648712091,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:23:35Z",
+"event": "closed",
+"id": 40649447614,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: המטמון המשותף מאבד את התגובות של הרבה משימות\n\nFound during the intake of #5785. The shared GitHub cache (`.runs/gh_cache.json`) holds no comments for many open issues: on the server on 24 Dec, 72 of 193 open issues (23 of 28 in-progress ones) were marked `comments_cut` with an empty comment list. The refresh query gets `RESOURCE_LIMITS_EXCEEDED` from GitHub for part of its answer, and there is no older copy to heal from. Every reader of those comments then makes a live call, which costs time and API budget.\n\nMeasured: 72 of 193 open issues with `comments_cut` and no comments on the server (24 Dec, intake of #5785).\nFiles: tools/runner/ghcache.py\nIf never done: readers keep spending extra live calls and API budget on issues the cache should answer.\n\n## Acceptance\n- [ ] The cause is named with evidence: which parts of the refresh query GitHub refuses, and how often.\n- [ ] After a refresh on the server, no open in-progress issue that has comments is left with an empty comment list.\n- [ ] A part that GitHub still refuses is fetched again or logged with a count, never left empty in silence.\n- [ ] The GraphQL cost of one refresh is logged before and after, and the hourly total stays inside the budget guard.\n- [ ] A test on a fake refused answer proves the second and third points.\n\n## Out of scope\n- `remote.py cloud` speed (#5785).\n- The size of the comment window (`last:20`) and issues cut only because they have more comments than that.\n",

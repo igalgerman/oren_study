@@ -85,6 +85,92 @@
 "updated_at": "2026-12-25T03:07:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:32:13Z",
+"event": "labeled",
+"id": 40641137540,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:35:56Z",
+"event": "unlabeled",
+"id": 40641420395,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:41:19Z",
+"event": "labeled",
+"id": 40641815725,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:41:58Z",
+"event": "unlabeled",
+"id": 40641865048,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:44:09Z",
+"event": "labeled",
+"id": 40646526945,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:29Z",
+"event": "closed",
+"id": 40652663004,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:53Z",
+"event": "reopened",
+"id": 40652694682,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:56Z",
+"event": "labeled",
+"id": 40652697482,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:56Z",
+"event": "labeled",
+"id": 40652697537,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:57Z",
+"event": "unlabeled",
+"id": 40652699182,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:58Z",
+"event": "unlabeled",
+"id": 40652700555,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:07:33Z",
+"event": "closed",
+"id": 40652746486,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Measured: 1 false alarm on the first real run of harden.py (hardening script from #5335): the check login by the admin user was treated as unknown.\n\nThe login watch counts only the factory user and root as expected logins. The admin (sudo) user from the server setup is not listed, so a normal key login by that user raises a 'login the server does not expect' alarm. The documented hand steps use that user, so the alarm is certain to happen.\n\n## Acceptance\n- [ ] A key login by the admin user, with the key it had at the first run of harden.py, raises no alarm; an unknown user or key still does.\n- [ ] On a server already hardened, running harden.py again adds the admin user without the owner editing files by hand, and never adds an unknown key.\n- [ ] A test in tools/move/test_harden.py covers both.\n\nBlocked by: #5520",

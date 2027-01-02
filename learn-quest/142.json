@@ -15,6 +15,22 @@
 "updated_at": "2026-12-30T20:46:01Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T18:41:41Z",
+"event": "labeled",
+"id": 41281461867,
+"label": "mirror"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-30T20:46:02Z",
+"event": "closed",
+"id": 41293160204,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Mirror of INFRA commits b927fd434525..625c923bff14 (539 commits, 221 files changed).\n\nSynced-From: 625c923bff142acf9f829fe97c7150a111de1070",

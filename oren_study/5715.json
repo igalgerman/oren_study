@@ -106,6 +106,127 @@
 "updated_at": "2026-12-25T10:28:16Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:57:53Z",
+"event": "labeled",
+"id": 40643066402,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:49:56Z",
+"event": "unlabeled",
+"id": 40646940708,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:02:30Z",
+"event": "labeled",
+"id": 40647848291,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:09:50Z",
+"event": "labeled",
+"id": 40652917632,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:09:50Z",
+"event": "labeled",
+"id": 40652917690,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:09:56Z",
+"event": "unlabeled",
+"id": 40652924556,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:10:28Z",
+"event": "unlabeled",
+"id": 40652962119,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:10:28Z",
+"event": "unlabeled",
+"id": 40652962141,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:12:43Z",
+"event": "labeled",
+"id": 40653124595,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:17:17Z",
+"event": "labeled",
+"id": 40657842521,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:17:17Z",
+"event": "labeled",
+"id": 40657842571,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:17:19Z",
+"event": "unlabeled",
+"id": 40657844301,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:17:54Z",
+"event": "unlabeled",
+"id": 40657886601,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:17:55Z",
+"event": "unlabeled",
+"id": 40657887556,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:24:03Z",
+"event": "labeled",
+"id": 40658360453,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:28:17Z",
+"event": "closed",
+"id": 40685950858,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T10:28:17Z",
+"event": "unlabeled",
+"id": 40685951886,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: אחרי המעבר לשרת, אף אחד לא מעדכן את הקוד במחשב, והעדכון של Claude בשרת עלול להיתקע\n\nOwner, 24 Dec 2026: \"who is making sure the code in the pc updated? in the server who making sure the tools like claude code git or others updated\".\n\nMeasured: PC checkout 10 commits behind main at 18:23 Israel time on 24 Dec, last automatic fast-forward 16:52; 0 automatic update steps run on the PC since the move.\n\nReason: owner order, 24 Dec 2026: \"put it as express but make sure the pc part is not making the pc slow again\". The PC falls behind main after every merge.\n\nIf never done: the PC runs old code and old tools, and the server stays on an old Claude Code version.\n\n## Checked live, 24 Dec\n- PC: the checkout was 10 commits behind main. Its fast-forward and the daily `tool_update.py` run were steps of the PC watchdog, which is stopped since the move (`beatcheck.py` returns early when `freeze.moved`). `docs/agents/two-machines.md` lists the checkout as a known gap.\n- Server: the checkout is current. Claude Code is current today (2.1.358), but `tool_update.one()` skips an install while the tool is running, and the role sessions there run all the time. So a newer version may never be installed; only TOOL-BEHIND comes, after 3 days.\n- herdr-core (`hc`) is 0.1.23 on both; no code checks for a newer version.\n- Ubuntu packages (git, gh) are covered by unattended-upgrades on the server.\n\n## Reopened 24 Dec: what is left after PR 5737\nEverything else is merged and runs on the PC (first run 20:47: code check 9.5 s, tool check 76.5 s, 0 processes left).\n- The herdr-core row says `latest None, unreadable` on the PC, and the server's status has no herdr-core row at all. `HERDR_LATEST` in tool_update.py (api.github.com/repos/herdrdev/herdr-core) answers 404. The hc program itself names https://releases.herdr.dev (`/core/install.ps1`).\n- The update is held back while any terminal runs, because `hc update` was \"not proven\" to keep them. Its own help says: \"Swap this hc for another build and restart (terminals keep running)\". Terminals always run, so today it never updates.\n- One code check with nothing new used 7.2 CPU seconds; the owner's limit is under 5.\n\n## Acceptance\n- [ ] The latest herdr-core version is read from an address that answers (checked live), and `tool_update.py status` shows installed and latest on the PC and on the server.\n- [ ] herdr-core is updated automatically while terminals run, by `hc update`. First prove on one machine, with a throwaway terminal, that a running terminal survives it; note it in a comment. If it does not survive, keep the hold and the alarm and say so. Tests on fakes.\n- [ ] A code check with nothing new uses under 5 CPU seconds on the PC: three runs, numbers in a comment.\n- [ ] Live proof on the server that Claude Code is updated while role sessions run, or, with no newer version out yet, a comment that says it is still unproven.\n\nOut of scope: any other watchdog job on the PC, Codex setup on the server (#5676).\n\nFiles: tools/runner/beatcheck.py, tools/runner/tool_update.py, docs/agents/two-machines.md\n\n",

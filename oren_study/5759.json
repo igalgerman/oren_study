@@ -36,6 +36,43 @@
 "updated_at": "2026-12-25T02:24:27Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:47:36Z",
+"event": "labeled",
+"id": 40642290671,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:47:37Z",
+"event": "unlabeled",
+"id": 40642292131,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:50:56Z",
+"event": "labeled",
+"id": 40642545416,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:24:28Z",
+"event": "closed",
+"id": 40649512242,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:24:29Z",
+"event": "unlabeled",
+"id": 40649513736,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nCompare candidate voices and input forms (plain letters, nikud, exact phonemes) by ear on real game sentences, on one parent page.\n\nIf never done: the voice is chosen by guessing and wrong Hebrew stays.\n\n## Acceptance\n- [ ] A script picks 40 game sentences in four groups: known hard words and numbers, one spelling with several readings, everyday lines, short items. The sentences hold no personal data.\n- [ ] A parent page, built on the existing listening page, plays every candidate for each sentence in random order with no vendor labels; wrong words and the nicest clip can be marked.\n- [ ] The script prints the cost first, makes no call without an explicit go flag, and stops at a hard cap.\n- [ ] A result table per candidate (sentences with no wrong word, wrong words, times picked nicest); results stay private.\n- [ ] The test is run, the decision rule fixed in advance is applied, and the chosen voice is reported in one line.\n\nWaits on an owner decision before any paid call; the choice of candidate vendors also depends on an owner decision.\n\nFiles: oren2/cf/tools/make_worker.py\n\n\n\nשם בעברית: מבחן האזנה עיוור לבחירת הקול של המשחק\n\n",

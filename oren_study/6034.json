@@ -67,6 +67,55 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-25T18:51:48Z",
+"event": "labeled",
+"id": 40721465262,
+"label": "bug"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721465544,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721465842,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466016,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466201,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:49Z",
+"event": "labeled",
+"id": 40721466398,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T18:51:50Z",
+"event": "labeled",
+"id": 40721466594,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-25T18:51:50Z",
 "event": "labeled",
 "id": 40721466782,

@@ -36,6 +36,99 @@
 "updated_at": "2026-12-25T02:26:17Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:21:08Z",
+"event": "labeled",
+"id": 40644827756,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:21:08Z",
+"event": "labeled",
+"id": 40644827821,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:21:10Z",
+"event": "unlabeled",
+"id": 40644829295,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:21:22Z",
+"event": "unlabeled",
+"id": 40644843998,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:21:22Z",
+"event": "unlabeled",
+"id": 40644844975,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:32:08Z",
+"event": "labeled",
+"id": 40645646139,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:25:41Z",
+"event": "labeled",
+"id": 40649599426,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:25:41Z",
+"event": "labeled",
+"id": 40649599479,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:25:43Z",
+"event": "unlabeled",
+"id": 40649602120,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:25:44Z",
+"event": "unlabeled",
+"id": 40649603365,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:26:19Z",
+"event": "unlabeled",
+"id": 40649644620,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:26:19Z",
+"event": "unlabeled",
+"id": 40649644655,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T02:26:20Z",
+"event": "closed",
+"id": 40649646365,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "From code review #5835, security finding. Read from the code, not reproduced: confirm it first.\n\nProblem: tools/runner/runner.py: needs a private report (two places). No details are kept in public text.\n\nGain: quality. The orchestrator has the private report and each of the two places has a decision.\n\nMeasured: 1 finding of code review #5835 on 24 Dec, read from the code, not reproduced.\n\n## Fix\nRe-read the file, write the two points to the private data folder, report them to the orchestrator privately and fix or answer each.\n\n## Acceptance\n- [ ] The orchestrator has the private report and each of the two places has a decision.\n\nשם בעברית: בדיקה פרטית נדרשת לקובץ המריץ\n",

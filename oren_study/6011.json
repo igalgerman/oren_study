@@ -15,6 +15,50 @@
 "updated_at": "2026-12-25T16:28:11Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:22:03Z",
+"event": "labeled",
+"id": 40711278362,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:22:03Z",
+"event": "labeled",
+"id": 40711278594,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:22:03Z",
+"event": "labeled",
+"id": 40711278841,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:22:04Z",
+"event": "labeled",
+"id": 40711279069,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T16:22:04Z",
+"event": "labeled",
+"id": 40711279356,
+"label": "creator:canary"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T16:28:12Z",
+"event": "closed",
+"id": 40711705403,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Follows #5663 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'start': missed its 10 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",

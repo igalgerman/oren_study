@@ -74,6 +74,13 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-25T02:08:13Z",
+"event": "labeled",
+"id": 40648302849,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-28T15:40:18Z",
 "event": "closed",
 "id": 41002703664,

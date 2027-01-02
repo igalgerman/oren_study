@@ -134,6 +134,169 @@
 "updated_at": "2026-12-25T14:07:15Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:50Z",
+"event": "labeled",
+"id": 40652689595,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:06:52Z",
+"event": "unlabeled",
+"id": 40652692442,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:12:46Z",
+"event": "labeled",
+"id": 40653129227,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:45:36Z",
+"event": "unlabeled",
+"id": 40655505521,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:54:31Z",
+"event": "labeled",
+"id": 40656154389,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:50:57Z",
+"event": "unlabeled",
+"id": 40660406894,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:16:08Z",
+"event": "labeled",
+"id": 40662389313,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:22:24Z",
+"event": "unlabeled",
+"id": 40671951807,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:31:54Z",
+"event": "labeled",
+"id": 40672687707,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:33:49Z",
+"event": "closed",
+"id": 40672836480,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:35:33Z",
+"event": "reopened",
+"id": 40672972065,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:35:35Z",
+"event": "labeled",
+"id": 40672974776,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:35:35Z",
+"event": "labeled",
+"id": 40672974848,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:35:36Z",
+"event": "unlabeled",
+"id": 40672976256,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:35:37Z",
+"event": "unlabeled",
+"id": 40672977468,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:09Z",
+"event": "labeled",
+"id": 40691723404,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:10Z",
+"event": "unlabeled",
+"id": 40691724620,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:11Z",
+"event": "unlabeled",
+"id": 40691725649,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:56:48Z",
+"event": "labeled",
+"id": 40692133476,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:57:09Z",
+"event": "unlabeled",
+"id": 40692159911,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:03:31Z",
+"event": "labeled",
+"id": 40701386150,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:07:15Z",
+"event": "closed",
+"id": 40701662897,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T14:07:16Z",
+"event": "unlabeled",
+"id": 40701663965,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a PR that already has review PASS and approver APPROVE on its current head gets a fix round anyway. The round has nothing to push, so the task is marked STUCK 'fix round pushed no new commit'.\n\nSeen 24 Dec (reported by the orchestrator, not reproduced): #5711 / PR #5779 (the fix round was handed an older failure verdict, from a head already fixed), #5425 / PR #5743 (main already merged into the head before the round), #5323 / PR #5467 (same).\n\nGain: speed; finished work merges with no hand unblock and no wasted model run.\nMeasured: 3 incidents reported on 24 Dec (PRs #5779, #5743, #5467).\nRepeated: 3 times\nTarget: 0\nCheck date: 2026-12-27\nIf never done: finished PRs sit STUCK until someone unblocks them by hand.\nRelated: #5829 covers only a round whose single point is a merge conflict (PR #5868). Start after it, on its code.\n\n## Acceptance\n- [ ] A head with PASS and approver APPROVE gets no fix round: the run goes on to CI and merge. Test.\n- [ ] A verdict given for an older head does not start a fix round when the current head has a newer PASS. Test.\n- [ ] A fix round that finds the head already passed and pushes nothing ends with no STUCK mark. Test.\n- [ ] A head with no PASS, or with a newer FIX verdict or red CI, still gets its fix round, and still blocks when nothing is pushed. Test.\n\nFiles: tools/runner/runner.py, tools/runner/runner_ci.py\n\nשם בעברית: משימה שכבר אושרה מסומנת בטעות כתקועה",

@@ -206,6 +206,20 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:41:49Z",
+"event": "reopened",
+"id": 40641854271,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:41:52Z",
+"event": "labeled",
+"id": 40641857692,
+"label": "ready-for-agent"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-26T07:33:41Z",
 "event": "closed",

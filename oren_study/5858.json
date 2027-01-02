@@ -148,6 +148,211 @@
 "updated_at": "2026-12-25T17:44:43Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:21:06Z",
+"event": "labeled",
+"id": 40640263065,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:21:06Z",
+"event": "labeled",
+"id": 40640263126,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:21:07Z",
+"event": "unlabeled",
+"id": 40640264816,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:21:20Z",
+"event": "unlabeled",
+"id": 40640280093,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:21:20Z",
+"event": "unlabeled",
+"id": 40640281292,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:26:29Z",
+"event": "labeled",
+"id": 40640697084,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:28:08Z",
+"event": "labeled",
+"id": 40645339708,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:28:08Z",
+"event": "labeled",
+"id": 40645339760,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:28:09Z",
+"event": "unlabeled",
+"id": 40645341121,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:28:21Z",
+"event": "unlabeled",
+"id": 40645355650,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:28:21Z",
+"event": "unlabeled",
+"id": 40645356636,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:35:35Z",
+"event": "labeled",
+"id": 40645908516,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:32:44Z",
+"event": "labeled",
+"id": 40654598079,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:32:44Z",
+"event": "labeled",
+"id": 40654598149,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:32:45Z",
+"event": "unlabeled",
+"id": 40654599303,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:34:30Z",
+"event": "unlabeled",
+"id": 40654729582,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:34:31Z",
+"event": "unlabeled",
+"id": 40654730560,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:39:04Z",
+"event": "labeled",
+"id": 40655042451,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:18:47Z",
+"event": "labeled",
+"id": 40671663796,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:18:47Z",
+"event": "labeled",
+"id": 40671663850,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:18:53Z",
+"event": "unlabeled",
+"id": 40671671169,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:18:54Z",
+"event": "unlabeled",
+"id": 40671672550,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:24Z",
+"event": "labeled",
+"id": 40691742483,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:25Z",
+"event": "unlabeled",
+"id": 40691743368,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:51:26Z",
+"event": "unlabeled",
+"id": 40691744498,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:54:47Z",
+"event": "labeled",
+"id": 40691977559,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:54:47Z",
+"event": "labeled",
+"id": 40691977620,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T11:54:48Z",
+"event": "unlabeled",
+"id": 40691978811,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T17:44:44Z",
+"event": "closed",
+"id": 40716989048,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: מתגים זמניים לא נמחקים כשהמפעל מופעל מחדש\n\nOwner, 24 Dec 2026, about the lost switch-back of the week budget hold: \"what is this fix it asap\".\n\nMeasured: at 22:34 Israel on 24 Dec one restart of the factory's user manager deleted 2 of 2 one-off timers (`reset-guard.timer`, and the switch-back of `open_lanes_now.py`); 0 of them came back by themselves and there was no alarm.\n\nIf never done: a temporary change, such as a lifted budget hold, silently becomes permanent after any restart.\n\n## Cause\nBoth were made with `systemd-run --user`, which writes the timer only to `/run`. A restart of the user manager or the server deletes it. The normal factory timers are files in `~/.config/systemd/user` and survived.\n\n## Done by hand, 24 Dec\nThe budget switch-back (25 Dec 09:54 Israel) is now also a real file with `Persistent=true`: `factory-budget-hold-back.timer`. `--undo` changes nothing when run twice, so the second timer is harmless. `reset-guard.timer` was set again but is still a temporary one (it ends 26 Dec 17:00).\n\n## Decided\n- A temporary override carries its own end time next to the setting, and the watchdog checks it: past the end time it is undone by the watchdog, with one line to the orchestrator. Then no timer can lose it. No new service.\n\n## Acceptance\n- [ ] A temporary override of a `config.local.toml` key has an end time in a file under `.runs`; after it the watchdog puts the previous value back once. Test with a fake clock: before, at and after the end, and after a restart in between.\n- [ ] An override that someone changed by hand meanwhile is not overwritten; one alarm instead. Test.\n- [ ] An unreadable end-time file alarms and changes nothing. Test.\n- [ ] docs/agents/two-machines.md says in one line: no `systemd-run` for something that must happen later; use this, or a unit file with `Persistent=true`.\n- [ ] After 25 Dec 09:54: `config.local.toml` on the server has no `budget_zero = false`, and `factory-budget-hold-back` is removed. One comment with the check.\n\nFiles: tools/runner/localcfg.py, tools/runner/watchdog.py, docs/agents/two-machines.md\n\nWaits for #5674: same file tools/runner/watchdog.py (auto)",

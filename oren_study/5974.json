@@ -22,6 +22,78 @@
 "updated_at": "2026-12-25T06:04:38Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:46Z",
+"event": "labeled",
+"id": 40660152663,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:46Z",
+"event": "labeled",
+"id": 40660152851,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:46Z",
+"event": "labeled",
+"id": 40660153062,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:46Z",
+"event": "labeled",
+"id": 40660153232,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:46Z",
+"event": "labeled",
+"id": 40660153437,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T04:47:47Z",
+"event": "labeled",
+"id": 40660153636,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T04:48:27Z",
+"event": "labeled",
+"id": 40660206477,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T05:14:36Z",
+"event": "unlabeled",
+"id": 40662269123,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:04:37Z",
+"event": "labeled",
+"id": 40665874671,
+"label": "needs-triage"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T06:08:34Z",
+"event": "closed",
+"id": 40666174849,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: cloud runs read the production raw log (/api/log/raw, evRaw) again and again for days older than 3 days. It is nearly all of the daily database read limit; when the limit is reached, saves fail until the reset. Follow-up of #4671, which is held for an old merged PR and gets no worker.\nGain: speed/quality - the game keeps saving all day.\nStopper: yes, about 11:00 Israel time on 25 Dec, and every day until fixed.\n\nLikely source (inferred, check first): tool tests run a tick that starts `playlog.py day <fixed old date>` as a child process, so each cloud test run reads the real log (the cloud proxy adds the key).\n\n## Acceptance\n- [ ] tools/playlog.py http_get refuses to read under tests (testguard.active()), also in child processes; a test covers it.\n- [ ] The User-Agent also says what started the read, from a closed list (worker/review/tester/retro/other), and rawCaller counts it.\n- [ ] evRaw answers 429 to the `game-playlog/cloud` user agent for old ranges (`to` more than 3 days ago) over a daily limit, counted on every page (also with after/before). A normal retro or review stays well under it. A test covers it.\n- [ ] A cloud session does not fetch the same old day again and again: the loop or instruction that asks for it is found and stopped. No cap that can block the owner's or the retro's reading.\n\nIf never done: the read limit is hit daily and saves fail.\nFiles: tools/playlog.py, oren2/cf/tools/make_worker.py\nMeasured: database query statistics, 25 Dec 06:30: the raw log route reads about 500k rows an hour (counts only).",

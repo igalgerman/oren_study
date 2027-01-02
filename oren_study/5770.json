@@ -36,6 +36,50 @@
 "updated_at": "2026-12-25T02:31:37Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:15Z",
+"event": "unlabeled",
+"id": 40641062347,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:16Z",
+"event": "unlabeled",
+"id": 40641063521,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:31:17Z",
+"event": "labeled",
+"id": 40641064763,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:34:40Z",
+"event": "labeled",
+"id": 40641322099,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:50Z",
+"event": "unlabeled",
+"id": 40642837077,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:31:38Z",
+"event": "closed",
+"id": 40650019050,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Make the output of the voice tools compact and uniform: counts and short ids only, in the job log, the job summary and any commit status. Full findings go only to the parent review page.\n\nThe deploy workflow is paused by hand until this is merged. After the merge: run 'gh workflow enable deploy' and check one green deploy.\n\n## Acceptance\n- [ ] voicecheck, voicemissing and pregen print counts and short ids only (log, summary, status).\n- [ ] A CI test runs each tool on a sample and fails if the output holds any sentence text.\n- [ ] After merge the deploy workflow is enabled again and one deploy is green.\n\nIf never done: deploys stay paused.\n\nFiles: oren2/cf/tools/voicecheck.js, oren2/cf/tools/voicemissing.js, oren2/cf/tools/pregen.js, .github/workflows/deploy.yml\nMeasured: 3 tools in 1 workflow.\n\n\nDue: 2026-12-25 05:30 (orchestrator: check deploy run 51709744350 is green and its log holds counts and short ids only, never copy log text; then tick Acceptance 3, post a LIVE line, close; a red run: find why and re-run)\n\n",

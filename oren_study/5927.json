@@ -127,6 +127,218 @@
 "updated_at": "2026-12-25T08:17:32Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:09Z",
+"event": "labeled",
+"id": 40642783066,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:09Z",
+"event": "labeled",
+"id": 40642783125,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:54:16Z",
+"event": "unlabeled",
+"id": 40642792616,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:54:24Z",
+"event": "unlabeled",
+"id": 40642803042,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T00:54:25Z",
+"event": "unlabeled",
+"id": 40642804263,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:58:03Z",
+"event": "labeled",
+"id": 40643078417,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:41:08Z",
+"event": "labeled",
+"id": 40646310284,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:41:08Z",
+"event": "labeled",
+"id": 40646310346,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:41:13Z",
+"event": "unlabeled",
+"id": 40646316769,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:44:01Z",
+"event": "unlabeled",
+"id": 40646517553,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T01:44:02Z",
+"event": "unlabeled",
+"id": 40646518534,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:46:44Z",
+"event": "labeled",
+"id": 40646715899,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:52:59Z",
+"event": "unlabeled",
+"id": 40647162900,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:05:35Z",
+"event": "labeled",
+"id": 40648093583,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:21:59Z",
+"event": "labeled",
+"id": 40653802606,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:21:59Z",
+"event": "labeled",
+"id": 40653802662,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:22:01Z",
+"event": "unlabeled",
+"id": 40653804921,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:22:18Z",
+"event": "unlabeled",
+"id": 40653826547,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:22:19Z",
+"event": "unlabeled",
+"id": 40653827516,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:25:23Z",
+"event": "labeled",
+"id": 40654062279,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:55:53Z",
+"event": "unlabeled",
+"id": 40674555388,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:57:59Z",
+"event": "labeled",
+"id": 40674710302,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T07:57:59Z",
+"event": "labeled",
+"id": 40674710359,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:00:18Z",
+"event": "unlabeled",
+"id": 40674884028,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:13:36Z",
+"event": "labeled",
+"id": 40675924038,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:13:37Z",
+"event": "unlabeled",
+"id": 40675925709,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:13:39Z",
+"event": "unlabeled",
+"id": 40675927470,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:16:33Z",
+"event": "labeled",
+"id": 40676149806,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:17:25Z",
+"event": "closed",
+"id": 40676217204,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T08:17:33Z",
+"event": "unlabeled",
+"id": 40676226631,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Read from the code, not reproduced: confirm each first. Details, fix and Acceptance per point are in the report comment on the review.\n\nPoints:\n- #5854 finding 1: a cloud review that never answers leaves its PR unseen for good (tools/runner/hand_review.py).\n- #5854 finding 2: a later FIX on the same head does not cancel an earlier PASS (tools/runner/review_log.py).\n- #5854 finding 3: an unsure approver can be counted as an approval on a merge-system PR (tools/runner/severity.py, tools/runner/approver.py).\n- #5852 finding 1: a PR named once by the merge-gap pass is never tried again on that head, also for a temporary reason (tools/runner/mergegap.py).\n\nGain: quality and speed; no unreviewed merge and no PR left stuck.\n\n## Acceptance\n- [ ] A started review with no verdict past the timeout shows the PR in the stuck ladder.\n- [ ] With PASS then FIX on one head the head does not count as passed; FIX then PASS does.\n- [ ] A merge-system REJECT whose only reason is being unsure stays rejected; an ordinary PR keeps its current rule.\n- [ ] After a temporary reason clears, the next merge-gap pass merges the PR.\n\nStopper: it breaks the merge gate or leaves a reviewed PR stuck.\nProblem: four gaps let a PR merge wrongly or stay stuck.\nMeasured: 4 findings of code reviews #5854 and #5852, 24 Dec, read from the code.\nIf never done: a PR can pass the gate wrongly or wait for ever.\n\nשם בעברית: ארבעה חורים בשער המיזוג",

@@ -99,6 +99,113 @@
 "updated_at": "2026-12-25T03:04:20Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:13:23Z",
+"event": "unlabeled",
+"id": 40639673716,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T00:34:26Z",
+"event": "labeled",
+"id": 40641304603,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:02:18Z",
+"event": "unlabeled",
+"id": 40643404082,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:19:55Z",
+"event": "labeled",
+"id": 40644737175,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T01:59:15Z",
+"event": "unlabeled",
+"id": 40647607360,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:09:48Z",
+"event": "labeled",
+"id": 40648426204,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:31:18Z",
+"event": "unlabeled",
+"id": 40649994517,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T02:42:01Z",
+"event": "labeled",
+"id": 40650795827,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:01:45Z",
+"event": "closed",
+"id": 40652288081,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:03:52Z",
+"event": "reopened",
+"id": 40652454996,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:03:54Z",
+"event": "labeled",
+"id": 40652457807,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:03:54Z",
+"event": "labeled",
+"id": 40652457869,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:03:55Z",
+"event": "unlabeled",
+"id": 40652459171,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T03:03:56Z",
+"event": "unlabeled",
+"id": 40652460573,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T03:04:21Z",
+"event": "closed",
+"id": 40652493911,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: a task is marked blocked and handed to the orchestrator although nothing is wrong with its work.\nGain: speed, finished work is not held until someone unblocks it by hand.\nWhy not remove: the STUCK mark is still needed for real failures; only three false causes are wrong.\nRepeated: 8 times\nTarget: 0 false STUCK marks from these three causes in 24 h\nCheck date: 2026-12-27\n\n## Acceptance\n- [ ] A task whose CI checks are still queued or running is not marked 'CI timed out'; it keeps waiting. Test.\n- [ ] A head-branch read refused by the GitHub budget guard is retried later, not reported as unreadable and blocked (#4033). Test.\n- [ ] A fix round whose only point was a merge conflict, already merged by the runner, is not marked 'pushed no new commit'. Test.\n\nIf never done: tasks sit blocked until someone unblocks them by hand.\n\nFiles: tools/runner/runner.py\nMeasured: 24 Dec, 5 'CI timed out' blocks in 6 hours, 2 unreadable-branch blocks and 1 merge-only block.\n\n\n",
