@@ -95,6 +95,22 @@ def take(n, head, who, now=None, pr=None):
             p.unlink(missing_ok=True)                                   # past the limit: the round is dead, take over
     return False, f"fix lock for #{n} busy"
 
+def alive(n, head, pr=None, now=None):
+    """#6057: read whether a lock refusal is backed by a round that can still produce a result (unlike running(): a PR claim counts, an unreadable lock too)."""
+    now = time.time() if now is None else now
+    other = holder(pr, head, n, now) if pr else None
+    if other is not None:
+        return any(c.get("n") == other and c.get("open") and now - c.get("at", 0) <= LIMIT_S
+                   for _, c in _claims(pr))
+    try:
+        current = json.loads(_path(n, head).read_text(encoding="utf-8"))
+        return now - float(current["at"]) <= LIMIT_S
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True  # A failed read does not prove that the holder has left.
+
+
 def release(n, head, who, pr=None):
     """Frees the lock, only for the one who holds it."""
     p = _path(n, head)
@@ -113,13 +129,19 @@ def running(n, head, now=None):
 
 UNSTARTED_S = 300                # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
 
-def mark_started(n, head, who):
-    """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round."""
+def mark_started(n, head, who, pr=None, now=None):
+    """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round.
+    #6057: now (+ pr) = a silent session was replaced: the round's time (LIMIT_S) counts from the new session, in the lock and in the PR claim."""
     p = _path(n, head)
     try:
         cur = json.loads(p.read_text(encoding="utf-8"))
-        if cur.get("who") == who:
-            cur["started"] = True; p.write_text(json.dumps(cur), encoding="utf-8")
+        if cur.get("who") != who: return
+        cur["started"] = True
+        if now is not None: cur["at"] = now
+        p.write_text(json.dumps(cur), encoding="utf-8")
+        if pr and now is not None:
+            for f, c in _claims(pr, (head or "nohead")[:12]):
+                if c.get("n") == n and c.get("open"): f.write_text(json.dumps({**c, "at": now}), encoding="utf-8")
     except (OSError, ValueError): pass
 
 def sweep(now=None):

@@ -358,7 +358,7 @@ def log_line(text):
         with open(RUNS / "runner.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + chr(10))
     except OSError: pass
 
-def status(n, run=sh, since=None, now=None):
+def status(n, run=sh, since=None, now=None, quiet_pr=True):
     """since = ISO UTC time (#133): only comments created at or after it count, so an earlier run's RESULT line is ignored.
     Without since (CLI) the latest 'Runner: started' comment marks the run start (#236).
     #297: no RESULT line but this run's PR is open and quiet QUIET_MIN min -> done (logged 'done by PR (no RESULT line)')."""
@@ -382,7 +382,7 @@ def status(n, run=sh, since=None, now=None):
     st["comments"] = comments                        # #1597: the run's own comment bodies (the cloud worker's SKILLS-USED line)
     if not since and cur and (cur[0].get("body") or "").startswith(STARTED): since = cur[0].get("createdAt", "")
     st["pr"] = find_pr(n, run, "all", st["line"], "number,url,isDraft,state,commits", since=since)   # #246: also a claude/* head; #264: this run's PR only
-    if st["state"] == "working" and pr_quiet(st["pr"], time.time() if now is None else now):
+    if quiet_pr and st["state"] == "working" and pr_quiet(st["pr"], time.time() if now is None else now):
         st["state"], st["line"] = "done", f"RESULT: DONE {st['pr'].get('url', '')} ({BY_PR})"
         log_line(f"#{n} {BY_PR}: PR #{st['pr'].get('number')} quiet {QUIET_MIN}+ min")
     return st
@@ -417,7 +417,9 @@ def life(n, run=sh, git=None):
     (a new commit or branch changes it). #1107: the heads come from git ls-remote. Raises when GitHub cannot be read (the caller treats that as no news)."""
     rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
     if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
-    sig = [len(json.loads(out).get("comments", []))]
+    from main_red import GREEN_COMMENT, STREAK_COMMENT
+    comments = json.loads(out).get("comments", [])
+    sig = [sum(not (c.get("body") or "").startswith((STREAK_COMMENT, GREEN_COMMENT)) for c in comments)]
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
         sig += branch_heads(pre, git)
     return json.dumps(sig)

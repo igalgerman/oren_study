@@ -251,6 +251,7 @@ pr297 = lambda at, state="OPEN": {"number": 270, "url": "https://github.com/igal
 started = {"comments": [c("Runner: started (pack lane, remote)", "2026-11-26T14:10:00Z")]}
 f = Fake(("issue view", 0, json.dumps(started)), ("--head lane/269", 0, "[]"), ("pr list", 0, json.dumps([{**pr297("2026-11-26T14:24:00Z"), "body": "Fixes #269"}])))
 st = r.status(269, run=f, now=NOW297)
+assert r.status(269, run=f, now=NOW297, quiet_pr=False)["state"] == "working"
 assert st["state"] == "done" and st["line"].startswith("RESULT: DONE https://github.com/igalgerman/oren_study/pull/270"), st
 assert "done by PR (no RESULT line)" in st["line"] and st["pr"]["number"] == 270, st
 assert "done by PR (no RESULT line)" in (r.RUNS / "runner.log").read_text(encoding="utf-8")
