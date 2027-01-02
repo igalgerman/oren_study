@@ -90,6 +90,13 @@
 "created_at": "2027-01-02T16:02:57Z",
 "id": 8310840716,
 "updated_at": "2027-01-02T16:02:57Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2 Jan 18:25: no LIVE. The voice check of the div-10 and num-eo lines has not been done: the Gemini check is paused (#6806) and the local check fails. New Due 4 Jan 18:00.\n",
+"created_at": "2027-01-02T16:17:42Z",
+"id": 8311133053,
+"updated_at": "2027-01-02T16:17:42Z"
 }
 ],
 "events": [
@@ -274,13 +281,20 @@
 "event": "unlabeled",
 "id": 41366122469,
 "label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:18:00Z",
+"event": "unlabeled",
+"id": 41559754611,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Faults seen by testers on main, on lesson screens and in spoken lines.\nSource: rolling list #5804 (and #5569 for tester notes).\n\n## Members (each keeps its own acceptance)\n- [ ] On a 390x844 phone, level end screen of add-8: the title chip in the top bar is partly hidden behind the gem and streak chips and the home button (tester of PR #6079). Done: the chip is fully visible at 390x844 and 1366x768.\n- [ ] On a 390x844 phone, the help clue in the friend's bubble on a tens-and-ones addition shows a bundle picture too small to read (tester of PR #6079). Done: the bundles can be told apart on the phone.\n- [ ] The div-10 lesson voice line still carries an arrow character (tester of PR #6577). Done: no arrow reaches the spoken text; a test.\n- [ ] In the num-eo lesson the spoken line reads stiffly where the equals sign was replaced (tester of PR #6577). Done: a natural Hebrew sentence with correct nikud.\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\nOther entries of the rolling lists, new buttons or settings, redesign.\n\nFiles: oren2/talents.css, oren2/help.js\n\nשם בעברית: מסכי שיעור והקראה: תיקונים שהבודקים ראו\nIf never done: the kid keeps seeing a hidden title, an unreadable picture and hearing odd lines.\n\n\nNext step: orchestrator: after the deploy and voice pre-generation, read the voicecheck result for the two new lines: right = LIVE line and close, else name the wrong line and release a fix.\nDue: 2027-01-02 18:00 (orchestrator: PR 6802 is on main; after its deploy and voice pre-generation read the voicecheck result for the div-10 and num-eo lines, then post the LIVE line and close)\n",
+"body": "Faults seen by testers on main, on lesson screens and in spoken lines.\nSource: rolling list #5804 (and #5569 for tester notes).\n\n## Members (each keeps its own acceptance)\n- [ ] On a 390x844 phone, level end screen of add-8: the title chip in the top bar is partly hidden behind the gem and streak chips and the home button (tester of PR #6079). Done: the chip is fully visible at 390x844 and 1366x768.\n- [ ] On a 390x844 phone, the help clue in the friend's bubble on a tens-and-ones addition shows a bundle picture too small to read (tester of PR #6079). Done: the bundles can be told apart on the phone.\n- [ ] The div-10 lesson voice line still carries an arrow character (tester of PR #6577). Done: no arrow reaches the spoken text; a test.\n- [ ] In the num-eo lesson the spoken line reads stiffly where the equals sign was replaced (tester of PR #6577). Done: a natural Hebrew sentence with correct nikud.\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI; ONE PR with `Closes #<this batch>`.\n\n## Out of scope\nOther entries of the rolling lists, new buttons or settings, redesign.\n\nFiles: oren2/talents.css, oren2/help.js\n\nשם בעברית: מסכי שיעור והקראה: תיקונים שהבודקים ראו\nIf never done: the kid keeps seeing a hidden title, an unreadable picture and hearing odd lines.\n\n\nNext step: orchestrator: at the Due time read the voice check of the two lines; right = LIVE line and close, else name the wrong line and release a fix.\nDue: 2027-01-04 18:00 (orchestrator: voice check of the div-10 and num-eo lines, needs the check paused by #6806; right = LIVE and close)\n",
 "closed_at": null,
-"comments_total": 13,
+"comments_total": 14,
 "created_at": "2026-12-31T06:56:19Z",
 "is_pr": false,
 "labels": [
@@ -290,7 +304,6 @@
 "effort:medium",
 "game",
 "model:sonnet",
-"needs-orchestrator",
 "pack",
 "sub:fixes",
 "verifying"
@@ -298,7 +311,7 @@
 "state": "open",
 "state_reason": "reopened",
 "title": "Batch: lesson screen and spoken line notes from testers - 4 findings",
-"updated_at": "2027-01-02T16:02:57Z"
+"updated_at": "2027-01-02T16:18:00Z"
 },
 "number": 6791
 }

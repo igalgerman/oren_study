@@ -502,7 +502,7 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It disarms them today (PR #5467).\n2. It asks only at start.\n3. It has none.\n4. It says computer busy.\n\nFiles: tools/runner/merge.py, tools/runner/lanes.py, tools/runner/watchdog.py\n\n## Acceptance\n- [ ] A hand-run merge sweep on the other machine does not disarm the holder's auto-merges; test\n- [ ] A running lanes poller re-checks placement, not only at its start\n- [ ] A machine that runs only owner tasks has the stuck ladder\n- [ ] The board says held elsewhere, not computer busy, for Codex held on the other machine\n\nOut of scope: anything not listed above.\n\nIf never done: two machines can undo each other's work\n\nשם בעברית: שני מחשבים: לא לבטל זה את עבודת זה\n\nDue: 2027-01-02 18:00 (orchestrator: after the weekly usage reset, take point 1 in the supervised guard session; stop on any refusal)\n\n\n\n\n\nNext step: orchestrator: points 2-4 are merged (PR 6239); at the Due date do point 1 (a hand-run merge sweep on the other machine keeps the auto-merges armed, with a test) in one supervised guard session. Refused again: stop, keep the guard hold and write why.\n",
+"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It disarms them today (PR #5467).\n2. It asks only at start.\n3. It has none.\n4. It says computer busy.\n\nFiles: tools/runner/merge.py, tools/runner/lanes.py, tools/runner/watchdog.py\n\n## Acceptance\n- [ ] A hand-run merge sweep on the other machine does not disarm the holder's auto-merges; test\n- [ ] A running lanes poller re-checks placement, not only at its start\n- [ ] A machine that runs only owner tasks has the stuck ladder\n- [ ] The board says held elsewhere, not computer busy, for Codex held on the other machine\n\nOut of scope: anything not listed above.\n\nIf never done: two machines can undo each other's work\n\nשם בעברית: שני מחשבים: לא לבטל זה את עבודת זה\n\nDue: 2027-01-04 18:00 (orchestrator: point 1 needs the supervised guard session, which is not set up before #6433, Due 4 Jan 12:00; take it after that, stop on any refusal)\n\n\n\n\n\nNext step: orchestrator: at the Due time, if the supervised guard session of #6433 exists, do point 1 in it; else move the Due with the reason. Refused again: stop, keep the guard hold and write why.\n",
 "closed_at": null,
 "comments_total": 25,
 "created_at": "2026-12-25T21:00:18Z",
@@ -520,7 +520,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Two machines: merge sweep, stuck ladder and board text",
-"updated_at": "2027-01-02T16:09:42Z"
+"updated_at": "2027-01-02T16:16:17Z"
 },
 "number": 6061
 }
