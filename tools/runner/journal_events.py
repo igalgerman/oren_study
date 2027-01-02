@@ -139,7 +139,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
         else: att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
         d = {"attempt": att}
         if lane: d["lane"] = _short(lane, 20)
-        keys = {"start": ("where", "harness", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
+        keys = {"start": ("where", "harness", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files", "est"), "ended": ("cause",),
                 "wait_resume": ("wait", "step")}[event]
         for k in keys:
             if extra.get(k) is not None: d[k] = _short(extra[k])
