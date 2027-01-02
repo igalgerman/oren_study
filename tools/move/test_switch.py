@@ -659,6 +659,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "status_comment_log.jsonl": HISTORY,
     "step_budget.json": NOT_STATE,
     "stuck_lanes.json": CACHE,
+    "tap_cards.json": OWNER_SCRIPTS,
     "task_watch.json": NOT_STATE,
     "temp_overrides.json": MACHINE,
     "tick.json": PLAY,

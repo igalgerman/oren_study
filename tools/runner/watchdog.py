@@ -3616,13 +3616,15 @@ def usage_alarm_tick():
 
 _orun = {"last": 0.0}
 def owner_run_tick():
-    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry/ -> ONE alarm (alerts.py: orchestrator live, else the inspector)."""
+    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry/ -> ONE alarm (alerts.py: orchestrator live, else the inspector).
+    #6506: then the open one-tap cards are read back (tap_card.tick): done closes the to-do item, a bad or unreadable card -> ONE alarm."""
     if time.time() - _orun["last"] < 600: return
     _orun["last"] = time.time()
     # #3259: tools/ is only ever ADDED to sys.path, never taken away: the tail steps run in 4 threads and Python walks the live list while
     # importing, so a removal here made another thread's first `import shlex` skip the stdlib entries ("No module named 'shlex'")
     if str(HERE.parent) not in sys.path: sys.path.insert(0, str(HERE.parent))
     import owner_run; importlib.reload(owner_run); owner_run.alarm_tick(alarm)
+    import tap_card; importlib.reload(tap_card); tap_card.tick(alarm, owner_run.home_dir(), log=log)      # #6506: read back the one-tap cards
 
 _ramp = {"last": 0.0}
 def ramp_check_tick():
