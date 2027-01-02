@@ -75,6 +75,27 @@ assert B.apply(gv(85.0, 100), NOW, TARGET, False)["lanes"] == 0, "measured: stil
 cz = B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False)
 assert cz["lanes"] == 0 and cz["budget_zero"]["until"] == RESET and cz["budget_zero"]["enough"] is False, cz
 assert B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False, mem={"since": NOW - B.BRAKE_S - 1})["lanes"] == 1, "brake used up: the floor worker runs, carried or not"
+# 2c3. #3993 (2 Jan 2027, 17:07 to 18:05): week 1% used, 167 h left, and costs measured only in the old week: an estimate alone never holds the workers of a new week
+WK = RESET - 7 * 86400
+new = WK + H
+guess = {"base_h": 0.39, "cost": 1.26, "busy": 1.0, "at": WK - 20 * H, "source": "estimate"}
+def young(week, now=new, **k): return {**gv(week, (RESET - now) / H), "rates": {**guess, **k.pop("rates", {})}, "owner_kept": 53.0, **k}
+assert B.share_of(young(1.0), new, TARGET)[1] < 0, "the estimate says: no spare, the week is over budget"
+n0 = B.apply(young(1.0), new, TARGET, False)
+assert n0["lanes"] == 3 and "budget_zero" not in n0 and "no 0 on an estimate alone" in n0["why"], n0
+assert B.apply(young(1.0), new, TARGET, True)["lanes"] == 3, "a 0 that already holds ends at once"
+assert B.apply(young(1.0), new + H, TARGET, True, mem={"since": new - 60})["lanes"] == 3, "after the brake the count is the plan's, not the floor"
+for src in ("carried", "default"):
+    assert B.apply(young(1.0, rates={"source": src}), new, TARGET, False)["lanes"] == 3, src
+assert B.apply(young(4.0, rates={"at": new}), new, TARGET, False)["lanes"] == 3, "the first 3 points of the week are still an estimate"
+d3 = WK + 50 * H
+assert B.apply(young(5.0, d3), d3, TARGET, False)["lanes"] == 3, "day 3 and still nothing measured in this week"
+# the other half: what was measured in this week, and a meter that is really used up, still switch the workers off
+assert B.apply(young(1.0, rates={"source": "measured", "at": new}), new, TARGET, False)["lanes"] == 0
+assert B.apply(young(5.0, d3, rates={"source": "carried", "at": WK + 20 * H}), d3, TARGET, False)["lanes"] == 0, "carried, but measured in this week (#4012)"
+spent = B.apply(young(48.0), new, TARGET, False)
+assert spent["lanes"] == 0 and spent["budget_zero"]["until"] == RESET, "used + the owner's kept points fill the week: really spent"
+assert B.apply(young(1.0, stop=True), new, TARGET, False)["stop"] is True
 # 2d. #3993 the restart time counts the base burn while waiting: week meter moving by the base burn only reaches the on share exactly at `until`
 u, _ = B.restart(gv(85.0, 100), NOW, TARGET)
 w_u = 85.0 + 0.1 * (u - NOW) / H
