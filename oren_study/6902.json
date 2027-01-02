@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-02T11:51:58Z",
+"id": 8306189970,
+"updated_at": "2027-01-02T11:51:58Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -69,13 +78,20 @@
 "event": "labeled",
 "id": 41530709705,
 "label": "value:stopper"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T11:51:44Z",
+"event": "labeled",
+"id": 41542835801,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the retry of a merge refused with 'waiting for green main' (#6876, merged) cannot be proven live: tools/runner/mergegap.py writes no log line for that refusal or for its own merge.\nGain: quality - the live check of #6876 can be read from a log.\nMeasured: 2 Jan 2027, executor live check of #6876: not met, nothing to read.\nStopper: #6876 stays open however many times its date is moved.\n\n## What to build\nOne log line in the watchdog log when the merge sweep gets a pending-main refusal (PR number and head), and one when the sweep merges a PR itself (PR number and head). Both repos' passes. No new setting, alarm or message.\n\n## Acceptance\n- [ ] A pending-main refusal writes one line with the PR number and head; a merge by the sweep (merged or auto-merge armed) writes one line with the same two. Test: new cases in the mergegap tests with fakes.\n- [ ] No other behaviour changes: what is retried, named or merged stays as today. Test: the existing mergegap tests pass.\n\nFiles: tools/runner/mergegap.py\n\nPart of the live check of #6876. This is not blocked by #6876: #6876 waits for this line.\n\nReason: #6876 stays open however many times its date is moved.",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-02T08:12:08Z",
 "is_pr": false,
 "labels": [
@@ -83,6 +99,7 @@
 "area:factory",
 "creator:agent",
 "effort:medium",
+"in-progress",
 "model:sonnet",
 "pack",
 "ready-for-agent",
@@ -93,7 +110,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Merge sweep: log a pending-main refusal and its own merge",
-"updated_at": "2027-01-02T08:12:08Z"
+"updated_at": "2027-01-02T11:51:58Z"
 },
 "number": 6902
 }
