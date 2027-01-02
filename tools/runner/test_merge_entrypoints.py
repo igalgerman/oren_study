@@ -43,27 +43,32 @@ def writes_pr_merge(call):
                for word in words)
 
 
-def guarded_command(tree):
-    """The sole raw write must immediately follow the guard and raise on refusal."""
+# #6813: a PR of a merge group has its own guard: the candidate that tested it on exactly this main is green (test_merge_train.py part 16)
+GUARDS = {"checked_merge": "(why := pr_stale_ci(pr, gh, repo))", "group_merge": "(why := group_refusal(gh, repo, cand, before))"}
+
+
+def guarded_commands(tree):
+    """The sole raw write of each of the two merge commands must follow its guard, the first statement, which raises on refusal."""
+    found = []
     for node in tree.body:
-        if not isinstance(node, ast.FunctionDef) or node.name != "checked_merge":
+        if not isinstance(node, ast.FunctionDef) or node.name not in GUARDS:
             continue
         if len(node.body) < 3:
             continue
         guard, write = node.body[1], node.body[-1]
-        if (isinstance(guard, ast.If) and ast.unparse(guard.test) == '(why := pr_stale_ci(pr, gh, repo))'
+        if (isinstance(guard, ast.If) and ast.unparse(guard.test) == GUARDS[node.name]
                 and len(guard.body) == 1 and ast.unparse(guard.body[0]) == 'raise StaleCI(why)' and not guard.orelse
                 and isinstance(write, ast.Return)):
-            return write.value
-    return None
+            found.append(write.value)
+    return found
 
 
 def unguarded_merges(path, source):
     if path.suffix == ".py":
         tree = ast.parse(source, filename=str(path))
-        allowed = guarded_command(tree) if path == GATE else None
+        allowed = guarded_commands(tree) if path == GATE else []
         return [call.lineno for call in ast.walk(tree)
-                if isinstance(call, ast.Call) and call is not allowed and writes_pr_merge(call)]
+                if isinstance(call, ast.Call) and not any(call is a for a in allowed) and writes_pr_merge(call)]
     return [n for n, line in enumerate(source.splitlines(), 1)
             if not line.lstrip().startswith(("#", "//"))
             and ((COMMAND.search(line) and "--disable-auto" not in line) or MUTATION.search(line) or SDK.search(line)
@@ -75,6 +80,11 @@ for sample in ('gh("pr", "merge", pr, "--auto")', 'run(["gh", "pr", "merge", pr]
                'gh("api", "graphql", "-f", "query=mutation { enablePullRequestAutoMerge(input: {}) {} }")',
                'client.pulls.merge(pull_number=pr)'):
     assert unguarded_merges(Path("example.py"), sample) == [1], sample
+for name, guard in GUARDS.items():      # the real shape passes only in merge.py, with its own guard, unconditional
+    shape = 'def {}(pr, gh):\n    "d"\n    if {}:\n        raise StaleCI(why)\n    return gh("pr", "merge", str(pr), "--squash")'
+    assert unguarded_merges(GATE, shape.format(name, guard)) == [] and unguarded_merges(Path("example.py"), shape.format(name, guard)) == [5]
+    for bad in ("not skip and " + guard, "why", *(g for g in GUARDS.values() if g != guard)):
+        assert unguarded_merges(GATE, shape.format(name, bad)) == [5], (name, bad)
 assert unguarded_merges(Path("example.py"), 'gh("pr", "merge", pr, "--disable-auto")') == []
 assert unguarded_merges(Path("example.py"), 'gh("api", "repos/o/r/pulls/7/merge")') == []
 assert unguarded_merges(Path("example.sh"), 'gh --repo o/r pr merge "$pr" --auto') == [1]

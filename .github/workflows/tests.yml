@@ -4,10 +4,10 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]   # #2468: a draft PR runs no game shards; marking it ready starts the full run
   push:
-    branches: [main]
+    branches: [main, 'merge-group/**']   # #6813: a candidate of the runner (tools/runner/merge_group.py): main + 2 to 4 ready PRs, tested once with everything
 concurrency:
   group: tests-${{ github.ref }}${{ github.event.pull_request.draft == true && '-draft' || '' }}   # #5915: ONE group for main: GitHub keeps 1 running + 1 waiting run, a newer merge cancels the waiting one. #2468: a draft PR has its own group: the run started by marking it ready must not cancel the draft run of the same head (its failed `tests-draft` would stay there for good)
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # #192 P0: never cancel a main run, or deploy.yml (needs a successful push run) never fires
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' || contains(github.event.head_commit.message, 'Merge-group:') }}   # #192 P0: never cancel a main run, or deploy.yml (needs a successful push run) never fires. #6813: only the next commit of a tested group does: its last commit reuses the candidate's result and is green within minutes
 permissions:
   contents: read
 jobs:
@@ -42,13 +42,22 @@ jobs:
         run: |
           echo reused=false >> "$GITHUB_OUTPUT"
           tree=$(git rev-parse 'HEAD^{tree}') || exit 0
+          sel() { gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and .description == \"tree=$tree game=$1\")] | length" 2>/dev/null; }
+          if [ "$EVENT" = push ]; then
+            # #6813: a candidate branch is always tested in full; a squash commit of a group names its candidate: the same tree, green there with everything, needs no second run
+            case "${GITHUB_REF:-}" in refs/heads/merge-group/*) echo "a merge-group candidate: full run"; exit 0;; esac
+            head=$(git log -1 --format=%B | sed -n 's/^Merge-group: \([0-9a-f]\{40\}\)$/\1/p' | tail -n 1)
+            if [ -n "$head" ]; then
+              n=$(sel true) || n=0
+              if [ "${n:-0}" -gt 0 ]; then echo reused=true >> "$GITHUB_OUTPUT"; echo "tree $tree was green in the merge-group candidate $head: tests reused"; exit 0; fi
+            fi
+          fi
           if [ "$EVENT" = pull_request ]; then pr="(this one)"; head=$PR_HEAD
           else
             pr=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty' 2>/dev/null) || exit 0
             [ -n "$pr" ] || { echo "no PR for $GITHUB_SHA: full run"; exit 0; }
             head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha 2>/dev/null) || exit 0
           fi
-          sel() { gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and .description == \"tree=$tree game=$1\")] | length" 2>/dev/null; }
           n=$(sel true) || exit 0
           if [ "${n:-0}" -eq 0 ]; then
             # #2667 review: a game=false status (shards skipped in the PR) counts only when main's parent has a green tests run, else the parent's game change was never shard-tested
@@ -292,11 +301,11 @@ jobs:
           [ "$shard" = success ] || { echo "a test shard failed: ${{ needs.shard.result }} (game files changed: ${{ needs.changes.outputs.game }})"; exit 1; }
           [ "${{ needs.tools.result }}" = success ] || { echo "the tools tests failed (incl. game CI helpers, setup.ps1 dry run): ${{ needs.tools.result }}"; exit 1; }
           [ "${{ needs.console.result }}" = success ] || { echo "the console suites failed: ${{ needs.console.result }}"; exit 1; }
-      - name: Record the green merged tree (PR runs only)
-        if: github.event_name == 'pull_request' && steps.checks.conclusion == 'success' && !(github.event.pull_request.draft == true && needs.changes.outputs.game == 'true')   # #2468: a draft run without its shards is no green tree
+      - name: Record the green merged tree (PR runs and merge-group candidates)   # #6813
+        if: (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/merge-group/')) && steps.checks.conclusion == 'success' && !(github.event.pull_request.draft == true && needs.changes.outputs.game == 'true')   # #2468: a draft run without its shards is no green tree
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GAME: ${{ needs.changes.outputs.game }}
         run: |
           # github.sha on a pull_request run is the merge commit the jobs above tested; a push to main with the same tree reuses this result (reuse job).

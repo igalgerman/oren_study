@@ -14,11 +14,13 @@ assert re.search(r"cancel-in-progress:\s*\$\{\{\s*github.ref != 'refs/heads/main
 # GitHub rule: per concurrency group at most 1 running + 1 pending; a newer run of the group cancels the PENDING one
 # (and the running one only when cancel-in-progress is true). The group and cancel-in-progress come from tests.yml itself.
 def expr(raw, sha, ref, draft=None):
-    """Evaluates the `${{ ... }}` parts of a workflow value for a push to `ref` (only ==, !=, &&, ||, true, github.sha, github.ref, the PR's draft flag)."""
+    """Evaluates the `${{ ... }}` parts of a workflow value for a push to `ref` (only ==, !=, &&, ||, true, contains(), github.sha, github.ref, the PR's draft flag, the pushed commit's message).
+    A sha that starts with 'g' is a squash commit of a tested group (#6813)."""
     raw = re.sub(r"\s+#.*$", "", raw)
+    message = f"Title (#{sha})\n\nMerge-group: {'a' * 40}" if sha.startswith("g") else f"Title (#{sha})"
     def one(m):
-        e = m.group(1).replace("&&", " and ").replace("||", " or ").replace("github.event.pull_request.draft", "DRAFT").replace("true", "True").replace("github.sha", "SHA").replace("github.ref", "REF")
-        return str(eval(e, {"__builtins__": {}}, {"SHA": sha, "REF": ref, "DRAFT": draft}))
+        e = m.group(1).replace("&&", " and ").replace("||", " or ").replace("github.event.pull_request.draft", "DRAFT").replace("github.event.head_commit.message", "MESSAGE").replace("true", "True").replace("github.sha", "SHA").replace("github.ref", "REF")
+        return str(eval(e, {"__builtins__": {}}, {"SHA": sha, "REF": ref, "DRAFT": draft, "MESSAGE": message, "contains": lambda text, part: part in text}))
     return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, raw).strip()
 
 def simulate(txt, shas, ref="refs/heads/main", minutes_each=15):
@@ -51,6 +53,10 @@ assert res == {"s1": "success", "s2": "cancelled", "s3": "success"}, "running ru
 # merges faster than a run never starve deploy: the running one always finishes, and so does the last
 many = simulate(txt, [f"s{i}" for i in range(12)])
 assert many["s0"] == many["s11"] == "success" and list(many.values()).count("success") >= 3, many
+# #6813: the squash commits of a tested group: each cancels the run of the one before it, only the last keeps its run (`reuse` ends it within a minute); a normal merge after them waits as before
+grouped = simulate(txt, ["g1", "g2", "g3", "g4"])
+assert grouped == {"g1": "cancelled", "g2": "cancelled", "g3": "cancelled", "g4": "success"}, grouped
+after = simulate(txt, ["g1", "g2", "s3"]); assert after["g2"] == after["s3"] == "success", after
 # a PR branch keeps ONE group per ref and cancels its older runs
 pr = simulate(txt, ["s1", "s2", "s3"], ref="refs/pull/7/merge")
 assert list(pr.values()).count("success") == 1 and pr["s3"] == "success", "PR runs of one ref must cancel each other: " + str(pr)
