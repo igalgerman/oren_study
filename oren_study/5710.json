@@ -125,6 +125,13 @@
 "created_at": "2027-01-01T22:03:22Z",
 "id": 8292004718,
 "updated_at": "2027-01-01T22:03:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2027-01-02 18:00). Reminder from the watchdog (#241).",
+"created_at": "2027-01-02T16:03:05Z",
+"id": 8310843412,
+"updated_at": "2027-01-02T16:03:05Z"
 }
 ],
 "events": [
@@ -175,7 +182,7 @@
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe review found points in the deploy and preview workflows, the live-check command, the privacy sweep, the command guard, the script gate, the approver rules and the Dot's label rights that should be tightened. The details (files, lines, the failure case and the fix for each point) are in the private report `reports/code-review-1224.md` in the factory's private data folder, part 'Private findings, P2, P4 and P6'. They are kept out of this public issue on purpose. A cloud worker cannot read that file: the orchestrator hands the points to a local worker.\n\nMeasured: 10 verified points (P2-1 to P2-3, P4-1 to P4-5, P6-1, P6-2), 1 of them rated high.\n\n## Acceptance\n- [ ] Each of the 10 points is fixed or answered with a reason in the PR, with a test per fixed point. Points that need a setting or a key are listed for the owner as one command each.\n- [ ] No failure case is described in public text beyond what the code change itself shows.\n- Out of scope: the open guard false-positive issues.\n\nIf never done: several rules the instruction files state as hard hold only by convention.\n\nשם בעברית: חיזוק בדיקות והגנות\n\n\nDue: 2027-01-02 18:00 (orchestrator: after the 2 Jan 17:00 reset start the one local hand worker the manager reported the owner allowed; no second question)\n\nWaits for: a local hand worker started by the orchestrator (not a lane task)\n\nHold: until the orchestrator's local hand worker (one at a time, after the one on #5709) opens a PR for the 10 private-report points; never a cloud lane. The privacy and guard points stay held until then.\n\nNext step: orchestrator: on 2 Jan after 17:00 start the one local owner-worker (this task, then the open part of #6019) with the owner quote as written in the manager comment of 1 Jan 12:55; tool refuses the words = write that here. No second question. Guard, settings, permission and key holds stay.\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)\n\n\n",
 "closed_at": null,
-"comments_total": 18,
+"comments_total": 19,
 "created_at": "2026-12-24T16:13:07Z",
 "is_pr": false,
 "labels": [
@@ -192,7 +199,7 @@
 "state": "open",
 "state_reason": null,
 "title": "CI jobs, privacy sweep and agent guards: hardening points from the code review (details in the private report)",
-"updated_at": "2027-01-01T22:03:22Z"
+"updated_at": "2027-01-02T16:03:05Z"
 },
 "number": 5710
 }
