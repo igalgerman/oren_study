@@ -284,7 +284,12 @@ def _gov(runs, now):
     except (OSError, ValueError): return None, None
 
 def requested_of(g):
-    """What was asked (None = unknown): the owner's override, else the governor's formula figure. Pure."""
+    """What was asked (None = unknown): the owner's override, else the governor's formula figure. Never negative (#2910: over the week's budget
+    n_week is below 0, and the console refuses the whole push). Pure."""
+    n = _asked(g)
+    return None if n is None else max(0, n)
+
+def _asked(g):
     o = g.get("override") if isinstance(g.get("override"), dict) else {}
     mode, nw, hi = o.get("mode"), _num(g.get("n_week")), _num(g.get("n_hi"))
     if mode == "lanes" and _num(o.get("n")) is not None: return int(o["n"])

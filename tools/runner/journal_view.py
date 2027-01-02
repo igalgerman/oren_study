@@ -283,8 +283,8 @@ def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, wi
     return a or b
 
 def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, windows=None):
-    import console_mirror as CM, console_state as CS
-    now = time.time() if now is None else now
+    import console_mirror as CM, console_state as CS, backoff as BO
+    now =time.time() if now is None else now
     c = c or CM.conf()
     if not c: return False
     try:
@@ -296,6 +296,8 @@ def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at
         # Neither a changed nor an unchanged snapshot can be sent in this gap.
         # The diary runs on its own cadence in tick().
         if since < MIN_GAP_S: return False
+        wait = runs / "backoff.json"                            # #2910 a snapshot the console refused (400) waits; the diary has its own cadence
+        if not BO.due("journal_snapshot", now, path=wait): return True   # still failing: the caller must not report a recovery
         if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
         try:
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
@@ -305,7 +307,10 @@ def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at
         dg = _digest(body["state"])
         if dg == st.get("digest") and since < PUSH_EVERY_S: return False
         code, data = CS.post(c, body, http)
-        if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
+        if code != 200:
+            if code == 400: BO.failed("journal_snapshot", now, path=wait)      # the same body would be refused again: 2, 4 ... 60 min
+            CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried {'after a backoff' if code == 400 else 'next tick'}"); return True
+        BO.ok("journal_snapshot", now, path=wait)
         _save(runs, {**_load(runs), "digest": dg, "at": now, "bytes": _size(body["state"])})      # #3736 the events cursor lives in the same file: keep it
         return False
     except Exception as e:

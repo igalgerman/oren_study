@@ -17,7 +17,7 @@ CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk"}
 
 def reset():
     import shutil; shutil.rmtree(os.path.join(TMP, "journal"), ignore_errors=True)
-    for f in ("journal_state.json", "journal_view.json"):
+    for f in ("journal_state.json", "journal_view.json", "backoff.json"):
         try: os.remove(os.path.join(TMP, f))
         except OSError: pass
 
@@ -178,6 +178,30 @@ try:
 finally: CM.log = _lg
 assert any("HTTP 400: bad request" in l for l in logged) and not any("SECRETPAYLOAD" in l or "pk" == l for l in logged), logged
 assert len(JV._cut("\U0001F512" * 80, 80)) == 40 and JV._cut("abc", 80) == "abc", "cut counts UTF-16 units"
+
+# ---- #2910 a snapshot refused with HTTP 400 waits by backoff.py (2, 4 ... min), not every tick; the diary push in the same tick keeps its own pace
+reset(); ev(400, task=12)
+calls, code = [], [400]
+def half(method, url, key, body=None):                      # the console refuses only the snapshot
+    path = url.split("/api/console/")[1]; calls.append(path)
+    return (code[0], {"error": "bad request"}) if path == "state" else (200, {"ok": True})
+T9 = NOW + 20000
+def tk(t):
+    ev(int(t - NOW), task=12, now=t)                         # something new for the diary each time, appended at the tick's clock
+    return JV.tick(now=t, c=CONF, http=half, runs=TMP, model=model(), model_at=NOW, windows={})
+_lg = CM.log; CM.log = lambda *a: None
+try:
+    assert tk(T9) is True and calls == ["state", "events"], calls
+    calls.clear(); assert tk(T9 + 60) is True, "still failing while it waits: no false 'recovered'"
+    assert calls == ["events"], f"the refused snapshot waits 2 min, the diary goes on: {calls}"
+    calls.clear(); tk(T9 + 121); assert calls == ["state", "events"], calls
+    calls.clear(); tk(T9 + 121 + 180); assert calls == ["events"], f"second refusal waits 4 min: {calls}"
+    calls.clear(); code[0] = 200; assert tk(T9 + 121 + 241) is False and calls == ["state", "events"], calls
+    calls.clear(); code[0] = 400; tk(T9 + 1000); calls.clear(); tk(T9 + 1121)
+    assert calls == ["state", "events"], f"a success resets the wait to 2 min: {calls}"
+    reset(); ev(400, task=12); code[0] = 500; tk(T9 + 5000); calls.clear(); tk(T9 + 5060)
+    assert "state" in calls, f"only a 400 waits; another error is retried next tick: {calls}"
+finally: CM.log = _lg
 
 # ---- 7. END TO END: one real stall (the REAL sos.tick) is in the pushed view: open, owner, action, resolution under ONE correlation id
 reset()
