@@ -167,6 +167,20 @@
 "created_at": "2027-01-01T16:46:26Z",
 "id": 8285916218,
 "updated_at": "2027-01-01T16:46:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Canary run 2027-01-02 18:24 (tools/runner or tools/mods changed): append `canary 2027-01-02 18:24` to `tools/runner/.canary.md` (see the body).",
+"created_at": "2027-01-02T16:24:31Z",
+"id": 8311266918,
+"updated_at": "2027-01-02T16:24:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-02T16:26:58Z",
+"id": 8311315607,
+"updated_at": "2027-01-02T16:26:58Z"
 }
 ],
 "events": [
@@ -435,13 +449,27 @@
 "event": "unlabeled",
 "id": 41475093919,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:24:33Z",
+"event": "reopened",
+"id": 41560203233,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:26:34Z",
+"event": "labeled",
+"id": 41560340733,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "Canary (#330): an automatic end-to-end check of the flow, opened by the watchdog. Do not change it by hand.\n\nAppend this one line at the end of `tools/runner/.canary.md`:\n\n`canary 2027-01-01 18:19`\n\n## Acceptance\n- `tools/runner/.canary.md` ends with the line `canary 2027-01-01 18:19`; the PR touches only `tools/runner/.canary.md` (no other file changes).\n- Tests: none (one text line); CI runs as usual.\n\nOut of scope: everything else.\n",
-"closed_at": "2027-01-01T16:47:13Z",
-"comments_total": 311,
+"body": "Canary (#330): an automatic end-to-end check of the flow, opened by the watchdog. Do not change it by hand.\n\nAppend this one line at the end of `tools/runner/.canary.md`:\n\n`canary 2027-01-02 18:24`\n\n## Acceptance\n- `tools/runner/.canary.md` ends with the line `canary 2027-01-02 18:24`; the PR touches only `tools/runner/.canary.md` (no other file changes).\n- Tests: none (one text line); CI runs as usual.\n\nOut of scope: everything else.\n",
+"closed_at": null,
+"comments_total": 313,
 "created_at": "2026-11-27T16:11:39Z",
 "is_pr": false,
 "labels": [
@@ -449,14 +477,15 @@
 "area:factory",
 "canary",
 "express",
+"in-progress",
 "model:sonnet",
 "pack",
 "ready-for-agent"
 ],
-"state": "closed",
-"state_reason": "completed",
+"state": "open",
+"state_reason": "reopened",
 "title": "Canary: rolling end-to-end flow check (#330, #538)",
-"updated_at": "2027-01-01T16:47:28Z"
+"updated_at": "2027-01-02T16:26:59Z"
 },
 "number": 653
 }
