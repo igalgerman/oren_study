@@ -202,6 +202,20 @@
 "created_at": "2027-01-02T16:51:11Z",
 "id": 8311793075,
 "updated_at": "2027-01-02T16:51:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2027-01-02T16:58:27Z",
+"id": 8311935395,
+"updated_at": "2027-01-02T16:58:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2027-01-02T16:58:30Z",
+"id": 8311936237,
+"updated_at": "2027-01-02T16:58:30Z"
 }
 ],
 "events": [
@@ -526,13 +540,41 @@
 "event": "unlabeled",
 "id": 41562269788,
 "label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:55:51Z",
+"event": "unlabeled",
+"id": 41562382107,
+"label": "stuck"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:55:51Z",
+"event": "unlabeled",
+"id": 41562383159,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:55:52Z",
+"event": "labeled",
+"id": 41562384094,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:58:02Z",
+"event": "labeled",
+"id": 41562532272,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "Canary (#330): an automatic end-to-end check of the flow, opened by the watchdog. Do not change it by hand.\n\nAppend this one line at the end of `tools/runner/.canary.md`:\n\n`canary 2027-01-02 18:24`\n\n## Acceptance\n- `tools/runner/.canary.md` ends with the line `canary 2027-01-02 18:24`; the PR touches only `tools/runner/.canary.md` (no other file changes).\n- Tests: none (one text line); CI runs as usual.\n\nOut of scope: everything else.\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)\n\nDue: 2027-01-03 18:00 (orchestrator: the orchestrator sets one supervised guard session for the refused step; set by script #6722)",
+"body": "Canary (#330): an automatic end-to-end check of the flow, opened by the watchdog. Do not change it by hand.\n\nAppend this one line at the end of `tools/runner/.canary.md`:\n\n`canary 2027-01-02 18:24`\n\n## Acceptance\n- `tools/runner/.canary.md` ends with the line `canary 2027-01-02 18:24`; the PR touches only `tools/runner/.canary.md` (no other file changes).\n- Tests: none (one text line); CI runs as usual.\n\nOut of scope: everything else.\n\nStuck: the orchestrator sets one supervised guard session for the refused step (auto)",
 "closed_at": null,
-"comments_total": 316,
+"comments_total": 318,
 "created_at": "2026-11-27T16:11:39Z",
 "is_pr": false,
 "labels": [
@@ -540,15 +582,15 @@
 "area:factory",
 "canary",
 "express",
+"in-progress",
 "model:sonnet",
-"needs-orchestrator",
 "pack",
-"stuck"
+"ready-for-agent"
 ],
 "state": "open",
 "state_reason": "reopened",
 "title": "Canary: rolling end-to-end flow check (#330, #538)",
-"updated_at": "2027-01-02T16:54:17Z"
+"updated_at": "2027-01-02T17:00:41Z"
 },
 "number": 653
 }

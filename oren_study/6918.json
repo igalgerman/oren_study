@@ -1,0 +1,59 @@
+{
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:54:59Z",
+"event": "labeled",
+"id": 41562323154,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:54:59Z",
+"event": "labeled",
+"id": 41562323363,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:54:59Z",
+"event": "labeled",
+"id": 41562323549,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:54:59Z",
+"event": "labeled",
+"id": 41562323720,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T16:54:59Z",
+"event": "labeled",
+"id": 41562323895,
+"label": "creator:canary"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Follows #6889 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nNext step: orchestrator: at 21:00 read the canary PR 6915: review passed 18:28 (Israel), main was merged into it, and at 18:51 the runner read CI red on job tools (2). Merged = slow, not broken: write the delay here and close when the next canary passes. Still open = read that job and fix or file its cause.\nDue: 2027-01-02 21:00 (orchestrator: read PR 6915 and decide as in Next step)\n",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-02T16:54:57Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"needs-orchestrator",
+"sub:health"
+],
+"state": "open",
+"state_reason": null,
+"title": "Canary: step 'merge' of the flow is broken",
+"updated_at": "2027-01-02T17:01:09Z"
+},
+"number": 6918
+}
