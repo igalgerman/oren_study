@@ -1,16 +1,25 @@
 {
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:08:06Z",
+"event": "closed",
+"id": 41559064890,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Fixes #6570\n\nAn owner answer that only narrows a task (\"not this part, finish the rest without it\") no longer keeps the finished PR blocked. A separate check, started by the runner, confirms that the exact head leaves the declined part out; review, CI, the approver and every other open question stay as they are.\n\nThis PR opens the finished branch as it was saved. Its first step was refused by the command guard before PR #6720.\n\nAcceptance: the list in #6570. Its test is `tools/runner/test_6570_narrow_no.py`. PR #6068 is the live case for the last point.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYRTqvaiScUfRJuD3Pf\n",
-"closed_at": null,
+"closed_at": "2027-01-02T16:08:05Z",
 "comments_total": 0,
 "created_at": "2026-12-30T19:16:26Z",
 "is_pr": true,
 "labels": [],
-"state": "open",
+"state": "closed",
 "state_reason": null,
 "title": "Owner gate: a 'no' that only narrows a task no longer blocks the finished PR (#6570)",
-"updated_at": "2026-12-30T19:16:26Z"
+"updated_at": "2027-01-02T16:08:05Z"
 },
 "number": 6736,
 "pr": {

@@ -99,11 +99,25 @@
 "event": "labeled",
 "id": 41483961402,
 "label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:03:50Z",
+"event": "labeled",
+"id": 41558771708,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T16:03:51Z",
+"event": "unlabeled",
+"id": 41558772734,
+"label": "later"
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)\n\nDue: 2027-01-02 18:00 (orchestrator: fix the quiet wait before merge, after the usage reset; infra-canary read ok at 1 Jan 20:00)\n\n\nNext step: orchestrator: on 2 Jan after the 17:00 usage reset, release this to a worker to let a run with review PASS and green CI merge without the 10 min quiet wait (or have the canary worker post its RESULT line at once).\n\n\n## Acceptance\n- [ ] A canary run with review PASS and green CI goes on to merge without the 10 min quiet wait (a test shows it).\n- [ ] A run without a PASS for its head, or with CI not green, still does not merge (a test shows it).\n- [ ] LIVE-PROOF: the next canary makes its merge step inside the 20 min deadline.\n",
+"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\n\n\nDue: 2027-01-02 21:00 (orchestrator: released 18:05 for the quiet-wait fix; if lanes are above 0 check a worker started)\n\n\n\n\n## Acceptance\n- [ ] A canary run with review PASS and green CI goes on to merge without the 10 min quiet wait (a test shows it).\n- [ ] A run without a PASS for its head, or with CI not green, still does not merge (a test shows it).\n- [ ] LIVE-PROOF: the next canary makes its merge step inside the 20 min deadline.",
 "closed_at": null,
 "comments_total": 4,
 "created_at": "2027-01-01T16:47:06Z",
@@ -112,14 +126,14 @@
 "P1",
 "area:factory",
 "creator:canary",
-"later",
 "pack",
+"ready-for-agent",
 "sub:health"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Canary: step 'merge' of the flow is broken",
-"updated_at": "2027-01-02T16:02:50Z"
+"updated_at": "2027-01-02T16:08:14Z"
 },
 "number": 6889
 }
