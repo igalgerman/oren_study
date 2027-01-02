@@ -20,6 +20,13 @@
 "created_at": "2027-01-02T12:10:58Z",
 "id": 8306517483,
 "updated_at": "2027-01-02T12:10:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2027-01-02): `grep -n \"#6902 merge gap: PR\" tools/runner/mergegap.py` exit 0",
+"created_at": "2027-01-02T12:12:41Z",
+"id": 8306547705,
+"updated_at": "2027-01-02T12:12:41Z"
 }
 ],
 "events": [
@@ -99,13 +106,27 @@
 "event": "labeled",
 "id": 41542835801,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:12:41Z",
+"event": "closed",
+"id": 41544059877,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:12:42Z",
+"event": "unlabeled",
+"id": 41544060708,
+"label": "in-progress"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the retry of a merge refused with 'waiting for green main' (#6876, merged) cannot be proven live: tools/runner/mergegap.py writes no log line for that refusal or for its own merge.\nGain: quality - the live check of #6876 can be read from a log.\nMeasured: 2 Jan 2027, executor live check of #6876: not met, nothing to read.\nStopper: #6876 stays open however many times its date is moved.\n\n## What to build\nOne log line in the watchdog log when the merge sweep gets a pending-main refusal (PR number and head), and one when the sweep merges a PR itself (PR number and head). Both repos' passes. No new setting, alarm or message.\n\n## Acceptance\n- [ ] A pending-main refusal writes one line with the PR number and head; a merge by the sweep (merged or auto-merge armed) writes one line with the same two. Test: new cases in the mergegap tests with fakes.\n- [ ] No other behaviour changes: what is retried, named or merged stays as today. Test: the existing mergegap tests pass.\n\nFiles: tools/runner/mergegap.py\n\nPart of the live check of #6876. This is not blocked by #6876: #6876 waits for this line.\n\nReason: #6876 stays open however many times its date is moved.",
-"closed_at": null,
-"comments_total": 3,
+"closed_at": "2027-01-02T12:12:41Z",
+"comments_total": 4,
 "created_at": "2027-01-02T08:12:08Z",
 "is_pr": false,
 "labels": [
@@ -113,7 +134,6 @@
 "area:factory",
 "creator:agent",
 "effort:medium",
-"in-progress",
 "model:sonnet",
 "pack",
 "ready-for-agent",
@@ -121,10 +141,10 @@
 "sub:merge",
 "value:stopper"
 ],
-"state": "open",
-"state_reason": null,
+"state": "closed",
+"state_reason": "completed",
 "title": "Merge sweep: log a pending-main refusal and its own merge",
-"updated_at": "2027-01-02T12:10:58Z"
+"updated_at": "2027-01-02T12:12:42Z"
 },
 "number": 6902
 }
