@@ -320,6 +320,33 @@ class Wiring(unittest.TestCase):
         for _ in range(4): self.go()
         self.assertNotIn("ready-for-agent", self.task["labels"]); self.assertEqual([w for w, _ in self.sent], ["orchestrator"])
 
+    def go_cached(self, **old):
+        """Four passes whose cached copy differs from the live task in these fields."""
+        for _ in range(4):
+            c = {**json.loads(json.dumps(self.task)), **old}
+            if c.get("comments_refused"): c.pop("comments")
+            with mock.patch.dict(R.CFG, {"stuck": {"stops": True}}):
+                self.W.auto_wait_pass({"open": [c], "prs": [], "open_complete": True}, lambda n: json.loads(json.dumps(self.task)), lambda t: None)
+
+    def test_a_guard_hold_only_the_live_read_shows(self):
+        self.go(); self.broke()
+        self.task["comments"] = [{"body": "Hold: the command guard refused the push", "author": BOT,
+                                  "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}]
+        self.go_cached(comments_refused=True)
+        self.assertNotIn("ready-for-agent", self.task["labels"])
+
+    def test_a_task_that_is_live_running_closed_or_the_owners_is_not_restarted(self):
+        for live in (dict(labels=["in-progress"]), dict(state="CLOSED"), dict(labels=["blocked", "needs-orchestrator", "ready-for-human"]),
+                     dict(labels=["blocked", "needs-orchestrator", "keep-owner"])):
+            self.setUp(); self.go(); self.broke()
+            for _ in range(3):
+                if "Stop: technical" not in self.task["body"]: self.go()
+            self.assertIn("Stop: technical", self.task["body"])      # the line is written; the restart is the next pass
+            self.assertNotIn("ready-for-agent", self.task["labels"])
+            old = json.loads(json.dumps(self.task)); self.task.update(live)
+            self.go_cached(labels=old["labels"], state="OPEN")
+            self.assertNotIn("ready-for-agent", self.task["labels"], live); self.assertEqual(R._count(1, "resumes"), 0, live)
+
     def test_merged_code_gets_no_new_worker(self):
         self.go(); self.merged = time.time() - 3600; self.broke()
         for _ in range(4): self.go()

@@ -464,6 +464,11 @@ def stop_pass(open_issues, read, edit, send, restart, runs, *, cards=frozenset()
         if row: return bool(L & STOP_LABELS) or bool(L & {"later", "verifying"} and _decided(i, row["sig"], _signature(i, by), now))
         return bool(L & STOP_LABELS) and not AW.waits_for_day(i, now)
 
+    def still_technical(cur, row):
+        """The restart is decided again on the live task: the cached one may be a version old or lack its comments."""
+        return (cur.get("state") == "OPEN" and is_stop(cur, row) and not _untouched(cur)
+                and _judge(cur, row, by, runs, cards, capped)[0] == "technical")
+
     todo, again = [], []
     for n, i in sorted(by.items()):
         key = str(n); row = rows.get(key)
@@ -511,7 +516,7 @@ def stop_pass(open_issues, read, edit, send, restart, runs, *, cards=frozenset()
         if row["kind"] != "technical" or row.get("decided") or row.get("listed") or row.get("refused") or not written: continue
         if len(technical_run(n, runs)) >= 2: again.append((n, row)); continue
         if set(i["labels"]) & HANDS_OFF_LABELS or not technical_run(n, runs): row["refused"] = True; continue      # with no record of its own a restart could not be counted
-        if cards is None or n in skip or not (cur := live(n)): continue
+        if cards is None or n in skip or not (cur := live(n)) or not still_technical(cur, row): continue
         got = restart(cur)
         if got: row["end"] = now; end(str(n)); log(f"stop: #{n} restarted once ({row['detail']})")
         elif got is False: row["refused"] = True
