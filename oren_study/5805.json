@@ -1427,13 +1427,20 @@
 "created_at": "2027-01-02T14:09:07Z",
 "id": 8308688719,
 "updated_at": "2027-01-02T14:09:07Z"
+},
+{
+"author": "igalgerman",
+"body": "2027-01-02 17:09 [agent] A confirmed manager-request number gives a task the owner's place in the order | Problem: the inbox counts a task from the manager as the owner's request only when it quotes him, and the manager never quotes because this repo is public. Gain: quality, a task the manager asks for on the owner's behalf gets its right place in the order. Measured: 0 such tasks can be proven today. Repeated: every task the manager passes on. Target: the place in the order is given only for a number confirmed by the manager's own file. Check date: 2027-01-16 12:00 If never done: these tasks stay ordinary improvements. Split from #6816 (its 31 Dec comment; left out of PR #6858). Uses the same proof of sender (`tools/runner/manager_orders.py`). ## Acceptance - [ ] A task with the line `manager-request: <number>` gets the owner's place in the order only when a file in the folder of `manager_orders_dir` confirms that number, with the same checks as an instruction. - [ ] Without that confirmation it stays an ordinary improvement and nothing is refused. Tests for both. - [ ] It changes the order only. It never counts as the owner's word, yes or approval (merge gate, permission, card). Test. Files: tools/runner/manager_orders.py, tools/runner/test_manager_orders.py\n\n<!-- file-job:jc5bf9a -->",
+"created_at": "2027-01-02T15:09:30Z",
+"id": 8309819304,
+"updated_at": "2027-01-02T15:09:30Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "2026-12-24 20:33 [agent] Rolling follow-up lists are worked and re-created after a few lines, filling the machine-issue cap | Problem: followup_create (tools/runner/runner_followup.py) files each new rolling list at once as ready-for-agent. Workers close it with a few lines, the next PR finding opens a new one, so the machine-made issue cap fills (6 of 25 in 24 h). ## Fix File the list without ready-for-agent; add that label only at 8 or more findings, or when the oldest line nears the 7-day drop. Appends keep going to the same open list. Do not use the rolling-list label for this (no_lane.py never works those). Check that no other pass adds ready-for-agent back. ## Acceptance - An automatic test shows a new list is not ready with 2 findings, becomes ready at 8 or by age, and later findings append to it, so no second list is filed for that area. If never done: the cap keeps filling with near-empty follow-up issues and real machine-found problems are not filed. Files: tools/runner/runner_followup.py, tools/runner/runner.py, tools/runner/severity.py Measured: 6 of 25 machine-made issues in 24 h were follow-up lists (inspector m42bc9a). Gain: speed; machine-issue slots stay free for real findings and fewer worker runs go to near-empty lists.",
 "closed_at": null,
-"comments_total": 260,
+"comments_total": 261,
 "created_at": "2026-12-24T18:33:03Z",
 "is_pr": false,
 "labels": [
@@ -1448,7 +1455,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Rolling list: agent",
-"updated_at": "2027-01-02T14:09:07Z"
+"updated_at": "2027-01-02T15:09:30Z"
 },
 "number": 5805
 }

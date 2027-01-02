@@ -76,6 +76,20 @@
 "created_at": "2027-01-01T10:06:10Z",
 "id": 8278571845,
 "updated_at": "2027-01-01T10:06:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2 Jan 17:13, guard notice (#6593): nothing to release. The refused step was the branch push; it already passed on 30 Dec under the changed guard (#6720), and draft PR #6737 is open. No other refused step is on record. The Due of 2 Jan 18:00 (owner-merge guard, then review) stands.",
+"created_at": "2027-01-02T15:12:19Z",
+"id": 8309873114,
+"updated_at": "2027-01-02T15:12:19Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Last merge for this task: none; PR 6737 is still a draft (the guard change it once waited for, PR 6720, is merged). The weekly reset has passed, so the hold ends at the 18:00 step on the Due line today: the orchestrator sets the owner-merge guard, marks the PR ready and starts the cloud review; then one merge question goes to the owner through the inspector. (inbox, 2 Jan 17:12 Israel)\n",
+"created_at": "2027-01-02T15:12:20Z",
+"id": 8309873396,
+"updated_at": "2027-01-02T15:12:20Z"
 }
 ],
 "events": [
