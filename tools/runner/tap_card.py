@@ -37,7 +37,8 @@ def read(home):
 
 def _record(home, sid, rec):
     d = read(home); d[sid] = rec; Path(home).mkdir(parents=True, exist_ok=True)
-    tmp = _file(home).with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1), encoding="utf-8"); os.replace(tmp, _file(home))
+    sys.path.insert(0, str(HERE)); import atomic_io
+    atomic_io.write_text(_file(home), json.dumps(d, indent=1))
 
 def offer(sid, card_file, home, tapctl=None):
     """-> (exit code, handled, line). handled True: do NOT hand out the command (a card is on the phone, may be, or the card file must be fixed). False: the one command, as today."""
