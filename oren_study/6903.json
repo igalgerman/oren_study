@@ -13,6 +13,20 @@
 "created_at": "2027-01-02T17:56:05Z",
 "id": 8313071187,
 "updated_at": "2027-01-02T17:56:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: cannot check out claude/github-issue-6903-task-6vdgbm\n\nThe run log stays on the runner machine (.runs/6903/).",
+"created_at": "2027-01-02T17:59:13Z",
+"id": 8313131205,
+"updated_at": "2027-01-02T17:59:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: auto-resume 1/2 at merge (PR #201 is open).",
+"created_at": "2027-01-02T17:59:51Z",
+"id": 8313143358,
+"updated_at": "2027-01-02T17:59:51Z"
 }
 ],
 "events": [
@@ -162,13 +176,48 @@
 "event": "labeled",
 "id": 41566248340,
 "label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:59:11Z",
+"event": "labeled",
+"id": 41566737384,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:59:11Z",
+"event": "labeled",
+"id": 41566737437,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:59:12Z",
+"event": "unlabeled",
+"id": 41566738460,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:59:49Z",
+"event": "unlabeled",
+"id": 41566780144,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:59:50Z",
+"event": "unlabeled",
+"id": 41566781158,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: the game deploy's voice-level job installs ffmpeg from the package mirror with one try and a 200 s cap. A slow mirror fails the whole deploy run.\nGain: speed - a green change does not fail its deploy because the mirror is slow, and the 24-hour watch after the move does not restart for it.\nMeasured: 1 failed run of 8 on 2 Jan 2027: learn-quest run 53279099812, step \"ffmpeg\", exit 124. The next run of the same commit passed 3 minutes later.\nStopper: the 24-hour watch after the move (#796) starts counting again on each such failure.\nIf never done: a slow mirror keeps failing game deploys now and then and restarting the watch.\n\n## What to build\nGive the ffmpeg step of .github/workflows/deploy.yml the same fallback that #6721 gave the playwright action (ffmpeg from PyPI when the package mirror is slow or fails). Reuse it; no new setting.\n\n## Acceptance\n- [ ] A failed or timed-out package install of ffmpeg ends with a working ffmpeg and a green step. Test: a test that reads the workflow and fails if the step has no fallback.\n- [ ] The change reaches the game repo's deploy.yml (that is the one that runs).\n\nFiles: .github/workflows/deploy.yml",
 "closed_at": null,
-"comments_total": 2,
+"comments_total": 4,
 "created_at": "2027-01-02T09:49:31Z",
 "is_pr": false,
 "labels": [
@@ -176,7 +225,6 @@
 "area:game",
 "creator:agent",
 "effort:medium",
-"in-progress",
 "model:sonnet",
 "pack",
 "ready-for-agent",
@@ -185,7 +233,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Game deploy: a slow package mirror must not fail the ffmpeg step",
-"updated_at": "2027-01-02T17:56:06Z"
+"updated_at": "2027-01-02T17:59:51Z"
 },
 "number": 6903
 }
