@@ -151,7 +151,7 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
     """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number).
     #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number).
     #4343 row 6: rule = {"since", "reopened": {issue: count}, "line": fn(id, n, text)} (production only; flag `health`): an answered reading does not reopen (-> 'wait'), one
-    automatic reopen per issue, after that one line in the rolling health list (-> 'line').
+    automatic reopen per issue, after that one line a day per metric in the rolling health list (-> 'line').
     #5276: one card per red metric: with an open `Health:` card, a `Health regression:` finding is a comment there.
     #5388: and the other way round: with an open `Health regression:` card, a red reading is a comment there (made express P1)."""
     now = time.time() if now is None else now
@@ -175,7 +175,9 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
             cnt = int((rule.get("reopened") or {}).get(str(n), 0)); act = reopen_rule(H.iso(i["closed_at"]) if i.get("closed_at") else None, rule.get("since"), cnt)
             if act == "wait": return "wait", n
             if act == "line":
-                rule["line"](id, n, body)
+                lined = rule.setdefault("lined", {})
+                if lined.get(id) == IT.day(now): return "line", n      # one line per metric per day: the ladder comes back here on every health tick while the metric is red
+                rule["line"](id, n, body); lined[id] = IT.day(now)
                 import hygiene_log; hygiene_log.log_action("fold", n, "health_act", f"{id}: red again after an answer; one line in the rolling health list, no second reopen", {"issue": n, "metric": id})
                 return "line", n
             rule.setdefault("reopened", {})[str(n)] = cnt + 1
@@ -478,7 +480,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         st["seen"] = hs.get("last")
         env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass,
                "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed", "still_true": filer is None}
-        rule = lambda id: {"since": (ms.get(id) or {}).get("since") or now, "reopened": st.setdefault("reopened", {}), "line": lambda i, n, t: rolling_line(gh, repo, i, n, t)}   # #4343 row 6
+        rule = lambda id: {"since": (ms.get(id) or {}).get("since") or now, "reopened": st.setdefault("reopened", {}), "lined": st.setdefault("lined", {}), "line": lambda i, n, t: rolling_line(gh, repo, i, n, t)}   # #4343 row 6
         ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo, rule=rule(id))), env,
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
