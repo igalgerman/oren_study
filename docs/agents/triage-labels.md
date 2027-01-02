@@ -55,6 +55,18 @@ On a pull request, `blocked` is a deliberate hold (#6838): no merge, review or f
 
 **Stuck tasks end within a day (#6722, `wait_labels.py`, same watchdog pass).** A held task with a future `Due:` and a step, and nothing else open, is not stuck: it reads `verifying` (merged code or a reading) or `later` until that day. `needs-orchestrator` goes by script once a decision is written after it was set (a `Due:`, a `Blocked by: #n`, `ready-for-agent`, or a close). A stuck task with no `Due: <time> (<who>: <step>)` line gets one at most 24 hours ahead, marked `set by script #6722` (a deadline, not a wait). When stuck days pass, the orchestrator gets ONE `STUCK DECIDE` list (no per-task reminder) and ends each: release (`unblock.py <n>`, remove `later` first), a named blocker, an owner card, or close with the reason. One new date is taken; a second is put back and refused. A guard or permission refusal only gets the date (and, for permission, one owner card); it is never released by the script. The daily owner summary counts tasks stuck over 24 hours (target 0).
 
+**Every new stop has a cause and a next action within 15 minutes (#6812, `wait_labels.stop_pass`, same watchdog pass).** When `blocked`, `stuck`, `waiting-owner` or `needs-orchestrator` appears, the body gets one line: `Stop: <cause>. Next: <step>. Who: <who>. Until: <when> (auto)`. It goes when the stop ends.
+
+| Cause | What happens |
+|---|---|
+| waits for task #n | released by script within 5 minutes after it closes (a bare `Waits for #n` line becomes `Blocked by: #n`) |
+| technical failure (silent session, name taken, no verdict line, refused post, head moved) | the same step restarts by itself once, inside the caps of today; a second one in a row goes to the orchestrator at once as `STOPPED AGAIN`, with both logs |
+| guard or permission | only the line: never restarted, released or listed |
+| owner | only the line; his cards stay as they are |
+| tests red, conflict, review points left, cap, the cause could not be read | with no action after 15 minutes: on ONE `STOPPED` list to the orchestrator |
+
+The orchestrator's decision (a `Due: <time> (<who>: <step>)`, a `Blocked by: #n`, or a confirmed park) replaces the next step in the line. #796, the future plans, `keep-owner`, `hold-owner-design` and a `Hold:` for the owner get nothing at all; a task labelled for money, privacy or security never restarts by itself.
+
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
 ## Route labels (#793)
