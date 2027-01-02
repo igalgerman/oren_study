@@ -2956,24 +2956,19 @@ def log_tail(log):
     try: return "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
     except OSError: return ""
 
-def block_stuck(n, hours):
-    """#2859: the sweep that blocks an in-progress issue with no runner process (reason: run log + issue)."""
-    set_labels(n, add=stuck_labels(), remove=["in-progress"])
-    why = f"in-progress for over {hours}h with no runner process; marked blocked."
-    run_log_reason(n, why)
-    gh("issue", "comment", str(n), "--body", f"Runner: {why}")
-
 def block(n, why, log):
     tail = log_tail(log)
     why = block_reason(why, tail)   # #2859
     log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
     gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_orchestrator, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
+    kind = record_stop(n, why, tail)
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
     try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text(causes.block_kind(why))   # #716: model failure: the next start goes one rung up; #3348: a wait keeps the rung
     except OSError: pass
     gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: {why}\n\nThe run log stays on the runner machine (.runs/{n}/)."))
-    tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
+    if kind in ("", "guard"):      # #6812: the stop pass restarts a technical failure and puts the rest on one list; a guard refusal is on no list
+        tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
 PICK_WHY, PICK_REFUSED, PICK_DROPPED = (__import__("reason").PerThread(t) for t in (list, dict, dict))    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}

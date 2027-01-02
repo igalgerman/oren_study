@@ -5,8 +5,8 @@
 None of them (no_lane.HELD) is ever started by the picker. Writers still park with `blocked`; this pass, run by watchdog.auto_wait_pass every minute, gives each task its
 own label. A release (ready-for-agent back, or a run going) drops the label and its line. auto_wait.py owns the tasks it marked (`auto-wait`).
 The one-time relabel of the open tasks is once(): the watchdog runs it at the first pass, and by hand:
-  python3 tools/runner/wait_labels.py [--check | --undo]
---check writes nothing. Each edit of the one-time run goes to .runs/wait_relabel_undo.json before the next one; --undo puts the labels and bodies back."""
+  python3 tools/runner/wait_labels.py [--check | --undo | --stops]
+--stops prints the new stops per day (#6812). --check writes nothing. Each edit of the one-time run goes to .runs/wait_relabel_undo.json before the next one; --undo puts the labels and bodies back."""
 import json, re, sys, time
 from pathlib import Path
 
@@ -222,13 +222,14 @@ def stuck_pass(open_issues, read, edit, send, card, runs, prs=(), now=None, log=
         by[n] = {**by[n], "labels": sorted((set(by[n]["labels"]) - set(remove)) | set(add)), "body": by[n].get("body") if body is None else body}
         return True
 
-    # the script's day goes when somebody wrote a date of their own, or released the task
+    # the script's day goes when somebody wrote a date of their own, released the task, or named an open task (#6812: release_waits leaves a script-dated task alone)
+    edges = BH.live_edges(by)
     for n, i in sorted(by.items()):
         lines = (i.get("body") or "").split("\n")
         ours = [ln for ln in lines if due.SET_BY in ln]
         if not ours or not trust.ok(i): continue
         released = "ready-for-agent" in i["labels"] and not set(i["labels"]) & NL.HELD
-        if not released and not any(due.DUE_RE.match(ln) for ln in lines if ln not in ours): continue
+        if not released and not (edges[n] and not AW.refusal(i)) and not any(due.DUE_RE.match(ln) for ln in lines if ln not in ours): continue
         if cur := live(n): change(n, [], [], "\n".join(ln for ln in cur["body"].split("\n") if due.SET_BY not in ln).rstrip())
 
     # needs-orchestrator goes once a decision was written after the label (the first pass: a standing one counts)
@@ -303,6 +304,263 @@ def stuck_pass(open_issues, read, edit, send, card, runs, prs=(), now=None, log=
     Path(runs).mkdir(parents=True, exist_ok=True)
     atomic_io.write_text(Path(runs) / STUCK, json.dumps(saved, ensure_ascii=False))
 
+# ---------- #6812: every new stop gets its line at once; a technical failure restarts once; the rest is one list after 15 minutes ----------
+STOP_LINE = re.compile(r"^Stop: .*\(auto\)\s*$")
+STOPS = "stops.json"                   # .runs/<n>/stops.json: the runner's own record of why task n stopped
+STOP_LABELS = {"blocked", "stuck", "waiting-owner", "needs-orchestrator"}
+RESTART_S, LIST_S = 5 * 60, 15 * 60
+SAME_S = 10 * 60                       # a record or a comment this close to the stop is its reason; an older one belongs to an earlier stop
+LOG_DAYS = 14
+UNTOUCHED = {"keep-owner", "hold-owner-design"}      # with stuck_ladder.NEVER_NUMBERS (#796): on hold by the owner, not even a line
+LEFT = {"task", "guard", "owner"}      # the line is all such a stop gets: it ends by its own rule
+CAUSE = {"technical": "technical failure", "tests": "tests red", "conflict": "conflict", "review": "review points left", "guard": "guard or permission",
+         "owner": "owner", "cap": "cap", "unknown": "the cause could not be read"}
+TECH = (("silent session", re.compile(r"\b(?:worker|reviewer|tester|session)\b(?: session)? silent\b|no runner process|session dead twice", re.I)),
+        ("name taken", re.compile(r"name_taken|already named", re.I)),
+        ("no verdict line", re.compile(r"\b(?:gave )?no (?:VERDICT|RESULT|TEST):? line", re.I)),
+        ("refused post", re.compile(r"\b(?:post|comment)\b[^.;\n]{0,30}\b(?:refused|not posted)\b", re.I)),
+        ("head moved", re.compile(r"\bhead moved\b|\bmoved head\b", re.I)))
+TESTS_RED = re.compile(r"\bCI red\b|CI check failed|TEST: FAIL|FIX tester|\btests? (?:are |is )?(?:red|failed|fail)\b", re.I)
+CAP_HIT = re.compile(r"\bmodel starts?\b|\brun cap\b|\btoken ceiling\b|\bat the cap\b", re.I)
+FIX_LEFT = re.compile(r"VERDICT: (?:FIX|RED)|\bstill red\b|\bno new commit\b", re.I)
+STOP_COMMENT = re.compile(r"^Runner(?: blocked)?: ")
+
+def stops_on(cfg):
+    import stuck_ladder as SL
+    return bool(SL.rules_of(cfg)["stops"])
+
+def stop_kind(why):
+    """The cause a stop's own text names: guard, tests, conflict, review, cap, technical or unknown. A guard or permission word wins: such a stop is never restarted.
+    Not in a reviewer's FIX: its points may talk about guard code, and nothing was refused."""
+    why = why or ""
+    if not re.search(r"VERDICT: (?:FIX|RED)", why) and any(p.search(why) for k, p in AW.KINDS if k in ("guard", "permission")): return "guard"
+    if TESTS_RED.search(why): return "tests"
+    if re.search(r"\bconflict", why, re.I): return "conflict"
+    if FIX_LEFT.search(why): return "review"
+    if CAP_HIT.search(why): return "cap"
+    return "technical" if tech_name(why) else "unknown"
+
+def tech_name(why): return next((name for name, p in TECH if p.search(why or "")), "")
+
+def _stops(n, runs):
+    try: d = json.loads((Path(runs) / str(n) / STOPS).read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = []
+    return [r for r in d if isinstance(r, dict)] if isinstance(d, list) else []
+
+def _save_stops(n, runs, rows):
+    p = Path(runs) / str(n) / STOPS
+    p.parent.mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(p, json.dumps(rows[-5:], ensure_ascii=False))
+
+def note_stop(n, why, log, runs, now=None):
+    """runner.block / block_stuck: why task n stopped and the end of its log, written before the labels. -> the kind."""
+    kind = stop_kind(why)
+    _save_stops(n, runs, _stops(n, runs) + [{"at": time.time() if now is None else now, "why": why[:300], "kind": kind, "log": (log or "")[-600:]}])
+    return kind
+
+def last_stop(n, runs):
+    rows = _stops(n, runs)
+    return rows[-1] if rows else None
+
+def stop_over(n, runs):
+    """Task n was restarted: its last record explains no later stop."""
+    if rows := _stops(n, runs):
+        rows[-1]["over"] = True; _save_stops(n, runs, rows)
+
+def technical_run(n, runs):
+    """The technical failures in a row that end the record, each within a day of the last one."""
+    rows, out = _stops(n, runs), []
+    for r in reversed(rows):
+        if r.get("kind") != "technical" or rows[-1]["at"] - r["at"] > DAY_S: break
+        out.insert(0, r)
+    return out
+
+def guard_stop(n, runs): return (last_stop(n, runs) or {}).get("kind") == "guard"
+
+def no_restart(n, runs):
+    """True when no script may start task n again: a guard or permission refusal, or a second technical failure (the orchestrator has it)."""
+    return guard_stop(n, runs) or len(technical_run(n, runs)) >= 2
+
+def _clock(t): return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+
+def _untouched(i):
+    import stuck_ladder as SL
+    if i["number"] in SL.NEVER_NUMBERS or BH.names(i) & UNTOUCHED: return True
+    explicit = BH.BODY_HOLD.search(i.get("body") or "") or BH.comment_hold(i)
+    return bool(explicit) and AW.held_kind({**i, "labels": []}) == "owner"
+
+def _reason(i, since, runs):
+    """-> (kind, name of the technical failure) from the runner's record of this stop, else from its comment."""
+    r = last_stop(i["number"], runs)
+    if r and not r.get("over") and abs(r["at"] - since) <= SAME_S: return r["kind"], tech_name(r["why"])
+    for c in reversed(trust.only(i.get("comments") or [])):
+        text, at = (c.get("body") or "").strip().split("\n")[0], BH.event_time(c.get("createdAt"))
+        if at is None or abs(at - since) > SAME_S: continue
+        if STOP_COMMENT.match(text) and (kind := stop_kind(text)) != "unknown": return kind, tech_name(text)
+    return "unknown", ""
+
+def _judge(i, row, by, runs, cards, capped):
+    """-> (kind, detail) of a stopped task."""
+    n, L = i["number"], BH.names(i)
+    kind, name = _reason(i, row["since"], runs)
+    if kind == "guard" or AW.refusal(i): return "guard", ""
+    if blk := list(dict.fromkeys(named(i, by, BH.live_edges({**by, n: i})))): return "task", " and ".join(f"#{b}" for b in blk)
+    if L & (OWNER_LABELS | {"waiting-owner"}) or n in (cards or ()) or AW.held_kind(i) in OWNER_KINDS: return "owner", ""
+    if "parked-final" in L or capped(n): return "cap", ""
+    if kind == "unknown" and row.get("kind") not in (None, *LEFT): return row["kind"], row.get("detail", "")      # cut comments: a cause that was read stays
+    return kind, name
+
+def _stop_line(i, row):
+    kind, detail = row["kind"], row.get("detail", "")
+    cause = f"waits for task {detail}" if kind == "task" else CAUSE[kind] + (f" ({detail})" if detail else "")
+    step, who, until = f"Next: {ANY_STEP}", "the orchestrator", _clock(row["since"] + LIST_S)
+    if kind == "task": step, who, until = "Next: released by itself when it closes", "the runner", f"{detail} closes"
+    elif kind == "guard": step, until = "Next: " + AW.STEPS["permission" if AW.refusal(i) == "permission" else "guard"], "that step is done"
+    elif kind == "owner": step, who, until = "Next: his answer or step", "the owner", "he answers"
+    elif row.get("decided") == "parked": step, until = "Decision: it stays parked", "the orchestrator resets it"
+    elif row.get("decided"):
+        line = due.due_line(i.get("body") or ""); day = due.due_of(i.get("body"))[0]
+        said = re.search(r"\(([^:()]{2,40}):\s*([^()]{1,120})", line)
+        step, who, until = "Decision: " + (said[2].strip(" .;") if said else "it waits for its day"), said[1].strip() if said else who, day
+    elif row.get("listed"): step, until = f"Next: on the orchestrator's list since {_clock(row['listed'])}: {ANY_STEP}", _clock(row["listed"] + DAY_S)
+    elif kind == "technical" and not row.get("refused"): step, who, until = "Next: the same step restarts by itself, once", "the runner", _clock(row["since"] + RESTART_S)
+    return f"Stop: {cause}. {step}. Who: {who}. Until: {until} (auto)"
+
+def _put_stop(body, line):
+    """The body with this line as its one Stop line ('' = with none)."""
+    kept = "\n".join(ln for ln in body.split("\n") if not STOP_LINE.match(ln)).rstrip()
+    return (kept + "\n\n" + line).lstrip("\n") if line else kept
+
+def _ends_by_script(body):
+    """A bare `Waits for #n` line as the `Blocked by` line auto_wait.release_waits ends."""
+    return re.sub(r"(?m)^Waits for:? (#\d+(?:, #\d+)*)[ \t.]*$", r"Blocked by: \1", body)
+
+def stop_pass(open_issues, read, edit, send, restart, runs, *, cards=frozenset(), capped=lambda n: False, confirmed=lambda n: False,
+              now=None, log=lambda t: None, limit=EDITS_MAX, skip=frozenset()):
+    """watchdog.auto_wait_pass, after stuck_pass. restart(issue) -> True (restarted), False (a cap or another rule refuses it) or None (not now).
+    cards = the open owner cards (None = not known: nothing restarts). The stops that stood before the first pass are no new ones."""
+    from task_class import HANDS_OFF_LABELS
+    now = time.time() if now is None else now
+    by = {i["number"]: {**i, "labels": sorted(BH.names(i))} for i in open_issues}
+    saved, edits = _load(runs), 0
+    first, rows, past = "stops" not in saved, saved.get("stops", {}), saved.get("stop_log", [])
+
+    def end(key):
+        row = rows.pop(key)
+        if not row.get("old"): past.append([int(key), row.get("kind", "unknown"), row["since"], row.get("end", now)])
+
+    def live(n):
+        cur = read(n)
+        return {**by[n], **cur, "labels": sorted(BH.names(cur)), "body": cur.get("body") or ""} if cur and BH.comments_read(cur) else None
+
+    def write(n, body):
+        nonlocal edits
+        if n in skip or edits >= limit or not edit(n, [], [], body): return False
+        edits += 1; return True
+
+    def is_stop(i, row):
+        L = set(i["labels"])
+        if not trust.ok(i) or not NL.is_task(i) or BH.rolling(i) or "in-progress" in L or ("ready-for-agent" in L and not L & STOP_LABELS): return False
+        if row: return bool(L & STOP_LABELS) or bool(L & {"later", "verifying"} and _decided(i, row["sig"], _signature(i, by), now))
+        return bool(L & STOP_LABELS) and not AW.waits_for_day(i, now)
+
+    def still_technical(cur, row):
+        """The restart is decided again on the live task: the cached one may be a version old or lack its comments."""
+        return (cur.get("state") == "OPEN" and is_stop(cur, row) and not _untouched(cur)
+                and _judge(cur, row, by, runs, cards, capped)[0] == "technical")
+
+    todo, again = [], []
+    for n, i in sorted(by.items()):
+        key = str(n); row = rows.get(key)
+        if not is_stop(i, row):
+            if row: end(key)
+            if any(STOP_LINE.match(ln) for ln in (i.get("body") or "").split("\n")) and (cur := live(n)): write(n, _put_stop(cur["body"], ""))
+            continue
+        r = last_stop(n, runs)
+        fresh = r if r and not r.get("over") and 0 <= now - r["at"] <= SAME_S else None
+        if row and fresh and fresh["at"] > row["since"]: end(key); row = None      # it ran and stopped again between two passes
+        if row and row.get("old"): continue
+        if _untouched(i):
+            if row: end(key)
+            continue
+        if not row:
+            row = rows[key] = {"since": fresh["at"] if fresh else now, "sig": _signature(i, by), **({"old": True} if first else {})}
+            if first: continue
+            __import__("hygiene_flags").acted("stuck.stops", now=now, runs=runs, key=f"{n}-{int(row['since'])}")
+        kind, detail = _judge(i, row, by, runs, cards, capped)
+        if row.get("kind") in LEFT and kind != row["kind"]:      # that wait is over: what stands now is a stop of its own
+            end(key); row = rows[key] = {"since": now, "sig": _signature(i, by)}
+        row.update(kind=kind, detail=detail)
+        if kind not in LEFT and not row.get("decided"):
+            if confirmed(n): row["decided"] = "parked"
+            elif due.due_of(i.get("body")) and _decided(i, row["sig"], _signature(i, by), now): row["decided"] = "day"
+            if row.get("decided"): row.setdefault("end", now)
+        todo.append((n, i, row))
+
+    def line(n, i, row):
+        want = _stop_line(i, row)
+        if want in (i.get("body") or "").split("\n"): return True
+        if not (cur := live(n)): return False
+        body = _put_stop(_ends_by_script(cur["body"]) if row["kind"] == "task" else cur["body"], want)
+        if body != cur["body"] and not write(n, body): return False
+        by[n] = {**i, "body": body}; log(f"stop: #{n} {want}")
+        return True
+
+    for n, i, row in todo:
+        written = row.get("line")
+        ok = line(n, i, row)
+        row["line"] = bool(written or ok)
+        if row["kind"] in LEFT:
+            if ok: row.setdefault("end", now)
+            continue
+        if row["kind"] != "technical" or row.get("decided") or row.get("listed") or row.get("refused") or not written: continue
+        if len(technical_run(n, runs)) >= 2: again.append((n, row)); continue
+        if set(i["labels"]) & HANDS_OFF_LABELS or not technical_run(n, runs): row["refused"] = True; continue      # with no record of its own a restart could not be counted
+        if cards is None or n in skip or not (cur := live(n)) or not still_technical(cur, row): continue
+        got = restart(cur)
+        if got: row["end"] = now; end(str(n)); log(f"stop: #{n} restarted once ({row['detail']})")
+        elif got is False: row["refused"] = True
+
+    if again:
+        say = lambda r: f"{_clock(r['at'])} {r['why']} | log: {' / '.join((r.get('log') or 'none kept').split(chr(10)))}"
+        try: send("STOPPED AGAIN (#6812): a second technical failure, no script restarts it. "
+                  + " ;; ".join(f"#{n}: first {say(t[-2])} ;; second {say(t[-1])} ;; whole log: .runs/{n}/run.log" for n, _ in again for t in [technical_run(n, runs)])
+                  + f". For each: {ANY_STEP}.")
+        except OSError as e: log(f"stop: the second failures were not sent: {e!r:.120}")
+        else:
+            for n, row in again: row["listed"] = now
+    told = {n for n, _ in again}
+    waiting = [(n, i, row) for n, i, row in todo if str(n) in rows and n not in told and row["kind"] not in LEFT and not row.get("decided") and not row.get("listed")]
+    if any(now - row["since"] >= LIST_S for _, _, row in waiting):      # all that wait now, the younger ones too: no second wake for them
+        due_now = [(n, row) for n, _, row in waiting if row["kind"] != "technical" or row.get("refused") or now - row["since"] >= LIST_S]
+        try:
+            send(f"STOPPED (#6812): {len(due_now)} stopped tasks with no action yet: "
+                 + "; ".join(f"#{n} {CAUSE[row['kind']]} ({int((now - row['since']) // 60)} min)" for n, row in due_now)
+                 + f". End each one: {ANY_STEP} (python3 tools/runner/unblock.py <n> releases); a `Due: <time> (<who>: <step>)` line counts as your decision.")
+        except OSError as e: log(f"stop: the list was not sent: {e!r:.120}")
+        else:
+            for _, row in due_now: row["listed"] = now
+    for n, i, row in todo:
+        if row.get("listed") == now and str(n) in rows: line(n, by[n], row)
+    for key in [k for k in rows if int(k) not in by]: end(key)
+    saved.update(stops=rows, stop_log=[r for r in past if now - r[2] < LOG_DAYS * DAY_S])
+    Path(runs).mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(Path(runs) / STUCK, json.dumps(saved, ensure_ascii=False))
+
+def stop_numbers(runs, now=None):
+    """-> one line per day: the new stops by cause, how many passed 15 minutes with no action, the longest. An action: the line of a wait, guard or owner stop; else a restart, a decision or a release."""
+    now = time.time() if now is None else now
+    saved, days = _load(runs), {}
+    open_rows = [[int(n), r.get("kind", "unknown"), r["since"], r.get("end", now)] for n, r in saved.get("stops", {}).items() if not r.get("old")]
+    for _, kind, since, till in saved.get("stop_log", []) + open_rows:
+        days.setdefault(_clock(since)[:10], []).append((kind, till - since))
+    out = []
+    for day, got in sorted(days.items()):
+        kinds = [k for k, _ in got]
+        by_kind = ", ".join(f"{k} {kinds.count(k)}" for k in ("technical", "tests", "conflict", "review", "cap", "unknown", "task", "guard", "owner") if k in kinds)
+        out.append(f"{day}: {len(got)} stops ({by_kind}); {sum(s > LIST_S for _, s in got)} passed 15 minutes with no action; longest {int(max(s for _, s in got) // 60)} min")
+    return out
+
 def counts(issues):
     return {s: sum(s in BH.names(i) for i in issues) for s in ("blocked", *NL.WAIT_STATES)}
 
@@ -341,9 +599,11 @@ def undo(read, edit, runs, say=print):
     return done
 
 def main(argv):
-    if argv not in ([], ["--check"], ["--undo"]):
+    if argv not in ([], ["--check"], ["--undo"], ["--stops"]):
         print(__doc__); return 2
     import runner as R, startup, tempfile
+    if argv == ["--stops"]:
+        print("\n".join(stop_numbers(R.RUNS)) or "no stops recorded yet"); return 0
 
     def read(n):
         rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author")
