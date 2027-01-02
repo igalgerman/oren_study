@@ -97,7 +97,8 @@ root = Path(__file__).resolve().parents[2]
 models = (root / "docs/agents/models.md").read_text(encoding="utf-8")
 assert "~150 changed lines" in models and "split_plan.py" in models
 for f in ("desks.py", "recover.py"):
-    assert "150 lines" in (root / "tools/runner" / f).read_text(encoding="utf-8"), f
+    t = (root / "tools/runner" / f).read_text(encoding="utf-8"); assert "150 lines" in t and "two unrelated goals" in t and "--after-first" in t and "8+ items" not in t, f
+assert "two unrelated goals" in models and "8+ items" not in models
 # #5282: a task expected to change more than 10 files is split too, or says why not
 parts = SP.split("t", ["a", "b", "c"], 100, est_files=25)
 assert len(parts) == 3 and all(p["est_files"] <= 10 for p in parts), parts

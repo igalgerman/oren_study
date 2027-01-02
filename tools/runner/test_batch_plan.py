@@ -25,6 +25,8 @@ assert set(areas) == {"Simplicity", "Parent"}, areas
 assert areas["Simplicity"]["members"] == [1, 2, 3], areas["Simplicity"]   # 50 lines each without a Size line, 150 at most; none of the excluded
 assert [p["members"] for p in plan if p["area"] == "Simplicity"] == [[1, 2, 3], [4, 5, 6]], plan
 assert areas["Parent"]["members"] == [21, 22, 23] and areas["Parent"]["lane"] == "pack"   # core stays alone (#6814)
+F = ["ready-for-agent", "P2", "pack", "area:factory", "creator:agent"]
+def T(n, sub, extra=(), body="## Acceptance\n- x"): return dict(I(n, F + ["sub:" + sub, *extra], title=f"Thing {n}", body=body), state="OPEN")
 def S(n, lines, **k): return I(n, R, body=f"## Acceptance\n- x\n\nSize: ~{lines} lines\n", **{"title": f"X: {n}", **k})
 def M(items): return [p["members"] for p in B.plan(items)]
 assert M([S(n, 10) for n in range(1, 13)]) == [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10], [11, 12]]        # at most 5 members, whatever their size
@@ -35,7 +37,10 @@ for extra in ("core", "express", "P0", "showstopper"): assert M([S(1, 10), dict(
 for f in ("tools/runner/merge.py", "tools/runner/approver.py", "tools/runner/new_gate.py", "tools/guard/guard.py", ".claude/settings.json", "tools/backup_restore.py", "tools/name_guard.py"):
     x = S(2, 10); x["body"] += f"Files: {f}\n"; assert B.alone(x) and M([S(1, 10), x]) == [], f
 x = S(2, 10); x["body"] += "Files: tools/runner/board.py\n"; assert M([S(1, 10), x]) == [[1, 2]]
-assert B.has_room("", 4) and not B.has_room("", 5) and B.has_room("Size: ~100 lines", 2) and not B.has_room("Size: ~101 lines", 2) and "Size: ~130 lines" in B.grown("x\nSize: ~80 lines\n")
+for t, f in (("Backup alarm repeats twice", ""), ("guard.py refuses a safe command", ""), ("The guard blocks a safe read", "Files: guard.py\n"), ("Merge queue: retry merge when head moved", ""), ("Auto-merge gate: clearer text", "Files: tools/runner/mechsync.py\n")):
+    x = dict(T(2, "desks"), title=t); x["body"] += "\n" + f; assert B.alone(x) and B.plan([T(1, "desks"), x]) == [], t      # review of #6856
+assert B.alone(T(1, "merge")) and not B.alone(dict(T(1, "desks"), title="Board: the row after a merge shows the wrong hour"))
+assert B.has_room("", 4) and not B.has_room("", 5) and B.has_room("Size: ~50 lines", 2, [50, 50]) and not B.has_room("Size: ~51 lines", 2, [50, 50]) and not B.has_room("Size: ~100 lines", 2, [140]) and "Size: ~90 lines" in B.grown("Size: ~80 lines", 10) and "Size: ~130 lines" in B.grown("x\nSize: ~80 lines\n")
 assert B.oversize([S(1, 151), S(2, 150), dict(S(3, 400), labels=["later"]), I(4, R, body="Size: ~300 lines\nCannot split: one schema change"), I(5, R)]) == [(1, 151)]
 p = areas["Simplicity"]
 assert p["title"] == "Batch: Simplicity (#1, #2, #3)" and p["labels"][:3] == ["P2", "ready-for-agent", "pack"], p
@@ -57,16 +62,14 @@ for labels in (["blocked"], ["ready-for-agent", "P2"], ["in-progress"], ["needs-
 assert B.plan(zz + [dict(I(100, [], title="Batch: W (#1)", body="- [ ] #2  b"), state="CLOSED")])[0]["members"] == [1, 2, 3]   # closed batch: free again
 
 # ---- #4917: group by area + sub labels, the stricter "small", the closed blocker, and auto() (the hourly watchdog step)
-F = ["ready-for-agent", "P2", "pack", "area:factory", "creator:agent"]
-def T(n, sub, extra=(), body="## Acceptance\n- x"): return dict(I(n, F + ["sub:" + sub, *extra], title=f"Thing {n}", body=body), state="OPEN")
-lab = [T(1, "merge"), T(2, "merge"), T(3, "merge"), T(4, "lanes"), T(5, "lanes")]
+lab = [T(1, "desks"), T(2, "desks"), T(3, "desks"), T(4, "lanes"), T(5, "lanes")]
 p = B.plan(lab)
-assert [x["members"] for x in p] == [[1, 2, 3], [4, 5]] and p[0]["area"] == "factory merge" and {"area:factory", "sub:merge"} <= set(p[0]["labels"]), p
+assert [x["members"] for x in p] == [[1, 2, 3], [4, 5]] and p[0]["area"] == "factory desks" and {"area:factory", "sub:desks"} <= set(p[0]["labels"]), p
 assert "How to work" in p[0]["body"]
 for extra in (["effort:high"], ["model:opus"], ["owner-now"], ["owner-order"], ["P1"], ["review"], ["money"]):
-    assert B.plan([T(1, "merge"), T(3, "merge", extra)]) == [], extra       # 1 left = no batch
-assert B.plan([T(1, "merge"), T(2, "merge"), T(3, "merge", body="## Acceptance\nBlocked by: #99")])[0]["members"] == [1, 2, 3]      # #99 is closed (not in the open list)
-assert B.plan([T(1, "merge"), T(3, "merge", body="## Acceptance\nBlocked by: #4"), T(4, "x")]) == []                # #4 still open
+    assert B.plan([T(1, "desks"), T(3, "desks", extra)]) == [], extra       # 1 left = no batch
+assert B.plan([T(1, "desks"), T(2, "desks"), T(3, "desks", body="## Acceptance\nBlocked by: #99")])[0]["members"] == [1, 2, 3]      # #99 is closed (not in the open list)
+assert B.plan([T(1, "desks"), T(3, "desks", body="## Acceptance\nBlocked by: #4"), T(4, "x")]) == []                # #4 still open
 assert B.open_prs([{"title": "x", "body": "Closes #7", "headRefName": "lane/8"}]) == {7, 8}
 
 class GH:
@@ -80,7 +83,7 @@ g = GH(); made = B.auto(lab, [{"title": "t", "body": "", "headRefName": "lane/4"
 create = [c for c in g.calls if c[0][:2] == ["issue", "create"]]
 assert made == [500] and len(create) == 1, g.calls   # #4 has an open PR, so #5 is left alone
 args = create[0][0]
-assert "creator:groom" in args and "sub:merge" in args and "area:factory" in args and "ready-for-agent" in args and "#1" in create[0][1], args
+assert "creator:groom" in args and "sub:desks" in args and "area:factory" in args and "ready-for-agent" in args and "#1" in create[0][1], args
 for n in (1, 2, 3):
     assert any(c[0][:3] == ["issue", "comment", str(n)] and "In batch #500" in " ".join(c[0]) for c in g.calls), n
     assert ["issue", "edit", str(n), "--remove-label", "ready-for-agent"] in [c[0] for c in g.calls], n
@@ -100,7 +103,7 @@ def tick_gh(*a, input=None):
     return 0, "[]"
 tick_gh.calls = []
 parked.tick(gh=tick_gh, tell=lambda *_: None, log=lambda *_: None, now=1797746000, questions=lambda: [], st={}, api=lambda *a, **k: [], alarm=lambda *a, **k: None)
-assert any(c[:2] == ["issue", "create"] and "Batch: factory merge (#1, #2, #3)" in c for c in tick_gh.calls), tick_gh.calls
+assert any(c[:2] == ["issue", "create"] and "Batch: factory desks (#1, #2, #3)" in c for c in tick_gh.calls), tick_gh.calls
 
 # #6814: every 10 minutes, and a cached list that does not show the new batch yet files no second one
 st, t0 = {}, 1797746000

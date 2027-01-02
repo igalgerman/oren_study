@@ -34,13 +34,15 @@ def small(i, open_nums=None):
     waits = {int(n) for line in re.findall(r"(?i)blocked by:([^\n]*)", b) for n in re.findall(r"#(\d+)", line)}
     return not t.startswith("Batch:") and "## Acceptance" in b and not (waits if open_nums is None else waits & set(open_nums))
 
+WORDS_ALONE = re.compile(r"\bback[- ]?ups?\b|\brestor(?:e|es|ing)\b|\b(?:\w+_)?guards?\b|\bauto-?merg\w*|\bmerge[- ](?:queue|gate|system|train|block|check|rule|card|ok)s?\b|\bapprovers?\b", re.I)   # review of #6856: a task that names no file
 RE_ALONE = re.compile(r"(^|/)(guard|scrub|name_guard)[^/]*$|backup|restore", re.I)
 
 def alone(i):
-    """#6814: True for a task that names a merge-system, guard, backup or owner-rule file: it keeps its own PR and its own full review. Unreadable = alone."""
+    """#6814: True for a task about the merge system, the guard or the backup, by its words or `sub:` tag, or one that names such a file or an owner-rule file: it keeps its own PR and its own full review. Unreadable = alone."""
     try:
         import approver, churn, doublework
         text = "%s\n%s" % (i.get("title") or "", i.get("body") or "")
+        if WORDS_ALONE.search(text) or {"sub:merge", "sub:guard", "sub:backup"} & set(i.get("labels") or []): return True
         named = doublework.files_of(text) | (set(re.findall(doublework.PATH_RE, text)) - set(re.findall(doublework.PATH_RE, churn.strip_guess(text))))   # a guessed Files line counts here: the safe side
         return any(approver.merge_system_path(p) or approver.owner_path(p) or RE_ALONE.search(p) for p in named)
     except Exception: return True
@@ -50,15 +52,15 @@ def size_of(i):
     est = SP.est_of(i.get("body"))
     return SIZE_GUESS if est is None else est
 
-def has_room(body, members, room=1):
-    """#6814 pure: may `room` more tasks join this open batch? MAX_M members, and SIZE_MAX lines by the batch's own Size line (a batch filed before #6814 has none: members only)."""
+def has_room(body, members, sizes=(SIZE_GUESS,)):
+    """#6814 pure: may tasks of these expected sizes join this open batch? MAX_M members, and SIZE_MAX lines by the batch's own Size line (a batch filed before #6814 has none: members only)."""
     est = SP.est_of(body)
-    return members + room <= MAX_M and (est is None or est + room * SIZE_GUESS <= SIZE_MAX)
+    return members + len(sizes) <= MAX_M and (est is None or est + sum(sizes) <= SIZE_MAX)
 
-def grown(body):
-    """#6814 pure: the batch body after one more member: its Size line grows by SIZE_GUESS."""
+def grown(body, size=SIZE_GUESS):
+    """#6814 pure: the batch body after one more member: its Size line grows by the member's size."""
     est = SP.est_of(body)
-    return body if est is None else SP.SIZE_LINE.sub(SP.size_line(est + SIZE_GUESS), body)
+    return body if est is None else SP.SIZE_LINE.sub(SP.size_line(est + size), body)
 
 def oversize(issues):
     """#6814 pure: [(number, lines)] of ready, not started tasks whose own estimate is above SIZE_MAX and that do not say `Cannot split: <why>`. Only a hint to split: it holds nothing and refuses nothing."""

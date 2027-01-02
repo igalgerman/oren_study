@@ -251,7 +251,7 @@ def _apply_first(p, cur, ctx, run, now, runs, gh, snap, head):
 def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
     """#5068 (g) a blocked task split: the targets are read LIVE first (open, not started, ours, room), then the parts are filed, the targets edited, the parent closed. Every step is in the
     snapshot; a failure rolls back (parts closed, targets restored) and the log keeps what could not be rolled back for `undo`."""
-    import split_blocked as SB
+    import split_blocked as SB, batch_plan as BP
     n, children, ch, dest, live_t, num, edits = p["issue"], [], p["children"], p["dest"], {}, {}, {}
     keep = [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:", "model:", "effort:")) or l in ("pack", "core", "review")]
     log = lambda why: _log_blocked(p, n, cur, snap, children, run, now, runs, why)
@@ -259,7 +259,7 @@ def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
         if not _restore(gh, snap, children, n)[0]: log("only partly rolled back: " + why)
         return {"ok": False, "why": why, "children": children}
     for t in sorted({d["n"] for d in dest if d.get("n")}):
-        tc = live(t, gh); why = (skip_reason({"issue": t}, tc, ctx, now, gh) if tc else "cannot read it live") or SB.target_live(t, tc, ctx, sum(1 for d in dest if d.get("n") == t))
+        tc = live(t, gh); why = (skip_reason({"issue": t}, tc, ctx, now, gh) if tc else "cannot read it live") or SB.target_live(t, tc, ctx, [BP.size_of(c) for c, d in zip(ch, dest) if d.get("n") == t])
         if why: return {"ok": False, "why": f"the target #{t}: {why}"}
         live_t[t] = tc; snap[t] = _snap(tc)
     for i, (c, d) in enumerate(zip(ch, dest)):
@@ -271,7 +271,7 @@ def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
     for i, (c, d) in enumerate(zip(ch, dest)):
         if d["kind"] not in ("batch", "blocker", "issue"): continue
         t = d["n"]; old = edits.get(t, live_t[t].get("body") or ""); fold = d["kind"] != "batch"
-        new = SB.fold_in(old, SB.pts_of(c["body"]), n, SB.files(c["body"])) if fold else SB.add_member(old, num[i], c["title"])
+        new = SB.fold_in(old, SB.pts_of(c["body"]), n, SB.files(c["body"])) if fold else SB.add_member(old, num[i], c["title"], BP.size_of(c))
         if new is None or G.lost_points(G.points(old) + (G.points(c["body"]) if fold else []), new): return fail(f"a line would be lost in #{t}")
         edits[t] = new
     for t, new in edits.items():
