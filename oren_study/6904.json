@@ -1,0 +1,75 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:42Z",
+"event": "labeled",
+"id": 41537137441,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:42Z",
+"event": "labeled",
+"id": 41537137596,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:42Z",
+"event": "labeled",
+"id": 41537137760,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:43Z",
+"event": "labeled",
+"id": 41537137947,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:43Z",
+"event": "labeled",
+"id": 41537138120,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:43Z",
+"event": "labeled",
+"id": 41537138309,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:10:43Z",
+"event": "labeled",
+"id": 41537138490,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the history behind the \"busy day\" margin keeps one number per day, and `owner_days.record()` overwrites it on every watchdog pass. The weekly reset is Saturday 17:00. After it, the week-meter burn starts again at the drop, so a later pass can replace Saturday's reading with a much smaller one. Saturday would then never get a margin.\n\nMeasured: 2 Jan 2027 (Saturday) at 11:41 Israel time the day's reading was 7.99 points; Saturday 26 Dec is recorded as 0.08. That the reset caused the low 26 Dec value is a suspicion, not yet proven.\n\nGain: Saturdays keep the right margin.\n\n## Acceptance\n- [ ] A test replays a Saturday with a reset at 17:00 and shows whether the day's reading shrinks afterwards.\n- [ ] If it does, the day keeps the use from before the reset plus the use after it; a day's number never drops because of the reset.\n- [ ] Other days behave as today.\n\nDue: 2027-01-02 23:00 (orchestrator: read 2 Jan in `tools/runner/.runs/owner_days.json`; below 7.99 = confirmed, write it here)",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-02T10:10:41Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Busy-day history: the weekly reset may erase Saturday's reading",
+"updated_at": "2027-01-02T10:10:41Z"
+},
+"number": 6904
+}
