@@ -65,7 +65,8 @@ def across(r, now, end, cfg=None):
     r = {**r, "raw": (r["cost"], r["base_h"])}
     if not e or not end or now >= e or end <= e: return r
     k = 1 + (factor(cfg) - 1) * (end - e) / (end - now)
-    return {**r, "cost": r["cost"] * k, "base_h": r["base_h"] * k}
+    own = {"owner_h": r["owner_h"] * k} if "owner_h" in r else {}      # #6488: a part of base_h, scaled with it
+    return {**r, **own, "cost": r["cost"] * k, "base_h": r["base_h"] * k}
 
 def five_of(usage):
     """usage.json -> (5h %, 5h reset) from either shape; None when the reading has no 5-hour window."""

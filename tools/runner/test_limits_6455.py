@@ -126,7 +126,24 @@ noon = il("2026-12-28 16:00")
 flat = [s(f"2026-12-28 {h}:00", w) for h, w in ((12, 10), (13, 10), (14, 11), (15, 11), (16, 12))]
 assert O.idle(flat, {"base_h": 0.5, "cost": 0.1, "busy": 1.0, "owner_h": 0.1, "by_cause": {"unknown": 0.5}}, noon)
 assert not O.idle(flat, {"base_h": 0.5, "cost": 0.1, "busy": 1.0, "by_cause": {"unknown": 0.5}}, noon)      # rates saved before owner_h
-(RUNS / O.NAME).unlink(); table()
+# the week just reset, 1% used: a file saved without owner_h is capped too, so the saved heavy `unknown` does not hold the workers at 0
+fresh = old + [s("2026-12-28 15:58", 1)]
+then, soon = il("2026-12-28 16:30"), il("2026-12-28 16:30") + 100 * H
+table(at=then); normal_days(2.4)
+heavy = {"base_h": 0.6, "by_cause": {"unknown": 0.55, "control": 0.05}}
+saved(**heavy)
+x = F.rates(fresh, then, RUNS, save=False, cfg=CFG)
+assert x["source"] == "estimate" and abs(x["base_h"] - 0.15) < 1e-9 and abs(x["owner_h"] - 0.1) < 1e-9, x
+assert F.view(1.0, soon, then, x, 96.0)["lanes_that_fit"] >= 1 > F.view(1.0, soon, then, {**x, "base_h": 0.6}, 96.0)["lanes_that_fit"]
+saved(**heavy, owner_h=0.55)      # capped (or not) when it was measured: never capped again
+x = F.rates(fresh, then, RUNS, save=False, cfg=CFG)
+assert x["base_h"] == 0.6 and x["owner_h"] == 0.55, x
+# owner_h is scaled with the base that holds it
+y = F.scaled(x, base_scale=0.5)
+assert y["base_h"] == 0.3 and y["owner_h"] == 0.275, y
+y = L.across(x, L.double_end(CFG) - H, L.double_end(CFG) + H, CFG)
+assert abs(y["base_h"] / x["base_h"] - 1.5) < 1e-9 and abs(y["owner_h"] / x["owner_h"] - 1.5) < 1e-9, y
+(RUNS / F.SAVED).unlink(); (RUNS / O.NAME).unlink(); table()
 
 # --- the double period: a dated setting, tested at the border
 END = il("2027-01-03 00:00")

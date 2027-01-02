@@ -114,7 +114,8 @@ class Rates(TypedDict, total=False):
     """The measured burn (forecast.rates), week-% per hour."""
     at: float
     total_h: float
-    base_h: float           # owner chats and control sessions, without lanes
+    base_h: float           # everything without lanes; of the owner's own use at most a normal day (owner_h)
+    owner_h: float          # the part of base_h that is the owner's own use, scaled with it
     lane_h: float
     cost: float             # per busy lane-hour
     busy: float

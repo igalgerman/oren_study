@@ -67,6 +67,12 @@ def burned(hist, now, span=SPAN_S, gaps=()):
         pts += dw; hours += dt; busy_h += dt * (_num(a.get("busy")) or 0.0)
     return pts, hours, (busy_h / hours if hours else 0.0)
 
+def cap_owner(base_h, by, normal):
+    """pure (#6488): (base_h, owner_h) with at most a normal day of the owner's own use (other + unknown) in the base; normal None = nothing is capped."""
+    own = (by or {}).get("other", 0.0) + (by or {}).get("unknown", 0.0)
+    owner_h = own if normal is None else min(own, max(0.0, normal) / 24)      # above a normal day it is in `kept` already
+    return base_h - (own - owner_h), owner_h
+
 def measure(rows, hist, now, gaps=(), since=None, unseen=0.0, normal=None):
     """pure: usage table rows + samples -> the rates dict, or None when it cannot be measured (never a guess).
     #6488: with a `since` inside the last SPAN_S, `rows` and `unseen` must be those of the window since then.
@@ -85,9 +91,8 @@ def measure(rows, hist, now, gaps=(), since=None, unseen=0.0, normal=None):
     lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES)
     cost = min(COST_MAX, max(COST_MIN, lane_h / busy))
     once = by.get("oneoff", 0.0)      # #6488: a one-off run goes on neither with 0 lanes nor with more
-    own = by.get("other", 0.0) + by.get("unknown", 0.0)
-    owner_h = own if normal is None else min(own, max(0.0, normal) / 24)      # #6488: above a normal day it is in `kept` already
-    return {"at": now, "total_h": total_h, "base_h": total_h - lane_h - once - (own - owner_h), "owner_h": owner_h, "lane_h": lane_h, "cost": cost, "busy": busy,
+    base_h, owner_h = cap_owner(total_h - lane_h - once, by, normal)
+    return {"at": now, "total_h": total_h, "base_h": base_h, "owner_h": owner_h, "lane_h": lane_h, "cost": cost, "busy": busy,
             "by_cause": by, "hours": hours, "points": pts, "source": "estimate" if hours < MIN_HOURS else "measured"}
 
 def _load(path):
@@ -119,12 +124,16 @@ def rates(hist, now, runs=None, save=True, cfg=None):
         good = _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S
         other = good and double is not None and s.get("double_until") != double
         if good: s = {**s, "causes_unknown": True}      # #6592: the saved split is not of the burn now (the meter moved too little to split, or another window)
+        if good and "owner_h" not in s:      # #6488: saved before the cap: capped here, before any factor
+            base, own = cap_owner(s["base_h"], s.get("by_cause"), OD.normal_day(OD.load(runs), cfg))
+            s = {**s, "base_h": base, "owner_h": own}
         if good and (other or (since is not None and s["at"] < since)):
             if why == "double period ended":      # the size of the change is known
-                cost, base = min(COST_MAX, s["cost"] * L.factor(cfg)), s["base_h"] * L.factor(cfg)
+                k = L.factor(cfg)
+                cost, base, own = min(COST_MAX, s["cost"] * k), s["base_h"] * k, s["owner_h"] * k
             else:
-                cost, base = max(s["cost"], DEFAULT_COST), s["base_h"]
-            return {**s, "cost": cost, "base_h": base, "k": None, "source": "estimate"}
+                cost, base, own = max(s["cost"], DEFAULT_COST), s["base_h"], s["owner_h"]
+            return {**s, "cost": cost, "base_h": base, "owner_h": own, "k": None, "source": "estimate"}
         if good:
             age = now - s["at"]       # #4036: the saved file only changes on a new measurement, so this is the age of the measurement
             return {**s, "cost": DEFAULT_COST if age > CARRIED_S else min(s["cost"], DEFAULT_COST), "source": "default" if age > CARRIED_S else "carried"}
@@ -134,7 +143,8 @@ def rates(hist, now, runs=None, save=True, cfg=None):
 def scaled(r, base_scale=1.0, cost_scale=1.0):
     """pure: the rates with the governor agent's calibration factors applied (both 1.0 = as measured)."""
     if not r: return r
-    return {**r, "base_h": r["base_h"] * base_scale, "cost": r["cost"] * cost_scale, "base_scale": base_scale, "cost_scale": cost_scale}
+    own = {"owner_h": r["owner_h"] * base_scale} if "owner_h" in r else {}      # #6488: a part of base_h, scaled with it
+    return {**r, **own, "base_h": r["base_h"] * base_scale, "cost": r["cost"] * cost_scale, "base_scale": base_scale, "cost_scale": cost_scale}
 
 def project(week_pct, hours_left, base_h, cost, lanes):
     """pure: the week % at the reset with `lanes` busy lanes all the way."""
