@@ -20,27 +20,34 @@
 "created_at": "2027-01-02T18:00:52Z",
 "id": 8313163413,
 "updated_at": "2027-01-02T18:00:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Reworked after the approver's reason (head 9be0226): the name secret now goes only to steps that already had it on main. Masking runs inside those steps. The cache hide/show was removed because it needed the secret in the voice check job, which has none; the tour step gets none either. The PR body lists what is left out.\n",
+"created_at": "2027-01-02T18:08:43Z",
+"id": 8313322144,
+"updated_at": "2027-01-02T18:08:43Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Refs igalgerman/oren_study#5710\n\n## Summary\nThe CI part of igalgerman/oren_study#6919 (point P2-1) for this repo, which runs the live game.\n\n- `oren2/ci/kidname_ci.py`: `mask` runs as the first step of each job that gets the name secret; `hide` before a state cache save, `show` after a restore. A cache is saved only when `hide` worked.\n- `deploy_ci.py` scrubs each form of the name.\n- Test: `oren2/ci/test_kidname_ci.py` (also pins that the PR preview gets no secret).\n\n## Evidence\nAll `oren2/ci/test_*.py` pass locally. The workflow steps themselves run for real only after merge.\n\n## Merge Danger\n**Door:** two-way (a revert restores it).\n**Blast Radius:** deploy and voice workflows. A failing hide step means the voice state is not saved that run.\n\nLIVE-PROOF: after the merge, the first deploy run on main (pregen and voicecheck jobs) is green with the mask, hide and show steps run.\n\nState saved before this merge still holds the forms as text: the first run restores it unchanged (show finds nothing to swap) and saves it with placeholders. The older cache entries are not deleted here; GitHub drops them by its own age and size limits.\n\nReview notes handled in 610c202: compiled files removed (and ignored), show/hide guarded like mask, the voice check waits for the restore step, the exact-match choice is written in the script. The other points of igalgerman/oren_study#5710 are in igalgerman/oren_study#6919.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+"body": "Refs igalgerman/oren_study#5710\n\n## Summary\nThe CI part of igalgerman/oren_study#6919 (point P2-1) for this repo, which runs the live game.\n\n- `oren2/ci/kidname_ci.py mask`: the job log masks each form of the name (also its NFC form), not only the whole secret.\n- It runs inside the first step of each job that **already** has the name secret. No step and no job gets the secret that did not have it before; the new test pins the exact list.\n- Test: `oren2/ci/test_kidname_ci.py` (also pins that the PR preview gets no secret).\n\n## Left out on purpose (needs wider access, so not done)\n- Taking the name out of the saved voice state caches: the voice check job restores that state and would need the secret to put the names back. It has none.\n- Log masking in the voice check job: it has no secret. Its log prints counts and short ids only.\n- Scrubbing the tour's failure line before it goes into a commit status: neither the tour step nor the status step has the secret. The job log of the tour is masked.\n\n## Evidence\nAll `oren2/ci/test_*.py` pass locally. The workflow steps themselves run for real only after merge.\n\n## Merge Danger\n**Door:** two-way (a revert restores it).\n**Blast Radius:** the deploy, name-check and local voice workflows: a few steps run one extra line first.\n\nLIVE-PROOF: after the merge, the first deploy run on main (deploy and pregen jobs) is green.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
 "closed_at": null,
-"comments_total": 3,
+"comments_total": 4,
 "created_at": "2027-01-02T17:09:02Z",
 "is_pr": true,
 "labels": [],
 "state": "open",
 "state_reason": null,
 "title": "CI: mask the kid's name in job logs and keep it out of the state caches (oren_study #5710)",
-"updated_at": "2027-01-02T18:00:52Z"
+"updated_at": "2027-01-02T18:08:43Z"
 },
 "number": 196,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6911-kidname",
-"head_sha": "610c2026465685f7ff5c1acd63e24ba1f4bbe41d",
+"head_sha": "9be02266083bbcca81ad6ec1ad5c9f4cdf9aa794",
 "merge_sha": null,
 "merged_at": null
 }

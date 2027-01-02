@@ -211,6 +211,13 @@
 "event": "unlabeled",
 "id": 41566781158,
 "label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:12:20Z",
+"event": "closed",
+"id": 41567639495,
+"label": null
 }
 ],
 "issue": {
