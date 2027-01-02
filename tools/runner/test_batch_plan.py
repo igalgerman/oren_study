@@ -37,7 +37,7 @@ for extra in ("core", "express", "P0", "showstopper"): assert M([S(1, 10), dict(
 for f in ("tools/runner/merge.py", "tools/runner/approver.py", "tools/runner/new_gate.py", "tools/guard/guard.py", ".claude/settings.json", "tools/backup_restore.py", "tools/name_guard.py"):
     x = S(2, 10); x["body"] += f"Files: {f}\n"; assert B.alone(x) and M([S(1, 10), x]) == [], f
 x = S(2, 10); x["body"] += "Files: tools/runner/board.py\n"; assert M([S(1, 10), x]) == [[1, 2]]
-for t, f in (("Backup alarm repeats twice", ""), ("guard.py refuses a safe command", ""), ("The guard blocks a safe read", "Files: guard.py\n"), ("Merge queue: retry merge when head moved", ""), ("Auto-merge gate: clearer text", "Files: tools/runner/mechsync.py\n")):
+for t, f in (("Backup alarm repeats twice", ""), ("Merge retry when the head moved", ""), ("The runner merges a PR twice", ""), ("Squash merge picks the wrong head", ""), ("guard.py refuses a safe command", ""), ("The guard blocks a safe read", "Files: guard.py\n"), ("Merge queue: retry merge when head moved", ""), ("Auto-merge gate: clearer text", "Files: tools/runner/mechsync.py\n")):
     x = dict(T(2, "desks"), title=t); x["body"] += "\n" + f; assert B.alone(x) and B.plan([T(1, "desks"), x]) == [], t      # review of #6856
 assert B.alone(T(1, "merge")) and not B.alone(dict(T(1, "desks"), title="Board: the row after a merge shows the wrong hour"))
 assert B.has_room("", 4) and not B.has_room("", 5) and B.has_room("Size: ~50 lines", 2, [50, 50]) and not B.has_room("Size: ~51 lines", 2, [50, 50]) and not B.has_room("Size: ~100 lines", 2, [140]) and "Size: ~90 lines" in B.grown("Size: ~80 lines", 10) and "Size: ~130 lines" in B.grown("x\nSize: ~80 lines\n")

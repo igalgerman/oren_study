@@ -114,6 +114,8 @@ assert [p["blocked_by"] for p in par] == [None, 1, 1], par
 filed.clear(); SP.file_parts(par, fake_file)
 assert "Blocked by: #900" in filed[1][2] and "Blocked by: #900" in filed[2][2] and "#901" not in filed[2][2], filed
 assert [SP.est_of(f[2]) for f in filed] == [p["est_lines"] for p in par]
+for t, n in (("Size: ~1,200 lines", 1200), ("Size: ~150-200 lines", 200), ("Size: 150 to 200 lines", 200), ("**Size:** ~300 lines", 300), ("- Size: ~300 lines", 300), ("Size: ~300 changed lines", 300), ("Size: about 40 lines", 40)): assert SP.est_of("x\n" + t) == n, t
+assert SP.est_of("Size: big") is None
 assert SP.est_of("Size: ~40 lines\nx\n size: 120 lines") == 120 and SP.est_of("Font size: 40 lines") is None and SP.est_of(None) is None
 cache = [{"number": 5, "body": "x\nSize: ~80 lines\n"}, {"number": 6, "body": None}]
 assert SP.merged_est(5, cache) == {"est": 80} and SP.merged_est(6, cache) == SP.merged_est(7, cache) == SP.merged_est(5, None) == SP.merged_est(5, 3) == {}

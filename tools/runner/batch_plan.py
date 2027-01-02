@@ -34,7 +34,7 @@ def small(i, open_nums=None):
     waits = {int(n) for line in re.findall(r"(?i)blocked by:([^\n]*)", b) for n in re.findall(r"#(\d+)", line)}
     return not t.startswith("Batch:") and "## Acceptance" in b and not (waits if open_nums is None else waits & set(open_nums))
 
-WORDS_ALONE = re.compile(r"\bback[- ]?ups?\b|\brestor(?:e|es|ing)\b|\b(?:\w+_)?guards?\b|\bauto-?merg\w*|\bmerge[- ](?:queue|gate|system|train|block|check|rule|card|ok)s?\b|\bapprovers?\b", re.I)   # review of #6856: a task that names no file
+WORDS_ALONE = re.compile(r"\bback[- ]?ups?\b|\brestor(?:e|es|ing)\b|\b(?:\w+_)?guards?\b|\bauto-?merg\w*|\b(?:squash|runner|retry)[- ]merg\w*|\brunner merges\b|\bmerge[- ]retr\w*|\bmerge[- ](?:queue|gate|system|train|block|check|rule|card|ok)s?\b|\bapprovers?\b", re.I)   # review of #6856: a task that names no file
 RE_ALONE = re.compile(r"(^|/)(guard|scrub|name_guard)[^/]*$|backup|restore", re.I)
 
 def alone(i):
@@ -42,7 +42,7 @@ def alone(i):
     try:
         import approver, churn, doublework
         text = "%s\n%s" % (i.get("title") or "", i.get("body") or "")
-        if WORDS_ALONE.search(text) or {"sub:merge", "sub:guard", "sub:backup"} & set(i.get("labels") or []): return True
+        if WORDS_ALONE.search(text) or "sub:merge" in (i.get("labels") or []): return True
         named = doublework.files_of(text) | (set(re.findall(doublework.PATH_RE, text)) - set(re.findall(doublework.PATH_RE, churn.strip_guess(text))))   # a guessed Files line counts here: the safe side
         return any(approver.merge_system_path(p) or approver.owner_path(p) or RE_ALONE.search(p) for p in named)
     except Exception: return True
