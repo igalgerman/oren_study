@@ -34,6 +34,13 @@
 "created_at": "2026-12-30T14:48:43Z",
 "id": 8224599567,
 "updated_at": "2026-12-30T14:48:43Z"
+},
+{
+"author": "igalgerman",
+"body": "Finding (level 3, orchestrator, 2 Jan 2027): with the Claude week used up, a pass still reports `started=1` for an owner-order task (#6506) about every 40 s while provider_run.worker answers \"WAITING: no provider can take this task now\". The lanes line then shows it as working and the silent-cloud-run metric (S1) turns red, though no run exists. Fix: a wait answer is not a start (not counted, not marked in progress).\n",
+"created_at": "2027-01-02T13:42:42Z",
+"id": 8308176131,
+"updated_at": "2027-01-02T13:42:42Z"
 }
 ],
 "events": [
@@ -49,7 +56,7 @@
 "author": "oren-study-bot[bot]",
 "body": "Rolling list of low-priority review findings (levels 3-5) for the runner area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n\n\n- [5/cosmetic] @tools/runner/bench.py:107 the `pick()` docstring still says \"its min\" for gh_calls; correct, but \"the same in every run\" (as in the module docstring) reads clearer (PR #6158) fp:b85936a4 d:2026-12-26\n- [3/medium] @tools/runner/provider_run.py:248 a sampled run gets the label `hand`, which the lane count skips, so its worker slot can count as free and a late fallback can put Claude one over the governor's number (PR #6187) fp:d3aa7cb0 d:2026-12-26\n- [3/medium] @tools/runner/config.toml:501 the 5-hour line is outside this issue's Acceptance list; record the request in the issue (PR #6187) fp:c3d2101a d:2026-12-26\n- [4/low] @tools/runner/config.toml:503 the PR's LIVE-CHECK greps only `five_hour_limit = 80`, which does not show the worker share; grep `worker_share_pct` as well (PR #6187) fp:9f3c9bed d:2026-12-26\n- (cleanup 2027-01-02: dropped 250 finding(s) older than 7 days, never started)",
 "closed_at": null,
-"comments_total": 11,
+"comments_total": 12,
 "created_at": "2026-12-24T12:06:17Z",
 "is_pr": false,
 "labels": [
@@ -66,7 +73,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Follow-up (runner): rolling list of leftover findings",
-"updated_at": "2027-01-01T22:01:02Z"
+"updated_at": "2027-01-02T13:42:42Z"
 },
 "number": 5644
 }
