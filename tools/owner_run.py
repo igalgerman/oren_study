@@ -17,6 +17,7 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
               to run without a terminal (an agent has none).
   HELD scripts (status blocked, the note says what holds them) are refused in every mode (plain, --only, --ready, --cmd) and by the script itself when run directly (tools/owner_scripts/_start.py).
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
+  --card F  = with --cmd, inspector only (#6506): offer a one-tap card instead of the command; any refusal of the service gives the command.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
 No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296), but not for a secret, money, force-push, privacy, delete, gate-refused or waiting script (#5968, #6055).
 Run: python3 tools/owner_run.py [--check] [--only ID [--yes] | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
@@ -230,8 +231,9 @@ def _count_ask(*a, **k):
     """#5723: the command handed to him is one owner ask (tools/runner/owner_count.py; counting only)."""
     sys.path.insert(0, str(HERE / "runner")); import owner_count; owner_count.note(*a, **k)
 
-def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, count=None):
-    """#3972 --cmd: print the owner's one command for this script and copy it. -> 0 printed, 1 not his to run (a reason is printed)."""
+def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, count=None, card=None, inspector=None, tapctl=None):
+    """#3972 --cmd: print the owner's one command for this script and copy it. -> 0 printed, 1 not his to run (a reason is printed).
+    #6506: with a card file, and only for the inspector (#5286), a one-tap card on his phone replaces the command when the service takes the script (tools/runner/tap_card.py)."""
     hd = home_dir(backup_root=backup_root)
     reg = effective(load_registry(registry), read_state(hd), read_refused(hd))
     e = next((x for x in reg if key in (x["id"], x["file"])), None)
@@ -247,6 +249,13 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, coun
         count("script", f"script:{e['file']}", keep=owner_count.of_script(e), issue=int(e["id"]) if str(e["id"]).isdigit() else None)      # a script's id is its issue
     on_pc = private_jobs().on_pc(cfg)
     if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
+    if card and not pc_only(e):
+        sys.path.insert(0, str(HERE / "runner")); import tap_card
+        if (inspector or tap_card.inspector_now)():
+            rc, handled, said = tap_card.offer(e["id"], card, hd, tapctl=tapctl)
+            print(said)
+            if handled: return rc
+        else: print("Only the inspector offers a one-tap card (#5286): the one command.")
     line = one_command(e["id"], registry=registry, cfg=cfg, backup_root=hd)
     print(line)
     if not on_pc:
@@ -631,6 +640,7 @@ def parse(argv):
     ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret, money, force-push, privacy, delete, gate-refused or waiting script")
     ap.add_argument("--ready", action="store_true", help="check every pending script, run the ready ones one by one (a y/N each), print one summary table (#4113)")
     ap.add_argument("--cmd", metavar="ID", help="print the owner's one command for that script and copy it to the clipboard; runs nothing")
+    ap.add_argument("--card", metavar="FILE", help="with --cmd, inspector only: JSON with title, what, risk, undo, review (plain Hebrew) for a one-tap card instead of the command")
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
@@ -638,4 +648,5 @@ if __name__ == "__main__":
     if a.ready and (a.only or a.undo or a.cmd): print("--ready cannot be combined with --only, --undo or --cmd. Nothing changed."); sys.exit(2)
     if a.ready and not a.check and not sys.stdin.isatty(): print("--ready asks you a y/N for each script: it needs a terminal you type in. Agents do not run it. Nothing changed."); sys.exit(1)   # #4113: owner only
     if a.yes and (not a.only or a.undo or a.cmd or a.check): print("--yes goes only with --only <id>. Nothing changed."); sys.exit(2)
-    sys.exit(undo(a.undo) if a.undo else give(a.cmd) if a.cmd else ready(check=a.check, close=lambda ids: close_todos(ids, load_registry())) if a.ready else main(check=a.check, only=a.only, yes=a.yes, close=lambda ids: close_todos(ids, load_registry())))
+    if a.card and not a.cmd: print("--card goes only with --cmd <id>. Nothing changed."); sys.exit(2)
+    sys.exit(undo(a.undo) if a.undo else give(a.cmd, card=a.card) if a.cmd else ready(check=a.check, close=lambda ids: close_todos(ids, load_registry())) if a.ready else main(check=a.check, only=a.only, yes=a.yes, close=lambda ids: close_todos(ids, load_registry())))

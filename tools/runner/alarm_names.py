@@ -88,6 +88,7 @@ RULE_HE = {
     "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
     "OWNER-Q-STATE-UNREADABLE": "מצב השאלות לא נקרא",
     "OWNER-RUN-PENDING": "סקריפט בעלים מחכה",
+    "OWNER-TAP-FAILED": "צעד בלחיצה לא הצליח",
     "OWNER-WORKER-": "עובד של הבעלים",
     "OWNER-WORKER-BURN": "עובד של הבעלים שורף שימוש",
     "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים",

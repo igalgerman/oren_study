@@ -3623,6 +3623,7 @@ def owner_run_tick():
     # importing, so a removal here made another thread's first `import shlex` skip the stdlib entries ("No module named 'shlex'")
     if str(HERE.parent) not in sys.path: sys.path.insert(0, str(HERE.parent))
     import owner_run; importlib.reload(owner_run); owner_run.alarm_tick(alarm)
+    import tap_card; importlib.reload(tap_card); tap_card.tick(alarm, owner_run.home_dir())      # #6506: read back the one-tap cards
 
 _ramp = {"last": 0.0}
 def ramp_check_tick():
