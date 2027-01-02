@@ -302,6 +302,41 @@
 "event": "unlabeled",
 "id": 41544084217,
 "label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:17:54Z",
+"event": "labeled",
+"id": 41544367155,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:18:16Z",
+"event": "unlabeled",
+"id": 41544388701,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:18:47Z",
+"event": "labeled",
+"id": 41544419639,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:18:56Z",
+"event": "unlabeled",
+"id": 41544428289,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T12:19:26Z",
+"event": "labeled",
+"id": 41544457138,
+"label": "in-progress"
 }
 ],
 "issue": {
@@ -316,6 +351,7 @@
 "area:factory",
 "creator:agent",
 "effort:medium",
+"in-progress",
 "model:sonnet",
 "owner-order",
 "pack",
@@ -325,7 +361,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Server: connect the factory commands to the one-tap approval service",
-"updated_at": "2027-01-02T12:13:06Z"
+"updated_at": "2027-01-02T12:19:26Z"
 },
 "number": 6506
 }
