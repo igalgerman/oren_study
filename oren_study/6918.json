@@ -34,11 +34,25 @@
 "event": "labeled",
 "id": 41562323895,
 "label": "creator:canary"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:03:16Z",
+"event": "labeled",
+"id": 41562897769,
+"label": "later"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:03:17Z",
+"event": "unlabeled",
+"id": 41562898768,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
 "author": "oren-study-bot[bot]",
-"body": "Follows #6889 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nNext step: orchestrator: at 21:00 read the canary PR 6915: review passed 18:28 (Israel), main was merged into it, and at 18:51 the runner read CI red on job tools (2). Merged = slow, not broken: write the delay here and close when the next canary passes. Still open = read that job and fix or file its cause.\nDue: 2027-01-02 21:00 (orchestrator: read PR 6915 and decide as in Next step)\n",
+"body": "Follows #6889 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\nNext step: orchestrator: at 21:00 read the canary PR 6915: review passed 18:28 (Israel), main was merged into it, and at 18:51 the runner read CI red on job tools (2). Merged = slow, not broken: write the delay here and close when the next canary passes. Still open = read that job and fix or file its cause.\nDue: 2027-01-02 21:00 (orchestrator: read PR 6915 and decide as in Next step)\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)",
 "closed_at": null,
 "comments_total": 0,
 "created_at": "2027-01-02T16:54:57Z",
@@ -47,13 +61,13 @@
 "P0",
 "area:factory",
 "creator:canary",
-"needs-orchestrator",
+"later",
 "sub:health"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Canary: step 'merge' of the flow is broken",
-"updated_at": "2027-01-02T17:01:09Z"
+"updated_at": "2027-01-02T17:03:17Z"
 },
 "number": 6918
 }
