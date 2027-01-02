@@ -32,7 +32,7 @@ STATE = "stuck_ladder.json"
 REFUSED_KEEP_S = 21600      # a refused review start: the action clears the mark that shows it, so the item is gone until the next refusal; its tries are kept 6 h per PR head (two tries, then the ONE alarm)
 IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
-            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
+            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True, "stops": True}      # stops: #6812, wait_labels.stop_pass
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
          "card": "card_min", "labels": "labels_min", "tree": "tree_min", "question": "question_min"}
 SOURCES = {"idle": ("terms", "gh", "asked"), "stalled": ("terms", "gh", "asked"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),

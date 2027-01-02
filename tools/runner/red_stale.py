@@ -64,6 +64,8 @@ def real_io(gh, log, tell):
     """The real actions through gh (R.gh: App token, scrubbed)."""
     import lanes
     def resume(n, step, red, sha):
+        import wait_labels as WL
+        if WL.stops_on(R.CFG) and WL.guard_stop(n, R.RUNS): return False     # #6812: a guard or permission refusal is never retried
         rc, out = gh("issue", "view", str(n), "--json", "number,title,labels,createdAt")
         try: i = json.loads(out) if rc == 0 else None
         except ValueError: i = None

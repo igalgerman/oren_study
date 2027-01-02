@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'head_oid_fresh', 'named_head', 'tester_stop','fresh_tester','_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['stored_resume', 'stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'record_stop', 'block_stuck', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'head_oid_fresh', 'named_head', 'tester_stop','fresh_tester','_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'tester_head_unchanged', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -210,12 +210,14 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     -> unblock and store the step (lookup(n) -> pr_resume_info or None). Max AUTO_RESUMES per issue, then it stays with the
     orchestrator (told once). #5459: at review / merge a task with an open 'Blocked by' (open_uncovered_blockers) is left alone unless its PR is red. Updates the labels in `issues` so select() can start them in this pass. -> [(n, step)]."""
     R = _R()
+    import wait_labels as WL
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
         if not {"blocked", "stuck", "waiting-owner"} & set(L) or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
+        if WL.stops_on(R.CFG) and WL.no_restart(n, R.RUNS): continue  # #6812: a guard refusal, or a second technical failure in a row: the orchestrator's
         info = lookup(n)
         if not info or not info.get("pr") or info.get("held"): continue   # #6838: a held PR: no auto-resume, nothing counted, no comment
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
@@ -239,6 +241,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         R.set_resume(n, step, red, info.get("sha", ""))
         R._resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=hold)
+        WL.stop_over(n, R.RUNS)
         comment(n, f"Runner (#5279): out of the limit hold for the {step} step of PR #{info['pr']} (head {info.get('sha', '')[:7]})." if cap
                    else f"Runner: auto-resume {k + 1}/{R.AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
         i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
@@ -248,6 +251,22 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
 # #1209: after a PC reboot a cloud run that died mid-flight stays in-progress with no run behind it (the lanes poller only takes ready issues).
 ORPHAN_GRACE_S = 300         # an issue must look runless for this long before it is picked up (a run between two steps is not an orphan)
 MAX_ORPHAN_RESUMES = 3
+
+def record_stop(n, why, tail):
+    """#6812: the record the watchdog's stop pass reads (wait_labels.stop_pass), written before the labels. -> the kind of stop, '' when the switch is off or it could not be written."""
+    import wait_labels as WL
+    R = _R()
+    try: return WL.note_stop(n, R.redact(why), R.redact(tail), R.RUNS) if WL.stops_on(R.CFG) else ""
+    except OSError: return ""
+
+def block_stuck(n, hours):
+    """#2859: the sweep that blocks an in-progress issue with no runner process (reason: run log + issue)."""
+    R = _R()
+    why = f"in-progress for over {hours}h with no runner process; marked blocked."
+    record_stop(n, why, R.log_tail(R.RUNS / str(n) / "run.log"))
+    R.set_labels(n, add=R.stuck_labels(), remove=["in-progress"])
+    R.run_log_reason(n, why)
+    R.gh("issue", "comment", str(n), "--body", f"Runner: {why}")
 
 def dead_run(n):
     """#6555: the runner process of issue n died: its issue lock is still there with a dead pid (a run that ends removes it; a cloud session has none here)."""
