@@ -143,7 +143,7 @@ def want(name, got, exp):
 A, H, B1 = {"kind": "alone"}, {"kind": "here"}, {"kind": "blocker", "n": 1}
 want("remainder into the blocker: the free part stays in the task itself (a move)", dest()[:2], ([H, B1], 1))
 want("the blocker's own batch comes before the blocker", dest([batch(70, [1, 71, 72])])[0], [H, {"kind": "batch", "n": 70}])
-want("the blocker's batch is full (8 members): the blocker itself", dest([batch(70, [1, 71, 72, 73, 74, 75, 76, 77])])[0], [H, B1])
+want("the blocker's batch is full (5 members, #6814): the blocker itself", dest([batch(70, [1, 71, 72, 73, 74])])[0], [H, B1])
 want("the blocker's batch has started (in-progress): the blocker itself", dest([batch(70, [1, 71, 72], BLAB + ("in-progress",))])[0], [H, B1])
 want("the blocker's batch has a PR: the blocker itself", dest([batch(70, [1, 71, 72])], prs=[{**pr12, "number": 801, "body": "Fixes #70", "headRefName": "lane/70", "closingIssuesReferences": [{"number": 70}]}])[0], [H, B1])
 want("the blocker's batch is running: the blocker itself", dest([batch(70, [1, 71, 72])], world={"flow": {}, "runs": {"70": {"state": "running"}}})[0], [H, B1])
@@ -156,10 +156,16 @@ want("... a batch that has started: not used", dest([batch(80, [81, 82], BLAB + 
 want("... a batch that is blocked: not used", dest([batch(80, [81, 82], body="Blocked by: #1\nMembers:\n- [ ] #81  a\n## Acceptance\nall\n")], plabels=LAB + AR)[0], [H, B1])
 want("... a big task (effort:high) never joins", dest([batch(80, [81, 82])], plabels=("creator:agent", "pack", "P2", "ready-for-agent", "effort:high") + AR)[0], [A, A])
 want("... a new batch: 2 ready small tasks of the same area and sub (batch_plan)", dest([T(91, pts("x"), labels=LAB + AR), T(92, pts("y"), labels=LAB + AR)], plabels=LAB + AR)[:2], ([{"kind": "newbatch", "members": [91, 92]}, B1], -1))
-want("... a new batch needs 3 in all: one ready task is not enough", dest([T(91, pts("x"), labels=LAB + AR)], plabels=LAB + AR)[0], [H, B1])
+want("... a new batch needs 2 in all (#6814): one ready task is enough", dest([T(91, pts("x"), labels=LAB + AR)], plabels=LAB + AR)[0], [{"kind": "newbatch", "members": [91]}, B1])
+want("... no ready task: no new batch", dest([], plabels=LAB + AR)[0], [H, B1])
+want("... an open batch at the line limit takes nobody (#6814)", dest([batch(80, [81, 82], body="Members:\n- [ ] #81  a\n- [ ] #82  b\n## Acceptance\nall\nSize: ~120 lines\n")], plabels=LAB + AR)[0], [H, B1])
 want("... a new batch is off when auto-batch is off", dest([T(91, pts("x"), labels=LAB + AR), T(92, pts("y"), labels=LAB + AR)], plabels=LAB + AR, flag_ab="off")[0], [H, B1])
 want("a batch blocked by the same blocker takes the remainder", dest([batch(83, [84, 85], body="Blocked by: #1\nMembers:\n- [ ] #84  a\n## Acceptance\nall\n")], plabels=LAB + AR, blabels=LAB + ("in-progress",))[0], [H, {"kind": "batch", "n": 83}])
-want("both parts into the same batch need 2 places", dest([batch(70, [1, 71, 72, 73, 74, 75, 76])], plabels=LAB + AR)[0], [{"kind": "batch", "n": 70}, B1])
+_grp = SB.G.group_in; SB.G.group_in = lambda *a: "ordinary"
+_bx = {"issues": {80: {"state": "OPEN", "title": "Batch: a (#81)", "labels": ["ready-for-agent"], "body": "- [ ] #81  a\nSize: ~100 lines"}}, "running": {}, "prs_open": {}}
+want("a part that fits the room left joins, a bigger one stays out (#6814)", [SB.batch_ok(80, _bx, [x]) for x in (50, 51)], [True, False]); SB.G.group_in = _grp
+want("the batch's Size line grows by the part's own size", SB.add_member("- [ ] #1  a\nSize: ~80 lines", 2, "b", 40), "- [ ] #1  a\n- [ ] #2  b\nSize: ~120 lines")
+want("both parts into the same batch need 2 places", dest([batch(70, [1, 71, 72, 73])], plabels=LAB + AR)[0], [{"kind": "batch", "n": 70}, B1])
 want("a P0 task joins nothing (never raised or mixed)", dest([batch(80, [81, 82])], plabels=("creator:agent", "pack", "P0", "ready-for-agent") + AR)[1:], (2, "would add a PR (before 1, after 2)"))
 check("where the parts go: " + "; ".join(wrong), not wrong)
 # the count and the refusal are recorded; proposals() lists the cost of the refused

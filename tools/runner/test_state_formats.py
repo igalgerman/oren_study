@@ -197,6 +197,13 @@ def _main_red_hold():
     finally: R.cur_repo = old
     raise AssertionError("the old hold was not read")
 
+def _pr_hold():
+    """#6838: a PR-label hold is still read: the task keeps waiting while the PR cannot be read."""
+    _sub("pr_hold", "7"); R = m("runner")
+    old, R.gh = R.gh, lambda *a, **k: (1, "no read in a test")
+    try: assert R.held_pr(7) is True
+    finally: R.gh = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -349,6 +356,7 @@ STATE_FILES = {
     "placement.json": _placement,      # #5323
     "plan.json": _usage_mon("plan.json"),
     "pool_wait.json": _pool_wait,
+    "pr_hold": _pr_hold,                                                      # #6838
     "privacy_scrub.json": call("scrub", "_load"),
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "providers.json": _providers,                                             # #5061
@@ -453,6 +461,7 @@ OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the w
 OTHER["askback.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["asked.jsonl"] = "#4594: append-only log of cards put to the owner (distinct keys per day = the questions metric), readers skip a bad line; a missing file means 0 asked"
 OTHER["audit.jsonl"] = APPEND_LOG
+OTHER["auto-batch.json"] = "#6814: new, no older format: {at, members: {issue: time}} of the last batch look, read with defaults; a missing or bad file means the batches are looked at now"
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
 OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed, attempt: {at, pid, peak_mb} while an upload runs (#6017)} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"

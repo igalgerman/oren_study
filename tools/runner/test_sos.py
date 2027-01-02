@@ -17,6 +17,12 @@ class IO:
     def log(self, t): self.logs.append(t)
 def tick(io, now, f): return S.tick(now, io, f)
 
+# --- 0. the governor stop (#6897)
+assert S.weekly_stop_hold({"stop": True, "at": T0}, T0 + MIN)
+assert not S.weekly_stop_hold({"stop": True, "at": T0}, T0 + 61 * MIN)
+assert not S.weekly_stop_hold({"stop": False, "at": T0}, T0)
+assert not S.weekly_stop_hold({"stop": True}, T0) and not S.weekly_stop_hold(None, T0)
+
 # --- 1. blockers (pure)
 st = {}
 assert S.blocker(T0, st, 0, 3, [], None, 0) is None                       # first sight: the 30 min clock only starts now

@@ -192,7 +192,7 @@ def pr_resume_info(pj):
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester_result(pj)["line"], **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
+            "sha": pj.get("headRefOid", ""), "review": body, **({"held": True} if R.precheck.held(pj) else {}),"test": tester_result(pj)["line"], **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
 
 def step_held(n, info):
@@ -217,7 +217,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
-        if not info or not info.get("pr"): continue
+        if not info or not info.get("pr") or info.get("held"): continue   # #6838: a held PR: no auto-resume, nothing counted, no comment
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = R.resume_of(info)
         if not step: continue

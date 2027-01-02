@@ -133,18 +133,19 @@ def fold_in(body, lines, n, fl):
         if k == last: out += lines
     return "\n".join(out).rstrip("\n") + f"\n\nMoved from #{n}: its lines that touch the files of this task are in the list above (blocked-task split, #5068).\n"
 
-def add_member(body, k, title):
+def add_member(body, k, title, size=None):
     """A batch body with `- [ ] #k  title` after its last member line (the format of batch_plan); None when it has no member list."""
     ls = str(body or "").split("\n"); at = max((j for j, l in enumerate(ls) if re.match(r"\s*-\s*\[[ xX]\]\s*#\d+", l)), default=None)
     if at is None: return None
-    return "\n".join(ls[:at + 1] + [f"- [ ] #{k}  {title}"] + ls[at + 1:])
+    import batch_plan as BP
+    return BP.grown("\n".join(ls[:at + 1] + [f"- [ ] #{k}  {title}"] + ls[at + 1:]), BP.SIZE_GUESS if size is None else size)
 
-def batch_ok(b, ctx, room=1):
-    """An open batch that has not started, is ours and has room under the batch size limit (batch_plan.MAX_M)."""
+def batch_ok(b, ctx, sizes=None):
+    """An open batch that has not started, is ours and has room under the batch limits (batch_plan.has_room: members and lines, #6814)."""
     import batch_plan as BP, parked as PK
     i = ctx["issues"].get(b) or {}; L = set(i.get("labels") or [])
     return (i.get("state") == "OPEN" and PK.is_batch(i) and "ready-for-agent" in L and not L & (SKIP_LABELS | {"in-progress"}) and b not in ctx["running"] and not i.get("open_pr")
-            and b not in ctx["prs_open"] and G.group_in(ctx, b) in GROUPS and "groomer hold" not in str(i.get("body")) and len(PK.members(i)) + room <= BP.MAX_M)
+            and b not in ctx["prs_open"] and G.group_in(ctx, b) in GROUPS and "groomer hold" not in str(i.get("body")) and BP.has_room(i.get("body"), len(PK.members(i)), sizes or (BP.SIZE_GUESS,)))
 
 def route(c, ctx, iss, free, rfiles=()):
     """-> {dest: [free, remainder], before, after, saved}. A split never adds a PR (owner, 21 Dec): each part goes where work exists, else it stands alone. Free part: an open batch of the
@@ -156,14 +157,14 @@ def route(c, ctx, iss, free, rfiles=()):
     bts = [b for b in sorted(ctx["open"]) if PK.is_batch(ctx["issues"][b])]
     fd, rd = {"kind": "alone"}, {"kind": "alone"}
     if small and tg[0]:
-        fd = next(({"kind": "batch", "n": b} for b in bts if BP.tags(ctx["issues"][b]) == tg and not blk(b) and batch_ok(b, ctx)), fd)
+        fd = next(({"kind": "batch", "n": b} for b in bts if BP.tags(ctx["issues"][b]) == tg and not blk(b) and batch_ok(b, ctx, [BP.size_of(free)])), fd)
         if fd["kind"] == "alone" and HF.on("auto-batch"):
             v = {"number": 10 ** 9, "title": free.get("title"), "state": "OPEN", "labels": sorted(labs - {"blocked"} | {"ready-for-agent"}), "body": free.get("body")}
             pl = BP.plan([{**ctx["issues"][n], "number": n, "state": "OPEN"} for n in ctx["open"]] + [v], set(ctx["prs_open"]))
             nb = next((x["members"] for x in pl if v["number"] in x["members"]), None)
             if nb: fd = {"kind": "newbatch", "members": nb[:-1]}
     if small:
-        fit = lambda b: batch_ok(b, ctx, 1 + (fd.get("n") == b))
+        fit = lambda b: batch_ok(b, ctx, [BP.size_of(iss)] + [BP.size_of(free)] * (fd.get("n") == b))       # the remainder is at most the whole task
         own = next(({"kind": "batch", "n": b} for b in bts if set(PK.members(ctx["issues"][b])) & set(bl) and fit(b)), None)
         blk1 = {"kind": "blocker", "n": bl[0]} if len(bl) == 1 and not ineligible(bl[0], ctx) and fold_in(ctx["issues"][bl[0]].get("body"), ["- x"], 0, []) is not None else None
         free_b = next(({"kind": "issue", "n": x} for x in sorted(ctx["open"]) if x != iss.get("number") and x not in bl and rfiles and not ineligible(x, ctx) and "ready-for-agent" in ctx["issues"][x]["labels"] and not blk(x)
@@ -358,14 +359,14 @@ def _count(points):
     for p in points: k = G._pt_text(p); out[k] = out.get(k, 0) + 1
     return out
 
-def target_live(t, tc, ctx, room=1):
+def target_live(t, tc, ctx, sizes=None):
     """The live re-read before the write (groom_apply): the target is still open, not started, ours, with its Blocked-by unchanged and room in a batch. -> why not, or ''."""
     import batch_plan as BP, parked as PK, world_map as WM
     L = set(tc.get("labels") or [])
     if tc.get("state") != "OPEN" or L & (SKIP_LABELS | {"in-progress"}) or t in ctx["running"]: return "it is closed, started or not ours"
     if G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx["running"]) not in GROUPS: return "it is not ours to touch"
     if WM.blockers(tc.get("body")) != WM.blockers((ctx["issues"].get(t) or {}).get("body")): return "its Blocked-by changed"
-    if PK.is_batch(tc) and ("ready-for-agent" not in L or len(PK.members(tc)) + room > BP.MAX_M): return "the batch started or is full"
+    if PK.is_batch(tc) and ("ready-for-agent" not in L or not BP.has_room(tc.get("body"), len(PK.members(tc)), sizes or (BP.SIZE_GUESS,))): return "the batch started or is full"
     return ""
 
 def verify(p, iss, ctx):

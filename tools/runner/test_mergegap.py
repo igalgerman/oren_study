@@ -557,6 +557,11 @@ c1, al1, c2, al2 = again(pr(303, labels=["blocked"]), pr(303, labels=["blocked"]
 assert c2 == [] and al2 == [], "the same reason still holds: named once"
 c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
 assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
+# main's own tests still run (or main is red, which has its own alarm): not named, tried again on the same head, and merged once main is green
+for w in ("main CI is pending; waiting for green main (the last green commit was not found)", "main CI is red; waiting for green main"):
+    c1, al1, c2, al2 = again(pr(305), pr(305), merge_first=(1, "REFUSED: PR #305: " + w))
+    assert c1 == ["305"] and al1 == [] and c2 == ["305"] and al2 == [], ("main not green yet", w, c1, al1, c2, al2)
+assert MG.retry_later("REFUSED: PR #1: main CI is pending; waiting for green main") and not MG.retry_later("REFUSED: PR #1: touches a merge-gate path")
 print("ok #5927 merge gap retries after a temporary reason")
 # ---- #5314: the wait mark (`blocked` + `auto-wait`, #5830) of a task that waits for its own open PR is no hold on that PR's merge ----
 MARK = ["blocked", "auto-wait"]
@@ -572,3 +577,21 @@ assert calls == ["312"] and len(alarms) == 1 and "merge-gate path" in alarms[0][
 c1, al1, c2, al2 = again(pr(313, labels=["blocked"]), pr(313), issues2=[(313, MARK)])
 assert c1 == [] and c2 == ["313"], ("named as blocked before, only the wait mark is left", c1, c2)
 print("ok #5314 merge gap: a wait mark holds no merge")
+# ---- #6902: the watchdog log gets one line for a pending-main refusal and one for the sweep's own merge (PR number and head) ----
+def logged(p, res, gate="closed"):
+    """One pass -> the lines the pass logged."""
+    lines, path = [], Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if path.exists(): path.unlink()
+    gh = lambda *a, **k: (0, json.dumps([p])) if a[:2] == ("pr", "list") else (0, "[]")
+    MG.tick(gh, lambda k, **kw: res, lambda *a, **k: None, path, now=NOW, card=lambda r: "", gate=lambda r: gate, log=lines.append)
+    return lines
+HEAD = "c" * 40
+for w in ("pending", "red"):
+    ls = logged(pr(320, head=HEAD), (1, f"REFUSED: PR #320: main CI is {w}; waiting for green main"))
+    assert len(ls) == 1 and "#320" in ls[0] and HEAD in ls[0] and "waiting for green main" in ls[0], ls
+ls = logged(pr(321, head=HEAD), (0, "PR #321: merged (squash)"))
+assert len(ls) == 1 and "#321" in ls[0] and HEAD in ls[0] and "merged" in ls[0], ls
+ls = logged(pr(322, head=HEAD, labels=["owner-merge"]), (0, "PR #322: merged (squash)"), gate="open")      # the Tier R step merges too
+assert len(ls) == 1 and "#322" in ls[0] and HEAD in ls[0], ls
+assert logged(pr(323), (1, "REFUSED: PR #323: touches a merge-gate path")) == [], "another refusal: no new line"
+print("ok #6902 merge gap logs a pending-main refusal and its own merge")

@@ -105,7 +105,7 @@ def publish_stop(reset, run=subprocess.run):
     """Write the reset time to the game repo's variable STOP_VAR (create it on first use). -> True when written."""
     try:
         import projects
-        base = f"repos/{projects.repo_for('game')}/actions/variables"
+        base = f"repos/{projects.code_repo('game')}/actions/variables"
         fields = ["-f", f"name={STOP_VAR}", "-f", f"value={reset}"]
         for method, path in (("PATCH", f"{base}/{STOP_VAR}"), ("POST", base)):
             if run(["gh", "api", "-X", method, path, *fields], capture_output=True, text=True, timeout=60).returncode == 0: return True

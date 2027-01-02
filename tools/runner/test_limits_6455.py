@@ -105,6 +105,46 @@ half = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
 assert abs(half["cost"] - r["cost"] / 2) < 1e-3 and abs(half["total_h"] - r["total_h"]) < 1e-9, half
 table()
 
+# #6488: the owner's use above a normal day is already kept by the busy-day points (forecast.view `kept`): the base burn holds at most a normal day of it
+import owner_days as O
+def normal_days(pts): (RUNS / O.NAME).write_text(json.dumps({f"2026-12-{d}": {"pts": pts, "hour": 23} for d in (20, 21, 22)}), encoding="utf-8")      # Sun, Mon, Tue
+OWN = {"calibrated": True, "burn": 7.0, "unexplained": 3.5}
+table(ROWS + [{"entity": "owner-session", "day_pct": 100.0}], split=OWN)
+free = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
+own = free["by_cause"]["other"] + free["by_cause"]["unknown"]
+assert free["owner_h"] == own > 0.5, free      # no recorded normal day: nothing is capped
+normal_days(2.4)      # a normal day: 2.4 points = 0.1 %/h
+capped = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
+assert abs(capped["owner_h"] - 0.1) < 1e-9 and abs(capped["base_h"] - (free["base_h"] - own + 0.1)) < 1e-3, (free, capped)
+assert capped["by_cause"] == free["by_cause"] and abs(sum(capped["by_cause"].values()) - capped["total_h"]) < 1e-3 and capped["cost"] == free["cost"], capped
+off = F.rates(old + new, NOW, RUNS, save=False, cfg={**CFG, "owner_margin": {"enabled": False}})      # nothing is kept for them: nothing is counted twice
+assert off["base_h"] == free["base_h"], off
+normal_days(48.0)      # the owner's use is under a normal day (2 %/h): all of it stays
+assert F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)["base_h"] == free["base_h"]
+# "they are idle" takes out of the base only the owner part the base holds
+noon = il("2026-12-28 16:00")
+flat = [s(f"2026-12-28 {h}:00", w) for h, w in ((12, 10), (13, 10), (14, 11), (15, 11), (16, 12))]
+assert O.idle(flat, {"base_h": 0.5, "cost": 0.1, "busy": 1.0, "owner_h": 0.1, "by_cause": {"unknown": 0.5}}, noon)
+assert not O.idle(flat, {"base_h": 0.5, "cost": 0.1, "busy": 1.0, "by_cause": {"unknown": 0.5}}, noon)      # rates saved before owner_h
+# the week just reset, 1% used: a file saved without owner_h is capped too, so the saved heavy `unknown` does not hold the workers at 0
+fresh = old + [s("2026-12-28 15:58", 1)]
+then, soon = il("2026-12-28 16:30"), il("2026-12-28 16:30") + 100 * H
+table(at=then); normal_days(2.4)
+heavy = {"base_h": 0.6, "by_cause": {"unknown": 0.55, "control": 0.05}}
+saved(**heavy)
+x = F.rates(fresh, then, RUNS, save=False, cfg=CFG)
+assert x["source"] == "estimate" and abs(x["base_h"] - 0.15) < 1e-9 and abs(x["owner_h"] - 0.1) < 1e-9, x
+assert F.view(1.0, soon, then, x, 96.0)["lanes_that_fit"] >= 1 > F.view(1.0, soon, then, {**x, "base_h": 0.6}, 96.0)["lanes_that_fit"]
+saved(**heavy, owner_h=0.55)      # capped (or not) when it was measured: never capped again
+x = F.rates(fresh, then, RUNS, save=False, cfg=CFG)
+assert x["base_h"] == 0.6 and x["owner_h"] == 0.55, x
+# owner_h is scaled with the base that holds it
+y = F.scaled(x, base_scale=0.5)
+assert y["base_h"] == 0.3 and y["owner_h"] == 0.275, y
+y = L.across(x, L.double_end(CFG) - H, L.double_end(CFG) + H, CFG)
+assert abs(y["base_h"] / x["base_h"] - 1.5) < 1e-9 and abs(y["owner_h"] / x["owner_h"] - 1.5) < 1e-9, y
+(RUNS / F.SAVED).unlink(); (RUNS / O.NAME).unlink(); table()
+
 # --- the double period: a dated setting, tested at the border
 END = il("2027-01-03 00:00")
 assert L.double_end(CFG) == END and L.double_end({}) is None

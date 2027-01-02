@@ -6,7 +6,8 @@
 default = "infra"          # tooling/system work and unknown paths go here
 
 [project.game]
-repo = "igalgerman/oren_study"
+repo = "igalgerman/oren_study"            # the backlog: its tasks are filed here
+code_repo = "igalgerman/learn-quest"      # its code, PRs, workflows and repo variables since the move (#796); without the key = `repo`
 kind = "game"              # game | app | infra
 private = true
 paths = ["oren2/", "oren/"]
