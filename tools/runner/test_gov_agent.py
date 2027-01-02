@@ -293,7 +293,10 @@ assert A.may_run({"last_run": T}, T + 60, c) and len(c) and c["max_per_day"] == 
 gvz = {"lanes": 0}
 pg = A.brief(snap(), "t", [])
 assert "WORK BLOCKS" in pg and pg.count("start share") == 3, pg
-assert "on_share" in pg and "off_share" in pg                                                 # listed as dials
+bl = lambda at, src: "\n".join(A.blocks({"view": {"kept": 0.0}, "now": T, "reset": T + 160 * H, "week": 1.0, "target": 100.0, "rates": {"base_h": 0.9, "cost": 0.7, "at": at, "source": src}}))
+assert "not held on the estimate" in bl(T - 20 * H, "estimate") and "no block until the reset" not in bl(T - 20 * H, "estimate"), bl(T - 20 * H, "estimate")      # #3993
+assert bl(T, "measured").count("no spare, no block until the reset") == 3
+assert "on_share" in pg and "off_share" in pg                                            # listed as dials
 # the agent cannot touch the budget 0, the target, the stops, the model or the effort
 for nm in ("budget_zero", "week_goal", "governor_week_stop", "model", "effort"):
     assert A.apply_actions([{"type": "param", "name": nm, "value": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, {}, c)[1][0].startswith("refused"), nm
