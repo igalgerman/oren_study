@@ -90,6 +90,13 @@
 "created_at": "2027-01-02T03:08:18Z",
 "id": 8297495814,
 "updated_at": "2027-01-02T03:08:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator answer to the manager (alarm mb55110, 2 Jan 15:50 Israel). Reason still true: the reading failed (316 lines an hour, limit 150) and no model run can start while the Claude week is at 99%. Next step: third fix round by hand. When: moved earlier, 18:00 -> 17:30.",
+"created_at": "2027-01-02T13:49:20Z",
+"id": 8308316229,
+"updated_at": "2027-01-02T13:49:20Z"
 }
 ],
 "events": [
@@ -313,9 +320,9 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the watchdog still writes far more slow-step lines than the limit, so alarms, reviews and new work are late. Third fix round, after #6691 (PR #6731), which did not reach the target.\nGain: speed: fewer slow watchdog steps.\nMeasured: server watchdog.log, 30 Dec 22:00-22:59 Israel time: 343 \" took \" lines, limit 150 (387 before the fix). Top 5 step lines (lines / total seconds): review_gap_tick 38/383, check_lanes 31/411, blockers_tick 20/294, stuck_ladder_tick 18/155, lane_count_tick 14/94.\nRepeated: 9 times (failed readings of this point on 26-30 Dec)\nTarget: at most 150 \" took \" lines in one full hour.\nCheck date: 2027-01-03\n\n## Acceptance\n- [ ] Read the step lines (gh endpoints, git and own-code time) of the top 5 steps first and name in the PR body what makes each slow, from measured lines, not from the code alone.\n- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls, git calls or parses; live reads stay live where an action depends on them.\n- [ ] STEP_SLOW_S, the step limits and the slow-step line itself are not changed.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, total of \" took \" lines and top 5 steps quoted here. Limit: at most 150.\n\nFiles: tools/runner/watchdog.py\n\nשם בעברית: הצעדים האיטיים של המשגיח: סבב תיקון שלישי\n\nNext step: orchestrator: not done (reading failed, 316 against 150), so no LIVE line. The merge step blocks it again because PR 6776 is already in; start a new fix round by hand after the quota reset.\nDue: 2027-01-02 18:00 (orchestrator: start the fix round for Acceptance point 4)",
+"body": "Problem: the watchdog still writes far more slow-step lines than the limit, so alarms, reviews and new work are late. Third fix round, after #6691 (PR #6731), which did not reach the target.\nGain: speed: fewer slow watchdog steps.\nMeasured: server watchdog.log, 30 Dec 22:00-22:59 Israel time: 343 \" took \" lines, limit 150 (387 before the fix). Top 5 step lines (lines / total seconds): review_gap_tick 38/383, check_lanes 31/411, blockers_tick 20/294, stuck_ladder_tick 18/155, lane_count_tick 14/94.\nRepeated: 9 times (failed readings of this point on 26-30 Dec)\nTarget: at most 150 \" took \" lines in one full hour.\nCheck date: 2027-01-03\n\n## Acceptance\n- [ ] Read the step lines (gh endpoints, git and own-code time) of the top 5 steps first and name in the PR body what makes each slow, from measured lines, not from the code alone.\n- [ ] Tests: a second run of each changed step over unchanged data makes fewer gh calls, git calls or parses; live reads stay live where an action depends on them.\n- [ ] STEP_SLOW_S, the step limits and the slow-step line itself are not changed.\n- [ ] LIVE-PROOF: one full hour of the server watchdog.log after the deploy, total of \" took \" lines and top 5 steps quoted here. Limit: at most 150.\n\nFiles: tools/runner/watchdog.py\n\nשם בעברית: הצעדים האיטיים של המשגיח: סבב תיקון שלישי\n\nNext step: orchestrator: at 17:30 on 2 Jan start the fix round by hand, on review_gap_tick and check_lanes first (over half of the excess); if the merge step refuses a second PR for this task, file a follow-up task with the same Acceptance and close this one as replaced.\nDue: 2027-01-02 17:30 (orchestrator: start the fix round for Acceptance point 4)\n",
 "closed_at": null,
-"comments_total": 13,
+"comments_total": 14,
 "created_at": "2026-12-30T21:03:30Z",
 "is_pr": false,
 "labels": [
@@ -332,7 +339,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Watchdog slow steps, third round: 343 lines an hour (limit 150)",
-"updated_at": "2027-01-02T03:08:18Z"
+"updated_at": "2027-01-02T13:52:17Z"
 },
 "number": 6752
 }
