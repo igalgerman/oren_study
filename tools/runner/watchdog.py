@@ -4002,6 +4002,24 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None, stale=la
         try: WL.stuck_pass(issues, read, edit, lambda t: _send_to("orchestrator", t), card, R.RUNS,
                            prs=list(prs) + list(game or []), log=log, skip=released | set(marked))
         except Exception as e: log(f"stuck pass failed: {type(e).__name__}: {e}")
+        def restart(i):
+            """#6812: the one automatic restart of a technical failure, inside every cap of today. True = done, False = a rule refuses it, None = not now."""
+            n, L, k = i["number"], AW.BH.names(i), R._count(i["number"], "resumes")
+            if i.get("merge_unknown"): return None      # merged or not cannot be told now: never a new worker on merged code
+            if n in cards or "last_merge" in i or NL.no_lane(L) or L & {"later", "parked-final", "auto-wait"}: return False
+            if k >= R.AUTO_RESUMES or R.guard_refused(n) or R.starts.hit(n) or R.starts.confirmed(n) or loops.retry_stopped(n) or R.run_cap.refused(n, L - NL.HELD): return False
+            if n in active_prs:      # the runner's own resume of an open PR, with its own gates and count
+                return bool(R.auto_resume([{"number": n, "labels": sorted(L), "body": i["body"]}], R.resume_lookup_safe, R.set_labels,
+                                          lambda m, b: R.gh("issue", "comment", str(m), "--body", b), R.tell_orchestrator)) or None
+            if not edit(n, ["ready-for-agent"], sorted(L & (NL.HELD | {"needs-orchestrator"})), None): return None      # no mark_decided: a restart is no decision (rule 11 keeps its count)
+            f = R._resume_file(n, "resumes"); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(str(k + 1))
+            WL.stop_over(n, R.RUNS)
+            R.gh("issue", "comment", str(n), "--body", f"Runner (#6812): technical failure, started again once (automatic restart {k + 1}/{R.AUTO_RESUMES}).")
+            return True
+        if WL.stops_on(R.CFG):
+            try: WL.stop_pass(issues, read, edit, lambda t: _send_to("orchestrator", t), restart, R.RUNS, cards=cards, capped=R.starts.hit, confirmed=R.starts.confirmed,
+                              log=log, skip=released | set(marked))
+            except Exception as e: log(f"stop pass failed: {type(e).__name__}: {e}")
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
