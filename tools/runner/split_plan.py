@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 MAX_LINES = 150     # #6814 (was 200); batch_plan.py joins small tasks up to the same number
-SIZE_LINE = re.compile(r"(?im)^\s*Size:\s*~?\s*(\d{1,5})\s+lines\b")
+SIZE_LINE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Size:(?:\*\*)?[ \t]*(?:about[ \t]+)?~?[ \t]*(?:\d[\d,]*[ \t]*(?:-|to)[ \t]*~?)?(\d[\d,]{0,6})[ \t]+(?:changed[ \t]+)?lines\b")   # a range counts as its upper end
 MAX_FILES = 10      # #5282: the same number the pre-check counts (precheck.MAX_FILES)
 BUCKETS = ((50, "<50"), (150, "50-150"), (300, "150-300"), (600, "300-600"), (None, ">600"))
 FIRST_PASS = {"pass", "notes", "purple", "approve"}   # #4950: PURPLE = an owner question, nothing wrong in the code
@@ -27,7 +27,7 @@ def size_line(est): return f"Size: ~{int(est)} lines"
 def est_of(body):
     """Pure (#6814): the estimate of the task's own `Size: ~N lines` line (the last one counts), None without one."""
     got = SIZE_LINE.findall(body or "")
-    return int(got[-1]) if got else None
+    return int(got[-1].replace(",", "")) if got else None
 
 def merged_est(n, items):
     """Pure (#6814): {"est": N} for the merged event, from the already cached issue list (no read); {} when the task or its line is not there. Never raises."""
