@@ -243,6 +243,7 @@ def blocks(s):
     for on, off in DIAL_SETS:
         try:
             share, spare, h = budget_zero.share_of(gv, s["now"], s["target"])
+            if spare <= 0 and budget_zero.old_costs(gv, s["now"]): out.append(f"  start share {on:.2f} / stop share {off:.2f}: no costs measured in this week yet, workers are not held on the estimate"); continue      # #3993
             if spare <= 0: out.append(f"  start share {on:.2f} / stop share {off:.2f}: no spare, no block until the reset"); continue
             until, _ = budget_zero.restart(gv, s["now"], s["target"], 1, on)
             at = max(s["now"], until) if share < on else s["now"]
