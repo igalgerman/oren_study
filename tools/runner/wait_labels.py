@@ -330,9 +330,10 @@ def stops_on(cfg):
     return bool(SL.rules_of(cfg)["stops"])
 
 def stop_kind(why):
-    """The cause a stop's own text names: guard, tests, conflict, review, cap, technical or unknown. A guard or permission word always wins: such a stop is never restarted."""
+    """The cause a stop's own text names: guard, tests, conflict, review, cap, technical or unknown. A guard or permission word wins: such a stop is never restarted.
+    Not in a reviewer's FIX: its points may talk about guard code, and nothing was refused."""
     why = why or ""
-    if any(p.search(why) for k, p in AW.KINDS if k in ("guard", "permission")): return "guard"
+    if not re.search(r"VERDICT: (?:FIX|RED)", why) and any(p.search(why) for k, p in AW.KINDS if k in ("guard", "permission")): return "guard"
     if TESTS_RED.search(why): return "tests"
     if re.search(r"\bconflict", why, re.I): return "conflict"
     if FIX_LEFT.search(why): return "review"
@@ -480,6 +481,7 @@ def stop_pass(open_issues, read, edit, send, restart, runs, *, cards=frozenset()
         if not row:
             row = rows[key] = {"since": fresh["at"] if fresh else now, "sig": _signature(i, by), **({"old": True} if first else {})}
             if first: continue
+            __import__("hygiene_flags").acted("stuck.stops", now=now, runs=runs, key=f"{n}-{int(row['since'])}")
         kind, detail = _judge(i, row, by, runs, cards, capped)
         if row.get("kind") in LEFT and kind != row["kind"]:      # that wait is over: what stands now is a stop of its own
             end(key); row = rows[key] = {"since": now, "sig": _signature(i, by)}

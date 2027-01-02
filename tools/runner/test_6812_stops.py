@@ -82,6 +82,10 @@ class Line(unittest.TestCase):
         self.assertEqual(WL.stop_kind("RESULT: STUCK the old session was silent about the format"), "unknown")
         self.assertEqual(WL.stop_kind("re-review of the moved head abc1234: VERDICT: FIX 1. no test"), "review")
 
+    def test_a_review_that_talks_about_the_guard_is_no_refusal(self):
+        self.assertEqual(WL.stop_kind("VERDICT: FIX 1. the guard test misses the settings file"), "review")
+        self.assertEqual(WL.stop_kind("reviewer gave no VERDICT line: the guard refused the post"), "guard")
+
     def test_a_wait_for_a_task_names_it(self):
         f = factory(issue(1, ["ready-for-agent"]), issue(2, ["ready-for-agent"]))
         f.by[1].update(labels=["blocked"], body="text\nBlocked by: #2"); f.go()
