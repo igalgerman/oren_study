@@ -50,6 +50,197 @@
 "updated_at": "2026-12-26T00:45:33Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:52Z",
+"event": "labeled",
+"id": 40729897527,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:52Z",
+"event": "labeled",
+"id": 40729897752,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:52Z",
+"event": "labeled",
+"id": 40729897914,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729898085,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729898256,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729898443,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729898601,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729898825,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:53Z",
+"event": "labeled",
+"id": 40729899005,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:51:54Z",
+"event": "labeled",
+"id": 40733286729,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:54:55Z",
+"event": "unlabeled",
+"id": 40733484471,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:39Z",
+"event": "labeled",
+"id": 40734174742,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:39Z",
+"event": "labeled",
+"id": 40734174784,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:40Z",
+"event": "unlabeled",
+"id": 40734176227,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:39Z",
+"event": "labeled",
+"id": 40737218399,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:40Z",
+"event": "unlabeled",
+"id": 40737219380,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:41Z",
+"event": "unlabeled",
+"id": 40737220522,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:04:35Z",
+"event": "labeled",
+"id": 40737899835,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:56:25Z",
+"event": "unlabeled",
+"id": 40741113338,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:45Z",
+"event": "labeled",
+"id": 40741567479,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:45Z",
+"event": "labeled",
+"id": 40741567537,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:46Z",
+"event": "unlabeled",
+"id": 40741568719,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:22:15Z",
+"event": "labeled",
+"id": 40742770665,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:26:51Z",
+"event": "labeled",
+"id": 40743112197,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:26:52Z",
+"event": "unlabeled",
+"id": 40743113846,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:26:53Z",
+"event": "unlabeled",
+"id": 40743115257,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:26:59Z",
+"event": "closed",
+"id": 40747146503,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634 and #5569. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. Rows and groups: the first help clue says \"count row after row\", which fits only the multiplication picture.\n2. The reading detective draws each case at random, so a 3-question round can repeat a case (PR #3254).\n3. Hundred-board mission at 1366x768: the skip button under the help button is cut off at the bottom edge.\n\nFiles: oren2/arrays.js, oren2/read-bank2.js, oren2/learn.js\n\n## Acceptance\n- [ ] On a sharing (division) question the first help clue fits division; test for both operations\n- [ ] One detective round never shows the same case twice; test\n- [ ] On a 1366x768 screen the skip button of the hundred-board mission is fully visible; screenshot and a bounds test\n\nOut of scope: anything not listed above.\n\nIf never done: the kid gets a clue that does not fit, sees the same riddle twice, and cannot reach skip\n\nשם בעברית: תיקוני מסכים: רמז בחילוק, חידה חוזרת, כפתור חתוך",

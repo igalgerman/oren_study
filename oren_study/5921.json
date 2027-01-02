@@ -74,6 +74,13 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-26T00:28:14Z",
+"event": "unlabeled",
+"id": 40743203666,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-27T14:25:54Z",
 "event": "unlabeled",
 "id": 40883821064,

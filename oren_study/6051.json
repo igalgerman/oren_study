@@ -29,6 +29,106 @@
 "updated_at": "2026-12-25T23:27:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:56Z",
+"event": "labeled",
+"id": 40729901434,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:56Z",
+"event": "labeled",
+"id": 40729901722,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:56Z",
+"event": "labeled",
+"id": 40729901879,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:56Z",
+"event": "labeled",
+"id": 40729902105,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:56Z",
+"event": "labeled",
+"id": 40729902259,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:57Z",
+"event": "labeled",
+"id": 40729902439,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:57Z",
+"event": "labeled",
+"id": 40729902589,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:57Z",
+"event": "labeled",
+"id": 40729902758,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:57Z",
+"event": "labeled",
+"id": 40729902927,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:55:41Z",
+"event": "labeled",
+"id": 40733534988,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:00:08Z",
+"event": "unlabeled",
+"id": 40733812397,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:12:39Z",
+"event": "labeled",
+"id": 40734630520,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:27:01Z",
+"event": "closed",
+"id": 40739308604,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:27:11Z",
+"event": "unlabeled",
+"id": 40739319026,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The audit pools all four parts of the word list, so some bare words count as covered although no override fires (fp:816a91cc).\n2. One nikud mark makes a word count as fully pointed (fp:6cb8c188); a lost prefix passes as a letter name (fp:828d11b0).\n3. The audit only finds a leftover digit or Latin letter (fp:a3b2d1ab).\n4. Lines said only after an answer or on those screens are not audited (fp:529c45e8).\n5. Once on main the comparison asserts nothing (fp:1d1762ee); one check matches the source text of a require line (fp:17872550).\n\nFiles: oren2/cf/tools/nikud.js, oren2/tests/nikud.test.js\n\n## Acceptance\n- [ ] The audit applies each word-list entry only where it applies, so a bare word it does not override is reported\n- [ ] A word with only one nikud mark, or a letter followed by a hyphen after a number word, is reported\n- [ ] A wrong number word form fails the audit\n- [ ] The walk also answers in each activity and opens the profile screen and building menus\n- [ ] The stale comparison with main and the source-text match are replaced by behaviour checks\n\nOut of scope: anything not listed above.\n\nIf never done: wrong pronunciation reaches the kid with a green test\n\nשם בעברית: בדיקת הטקסט לקול תתפוס גם צורות שגויות\n",

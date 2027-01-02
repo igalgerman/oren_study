@@ -204,6 +204,15 @@
 "updated_at": "2026-12-26T08:50:00Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:50:24Z",
+"event": "closed",
+"id": 40772428372,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "PRs still get several reviews of the same head although #4611 and #5149 are closed (retro 23 Dec: PR 5353 four full reviews with the same notes, PR 5410 three PASS reviews on one head in 12 minutes).\n\n## Acceptance\n- Every review start path (runner pass, resume, by hand) takes one claim keyed by PR and diff before it starts.\n- A second start is refused while a claim exists or a PASS for the same diff exists; a test covers each path.\n\nIf never done: review budget keeps burning on the same diff.\nFiles: tools/runner/runner.py\nMeasured: PR 5353 4 reviews, PR 5410 3 reviews, three more PRs 2 within 4 minutes (23 Dec).\n\nWaits for room under a run cap (auto)",

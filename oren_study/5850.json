@@ -78,6 +78,15 @@
 "updated_at": "2026-12-26T14:39:26Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:39:28Z",
+"event": "closed",
+"id": 40794715003,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588 and 5639.\n\n- Five false stops fixed, and an edit script that only quotes merge words passes (#5633).\n- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script (for the hooks: the name and the write on one line).\n- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n- Two instruction files say when agents may change the guard.\n\nTest: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\nFixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5494\nFixes #5633\nRefs #5311\nRefs #5449\n",

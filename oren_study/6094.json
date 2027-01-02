@@ -22,6 +22,85 @@
 "updated_at": "2026-12-26T02:05:53Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744217370,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744217679,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744217981,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744218234,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744218545,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744218852,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:57Z",
+"event": "labeled",
+"id": 40744219108,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:43:42Z",
+"event": "labeled",
+"id": 40744278555,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:44:39Z",
+"event": "labeled",
+"id": 40744349910,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:05:46Z",
+"event": "labeled",
+"id": 40749554752,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:05:54Z",
+"event": "closed",
+"id": 40749563387,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Source: rolling list #5804 (fp:2883d216, 23422421, 7aefbd72, 15b3972c). Small cleanup of the voice test tools.\n\n## Acceptance\n- [ ] `SHOTS=1` writes to the documented screenshot folder.\n- [ ] The unused `site: true` and the wrong results comment in blindtest.js are fixed.\n- [ ] The old-page check also catches a second name part after a comma, with a test.\n\nFiles: oren2/cf/tools/blindtest.js, oren2/tests/blindtest.test.js, oren2/ci/test_oldpage_cert.py.",

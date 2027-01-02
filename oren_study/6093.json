@@ -57,6 +57,162 @@
 "updated_at": "2026-12-26T02:22:54Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744216207,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744216532,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744216878,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744217233,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:55Z",
+"event": "labeled",
+"id": 40744217507,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744217795,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:42:56Z",
+"event": "labeled",
+"id": 40744218068,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:43:40Z",
+"event": "labeled",
+"id": 40744275934,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:44:20Z",
+"event": "labeled",
+"id": 40744326496,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:19:33Z",
+"event": "unlabeled",
+"id": 40746661583,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:38Z",
+"event": "labeled",
+"id": 40747553999,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:38Z",
+"event": "labeled",
+"id": 40747554159,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:33:39Z",
+"event": "unlabeled",
+"id": 40747555512,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:42:57Z",
+"event": "labeled",
+"id": 40748136327,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:42:58Z",
+"event": "unlabeled",
+"id": 40748137233,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:42:59Z",
+"event": "unlabeled",
+"id": 40748138226,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:46:57Z",
+"event": "labeled",
+"id": 40748393567,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:47:27Z",
+"event": "unlabeled",
+"id": 40748423256,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:48:04Z",
+"event": "labeled",
+"id": 40748462454,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:05:44Z",
+"event": "labeled",
+"id": 40749552903,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:20:21Z",
+"event": "closed",
+"id": 40750447362,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:22:55Z",
+"event": "unlabeled",
+"id": 40750606402,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Source: rolling list #5989 (fp:f7740c38, from PR #5935). In oren2/health.js (H.pushSub) the reply to post('sub') is ignored, so parent notifications show as on although the server refused the device.\n\n## Acceptance\n- [ ] A refused or failed `sub` reply leaves the button off (no `oren4-pp` flag).\n- [ ] The parent sees that turning notifications on failed.\n- [ ] A test in oren2/tests/health.test.js covers a refused and an accepted reply.\n\nFiles: oren2/health.js, oren2/tests/health.test.js, plus rebuilt outputs.",

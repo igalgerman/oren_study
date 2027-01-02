@@ -22,6 +22,85 @@
 "updated_at": "2026-12-26T05:10:29Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:49Z",
+"event": "labeled",
+"id": 40729894586,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:49Z",
+"event": "labeled",
+"id": 40729894774,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:50Z",
+"event": "labeled",
+"id": 40729894993,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:50Z",
+"event": "labeled",
+"id": 40729895172,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:50Z",
+"event": "labeled",
+"id": 40729895338,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:50Z",
+"event": "labeled",
+"id": 40729895541,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:50Z",
+"event": "labeled",
+"id": 40729895799,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:51Z",
+"event": "labeled",
+"id": 40729896006,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:51Z",
+"event": "labeled",
+"id": 40729896189,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:49:28Z",
+"event": "labeled",
+"id": 40733125344,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:10:29Z",
+"event": "closed",
+"id": 40760064900,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804 and #5569. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The lock hint \"N days of play\" is said with the feminine number because the construct form ימי is not in the noun list.\n2. The ending rule makes masculine nouns ending in ות feminine when they are not in the list (fp:18c2912f).\n3. The joined prefix before a number is still spelled with an extra yod (fp:fb87bb6b).\n\nFiles: oren2/numbers.js\n\n## Acceptance\n- [ ] A number before the construct form of days is said in the masculine form; unit test\n- [ ] Masculine nouns ending in ות (worlds, castles, keys) get masculine numbers; unit test lists them\n- [ ] A number with the joined \"and from\" prefix is spelled without the extra yod and the test checks spelling, not only nikud\n\nOut of scope: anything not listed above.\n\nIf never done: the kid hears wrong Hebrew numbers\n\nשם בעברית: מספרים בקול: זכר ונקבה נכונים\n",

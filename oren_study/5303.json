@@ -71,6 +71,92 @@
 "updated_at": "2026-12-26T00:44:21Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:26:39Z",
+"event": "labeled",
+"id": 40739286138,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:26:40Z",
+"event": "unlabeled",
+"id": 40739287096,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:27:42Z",
+"event": "labeled",
+"id": 40739350457,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:31:11Z",
+"event": "unlabeled",
+"id": 40739563751,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:51:40Z",
+"event": "labeled",
+"id": 40740825361,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:31:16Z",
+"event": "unlabeled",
+"id": 40743394651,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:31:38Z",
+"event": "labeled",
+"id": 40743418215,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:43:44Z",
+"event": "labeled",
+"id": 40744280875,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:43:44Z",
+"event": "labeled",
+"id": 40744280928,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:43:45Z",
+"event": "unlabeled",
+"id": 40744282261,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:43:46Z",
+"event": "unlabeled",
+"id": 40744283592,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T00:44:22Z",
+"event": "closed",
+"id": 40744329656,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "No server is bought and no date is set: build the support only, spend nothing. Plan from the report reports/vps-move-1222.md on the owner PC (sections 3-5); split into parts that can run in parallel.\n\nMeasured: rough text search finds about 198 non-test files under tools/ with something Windows-specific; 211 files refer to the shared .runs folder.\n\n## Acceptance\n- The tools run on Linux and Windows from one code base; machine paths come from config, not from the code.\n- A setup script prepares a new Linux machine and has a dry run; a switch command and a way back exist.\n- Roles can be moved one group at a time while the rest stay: state and messages work across two machines, and two machines can never start or merge the same work.\n- The game stays on the PC. Owner decision, 23 Dec (his words): \"yes it good in the server\", \"it should be spert from the sw factory\". The play log and its review jobs move to the server, so they run with the PC off. It is the game project's private data: its own server user and folder, its own read key and timers; factory roles and workers cannot read it; only the play review job reads it; nothing private goes to GitHub. (#5516)\n- Codex and the other providers move to the server with the factory (owner 23 Dec: \"codex and other should be also there..\").\n- The official herdr phone app (dev.herdr.app) connects to the server, so the phone is a gateway with the PC off.\n- The move is staged (owner 23 Dec: \"move entities one test one test.. or at least only worker.. then the orch then all\"): after each stage a test and a way back. Today #5323 moves the control block only as a whole, so runner lanes cannot move alone.\n- From the PC herdr the owner sees and types into the server's live sessions (herdr's remote machines), they start by themselves, msg.py works between them, and blocked/done sounds reach the PC (#5510; owner 23 Dec: \"make sure all like now\").\n- Every provider and extra lane works on the server (#5324, #5511).\n- CI runs the tool tests on Linux.\n- PC off (owner, 23 Dec: \"i want the pc only by gateay.. if pc offline it should work\"). After the move the runner, watchdog, all role sessions, workers, timers and the backup run on the server and keep working with the PC switched off; a test or first-day step switches the PC off and checks it. The PC is only the window. Anything that still needs the PC is listed, with what happens while it is off.\n\nIf never done: moving to a server stays a long project and the PC stays full.\n\nOwner order (his words): not sure if and when but lets support it .. aslo need setup scripts and need to try to make stuff generic so we can move parlaly..\n\n\n## Stages (checked in code, 23 Dec; none tried on a real server)\n0. Prepare, move nothing: setup and switch dry runs (#5489, #5514).\n1. One owner task on the server, then point the group back to the PC (#5323, #5325, #5514, #5515).\n2. Codex, optional, same way back (#5323, #5324; owner creates the user and logs in).\n3. The whole control block, with a PC-off test; way back: switch back (#5489, #5510, #5511, #5514, #5515, #5516). Does not need #5323.\nMoving runner lanes alone is not planned: workers already run in the cloud, so it would move only the scheduler (rough guess 6-10 extra tasks).\n\nDue: 2026-12-26 12:00 (orchestrator: week usage check; at 90% or more ask, else move on. 00:22: 69%.)\r\nAt the Due time: run governor.py status; if the week is at 90% or more, send the inspector NEEDS OWNER: click the free reset now (at 100% the factory stops). If lower, set a new Due from the measured burn.\n\n\n\n",

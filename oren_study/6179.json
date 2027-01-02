@@ -99,6 +99,225 @@
 "updated_at": "2026-12-26T11:49:56Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:06Z",
+"event": "labeled",
+"id": 40772114658,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:06Z",
+"event": "labeled",
+"id": 40772114847,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115028,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115224,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115414,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115593,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115778,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:07Z",
+"event": "labeled",
+"id": 40772115959,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:45:08Z",
+"event": "labeled",
+"id": 40772116143,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:47:52Z",
+"event": "labeled",
+"id": 40772280422,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:49:39Z",
+"event": "labeled",
+"id": 40772385827,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:51:02Z",
+"event": "labeled",
+"id": 40772465621,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:53:33Z",
+"event": "unlabeled",
+"id": 40772611821,
+"label": "pack"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:45:39Z",
+"event": "unlabeled",
+"id": 40775706431,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:49:19Z",
+"event": "labeled",
+"id": 40775922051,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:49:50Z",
+"event": "labeled",
+"id": 40775951974,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:49:50Z",
+"event": "labeled",
+"id": 40775952008,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:49:51Z",
+"event": "unlabeled",
+"id": 40775953043,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:50:54Z",
+"event": "unlabeled",
+"id": 40776013401,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:50:54Z",
+"event": "unlabeled",
+"id": 40776014145,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:53:42Z",
+"event": "labeled",
+"id": 40776181346,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:14:09Z",
+"event": "unlabeled",
+"id": 40777410294,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:17:05Z",
+"event": "labeled",
+"id": 40777588531,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:17:06Z",
+"event": "labeled",
+"id": 40777588565,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:17:08Z",
+"event": "unlabeled",
+"id": 40777590698,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:41:49Z",
+"event": "labeled",
+"id": 40779063813,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:41:50Z",
+"event": "unlabeled",
+"id": 40779064637,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:41:51Z",
+"event": "unlabeled",
+"id": 40779065543,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:44:18Z",
+"event": "labeled",
+"id": 40779216829,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:49:39Z",
+"event": "closed",
+"id": 40783203856,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:49:57Z",
+"event": "unlabeled",
+"id": 40783222089,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: מתאם אחד לכל כלי הרצה, Claude כגיבוי\n\nGain: a new harness is one adapter, not edits all over the runner.\n\nWords: \"harness\" = the tool that runs a model (Claude Code, Codex, Antigravity CLI `agy`).\nSize: may be above ~200 lines; split with tools/runner/split_plan.py at planning, before building.\n\n## Acceptance\n- [ ] One registry holds one adapter per harness with the stated list: start unattended, trusted result, error class, usage reading, hard-stop check, instructions, run record, install/update/login check, data rule (private data allowed or not), and which step shapes it has (one-shot, task run, resident session) (test).\n- [ ] A harness that lacks an item needed for a step is never picked (test).\n- [ ] Claude and Codex go through it with no behaviour change (existing provider tests pass).\n- [ ] A provider that is enabled but has no adapter is refused with one alarm; it is never treated as Claude (test; today `claude_side` means \"not in RUN\").\n- [ ] The chosen harness cannot run -> the step runs on Claude, one journal line (test).\n- [ ] docs/agents/providers.md lists what a new harness must provide.\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic\n\n\nOwner order (his words): in geneal i want the facotry to be generic so i can put anything and everything on diffrent modleus and harneses / for now the claude is the backup in any case but all should be generic",

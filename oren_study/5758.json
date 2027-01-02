@@ -85,6 +85,15 @@
 "updated_at": "2026-12-26T15:46:04Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:46:04Z",
+"event": "closed",
+"id": 40799563245,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Task 5756, urgent, now: the owner did the usage reset about 19:16 Israel time; the factory must use 100 percent of the fresh week by Sat 26 Dec 17:00 while he is away. Now usage.json still says 94 (read_at 19:04), 0 lanes, governor stop=True rule=week pace. Find why the reset is not seen and why lanes are 0, fix it, check every other hold that could idle lanes (week stop 100, fixed 99 stop, pace rule, budget_zero switch-back 25 Dec 09:54, boost end, few startable tasks), add the unattended check with alarm, and prove workers are running. Coordinate with the orchestrator. Report to the inspector in short lines.\n\nOwner order (quote): \"ok again i am saying we have 100% use smart model and make sure we will use it and not have bug there now!!!\"\nRequested: model=opus effort=high urgency=normal | ACTUAL model=opus effort=high urgency=normal\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\n\n\n\n\n\nDue: 2026-12-26 17:15 (executor: final check: the week percent reached at the Sat 17:00 reset, from usage_hist.jsonl; if under 100, say what held it, then close or keep open. At 01:44: week 71, 4 of 4 lanes, projected 93, few startable tasks)\n\n\n\n\n\n\n",

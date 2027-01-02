@@ -43,6 +43,92 @@
 "updated_at": "2026-12-26T07:28:20Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:44Z",
+"event": "labeled",
+"id": 40759748736,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:44Z",
+"event": "labeled",
+"id": 40759748867,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:44Z",
+"event": "labeled",
+"id": 40759749115,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:45Z",
+"event": "labeled",
+"id": 40759749238,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:45Z",
+"event": "labeled",
+"id": 40759749370,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:45Z",
+"event": "labeled",
+"id": 40759749499,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:45Z",
+"event": "labeled",
+"id": 40759749645,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:45Z",
+"event": "labeled",
+"id": 40759749786,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:11:35Z",
+"event": "labeled",
+"id": 40760124994,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:16:06Z",
+"event": "labeled",
+"id": 40760372459,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:26:09Z",
+"event": "closed",
+"id": 40767592683,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:28:27Z",
+"event": "unlabeled",
+"id": 40767717614,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5878 (details and line numbers in its report comment). Findings 8, 12. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. The plant experiment writes \"thirsty\" or \"no sun\" and then redraws over it in the same tap.\n2. Sending a bad-voice mark: a network error gives no message; on a server error the form with the picked words is already gone.\n\n## Acceptance\n- [ ] Tapping next day without water leaves the thirsty line visible; test\n- [ ] With the request failing or answering 500 the failure line is visible, the form stays and send works again; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/talents.js\n\nשם בעברית: ניסוי הצמח וסימון קול גרוע: הודעה ברורה\n\nIf never done: the kid never learns why the plant did not grow.\n",

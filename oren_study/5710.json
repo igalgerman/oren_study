@@ -130,6 +130,34 @@
 "events": [
 {
 "actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:16:00Z",
+"event": "labeled",
+"id": 40767025526,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:17:11Z",
+"event": "labeled",
+"id": 40767092990,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:17:12Z",
+"event": "unlabeled",
+"id": 40767093737,
+"label": "in-progress"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T07:17:57Z",
+"event": "unlabeled",
+"id": 40767137804,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
 "created_at": "2026-12-30T02:35:33Z",
 "event": "labeled",
 "id": 41194607193,

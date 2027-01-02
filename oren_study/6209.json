@@ -78,6 +78,169 @@
 "updated_at": "2026-12-26T15:29:14Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:04Z",
+"event": "labeled",
+"id": 40776863066,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:04Z",
+"event": "labeled",
+"id": 40776863258,
+"label": "core"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:04Z",
+"event": "labeled",
+"id": 40776863447,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:05Z",
+"event": "labeled",
+"id": 40776863657,
+"label": "P1"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:05Z",
+"event": "labeled",
+"id": 40776863851,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:05Z",
+"event": "labeled",
+"id": 40776864047,
+"label": "sub:alarms"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:05:05Z",
+"event": "labeled",
+"id": 40776864239,
+"label": "creator:diagnosis"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:11:46Z",
+"event": "unlabeled",
+"id": 40784568059,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T12:11:47Z",
+"event": "labeled",
+"id": 40784568794,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:13:37Z",
+"event": "labeled",
+"id": 40784694973,
+"label": "model:sonnet"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:16:14Z",
+"event": "labeled",
+"id": 40784860992,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:00:08Z",
+"event": "unlabeled",
+"id": 40787869806,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:03:06Z",
+"event": "labeled",
+"id": 40788070364,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:03:06Z",
+"event": "labeled",
+"id": 40788070422,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:03:08Z",
+"event": "unlabeled",
+"id": 40788071973,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:38:02Z",
+"event": "labeled",
+"id": 40790512549,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:38:03Z",
+"event": "unlabeled",
+"id": 40790513869,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:38:04Z",
+"event": "unlabeled",
+"id": 40790515069,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:48:37Z",
+"event": "labeled",
+"id": 40791213322,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:50:15Z",
+"event": "unlabeled",
+"id": 40791318446,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:07:13Z",
+"event": "labeled",
+"id": 40792459982,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:09:55Z",
+"event": "closed",
+"id": 40796922550,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:29:14Z",
+"event": "unlabeled",
+"id": 40798318348,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Trend watcher (#155, #302): 'runner error AttributeError' blocked 4 issues in the last 6 h: #6000, #6177, #6161, #6179. A failure that repeats is real: find the cause, fix it once.",

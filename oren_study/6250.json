@@ -87,6 +87,83 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:08Z",
+"event": "labeled",
+"id": 40796225932,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:08Z",
+"event": "labeled",
+"id": 40796226154,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:08Z",
+"event": "labeled",
+"id": 40796226378,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:08Z",
+"event": "labeled",
+"id": 40796226575,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:08Z",
+"event": "labeled",
+"id": 40796226752,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:09Z",
+"event": "labeled",
+"id": 40796226940,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:09Z",
+"event": "labeled",
+"id": 40796227259,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:09Z",
+"event": "labeled",
+"id": 40796227491,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:09Z",
+"event": "labeled",
+"id": 40796227739,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:09Z",
+"event": "labeled",
+"id": 40796228004,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T15:01:21Z",
+"event": "unlabeled",
+"id": 40796243322,
+"label": "core"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T04:40:56Z",
 "event": "labeled",

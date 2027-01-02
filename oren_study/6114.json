@@ -43,6 +43,183 @@
 "updated_at": "2026-12-26T06:47:14Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:35Z",
+"event": "labeled",
+"id": 40759225153,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:35Z",
+"event": "labeled",
+"id": 40759225378,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:35Z",
+"event": "labeled",
+"id": 40759225593,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:36Z",
+"event": "labeled",
+"id": 40759225779,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:36Z",
+"event": "labeled",
+"id": 40759225907,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:36Z",
+"event": "labeled",
+"id": 40759226061,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:55:36Z",
+"event": "labeled",
+"id": 40759226192,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:16:03Z",
+"event": "labeled",
+"id": 40760369459,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:31:44Z",
+"event": "labeled",
+"id": 40761221939,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:33:58Z",
+"event": "unlabeled",
+"id": 40761348463,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:33:58Z",
+"event": "labeled",
+"id": 40761348473,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:33:58Z",
+"event": "unlabeled",
+"id": 40761348481,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:33:58Z",
+"event": "labeled",
+"id": 40761348526,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:33:58Z",
+"event": "labeled",
+"id": 40761348565,
+"label": "bug"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:34:39Z",
+"event": "labeled",
+"id": 40761385613,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:14:24Z",
+"event": "unlabeled",
+"id": 40763581285,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:17:14Z",
+"event": "labeled",
+"id": 40763739299,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:17:14Z",
+"event": "labeled",
+"id": 40763739333,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:17:15Z",
+"event": "unlabeled",
+"id": 40763740333,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:31:53Z",
+"event": "labeled",
+"id": 40764535229,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:31:54Z",
+"event": "unlabeled",
+"id": 40764536079,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:31:55Z",
+"event": "unlabeled",
+"id": 40764537027,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:33:33Z",
+"event": "labeled",
+"id": 40764627796,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:44:32Z",
+"event": "closed",
+"id": 40768630026,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:47:13Z",
+"event": "unlabeled",
+"id": 40768781580,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "In a maths level, the second help tap can show a clue picture in the friend's bubble. Parts of the picture that should appear one after the other (the jumps on the number line, the frame around the new ten) start hidden, and nothing starts them there. The kid sees a number line with no jumps.\n\nSeen while working on #6108 (phone 390x844, add-10-2, second help tap).\n\nCause (read in the code, not run): the maths `narrow` step in `oren2/core.html` returns the picture's SVG, and `button()` in `oren2/help.js` hands it to `FRIEND.hint`, which only sets `innerHTML`. `play()` is never called. The fallback help box (`show()` in the same `button()`, used when there is no friend on the screen) has the same gap.\n\nFix direction: in `button()`, call `play()` on the help picture (`.hlp-svg`) wherever it landed: the friend's bubble, the pet's speech text, or the help box. Only the help picture: other drawings (the clock) use `data-t` for something else.\n\n## Acceptance\n- [ ] A number-line clue in the friend's bubble draws all its jumps and jump labels, as in the tip box\n- [ ] A ten-frame or tens-and-ones clue in the bubble moves its blocks and shows its frames and totals\n- [ ] The same pictures play in the help box on a screen with no friend\n- [ ] With reduced motion on, the finished picture shows at once\n- [ ] The last part of the longest clue picture appears before the bubble closes\n- [ ] Test in `oren2/tests/helpbtn.test.js` (CI): opens a number-line clue and a ten clue through the real help button, in the bubble and in the help box, and checks that every timed part ends visible (not only that the SVG exists)\n\n## Out of scope\n- New or redrawn pictures, and their text or voice\n- A tap-to-replay in the bubble\n- Sequence hints that give away the answer (#6129)\n\nFiles: oren2/help.js, oren2/tests/helpbtn.test.js (oren2/friend.js only if the longest picture needs more bubble time)\n\nשם בעברית: חשבון: הקפיצות על ישר המספרים לא מצוירות בבועה של החבר\n\nIf never done: some help clue pictures miss the part that explains the answer.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",

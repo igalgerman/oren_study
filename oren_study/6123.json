@@ -71,6 +71,246 @@
 "updated_at": "2026-12-26T10:48:30Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759760767,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759760906,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759761044,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759761193,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759761342,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:57Z",
+"event": "labeled",
+"id": 40759761471,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:58Z",
+"event": "labeled",
+"id": 40759761638,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:04:58Z",
+"event": "labeled",
+"id": 40759761787,
+"label": "creator:agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:15:08Z",
+"event": "labeled",
+"id": 40760319755,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:15:08Z",
+"event": "labeled",
+"id": 40760319793,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:15:09Z",
+"event": "unlabeled",
+"id": 40760320639,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T05:16:30Z",
+"event": "labeled",
+"id": 40760393880,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:22Z",
+"event": "labeled",
+"id": 40761972034,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:23Z",
+"event": "unlabeled",
+"id": 40761973012,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:45:24Z",
+"event": "unlabeled",
+"id": 40761974084,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:51:04Z",
+"event": "labeled",
+"id": 40762283879,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:51:04Z",
+"event": "labeled",
+"id": 40762283932,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:51:05Z",
+"event": "unlabeled",
+"id": 40762284973,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:11:51Z",
+"event": "labeled",
+"id": 40763436392,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:11:52Z",
+"event": "unlabeled",
+"id": 40763437285,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:11:53Z",
+"event": "unlabeled",
+"id": 40763438192,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:13:13Z",
+"event": "labeled",
+"id": 40763515189,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:50:20Z",
+"event": "unlabeled",
+"id": 40765553559,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:36Z",
+"event": "labeled",
+"id": 40765865989,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:36Z",
+"event": "labeled",
+"id": 40765866032,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T06:55:38Z",
+"event": "unlabeled",
+"id": 40765867813,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:09:40Z",
+"event": "labeled",
+"id": 40766667273,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:09:41Z",
+"event": "unlabeled",
+"id": 40766668341,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:09:43Z",
+"event": "unlabeled",
+"id": 40766669638,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:11:56Z",
+"event": "labeled",
+"id": 40766796154,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:50:05Z",
+"event": "unlabeled",
+"id": 40768942417,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:50:32Z",
+"event": "labeled",
+"id": 40768970496,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:48:16Z",
+"event": "closed",
+"id": 40779465397,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:48:31Z",
+"event": "unlabeled",
+"id": 40779480870,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Findings of code review #5873 (details and line numbers in its report comment). Findings 9, 11, 13. Read from the code, not reproduced: confirm each point on main first; drop a point with one line saying why.\n\n## What is wrong\n1. A sentence that always fails stays first in the background voice queue and uses the monthly quota each time.\n2. Table setup, with three column additions that always fail, runs on every event batch.\n3. Expiry is ignored since the move to the database: daily voice statistics and counters are kept for ever.\n\n## Acceptance\n- [ ] With a first sentence that always gives empty audio the second is still made and the first is tried at most 3 times; test\n- [ ] Two event batches in one worker instance run the setup once; test\n- [ ] After a prune no statistics row is older than 90 days and no daily counter older than 2 days; test\n\nOut of scope: anything not listed above.\n\nFiles: oren2/cf/tools/make_worker.py\n\nשם בעברית: תור הקול בשרת: משפט תקוע לא חוסם\n\nIf never done: one bad sentence uses voice quota and holds up all others.",

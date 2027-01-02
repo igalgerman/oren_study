@@ -106,6 +106,141 @@
 "updated_at": "2026-12-26T03:41:23Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:17:30Z",
+"event": "labeled",
+"id": 40734945001,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:17:31Z",
+"event": "unlabeled",
+"id": 40734946023,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:25:13Z",
+"event": "labeled",
+"id": 40735429537,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:25:14Z",
+"event": "labeled",
+"id": 40735429590,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:25:15Z",
+"event": "unlabeled",
+"id": 40735430630,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:27Z",
+"event": "labeled",
+"id": 40737206096,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:28Z",
+"event": "unlabeled",
+"id": 40737207222,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:53:29Z",
+"event": "unlabeled",
+"id": 40737208487,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:02:57Z",
+"event": "labeled",
+"id": 40737793196,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:48:25Z",
+"event": "unlabeled",
+"id": 40744589772,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:50Z",
+"event": "labeled",
+"id": 40745076160,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:50Z",
+"event": "labeled",
+"id": 40745076218,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:55:51Z",
+"event": "unlabeled",
+"id": 40745077800,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:48Z",
+"event": "labeled",
+"id": 40745808098,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:49Z",
+"event": "unlabeled",
+"id": 40745809459,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:50Z",
+"event": "unlabeled",
+"id": 40745810884,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:22:37Z",
+"event": "labeled",
+"id": 40746870700,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:41:24Z",
+"event": "closed",
+"id": 40755077606,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:41:25Z",
+"event": "unlabeled",
+"id": 40755078597,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Part of #5752 (game sound plan; the full report is private).\n\nMusic and background are machine-made today. Use a few produced loops, or keep the generated music quieter.\n\nIf never done: music and background stay mechanical.\n\n## Acceptance\n- [ ] The choice between produced loops and quieter generated music is made by the same short A/B.\n- [ ] Every new sound has its source and licence listed; new files stay inside the sound size budget and work offline.\n- [ ] The sound button's three states and the lowering of music under speech behave as today.\n\nFiles: oren2/core.html",

@@ -8,6 +8,78 @@
 "updated_at": "2026-12-25T21:16:49Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:13Z",
+"event": "labeled",
+"id": 40729920620,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729920808,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729920987,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729921156,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729921378,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729921559,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:14Z",
+"event": "labeled",
+"id": 40729921735,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:15Z",
+"event": "labeled",
+"id": 40729921954,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:13:58Z",
+"event": "labeled",
+"id": 40730822643,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:45:15Z",
+"event": "closed",
+"id": 40732856692,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It holds the whole queue without a restart request (PR #5939, lanes.py).\n2. It can fail at random under load.\n3. The limit of 4 step threads skips the step whose alarm the test waits for.\n\nFiles: tools/runner/lanes.py, tools/runner/test_tick_steps.py, tools/runner/test_linux_run_5318.py\n\n## Acceptance\n- [ ] A poller over its memory limit with 2 retired pollers alive still asks for a restart or starts picks; test with running lanes and a queued pick\n- [ ] test_tick_steps lifts the step cap so it cannot fail at random\n- [ ] test_linux_run_5318 passes under load\n\nOut of scope: anything not listed above.\n\nIf never done: all new work can stop with no alarm and CI fails at random\n\nשם בעברית: תור העובדים לא ייעצר בגלל תהליך כבד\n",

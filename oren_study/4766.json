@@ -22,6 +22,36 @@
 "updated_at": "2026-12-26T14:21:38Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:40:02Z",
+"event": "reopened",
+"id": 40790639865,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:18:33Z",
+"event": "labeled",
+"id": 40793224247,
+"label": "needs-triage"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:21:38Z",
+"event": "closed",
+"id": 40793433529,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:21:40Z",
+"event": "unlabeled",
+"id": 40793435148,
+"label": "needs-triage"
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric G1 (live site: probes ok among the last 3) is red: 1.0 , red since 2026-12-19 15:50 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading.",

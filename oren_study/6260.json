@@ -15,6 +15,50 @@
 "updated_at": "2026-12-26T18:45:43Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:43:53Z",
+"event": "labeled",
+"id": 40803635213,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:43:53Z",
+"event": "labeled",
+"id": 40803635470,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:43:54Z",
+"event": "labeled",
+"id": 40803635701,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:43:54Z",
+"event": "labeled",
+"id": 40803635982,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:43:54Z",
+"event": "labeled",
+"id": 40803636187,
+"label": "creator:canary"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T18:45:44Z",
+"event": "closed",
+"id": 40812331594,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "Opened by the canary (#330): canary #653, step 'review': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",

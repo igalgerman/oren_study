@@ -452,6 +452,83 @@
 "events": [
 {
 "actor": "igalgerman",
+"created_at": "2026-12-25T21:00:09Z",
+"event": "labeled",
+"id": 40729915829,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:09Z",
+"event": "labeled",
+"id": 40729916131,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729916420,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729916578,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729916735,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729916946,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729917139,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:10Z",
+"event": "labeled",
+"id": 40729917272,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:06:30Z",
+"event": "labeled",
+"id": 40730339860,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:09:04Z",
+"event": "labeled",
+"id": 40770028131,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:09:04Z",
+"event": "labeled",
+"id": 40770028183,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
 "created_at": "2026-12-29T09:24:13Z",
 "event": "unlabeled",
 "id": 41095137333,

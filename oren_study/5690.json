@@ -211,6 +211,92 @@
 "updated_at": "2026-12-25T20:49:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:57:29Z",
+"event": "unlabeled",
+"id": 40725805400,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:59:03Z",
+"event": "labeled",
+"id": 40725904457,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:17:43Z",
+"event": "unlabeled",
+"id": 40727131414,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:20:58Z",
+"event": "labeled",
+"id": 40727337109,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:20:59Z",
+"event": "labeled",
+"id": 40727337188,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:21:00Z",
+"event": "unlabeled",
+"id": 40727338365,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:26:48Z",
+"event": "labeled",
+"id": 40727720534,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:26:49Z",
+"event": "unlabeled",
+"id": 40727721624,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:26:50Z",
+"event": "unlabeled",
+"id": 40727722533,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:34:52Z",
+"event": "labeled",
+"id": 40728252284,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:48:59Z",
+"event": "closed",
+"id": 40729187471,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:49:13Z",
+"event": "unlabeled",
+"id": 40729202299,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n`watchdog.fresh()` treats a module that was never stamped as stale, so any step that imports a module for the first time makes the next tick reload every loaded module on the main thread. A reload resets plain module globals: `gap_check._thread` loses the handle of its running endless thread, so another one is started and the old one never ends; the same holds for `pc_down._beater`, and `console_now._BUILDING` becomes a new unlocked lock while a build still holds the old one. Several gap-check threads then share one streak counter, so the rule 'act only when the gap shows two checks in a row, 5 minutes apart' collapses, and its verdict lowers the lane request.\n\nMeasured: (server, 24 Dec, about 45 minutes) 20 full reload lines, at least 10 caused only by a newly imported module; 'gap check thread started' 14 times; gap-check verdict lines 1 to 2.5 minutes apart instead of 5; the once-per-process line 'play-log jobs skipped' 19 times; 3 tracebacks 'release unlocked lock' from the console build. Related: #5171 (idle alarm repeats after every watchdog reload).\n\n## Acceptance\n- [ ] A module that `watchdog.fresh()` sees for the first time is stamped with its file time and causes no reload. A test covers it.\n- [ ] Exception, so a merged fix is never missed (#300): if that first-seen file changed after the previous `fresh()` pass (on the first pass: after the process started), it still reloads. The time of the previous pass survives `reload_self`. A test covers both cases.\n- [ ] `gap_check._thread` and `pc_down._beater` survive a reload (the `globals().get` pattern of `crash_issue.py`). A test reloads each module, calls its start function again and finds exactly one thread.\n- [ ] `console_now._BUILDING` and `merge_ok._POST_LOCK` survive a reload. A test takes the lock, calls `importlib.reload` directly (the console step reloads `console_now` on every pass, not only on a full reload), finds it still held and releases it without an error.\n- [ ] One test runs several `fresh()` passes with a new module imported between them: no reload line, and still one gap-check thread and one beater thread. After a real file change: one full reload, still one of each.\n\nTests: new `tools/runner/test_5690_reload_state.py`, in CI only (never a watchdog test on the owner's PC or the server); `test_fullreload.py`, `test_selfreload.py` and `test_inflight.py` stay green.\n\n## Out of scope\n- Removing the hot reload, or the per-step `importlib.reload` calls.\n- Repeated idle alarms after a reload (#5171).\n- The other watchdog fixes of #5693 (it already waits for this task).\n\nIf never done: lanes are capped on a gap seen seconds apart and threads pile up until the next process restart.\nFiles: tools/runner/watchdog.py, tools/runner/gap_check.py, tools/runner/pc_down.py, tools/runner/console_now.py, tools/runner/merge_ok.py\n\nשם בעברית: טעינה חמה של השומר מכפילה תהליכי רקע",

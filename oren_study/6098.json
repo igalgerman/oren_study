@@ -15,6 +15,85 @@
 "updated_at": "2026-12-26T02:38:11Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:16Z",
+"event": "labeled",
+"id": 40748278804,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:16Z",
+"event": "labeled",
+"id": 40748279071,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:16Z",
+"event": "labeled",
+"id": 40748279313,
+"label": "P3"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:17Z",
+"event": "labeled",
+"id": 40748279547,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:17Z",
+"event": "labeled",
+"id": 40748279775,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:17Z",
+"event": "labeled",
+"id": 40748280000,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:17Z",
+"event": "labeled",
+"id": 40748280234,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:17Z",
+"event": "labeled",
+"id": 40748280512,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T01:45:18Z",
+"event": "labeled",
+"id": 40748280787,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:47:08Z",
+"event": "labeled",
+"id": 40748404646,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:38:12Z",
+"event": "closed",
+"id": 40751488831,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804 (fp:93a05e45, fp:9feeef14). Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. oren2/ci/test_voice_compact.py: the \"fail\" mode of the fake site is never used, so the failed-call line of pregen is not exercised (fp:93a05e45).\n2. oren2/tests/read-bank2.test.js: the facts table keeps a row for a clue that no case uses any more (fp:9feeef14).\n\n## Acceptance\n- [ ] The \"fail\" mode is either used by a short test of the failed-call line (no minute-long wait in CI) or removed\n- [ ] The unused facts row is removed and an unused row makes the test fail\n\nOut of scope: anything not listed above.\n\nIf never done: dead test code stays and looks like coverage that does not exist\n\nשם בעברית: ניקוי בדיקות: קוד בדיקה שלא בשימוש",

@@ -71,6 +71,162 @@
 "updated_at": "2026-12-26T18:54:18Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:27Z",
+"event": "labeled",
+"id": 40793934693,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793935033,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793935275,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793935527,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793935745,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793935965,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:28Z",
+"event": "labeled",
+"id": 40793936197,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:29Z",
+"event": "labeled",
+"id": 40793936452,
+"label": "sub:roles"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:28:29Z",
+"event": "labeled",
+"id": 40793936728,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T14:46:25Z",
+"event": "labeled",
+"id": 40795194325,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:49:09Z",
+"event": "labeled",
+"id": 40795391592,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:54:26Z",
+"event": "unlabeled",
+"id": 40800162264,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:02:52Z",
+"event": "labeled",
+"id": 40800737455,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:02:52Z",
+"event": "labeled",
+"id": 40800737513,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T16:02:53Z",
+"event": "unlabeled",
+"id": 40800738588,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:42Z",
+"event": "labeled",
+"id": 40806990595,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:42Z",
+"event": "unlabeled",
+"id": 40806991655,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:30:43Z",
+"event": "unlabeled",
+"id": 40806992915,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T17:59:22Z",
+"event": "labeled",
+"id": 40809034941,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:04:32Z",
+"event": "unlabeled",
+"id": 40809391872,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:34:27Z",
+"event": "closed",
+"id": 40811559397,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:54:18Z",
+"event": "unlabeled",
+"id": 40812927801,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: tester sessions play PRs on Cloudflare preview sites; after the 02:00 daily-limit reset they can use up the limit again and take the game down (#6240). There is no switch to stop them.\nGain: quality: the live game stops less often.\nMeasured: 26 Dec, the live game answered 404 from about 15:25 Israel time (#6240). The testers share of the requests is an estimate, not measured.\n\nMust be merged before 27 Dec 02:00.\n\n## Acceptance\n- [ ] While PR 6173 is not merged, from 27 Dec 02:00 no tester session starts against a Cloudflare preview; the reviewed PR waits at the test step and is not blocked, failed or passed without a test (test).\n- [ ] The hold ends by itself once the local-preview code of PR 6173 is on main (test).\n- [ ] A waiting PR gets one line saying why it waits.\n\nFiles: tools/runner/runner.py, tools/runner/hygiene_flags.py, tools/runner/tester.py\n\nOwner order (his words): סבבה תודה מהר באקספרס (his yes to: from 02:00 the testers work only on a local copy until the local-server test fix is merged; relayed 26 Dec 16:27)\n\nDue: 2026-12-26 22:00 (orchestrator: MUST merge before 02:00. Once PR 6173 is MERGED: R.mech_update(6253,'lane/6245'), then merge.py 6253; owner merge OK given 19:25)",

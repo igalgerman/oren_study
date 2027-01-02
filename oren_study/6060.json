@@ -85,6 +85,253 @@
 "updated_at": "2026-12-26T01:18:06Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:16Z",
+"event": "labeled",
+"id": 40729923711,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729923894,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729924061,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729924246,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729924425,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729924611,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:17Z",
+"event": "labeled",
+"id": 40729924783,
+"label": "sub:owner-steps"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:18Z",
+"event": "labeled",
+"id": 40729924942,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:17:02Z",
+"event": "labeled",
+"id": 40731029900,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:17:02Z",
+"event": "labeled",
+"id": 40731029957,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:17:04Z",
+"event": "unlabeled",
+"id": 40731032466,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:21:41Z",
+"event": "labeled",
+"id": 40731329028,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:21:42Z",
+"event": "unlabeled",
+"id": 40731330182,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:21:43Z",
+"event": "unlabeled",
+"id": 40731332113,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:23:42Z",
+"event": "labeled",
+"id": 40731463619,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:12:55Z",
+"event": "unlabeled",
+"id": 40738427047,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:27Z",
+"event": "labeled",
+"id": 40738957755,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:27Z",
+"event": "labeled",
+"id": 40738957808,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:21:28Z",
+"event": "unlabeled",
+"id": 40738959434,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:58Z",
+"event": "labeled",
+"id": 40741580682,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:59Z",
+"event": "unlabeled",
+"id": 40741581712,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:04:00Z",
+"event": "unlabeled",
+"id": 40741583064,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:05:23Z",
+"event": "labeled",
+"id": 40741671977,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:13:27Z",
+"event": "unlabeled",
+"id": 40742208325,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:19:57Z",
+"event": "labeled",
+"id": 40742629573,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:45:08Z",
+"event": "unlabeled",
+"id": 40744381069,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:49:05Z",
+"event": "labeled",
+"id": 40744633441,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:49:05Z",
+"event": "labeled",
+"id": 40744633512,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:49:06Z",
+"event": "unlabeled",
+"id": 40744634720,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:05Z",
+"event": "labeled",
+"id": 40745091674,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:06Z",
+"event": "unlabeled",
+"id": 40745092943,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:07Z",
+"event": "unlabeled",
+"id": 40745094253,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:00:09Z",
+"event": "labeled",
+"id": 40745352138,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:17:49Z",
+"event": "closed",
+"id": 40746551459,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:18:07Z",
+"event": "unlabeled",
+"id": 40746570985,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. An answer meant only for the added question can open the card's gate (PR #5788).\n2. It can be asked again.\n3. It does today.\n\nFiles: tools/runner/owner_q.py, tools/runner/owner_cards.py\n\n## Acceptance\n- [ ] A question without gates never joins a card that holds a gate; test that its answer opens nothing\n- [ ] The key of a question added to a card is recorded when the card is answered, so it is not asked again; test\n- [ ] An old answered QUESTION comment no longer keeps a task with the owner; test\n\nOut of scope: anything not listed above.\n\nIf never done: an approval can be opened by an answer to something else\n\nשם בעברית: כרטיסי שאלות: תשובה לא תאשר בטעות דבר אחר",

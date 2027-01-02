@@ -78,6 +78,120 @@
 "updated_at": "2026-12-25T20:09:12Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:21:42Z",
+"event": "closed",
+"id": 40723436848,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:21:57Z",
+"event": "reopened",
+"id": 40723453260,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:22:11Z",
+"event": "unlabeled",
+"id": 40723468353,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:29:47Z",
+"event": "labeled",
+"id": 40723971979,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:29:47Z",
+"event": "labeled",
+"id": 40723972024,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:29:49Z",
+"event": "unlabeled",
+"id": 40723973900,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:30:01Z",
+"event": "unlabeled",
+"id": 40723986470,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:30:02Z",
+"event": "unlabeled",
+"id": 40723987882,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:30:03Z",
+"event": "labeled",
+"id": 40723988770,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:31:31Z",
+"event": "labeled",
+"id": 40724089214,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:32:54Z",
+"event": "unlabeled",
+"id": 40724184660,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:38:04Z",
+"event": "labeled",
+"id": 40724532310,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:42:19Z",
+"event": "labeled",
+"id": 40724812736,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:42:20Z",
+"event": "unlabeled",
+"id": 40724813714,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:42:21Z",
+"event": "unlabeled",
+"id": 40724814796,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:09:13Z",
+"event": "closed",
+"id": 40726576646,
+"label": null
+}
+],
 "issue": {
 "author": "oren-study-bot[bot]",
 "body": "System health (#1068): metric F8 (worker time, slowest model median 24 h (min)) moved the wrong way (drift). Current value 16.7917, colour g. Numbers only, no play data.\nLikely cause: PR #1844.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\nשם בעברית: התראת בריאות מיותרת על מדד שהוא ירוק\n\n## Decision (orchestrator, 2026-12-19 17:58)\nExpected, not a worker slowdown: F8 is green (about 2 min; yellow starts at 45 min). This issue was closed and reopened 3 times by green readings (3 Dec, 13-14 Dec, 18 Dec). #4037 already stops a *drift* on a green metric from filing or reopening, but a *step* on a green metric still files (`health_regress.py`, `file()`: the green gate is only for `kind == \"drift\"`). One fix for the checker, as the 3 Dec Due line asked.\n\n## Acceptance\n1. A `step` on a metric whose colour is `g` files nothing and reopens nothing (same rule as drift, #4037); the hour is not recorded as filed.\n2. A `step` on a yellow or red metric still files exactly as before (the existing red `acts` skip and the 3-a-day cap are unchanged).\n3. A drift on a green metric still files nothing (the #4037 behaviour is unchanged).\n4. The module docstring of `tools/runner/health_regress.py` says the green gate covers both drift and step.\n5. Tests, in `tools/runner/test_health_regress.py`: green step -> `filed == []` and the filer is not called; yellow step -> filed once; green drift -> nothing; run in CI (never on the owner's PC).\n6. After merge, close this issue with the PR link (docs/tooling: close on merge).\n\n## Out of scope\n- Changing the F8 thresholds (45/90) or how `run_table` measures worker time.\n- Whether a median worker time of 2-4 min is a true reading (a separate check of the metric, not this fix).\n- Any other metric's regression issue (F7 and the other open ones).\n- Changing the drift or step detection maths.\n\nBlocked by: none (no open issue names `health_regress.py`).\n",

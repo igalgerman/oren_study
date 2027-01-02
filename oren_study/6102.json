@@ -29,6 +29,92 @@
 "updated_at": "2026-12-26T03:53:42Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:54Z",
+"event": "labeled",
+"id": 40751241952,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:54Z",
+"event": "labeled",
+"id": 40751242097,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:54Z",
+"event": "labeled",
+"id": 40751242261,
+"label": "P3"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:55Z",
+"event": "labeled",
+"id": 40751242462,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:55Z",
+"event": "labeled",
+"id": 40751242614,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:55Z",
+"event": "labeled",
+"id": 40751242773,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:55Z",
+"event": "labeled",
+"id": 40751242931,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:33:55Z",
+"event": "labeled",
+"id": 40751243100,
+"label": "creator:followup"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T02:34:51Z",
+"event": "labeled",
+"id": 40751298620,
+"label": "game"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T02:39:18Z",
+"event": "labeled",
+"id": 40751550295,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:50:22Z",
+"event": "closed",
+"id": 40755575396,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T03:53:43Z",
+"event": "unlabeled",
+"id": 40755759433,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5634 (layout notes from the tests of PR #6038 and PR #6086). Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. At 390x844, inside a maths level the title chip at the top wraps and is cut off at the top edge.\n2. At 390x844, after two wrong answers the tip box pushes the bottom row of the keypad partly below the screen edge.\n3. On the hundred board, in a desktop window lower than about 670 px, the ground strip covers part or all of the skip button until the screen is scrolled.\n\nFiles: oren2/learn.css\n\n## Acceptance\n- [ ] At 390x844 the level title is fully visible in every maths level; a test walks the levels and lists those where it is cut\n- [ ] At 390x844 the whole keypad stays on screen with the tip box open; test\n- [ ] The hundred-board skip button is not covered at window heights from 625 to 768 px; test\n- [ ] Screenshots of the three cases, before and after\n\nOut of scope: anything not listed above.\n\nIf never done: parts of the screen the kid needs are hidden\n\nשם בעברית: מסכי חשבון: כותרת, מקלדת וכפתור דילוג לא נחתכים",

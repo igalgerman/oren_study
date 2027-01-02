@@ -43,6 +43,36 @@
 "updated_at": "2026-12-26T08:23:03Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:56:02Z",
+"event": "unlabeled",
+"id": 40729652163,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:56:03Z",
+"event": "labeled",
+"id": 40729653026,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T20:57:58Z",
+"event": "labeled",
+"id": 40729776780,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:59:26Z",
+"event": "closed",
+"id": 40772951228,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\n1. After its first self-restart on Linux the watchdog runs detached, with no herdr terminal. The orchestrator panel's check 'no terminal named watchdog' is then true on every 60 s refresh: it starts `watchdog.py`, which prints 'already running' and exits 1, and shows the toast 'watchdog restarted'.\n2. Finished terminals of approvers, cloud starts, desks and redo runs match neither clean-up pattern (`FINISHED_RE`, `SWEEP_RE`). On the PC the logon recover cleared them at each restart; the server does not restart, so they pile up in every terminal listing.\n3. On a server the heartbeat only stops when the watchdog itself is down. Such an outage is recorded as 'PC asleep', the orchestrator is told 'PC was off N min', and those minutes are taken off stuck-run and wait ages: the outage hides as planned downtime. The login-revoked card still says to open a terminal on the PC.\n4. `watchdog.alarm()` returns None after a 30 s lock wait and `alerts.raise_alarm` returns 'deferred' during an orchestrator refresh (up to 15 minutes). The step-abandon alarm, the WAITING and STUCK control alarms, STUCK RUN and the gap check mark the event as told before the call and ignore the result, so the alarm is never sent. `tools/move/alive.py` already retries on exactly this result; the other callers do not.\n\nMeasured: (server, 24 Dec, about 45 minutes) 46 lines 'closed window watchdog (was finished)', the first 14 s after the first self-restart; 37 finished terminals of the unmatched kinds (19 approver, 14 cloud start, 2 desk, 1 redo, 1 unnamed), about 50 an hour; 5 call sites mark 'told' before the alarm call against 1 that handles a deferred result (0 deferred lines today: frequency unproven).\n\n## Acceptance\n- [ ] The panel starts the watchdog only when `hc ls` has no terminal named `watchdog` AND `.runs/pc_heartbeat` is missing or older than 3 minutes (a watchdog that restarted itself has no terminal but keeps beating). The `moved_away` rule stays. Test: `tools/mods/oren-lanes/hooks/register.test.tsx` (no terminal + fresh beat: no start; no terminal + old or missing beat: start).\n- [ ] The sweep removes every terminal whose program has ended (`recover.FINISHED`) 60 minutes or more ago and whose name is not a control role, unnamed ones included; live and idle ones are never touched; lane terminals keep their 5 minutes. It works when GitHub cannot be read. Test: new `tools/runner/test_5693_batch.py` with approver, cloud start, desk, redo and unnamed rows, a control role, a live row and a 30-minute row.\n- [ ] On a machine that is not the PC (not Windows) a heartbeat gap is worded and journaled as a watchdog outage, never \"PC asleep\" / \"PC was off\", and its minutes are NOT taken off stuck-run, wait ages or the governor's hours. The PC keeps today's behaviour. Test: `test_pc_down.py`, both machine kinds.\n- [ ] On such a machine the login card and the push give the server command (one command, `ssh -t factory .local/bin/claude auth login`, checked against `docs/agents/two-machines.md`), not \"open a terminal on the PC\". Test: `test_login_watch.py`, both texts.\n- [ ] An alarm whose send returns None (lock busy) or `deferred` (orchestrator refresh) is kept on disk under rule+subject and raised again from the existing digest flush step until it leaves; a later successful send of the same rule+subject drops the kept one, so a caller that retries itself (`tools/move/alive.py`) never sends twice. Callers are not changed one by one. Test: `test_5693_batch.py`: a step-abandon alarm deferred at the 3rd abandon is delivered once, also after a reload; `test_alerts.py` stays green.\n- [ ] Live proof in an issue comment: one hour of server watchdog log after the merge shows 0 `closed window watchdog` lines without a real restart (quote the count).\n\nTests run in CI only (never a watchdog test on the owner's PC or the server).\n\n## Out of scope\n- The herdr app on the server (#5660).\n- The alarm rules themselves (which alarms exist, their repeat and digest times).\n- How the watchdog restarts itself, and a watchdog that does not come back (#5689).\n- The hot reload and its threads (#5690).\n\nIf never done: a false 'watchdog restarted' every minute hides a real one, terminal listings grow by about 1,000 dead rows a day, watchdog outages never show as outages, and a stuck run can go untold when it happens during a role refresh.\nFiles: tools/runner/watchdog.py, tools/mods/oren-lanes/hooks/lanes.ts, tools/runner/pc_down.py, tools/runner/login_watch.py, tools/runner/alerts.py, tools/runner/gap_check.py\n\nשם בעברית: חבילת תיקונים לשומר אחרי המעבר\n\n\n",

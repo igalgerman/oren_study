@@ -113,6 +113,316 @@
 "updated_at": "2026-12-26T15:58:35Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:55:59Z",
+"event": "labeled",
+"id": 40772751444,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:55:59Z",
+"event": "labeled",
+"id": 40772751646,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:55:59Z",
+"event": "labeled",
+"id": 40772751826,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:56:00Z",
+"event": "labeled",
+"id": 40772751994,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:56:00Z",
+"event": "labeled",
+"id": 40772752155,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:56:00Z",
+"event": "labeled",
+"id": 40772752334,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:56:00Z",
+"event": "labeled",
+"id": 40772752497,
+"label": "sub:codex"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:56:00Z",
+"event": "labeled",
+"id": 40772752651,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:05Z",
+"event": "unlabeled",
+"id": 40772816235,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:05Z",
+"event": "labeled",
+"id": 40772816259,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:05Z",
+"event": "unlabeled",
+"id": 40772816262,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:05Z",
+"event": "labeled",
+"id": 40772816307,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:05Z",
+"event": "labeled",
+"id": 40772816351,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:57:44Z",
+"event": "labeled",
+"id": 40772852622,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:58:02Z",
+"event": "unlabeled",
+"id": 40783714908,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T11:58:03Z",
+"event": "labeled",
+"id": 40783715851,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T11:58:38Z",
+"event": "labeled",
+"id": 40783749221,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:15:40Z",
+"event": "unlabeled",
+"id": 40784823752,
+"label": "express"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:53:29Z",
+"event": "unlabeled",
+"id": 40787424978,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:56:49Z",
+"event": "labeled",
+"id": 40787658220,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:56:49Z",
+"event": "labeled",
+"id": 40787658269,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:56:50Z",
+"event": "unlabeled",
+"id": 40787659810,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:53:28Z",
+"event": "labeled",
+"id": 40791531214,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:53:29Z",
+"event": "unlabeled",
+"id": 40791532182,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T13:53:30Z",
+"event": "unlabeled",
+"id": 40791533201,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:06:40Z",
+"event": "labeled",
+"id": 40792421734,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:07:42Z",
+"event": "unlabeled",
+"id": 40792493063,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:16:51Z",
+"event": "labeled",
+"id": 40793105919,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:16:52Z",
+"event": "labeled",
+"id": 40793105982,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:16:53Z",
+"event": "unlabeled",
+"id": 40793107325,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:23:41Z",
+"event": "labeled",
+"id": 40793571008,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:23:42Z",
+"event": "unlabeled",
+"id": 40793572367,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:23:43Z",
+"event": "unlabeled",
+"id": 40793574043,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:31:35Z",
+"event": "labeled",
+"id": 40794161752,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:34:37Z",
+"event": "unlabeled",
+"id": 40794381728,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:50Z",
+"event": "labeled",
+"id": 40794538027,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:50Z",
+"event": "labeled",
+"id": 40794538089,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:36:51Z",
+"event": "unlabeled",
+"id": 40794539720,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:46:47Z",
+"event": "labeled",
+"id": 40795218696,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:46:48Z",
+"event": "unlabeled",
+"id": 40795219784,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:46:49Z",
+"event": "unlabeled",
+"id": 40795220953,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T14:49:14Z",
+"event": "labeled",
+"id": 40795399034,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:39:23Z",
+"event": "closed",
+"id": 40799033409,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:58:36Z",
+"event": "unlabeled",
+"id": 40800444165,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Parent: #6177\nשם בעברית: רענון שבועי של ציוני המודלים ושל העלות לפי מאמץ\n\nGain: grades stay current without hand copying, and work goes to the model that is good enough and cheapest.\n\nOnce a week the runner reads model grades and usage per effort from aicodingdaily, and checks them before routing changes.\nRelated: #6185 (the agy adapter, not this). #5061 and #5112 are closed.\nSize: likely above ~200 lines; split with tools/runner/split_plan.py at planning, before building.\n\n## Acceptance\n- [ ] Once a week the runner reads the site only through its offered MCP server (https://aicodingdaily.com/mcp/leaderboard); no HTML scraping, no login, no paid part (test with a fake server).\n- [ ] The requests carry fixed queries and a generic client name, nothing of ours (test).\n- [ ] Answers are kept in a private state file and never committed or posted; config.toml stays the fallback and the override.\n- [ ] Only models already in [providers.*] are used, matched by model, effort and our harness; a new model is reported, not added (test).\n- [ ] Grade = site score plus our own measured adjustment (test).\n- [ ] Bad schema, score outside 0-100, missing model we use, row count down over 20%, or a move over the existing week and total bounds: nothing changes (test).\n- [ ] A change that alters which model a tier picks waits for an independent Opus check, is reported in one line and can be undone (test).\n- [ ] Error or changed layout keeps the last good values; no good read for 14 days = one alarm; a grade is never zeroed (test).\n- [ ] The site's usage numbers never set a stop line; they are only a first guess for cost until we have 10 merged tasks (test).\n- [ ] The router chooses among good-enough models by measured cost per merged task (all attempts counted), week pace as tie break, not by the lowest grade (test). Needed before agy is switched on.\n- [ ] Google's share follows measured cost and quality: after 10 merged tasks on a tier it goes first there if cheaper and its first-pass review rate is within 10 points; it leaves the tier if worse (test).\n\nOwner order (his words): abotu google other pbulish and compare plans like https://aicodingdaily.com/compare/effort-levels https://aicodingdaily.com/subscription-usage https://aicodingdaily.com/leaderboard this site is gold for us.. we can use it integrate it right?\n\nRelated (same order group): google much more token effetion so we can use it, when we have it\n\nOwner order (his words): this site is gold for us.. we can use it integrate it right?\n\n- [ ] The scheduled fetch is OFF by default and stays off until the owner confirms the site author gave written OK (the site's terms forbid extracting or republishing its data); only fake-server tests run until then (inspector, 26 Dec).",

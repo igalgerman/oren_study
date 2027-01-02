@@ -15,6 +15,78 @@
 "updated_at": "2026-12-25T23:19:59Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729905228,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729905439,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729905659,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729905884,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729906064,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729906277,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729906469,
+"label": "sub:health"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:00Z",
+"event": "labeled",
+"id": 40729906670,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:05:09Z",
+"event": "labeled",
+"id": 40734141439,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:46:10Z",
+"event": "closed",
+"id": 40768722246,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5989. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. A test that does not import testguard and starts playlog.py still tries to read (fp:77e18256).\n2. A read with that variable is named pc and has no limit (fp:58a0aeaf).\n3. The starter list is copied in Python and in the site worker with no test (fp:b6d13a10).\n4. Two small cleanups (fp:7757d93e, fp:5c6a6624).\n\nFiles: tools/playlog.py, tools/runner/testguard.py, tools/run_tool_tests.py, docs/agents/cloud-tasks.md, docs/agents/remote.md\n\n## Acceptance\n- [ ] The tool test runner sets the child marker, so a test that imports nothing from the repo cannot read the live log\n- [ ] The cloud and remote docs point at the proxy key, not the environment variable\n- [ ] A test fails when the two starter name lists differ\n- [ ] The unused environment override is removed and the guard error is a small exception class\n\nOut of scope: anything not listed above.\n\nIf never done: test reads can use up the daily database read limit again\n\nשם בעברית: מגבלת קריאות היומן: סגירת פרצות\n",

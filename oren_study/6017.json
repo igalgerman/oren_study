@@ -71,6 +71,71 @@
 "updated_at": "2026-12-26T21:09:15Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:09:38Z",
+"event": "labeled",
+"id": 40722645563,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:24Z",
+"event": "labeled",
+"id": 40724218600,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:24Z",
+"event": "labeled",
+"id": 40724218650,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:25Z",
+"event": "unlabeled",
+"id": 40724220021,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T19:33:26Z",
+"event": "unlabeled",
+"id": 40724221065,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:34:20Z",
+"event": "labeled",
+"id": 40724283528,
+"label": "manual"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:34:21Z",
+"event": "unlabeled",
+"id": 40724284402,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T19:34:22Z",
+"event": "unlabeled",
+"id": 40724285250,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T21:09:16Z",
+"event": "closed",
+"id": 40821936496,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "שם בעברית: הגיבוי היומי ל-Drive נקטע באמצע ולא מסתיים לבד\n\nProblem: the daily automatic Google Drive backup (watchdog step `backup_tick`) does not finish. A manual `python3 tools/backup/drive.py upload` works, so the login and Drive are fine. The state file keeps an empty `error`, and `watchdog.log` holds no success or failure line from this step.\n\nGain: quality: a backup that runs by itself, and a visible reason when it does not.\nStopper: no automatic backup of this server has been seen to complete; today's copy exists only because it was run by hand.\n\n## Cause (found 25 Dec, intake)\nThe upload runs in a daemon thread inside the watchdog process and holds the whole archive in that process's memory, in several copies (the file list, the tar.gz, the sealed blob, the copy read back). The last checked run packed 521 MB before compression. The watchdog then passes its own 800 MB limit and exits (#5847 safeguard), and the thread dies with it: no result, no error.\n\nMeasured (`watchdog.log`, `mem_restarts.json`, server, 25 Dec, Israel time): 3 memory restarts, at 17:35, 18:37 and 19:38 (1017, 1032, 1280 MB; limit 800), and no others in the log. The backup was due from 17:27 and is retried hourly. The 19:29 attempt is recorded in the state file and ended in the 19:38 restart; the times of the two earlier attempts are not logged, so their link is inferred from the hourly retry.\n\nThe next automatic attempt is due about 26 Dec 19:28. Without the fix it repeats the same loop: one watchdog restart per hour and no backup.\n\n## Acceptance\n- [ ] The automatic upload runs as its own process, not inside the watchdog: the watchdog step only starts it and returns, and the process goes on when the watchdog exits. Test: `tools/test_backup_drive.py`, the step returns while a slow fake upload is still running; the child is started detached from the parent.\n- [ ] An attempt that dies without a result (killed process) leaves a non-empty `error` in the state file, the 26 h alarm shows it, and it is tried again after the hourly wait. Test: same file, kill the fake upload midway, then tick.\n- [ ] A second attempt never starts while one is still running, also after a watchdog restart. Test: same file, two ticks over the hourly wait with a live attempt = one upload.\n- [ ] Every attempt writes a start line and a result line to `watchdog.log` (success or the reason); the result line gives the duration and the peak memory of the process. Test: same file, both lines for a good and for a failed attempt.\n- [ ] A state write by the watchdog step never overwrites the result of a running or finished attempt (automatic or by hand). Test: same file, the result lands between the step's read and its write.\n- [ ] After the merge: one automatic daily upload is seen as checked on the server, and no watchdog memory restart follows it. Proof: the two log lines and `mem_restarts.json`, written here.\n\n## Out of scope\n- Making the backup smaller or streaming it to use less memory (the logged peak shows whether that needs a task of its own).\n- The watchdog memory limit and the rest of the server load (#5847).\n- What is packed or left out, restore, pruning, the shrink alarm (#5697).\n- The connect to-do item (#5969) and the key texts (#5682).\n\nIf never done: the backup runs only when someone reads the 26 h alarm and uploads by hand, and each due day the watchdog restarts again and again.\n\nFiles: tools/backup/drive.py, tools/test_backup_drive.py\n\nNote: the open PR #5844 (#5682) changes other lines of the same two files; not a dependency.\n\n\nDue: 2026-12-26 20:30\n",

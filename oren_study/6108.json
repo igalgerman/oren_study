@@ -43,6 +43,134 @@
 "updated_at": "2026-12-26T05:29:24Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756740364,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756740565,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756740736,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756740915,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756741098,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:16Z",
+"event": "labeled",
+"id": 40756741292,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:17Z",
+"event": "labeled",
+"id": 40756741463,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:17Z",
+"event": "labeled",
+"id": 40756741633,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:11:17Z",
+"event": "labeled",
+"id": 40756741822,
+"label": "creator:followup"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:18:01Z",
+"event": "labeled",
+"id": 40757120632,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:18:01Z",
+"event": "labeled",
+"id": 40757120688,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:18:03Z",
+"event": "unlabeled",
+"id": 40757122044,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:39:55Z",
+"event": "labeled",
+"id": 40758341845,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:39:56Z",
+"event": "unlabeled",
+"id": 40758342808,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:39:57Z",
+"event": "unlabeled",
+"id": 40758343616,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:41:06Z",
+"event": "labeled",
+"id": 40758412092,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:29:25Z",
+"event": "closed",
+"id": 40761095400,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T05:29:26Z",
+"event": "unlabeled",
+"id": 40761096427,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Leftover screen notes on maths levels from rolling lists #5804, #5569 and #5634. Confirm each on main first (screens changed recently); drop a point with a reason if it no longer holds.\n\n## Acceptance\n- [ ] Phone 360x640, long word problem: the sticky keypad does not cover the skip or help button (fp:aa3b7ae9)\n- [ ] Desktop 1366x768 with the help clue or tip open: all keypad rows are visible without scrolling\n- [ ] Phone 390x844, place-value help clue: the runner figure does not cover any part of a button\n- [ ] Phone 390x844, help clue on tens-and-ones addition: the bundle picture is large enough to read\n- [ ] Phone 390x844, level end screen of add-8: the title chip is not hidden behind the other chips and the home button\n- [ ] A test checks these at the named sizes; screenshots of each changed screen\n\nOut of scope: `core.html`, `talents.js`, anything not listed.\n\nFiles: oren2/learn.css, oren2/help.js\n\nשם בעברית: מסכי חשבון: שום כפתור לא מוסתר\n\nIf never done: the kid cannot see or reach a button on some screen sizes.",

@@ -36,6 +36,85 @@
 "updated_at": "2026-12-25T21:34:18Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:03:36Z",
+"event": "reopened",
+"id": 40730141017,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:03:37Z",
+"event": "unlabeled",
+"id": 40730142243,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:03:38Z",
+"event": "labeled",
+"id": 40730144281,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:03:38Z",
+"event": "labeled",
+"id": 40730144323,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:14:33Z",
+"event": "unlabeled",
+"id": 40730863561,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:14:33Z",
+"event": "labeled",
+"id": 40730863573,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:14:33Z",
+"event": "unlabeled",
+"id": 40730863597,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:17:38Z",
+"event": "labeled",
+"id": 40731067854,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:18:51Z",
+"event": "unlabeled",
+"id": 40731146718,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:32:57Z",
+"event": "labeled",
+"id": 40732063887,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T07:45:35Z",
+"event": "closed",
+"id": 40768689689,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the orchestrator after the governor PACE note (27 reviews in 6 h, review is the biggest burn outside lanes).\n\nEvidence (journal, 17 Dec): issue 3710 / PR 4579 had 7 heads. Heads 2-7 are only 'Merge remote-tracking branch origin/main into HEAD' commits, one every ~20 min. Each came with work_started cause=retry (opus high), then a kind=review (opus high) and a kind=approver (opus medium) on the new head, all PASS. That is 12 extra Opus runs for no code change. review_cut = true is on, so skip_main_merge should have carried the PASS, but it did not (the retry path is not the runner.py re-review path, or only_main_moved was false).\n\n## Acceptance\n- Find why the retry started 5 times for a PR that was only waiting for a merge (held reason merge-OK / owner gate): a held PR gets no retry run.\n- A head that is only clean merges of main on a PASSed head gets no review and no approver run, on every path (retry, cloud review, watchdog), and the log says so.\n- A test replays this: PASS head, then 3 main-merge heads: zero model runs.\n- Related: #4324 (loop gate, shadow), #4356 (review_cut).\n\nIf never done: the week budget keeps burning on repeat reviews of unchanged code (about 0.2%/h of a 0.41%/h allowance), so fewer real tasks run.\n\n\n\n\n\n\n\nUpdate 20 Dec: 4806 merged (PR 4815), so only part 2 is left here (no sonnet resolver retry on a PR held for the merge-OK and not dirty). It runs after 4871 (same runner files).\n\n",

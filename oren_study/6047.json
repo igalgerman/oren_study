@@ -57,6 +57,113 @@
 "updated_at": "2026-12-26T00:34:34Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:47Z",
+"event": "labeled",
+"id": 40729892468,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:47Z",
+"event": "labeled",
+"id": 40729892662,
+"label": "core"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:47Z",
+"event": "labeled",
+"id": 40729892839,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:48Z",
+"event": "labeled",
+"id": 40729893004,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:48Z",
+"event": "labeled",
+"id": 40729893200,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:48Z",
+"event": "labeled",
+"id": 40729893372,
+"label": "effort:high"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:48Z",
+"event": "labeled",
+"id": 40729893553,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:48Z",
+"event": "labeled",
+"id": 40729893768,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:49Z",
+"event": "labeled",
+"id": 40729893967,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:49Z",
+"event": "labeled",
+"id": 40729894158,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T21:52:28Z",
+"event": "labeled",
+"id": 40733323157,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:40:30Z",
+"event": "unlabeled",
+"id": 40736397061,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:59:31Z",
+"event": "labeled",
+"id": 40741295870,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:33:13Z",
+"event": "closed",
+"id": 40743520624,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:34:35Z",
+"event": "unlabeled",
+"id": 40743609908,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804 and #5569. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. The home hint bubble is drawn on top of the friends visit scene (`coach()` skips the tour and lock screens but not `.trio`).\n2. `T.openNextArea` marks the unlock as used even when no building was closed (graduation off), so it never opens one later (PR #3268).\n3. `heroEnd` reads `LN.state().k[ask]` with no guard (PR #3812).\n4. The level put back by `pickOther` is added after `choose()` has written the path event (fp:9edea172).\n\nFiles: oren2/talents.js\n\n## Acceptance\n- [ ] The hint bubble never shows while the friends visit scene is open; a test opens the scene and asserts no bubble\n- [ ] The one-time building unlock is used only when a building really opens; a test covers the nothing-closed case\n- [ ] A broken or missing path state no longer throws at the end of the hero screen\n- [ ] The play log step list for a path includes the level put back by the other-level pick\n\nOut of scope: anything not listed above.\n\nIf never done: the kid sees a hint over the friends scene and a building may never open\n\nשם בעברית: תקלות קטנות במסך הבית ובפתיחת בניין\n",

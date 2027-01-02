@@ -99,6 +99,232 @@
 "updated_at": "2026-12-26T01:31:16Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:58Z",
+"event": "labeled",
+"id": 40729903504,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:58Z",
+"event": "labeled",
+"id": 40729903833,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:58Z",
+"event": "labeled",
+"id": 40729904027,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:58Z",
+"event": "labeled",
+"id": 40729904264,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:58Z",
+"event": "labeled",
+"id": 40729904452,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729904635,
+"label": "game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729904805,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729904987,
+"label": "sub:voice"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T20:59:59Z",
+"event": "labeled",
+"id": 40729905131,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:00:53Z",
+"event": "labeled",
+"id": 40733861715,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:04:34Z",
+"event": "unlabeled",
+"id": 40734103706,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:08:48Z",
+"event": "labeled",
+"id": 40738171542,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:52:28Z",
+"event": "unlabeled",
+"id": 40740873892,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:54Z",
+"event": "labeled",
+"id": 40741577175,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:54Z",
+"event": "labeled",
+"id": 40741577238,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:56Z",
+"event": "unlabeled",
+"id": 40741578560,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:35:39Z",
+"event": "labeled",
+"id": 40743685256,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:35:40Z",
+"event": "unlabeled",
+"id": 40743686428,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:35:41Z",
+"event": "unlabeled",
+"id": 40743687496,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:39:01Z",
+"event": "labeled",
+"id": 40743919898,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:39:29Z",
+"event": "unlabeled",
+"id": 40743952241,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:44:15Z",
+"event": "labeled",
+"id": 40744320632,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:51:49Z",
+"event": "unlabeled",
+"id": 40744809388,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:01Z",
+"event": "labeled",
+"id": 40745088146,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:01Z",
+"event": "labeled",
+"id": 40745088180,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:56:02Z",
+"event": "unlabeled",
+"id": 40745089365,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:53Z",
+"event": "labeled",
+"id": 40745813865,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:54Z",
+"event": "unlabeled",
+"id": 40745814843,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:06:55Z",
+"event": "unlabeled",
+"id": 40745816007,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:08:11Z",
+"event": "labeled",
+"id": 40745920601,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:31:00Z",
+"event": "closed",
+"id": 40747381654,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T01:31:17Z",
+"event": "unlabeled",
+"id": 40747399314,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Split from the rolling list #5804 and #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. A full voice database saves the dictionary change but refuses to replace the existing clip (fp:f0eebf09).\n2. The voice move runs even after a failed smoke check and the moved total can be too low (PR #5984).\n3. A stalled move is only a red job (fp:fc937ec6); the 80 percent alarm may repeat every day (fp:a898faee).\n4. It shows a bare English error object today.\n\nFiles: oren2/cf/tools/make_worker.py, .github/workflows/deploy.yml, tools/runner/d1_meter_tick.py\n\n## Acceptance\n- [ ] With a full clip store the fix route still replaces an existing clip\n- [ ] The clip move is skipped when the deploy smoke check failed, and the moved total stays right after a failed call\n- [ ] A stalled move raises a visible warning, and the storage alarm does not repeat daily once nothing more can move\n- [ ] Opening the listening page without the parent key shows one short Hebrew line saying how to open it\n\nOut of scope: anything not listed above.\n\nIf never done: a full store blocks clip fixes and a stalled move goes unnoticed\n\nשם בעברית: אחסון קטעי הקול: מקרי קצה ודף ההאזנה",

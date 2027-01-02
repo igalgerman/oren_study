@@ -204,6 +204,414 @@
 "updated_at": "2026-12-26T21:35:36Z"
 }
 ],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:29Z",
+"event": "labeled",
+"id": 40771601442,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771601633,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771601800,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771601965,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771602154,
+"label": "owner-order"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771602356,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:30Z",
+"event": "labeled",
+"id": 40771602498,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:36:31Z",
+"event": "labeled",
+"id": 40771602674,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:37:52Z",
+"event": "labeled",
+"id": 40771681255,
+"label": "express"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:43:34Z",
+"event": "unlabeled",
+"id": 40772019988,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:43:34Z",
+"event": "labeled",
+"id": 40772019999,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:43:34Z",
+"event": "labeled",
+"id": 40772020047,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T08:43:34Z",
+"event": "labeled",
+"id": 40772020098,
+"label": "provider:codex"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:47:05Z",
+"event": "labeled",
+"id": 40772233988,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:50:15Z",
+"event": "labeled",
+"id": 40772420350,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:53:30Z",
+"event": "unlabeled",
+"id": 40772609281,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:10:36Z",
+"event": "labeled",
+"id": 40773619210,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:10:36Z",
+"event": "labeled",
+"id": 40773619254,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:53:08Z",
+"event": "unlabeled",
+"id": 40776147778,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:53:09Z",
+"event": "unlabeled",
+"id": 40776149078,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T09:53:10Z",
+"event": "unlabeled",
+"id": 40776149783,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:55:54Z",
+"event": "labeled",
+"id": 40776311151,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T09:58:23Z",
+"event": "unlabeled",
+"id": 40776456606,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:00:16Z",
+"event": "labeled",
+"id": 40776566025,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:00:16Z",
+"event": "labeled",
+"id": 40776566098,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:00:17Z",
+"event": "unlabeled",
+"id": 40776567518,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:40Z",
+"event": "labeled",
+"id": 40777199429,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:40Z",
+"event": "unlabeled",
+"id": 40777200319,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:10:46Z",
+"event": "unlabeled",
+"id": 40777206609,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:13:14Z",
+"event": "labeled",
+"id": 40777354441,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:13:40Z",
+"event": "unlabeled",
+"id": 40777381661,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:16:11Z",
+"event": "labeled",
+"id": 40777533229,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:16:11Z",
+"event": "labeled",
+"id": 40777533279,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T10:16:12Z",
+"event": "unlabeled",
+"id": 40777534669,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:23Z",
+"event": "labeled",
+"id": 40785981340,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:24Z",
+"event": "unlabeled",
+"id": 40785982566,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:33:25Z",
+"event": "unlabeled",
+"id": 40785983923,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:35:53Z",
+"event": "labeled",
+"id": 40786148279,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:39:34Z",
+"event": "unlabeled",
+"id": 40786386595,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:44:18Z",
+"event": "labeled",
+"id": 40786705118,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:44:47Z",
+"event": "unlabeled",
+"id": 40786739977,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:48:58Z",
+"event": "labeled",
+"id": 40787057760,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:48:58Z",
+"event": "labeled",
+"id": 40787057821,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T12:49:04Z",
+"event": "unlabeled",
+"id": 40787066517,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:04:23Z",
+"event": "labeled",
+"id": 40796482649,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:04:23Z",
+"event": "unlabeled",
+"id": 40796484080,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T15:04:24Z",
+"event": "unlabeled",
+"id": 40796485593,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:01:43Z",
+"event": "labeled",
+"id": 40809194228,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:22:03Z",
+"event": "unlabeled",
+"id": 40810655173,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T18:29:41Z",
+"event": "labeled",
+"id": 40811215501,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T20:36:59Z",
+"event": "labeled",
+"id": 40819809651,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T20:36:59Z",
+"event": "labeled",
+"id": 40819809697,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T20:37:00Z",
+"event": "unlabeled",
+"id": 40819810719,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T20:40:21Z",
+"event": "unlabeled",
+"id": 40820030931,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T20:40:21Z",
+"event": "unlabeled",
+"id": 40820032076,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T21:15:33Z",
+"event": "labeled",
+"id": 40822353009,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T21:16:24Z",
+"event": "closed",
+"id": 40822410149,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T21:35:37Z",
+"event": "unlabeled",
+"id": 40823673128,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "OPEN\nProblem: the router mostly picks Claude for worker tasks. Codex is chosen only on a near grade tie while behind its pace, on a provider: label, or when Claude cannot start, so its plan week sits unused.\nGain: speed: more tasks run without spending Claude's week.\nMeasured: Codex week 15% used on 26 Dec 09:20, aim 50%.\nIf never done: Codex runs only when someone labels tasks by hand.\n\n## Acceptance\n- [ ] While Codex is behind its week aim and can start, a set share of suitable worker tasks goes to it (test); the share is one number in config.toml.\n- [ ] Suitable excludes core tasks and files Codex may not change (.github, .claude, rule files) (test).\n- [ ] The existing Codex stop and limit percents, one run at a time, and review strength are unchanged (test).\n- [ ] With Codex unable to start, the task goes to Claude with no delay (test).\n\nOwner order (his words): ok push it up and codex untilize please\n\n\nDue: 2026-12-26 20:00 (orchestrator: PR 6187: the approver rejected the new Codex 5-hour limit; the fix that removes it was refused at 15:15, lanes full. Run runner.py 6176 --cloud-fix with --pr=6187 again)\nNext: run the round 3 fix for PR 6187 (runner.py 6176 --cloud-fix, points in the last PR comment); refused at 11:35, lanes full.",

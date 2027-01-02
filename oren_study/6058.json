@@ -73,6 +73,83 @@
 ],
 "events": [
 {
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:12Z",
+"event": "labeled",
+"id": 40729919100,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:12Z",
+"event": "labeled",
+"id": 40729919279,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:12Z",
+"event": "labeled",
+"id": 40729919447,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:12Z",
+"event": "labeled",
+"id": 40729919659,
+"label": "model:opus"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:13Z",
+"event": "labeled",
+"id": 40729919843,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:13Z",
+"event": "labeled",
+"id": 40729920022,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:13Z",
+"event": "labeled",
+"id": 40729920187,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-25T21:00:13Z",
+"event": "labeled",
+"id": 40729920381,
+"label": "creator:groomer"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T22:14:40Z",
+"event": "labeled",
+"id": 40734764566,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:03:26Z",
+"event": "labeled",
+"id": 40769699361,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T08:03:26Z",
+"event": "labeled",
+"id": 40769699404,
+"label": "needs-orchestrator"
+},
+{
 "actor": "oren-study-bot[bot]",
 "created_at": "2026-12-27T11:17:48Z",
 "event": "closed",

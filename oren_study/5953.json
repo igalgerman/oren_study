@@ -239,6 +239,78 @@
 "updated_at": "2026-12-26T00:32:31Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-25T23:59:26Z",
+"event": "unlabeled",
+"id": 40741290349,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:41Z",
+"event": "labeled",
+"id": 40741562880,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:41Z",
+"event": "labeled",
+"id": 40741562930,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:03:42Z",
+"event": "unlabeled",
+"id": 40741563982,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:15:56Z",
+"event": "labeled",
+"id": 40742369736,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:15:57Z",
+"event": "unlabeled",
+"id": 40742371331,
+"label": "auto-wait"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:15:58Z",
+"event": "unlabeled",
+"id": 40742372706,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:16:42Z",
+"event": "labeled",
+"id": 40742420868,
+"label": "in-progress"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:32:18Z",
+"event": "closed",
+"id": 40743461889,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T00:32:32Z",
+"event": "unlabeled",
+"id": 40743477035,
+"label": "in-progress"
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Problem: WAITS-NO-CARD fired for #5668, #5770 and #5818 although each has a merge card, queued and held for the 09:00 owner round (held_until_round). The alarm asks the orchestrator to create a card that already exists.\nGain: speed/quality - no wasted orchestrator wake-ups for cards that are only waiting for the round.\n\n## Acceptance\n- [ ] An issue whose merge card or question is queued with held_until_round counts as having a card, so no WAITS-NO-CARD for it.\n- [ ] After the round hour, a card that is still not posted raises the alarm as today.\n- [ ] A test covers both cases.\n\nIf never done: the same false alarm repeats every night for every held card.\nFiles: tools/runner/nocard_fix.py, tools/runner/owner_q.py\nMeasured: (server, 25 Dec 04:07) 3 of 3 issues in one alarm had a held card.",

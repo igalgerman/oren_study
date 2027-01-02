@@ -29,6 +29,36 @@
 "updated_at": "2026-12-26T04:32:46Z"
 }
 ],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:32:21Z",
+"event": "labeled",
+"id": 40757918797,
+"label": "ready-for-agent"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:32:22Z",
+"event": "unlabeled",
+"id": 40757920053,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-26T04:32:23Z",
+"event": "unlabeled",
+"id": 40757920977,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-26T04:32:47Z",
+"event": "closed",
+"id": 40757944948,
+"label": null
+}
+],
 "issue": {
 "author": "igalgerman",
 "body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe runner marks a stuck task with `blocked` + `needs-orchestrator` and no 'Blocked by: #n' line: that is its normal stuck state. The nightly cleanup (`ticket_groom.py`, rule 'blocked-no-line' of #2783) removes `blocked` from any task with no such line, and its exempt list does not contain `needs-orchestrator`. Auto-resume then skips the task for ever (`runner_resume`: `if \"blocked\" not in L ...: continue`). The task is left with `needs-orchestrator` only: not ready, not blocked, not resumable, and the parked view no longer matches it.\n\nMeasured: the cleanup's state holds 18 'blocked-no-line' fixes from 20 to 24 Dec. 5 open tasks have `needs-orchestrator` without `blocked` on 24 Dec: #1832, #2540, #3798, #4971, #5663. On #1832 and #2540 the runner's 'stays open' comment and the cleanup's 'blocked removed' comment are about one hour apart in the same night. The test of the rule does not cover this label pair.\n\n## Acceptance\n- [ ] The 'blocked-no-line' rule skips a task that carries `needs-orchestrator` (or `parked-final`). A test covers the pair.\n- [ ] `blocked` is put back on the open tasks the rule stripped (the five above are checked one by one; the PR lists what was restored).\n- [ ] After the next nightly run 0 new tasks have `needs-orchestrator` without `blocked` (the PR quotes the count).\n- Out of scope: the cleanup's other rules.\n\nIf never done: every stuck task drops out of auto-resume within a day and waits until someone notices it by hand.\nFiles: tools/runner/ticket_groom.py, tools/runner/test_ticket_groom.py\n\nשם בעברית: ניקוי הלילה משחרר משימות תקועות בטעות\n\n\n\nDue: 2026-12-26 06:30\n\n",
