@@ -253,6 +253,20 @@
 "event": "unlabeled",
 "id": 41565743822,
 "label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:45:50Z",
+"event": "labeled",
+"id": 41565831146,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:45:51Z",
+"event": "unlabeled",
+"id": 41565832491,
+"label": "blocked"
 }
 ],
 "issue": {
@@ -265,19 +279,19 @@
 "labels": [
 "P1",
 "area:factory",
-"blocked",
 "creator:owner",
 "effort:medium",
 "express",
 "model:opus",
 "owner-order",
 "pack",
-"sub:merge"
+"sub:merge",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Test up to four ready PRs of one repo together once and merge them together, game repo included",
-"updated_at": "2027-01-02T17:44:32Z"
+"updated_at": "2027-01-02T17:45:51Z"
 },
 "number": 6813
 }

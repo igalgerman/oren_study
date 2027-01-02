@@ -8,5 +8,28 @@
 "label": "mirror"
 }
 ],
-"number": 199
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits 49b6fb873ee3..01f30c1b79a5 (17 commits, 1 files changed).\n\nSynced-From: 01f30c1b79a54af5166c9d9a99e0a6ca8de382b1",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-02T17:44:54Z",
+"is_pr": true,
+"labels": [
+"mirror"
+],
+"state": "open",
+"state_reason": null,
+"title": "Mirror INFRA 49b6fb873ee3..01f30c1b79a5",
+"updated_at": "2027-01-02T17:44:55Z"
+},
+"number": 199,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/01f30c1b79a5",
+"head_sha": "d019cfe1506e8f408e856e717c0ee3cca60f0286",
+"merge_sha": null,
+"merged_at": null
+}
 }

@@ -6,27 +6,34 @@
 "created_at": "2027-01-02T17:40:18Z",
 "id": 8312761989,
 "updated_at": "2027-01-02T17:40:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Review points: the flaky suite calm6132 now has its own task, igalgerman/oren_study#6920 (not caused by this PR). The screenshot note is in the code comment. The two other test notes are left as they are (rare hour boundary; client resend is existing behaviour).",
+"created_at": "2027-01-02T17:48:01Z",
+"id": 8312913608,
+"updated_at": "2027-01-02T17:48:01Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "Refs igalgerman/oren_study#6019\n\n## Summary\nLog uploads from devices that are not connected now share one hourly budget. When it is full the server answers 429 and the game keeps those events and sends them later. Connected devices have no such limit.\n\nThis branch carries the game-worker code of closed PR igalgerman/oren_study#6022 (commit a02b6754), merged by hand onto the current code of this repo. The upload that was refused there (a diagnostic commit) is not part of it. The other part of that PR is already on main there (#5980).\n\n- `make_worker.py`: `logQuota`, cleanup of past hours in the hourly prune.\n- Tests: a `#6019` block in `famdev.test.js`; write counts in `eventlog` / `shots` skip the budget row; the `eventlog` suite sets `LOG_QUOTA` high.\n\n## Evidence\nGame tests run in CI only, so the suites are proven by the checks of this PR. In the old PR the `eventlog` suite timed out; the likely cause (its pages used up the budget) was not proven then.\n\n## Merge Danger\n**Door:** two-way (a revert restores it; the extra rows are removed within an hour).\n**Blast Radius:** the play-log upload route. One more database write per upload from a device that is not connected.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
 "closed_at": null,
-"comments_total": 1,
+"comments_total": 2,
 "created_at": "2027-01-02T17:11:14Z",
 "is_pr": true,
 "labels": [],
 "state": "open",
 "state_reason": null,
 "title": "Log uploads from devices that are not connected share an hourly budget (oren_study #6019)",
-"updated_at": "2027-01-02T17:40:18Z"
+"updated_at": "2027-01-02T17:48:01Z"
 },
 "number": 197,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6911-logquota",
-"head_sha": "d15eb18791de9fa8fe80d41de7b3ab37a2c2e6aa",
+"head_sha": "e74be5b53aaa2b346d0489d11fbb250c4c62dabf",
 "merge_sha": null,
 "merged_at": null
 }

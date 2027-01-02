@@ -1,0 +1,75 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:46Z",
+"event": "labeled",
+"id": 41565962283,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:46Z",
+"event": "labeled",
+"id": 41565962485,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:46Z",
+"event": "labeled",
+"id": 41565962689,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:47Z",
+"event": "labeled",
+"id": 41565962910,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:47Z",
+"event": "labeled",
+"id": 41565963078,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:47Z",
+"event": "labeled",
+"id": 41565963271,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T17:47:47Z",
+"event": "labeled",
+"id": 41565963460,
+"label": "creator:agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "`oren2/tests/calm6132.test.js` is flaky: in the CI of PR 197 on the live-game repo (run 53329962797, shard 2) it failed under load and passed alone. That PR does not touch the calm sounds. The review of that PR ran it 3 of 3 green (rule #1475).\n\n## Acceptance\n- [ ] The suite waits on conditions, not fixed times, and passes repeatedly under CI load.\n\nIf never done: CI of game PRs goes red at random and costs extra review rounds.\n",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-02T17:47:45Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:game",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:fixes"
+],
+"state": "open",
+"state_reason": null,
+"title": "Flaky test: calm6132 fails under CI load, passes alone",
+"updated_at": "2027-01-02T17:47:52Z"
+},
+"number": 6920
+}
