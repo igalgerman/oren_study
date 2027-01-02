@@ -48,6 +48,41 @@
 "event": "labeled",
 "id": 41537138490,
 "label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T11:19:21Z",
+"event": "unlabeled",
+"id": 41541000223,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T11:19:21Z",
+"event": "unlabeled",
+"id": 41541000244,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T11:19:21Z",
+"event": "labeled",
+"id": 41541000271,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T11:19:21Z",
+"event": "labeled",
+"id": 41541000317,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T11:19:21Z",
+"event": "labeled",
+"id": 41541000347,
+"label": "sub:budget"
 }
 ],
 "issue": {
@@ -59,17 +94,18 @@
 "is_pr": false,
 "labels": [
 "P2",
-"area:game",
+"area:factory",
 "creator:agent",
 "effort:medium",
 "model:sonnet",
 "pack",
-"sub:fixes"
+"ready-for-agent",
+"sub:budget"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Busy-day history: the weekly reset may erase Saturday's reading",
-"updated_at": "2027-01-02T10:54:51Z"
+"updated_at": "2027-01-02T11:19:21Z"
 },
 "number": 6904
 }
