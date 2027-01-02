@@ -27,6 +27,13 @@
 "created_at": "2027-01-02T17:59:51Z",
 "id": 8313143358,
 "updated_at": "2027-01-02T17:59:51Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "on main, not yet proven live: the game site smoke does not prove this task, because the merged PR has a `LIVE-PROOF:` line (#6659)\nThe issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2027-01-02T18:14:12Z",
+"id": 8313430868,
+"updated_at": "2027-01-02T18:14:12Z"
 }
 ],
 "events": [
@@ -218,13 +225,62 @@
 "event": "closed",
 "id": 41567639495,
 "label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:14:11Z",
+"event": "reopened",
+"id": 41567765448,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:14:12Z",
+"event": "labeled",
+"id": 41567767320,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:14:13Z",
+"event": "labeled",
+"id": 41567767359,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T18:14:14Z",
+"event": "unlabeled",
+"id": 41567768865,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T18:15:52Z",
+"event": "labeled",
+"id": 41567877555,
+"label": "verifying"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T18:15:52Z",
+"event": "unlabeled",
+"id": 41567877583,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T18:15:52Z",
+"event": "unlabeled",
+"id": 41567877609,
+"label": "needs-orchestrator"
 }
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the game deploy's voice-level job installs ffmpeg from the package mirror with one try and a 200 s cap. A slow mirror fails the whole deploy run.\nGain: speed - a green change does not fail its deploy because the mirror is slow, and the 24-hour watch after the move does not restart for it.\nMeasured: 1 failed run of 8 on 2 Jan 2027: learn-quest run 53279099812, step \"ffmpeg\", exit 124. The next run of the same commit passed 3 minutes later.\nStopper: the 24-hour watch after the move (#796) starts counting again on each such failure.\nIf never done: a slow mirror keeps failing game deploys now and then and restarting the watch.\n\n## What to build\nGive the ffmpeg step of .github/workflows/deploy.yml the same fallback that #6721 gave the playwright action (ffmpeg from PyPI when the package mirror is slow or fails). Reuse it; no new setting.\n\n## Acceptance\n- [ ] A failed or timed-out package install of ffmpeg ends with a working ffmpeg and a green step. Test: a test that reads the workflow and fails if the step has no fallback.\n- [ ] The change reaches the game repo's deploy.yml (that is the one that runs).\n\nFiles: .github/workflows/deploy.yml",
+"body": "Problem: the game deploy's voice-level job installs ffmpeg from the package mirror with one try and a 200 s cap. A slow mirror fails the whole deploy run.\nGain: speed - a green change does not fail its deploy because the mirror is slow, and the 24-hour watch after the move does not restart for it.\nMeasured: 1 failed run of 8 on 2 Jan 2027: learn-quest run 53279099812, step \"ffmpeg\", exit 124. The next run of the same commit passed 3 minutes later.\nStopper: the 24-hour watch after the move (#796) starts counting again on each such failure.\nIf never done: a slow mirror keeps failing game deploys now and then and restarting the watch.\n\n## What to build\nGive the ffmpeg step of .github/workflows/deploy.yml the same fallback that #6721 gave the playwright action (ffmpeg from PyPI when the package mirror is slow or fails). Reuse it; no new setting.\n\n## Acceptance\n- [ ] A failed or timed-out package install of ffmpeg ends with a working ffmpeg and a green step. Test: a test that reads the workflow and fails if the step has no fallback.\n- [ ] The change reaches the game repo's deploy.yml (that is the one that runs).\n\nFiles: .github/workflows/deploy.yml\n\nNext step: executor: learn-quest PR 201 is merged (2 Jan 20:12); after the daily deploy run of 3 Jan (04:41), read the ffmpeg step of its voice-level job; green = post the LIVE line and close; red or not run = write why here.\nDue: 2027-01-03 10:00 (orchestrator: have the executor read the daily run's ffmpeg step)\n",
 "closed_at": null,
-"comments_total": 4,
+"comments_total": 5,
 "created_at": "2027-01-02T09:49:31Z",
 "is_pr": false,
 "labels": [
@@ -234,13 +290,13 @@
 "effort:medium",
 "model:sonnet",
 "pack",
-"ready-for-agent",
-"sub:fixes"
+"sub:fixes",
+"verifying"
 ],
 "state": "open",
-"state_reason": null,
+"state_reason": "reopened",
 "title": "Game deploy: a slow package mirror must not fail the ffmpeg step",
-"updated_at": "2027-01-02T17:59:51Z"
+"updated_at": "2027-01-02T18:15:52Z"
 },
 "number": 6903
 }
