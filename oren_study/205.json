@@ -2050,13 +2050,27 @@
 "created_at": "2027-01-02T17:17:24Z",
 "id": 8312311318,
 "updated_at": "2027-01-02T17:17:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner_q --><!-- owner-q:3d11bab63967 --><!-- gates: #5710 #6919 -->\n**#5710**\n\n**שאלה:** בקונסולה (הטקסט לא נשמר כאן) https://sw-factory.pages.dev\n\nmerge-ok PR #196 head 610c2026465685f7ff5c1acd63e24ba1f4bbe41d\n\nענה בקונסולה או בדף השאלה, או בתגובת אמוג׳י על ההודעה הזו: אלה נחשבות מיד. תשובה כתובה מועברת על ידי האורקסטרטור. אחרי שהתשובה הועברה: `ANSWERED owner-q:3d11bab63967`",
+"created_at": "2027-01-02T18:03:37Z",
+"id": 8313219113,
+"updated_at": "2027-01-02T18:03:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "ANSWERED owner-q:3d11bab63967 retired: rerouted to the Opus approver (#3295)\n<!-- owner_q -->",
+"created_at": "2027-01-02T18:04:09Z",
+"id": 8313229859,
+"updated_at": "2027-01-02T18:04:09Z"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n(#193: the runner ignores this issue: label `standing`, a pinned system mailbox, never a task, never closed.)\n\n## Acceptance\n- [ ] This issue stays open with the label `standing`; no lane starts it (`tools/runner/test_5068_labels.py`).\n- [ ] A question comment holds the key, the issue/window, the markers and a console pointer, never the question text (`tools/runner/test_owner_q.py`).\n- [ ] An answered question gets an `ANSWERED owner-q:<key>` line and is not asked again (`tools/runner/test_owner_q.py`).\n- [ ] A test window never posts here (`tools/runner/test_owner_q.py`).\n- [ ] The daily ticket cleanup does not flag this issue as incomplete (`tools/runner/test_ticket_groom.py`; the fix is a separate ticket).\n\n## Out of scope\n- Closing, splitting or moving the question channel.\n- Rewriting old comments.\n- The question page and console screens.\n",
 "closed_at": null,
-"comments_total": 2078,
+"comments_total": 2080,
 "created_at": "2026-11-26T09:46:08Z",
 "is_pr": false,
 "labels": [
@@ -2070,7 +2084,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Questions for the owner",
-"updated_at": "2027-01-02T17:17:24Z"
+"updated_at": "2027-01-02T18:04:09Z"
 },
 "number": 205
 }
