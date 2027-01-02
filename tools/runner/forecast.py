@@ -5,7 +5,8 @@ real tokens of local sessions and of cloud runs that report them). The meter say
              owner (owner-task workers), background (headless calls, the governor agent), other (the owner's own sessions, not recorded),
              oneoff (the reviewer evaluation: it runs only after a reviewer change, so it is neither base nor lane burn)
   lane_h   = week-% per hour of work + review (it follows the number of lanes)
-  base_h   = week-% per hour of everything else but oneoff (it goes on with 0 lanes)
+  base_h   = week-% per hour of everything else but oneoff (it goes on with 0 lanes). Of the owner's own use (other + unknown) it holds at most a
+             normal day's points / 24 (owner_h): what is above a normal day is already kept by the busy-day points (view's `kept`), never twice.
 #6488: the burn and the shares that split it always cover the same window. After a drop of the week % that window starts at the drop (the
 table's `window` part); under MIN_HOURS of it the numbers are an 'estimate'.
   cost     = lane_h / average busy lanes (one busy lane-hour, its reviews and tests included)
@@ -15,6 +16,7 @@ weekly reset is planned on real numbers. Pure functions; file IO only in rates()
 import json, os, re, time
 import pc_down as PD
 import limits as L
+import owner_days as OD
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,9 +67,10 @@ def burned(hist, now, span=SPAN_S, gaps=()):
         pts += dw; hours += dt; busy_h += dt * (_num(a.get("busy")) or 0.0)
     return pts, hours, (busy_h / hours if hours else 0.0)
 
-def measure(rows, hist, now, gaps=(), since=None, unseen=0.0):
+def measure(rows, hist, now, gaps=(), since=None, unseen=0.0, normal=None):
     """pure: usage table rows + samples -> the rates dict, or None when it cannot be measured (never a guess).
-    #6488: with a `since` inside the last SPAN_S, `rows` and `unseen` must be those of the window since then."""
+    #6488: with a `since` inside the last SPAN_S, `rows` and `unseen` must be those of the window since then.
+    `normal` = the owner's points on a normal day (owner_days.normal_day), None = not known: nothing is capped."""
     fresh = since is not None and since > now - SPAN_S      # #6455: after a change only the new samples count, and 3 points are enough
     pts, hours, busy = burned(hist, now, span=now - since if fresh else SPAN_S, gaps=gaps)
     shares = {}
@@ -82,7 +85,9 @@ def measure(rows, hist, now, gaps=(), since=None, unseen=0.0):
     lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES)
     cost = min(COST_MAX, max(COST_MIN, lane_h / busy))
     once = by.get("oneoff", 0.0)      # #6488: a one-off run goes on neither with 0 lanes nor with more
-    return {"at": now, "total_h": total_h, "base_h": total_h - lane_h - once, "lane_h": lane_h, "cost": cost, "busy": busy,
+    own = by.get("other", 0.0) + by.get("unknown", 0.0)
+    owner_h = own if normal is None else min(own, max(0.0, normal) / 24)      # #6488: above a normal day it is in `kept` already
+    return {"at": now, "total_h": total_h, "base_h": total_h - lane_h - once - (own - owner_h), "owner_h": owner_h, "lane_h": lane_h, "cost": cost, "busy": busy,
             "by_cause": by, "hours": hours, "points": pts, "source": "estimate" if hours < MIN_HOURS else "measured"}
 
 def _load(path):
@@ -102,7 +107,8 @@ def rates(hist, now, runs=None, save=True, cfg=None):
         if since is not None and since > now - SPAN_S:      # #6488: only the shares of the window since the change, never the 24 h ones
             w = t.get("window")
             part = w if isinstance(w, dict) and abs((_num(w.get("since")) or 0) - since) < 1 else {}
-        m = measure(part.get("rows"), hist, now, gaps=PD.load(runs), since=since, unseen=unrecorded(part.get("split"))) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
+        m = measure(part.get("rows"), hist, now, gaps=PD.load(runs), since=since, unseen=unrecorded(part.get("split")),
+                    normal=OD.normal_day(OD.load(runs), cfg)) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
         if m:
             m.update(k=L.five_ratio(hist, since, None), double_until=double)
             if save:
