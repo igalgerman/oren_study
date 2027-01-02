@@ -1,0 +1,12 @@
+{
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:44:55Z",
+"event": "labeled",
+"id": 41565769168,
+"label": "mirror"
+}
+],
+"number": 199
+}

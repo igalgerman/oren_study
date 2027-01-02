@@ -211,6 +211,20 @@
 "event": "unlabeled",
 "id": 41565427939,
 "label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:44:10Z",
+"event": "labeled",
+"id": 41565718955,
+"label": "verifying"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-02T17:44:11Z",
+"event": "unlabeled",
+"id": 41565719900,
+"label": "blocked"
 }
 ],
 "issue": {
@@ -223,19 +237,19 @@
 "labels": [
 "P1",
 "area:game",
-"blocked",
 "bug",
 "creator:agent",
 "effort:medium",
 "game",
 "model:sonnet",
 "pack",
-"sub:voice"
+"sub:voice",
+"verifying"
 ],
 "state": "open",
 "state_reason": null,
 "title": "Database reads: the voice levelling list query is now the top reader; call it less",
-"updated_at": "2027-01-02T17:40:00Z"
+"updated_at": "2027-01-02T17:44:11Z"
 },
 "number": 6852
 }
