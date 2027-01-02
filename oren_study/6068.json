@@ -54,7 +54,7 @@
 "body": "[comment hidden: written by an untrusted author]",
 "created_at": "2026-12-29T09:28:39Z",
 "id": 8180951135,
-"updated_at": "2026-12-31T04:22:49Z"
+"updated_at": "2027-01-02T11:57:51Z"
 },
 {
 "author": "igalgerman",
@@ -117,14 +117,14 @@
 "state": "open",
 "state_reason": null,
 "title": "Red main: silent fix session, silence clock and fix lock (#6057)",
-"updated_at": "2026-12-31T04:32:06Z"
+"updated_at": "2027-01-02T11:57:51Z"
 },
 "number": 6068,
 "pr": {
 "base": "main",
 "draft": false,
 "head_ref": "lane/6057",
-"head_sha": "e267a4645acf5a606f5481828185010123ceacbf",
+"head_sha": "3e26a3dbaac9b3c3c011d87774391a4f29aedb56",
 "merge_sha": null,
 "merged_at": null
 }
