@@ -1,0 +1,33 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 5861: review log: nothing to settle; PR #5861 head f6520b5: its merge-OK card was already asked (done)",
+"created_at": "2026-12-25T04:52:34Z",
+"id": 8056399865,
+"updated_at": "2026-12-25T04:52:34Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Refs #5857, Refs #5758\n\nFollow-up of the review notes on the two merged PRs (GitHub call guard, GitHub answer store).\n\n## What changes\n- **Backup:** `.runs/gh_etag` is left out. It is a cache of GitHub answers that fills itself again, and it can now hold 5000 files (about 275 MB).\n- **Usage note:** the BEHIND note names the GitHub pool that decided the level (`budget.low_pool`), not the one with the lowest raw count. Late in the hour these can differ.\n- **`ETAG_ERR_MAX`:** 20,000 -> 25,000 bytes. The longest error answer is 2000 characters of 12 bytes each, 24,000 bytes plus the etag and the time, so the old limit skipped it in the purge.\n- **Test fix:** `test_5758_etag_keep.py` failed once here. Files written in one clock tick have the same mtime, so the file just written could be the one dropped. The test now sets the older times itself; 80 of 80 repeat runs pass.\n\n## Tests\nPass locally: `test_5758_etag_keep`, `test_ghcache`, `test_5758_gh_pace`, `test_behind_fix`, `test_runner_split`, `test_backup`.\n\nNo LIVE-CHECK line on purpose: it would close the issue, and issue 5758 stays open until part 2 of its live proof is written by hand.\n\nFast-path: #5857\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+"closed_at": "2026-12-25T18:25:59Z",
+"comments_total": 3,
+"created_at": "2026-12-24T20:40:33Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Review notes: backup skips the GitHub answer cache, usage note names the right pool (#5758)",
+"updated_at": "2026-12-25T18:26:02Z"
+},
+"number": 5861,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5758-notes",
+"head_sha": "769eef39ddf04512bb5417adc7f1f9d615489c3e",
+"merge_sha": "9a9f90758b85cef826da6706cc8924cfb1d998a6",
+"merged_at": "2026-12-25T18:25:59Z"
+}
+}

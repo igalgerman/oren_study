@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q5 (reopened issues, 7 days) is red: 4.0 , red since 2026-12-25 21:10 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.",
+"created_at": "2026-12-25T19:16:10Z",
+"id": 8074360457,
+"updated_at": "2026-12-25T19:16:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q5 (reopened issues, 7 days) moved the wrong way (drift). Current value 9.0, colour r. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-28 20:00 | 9 | 9 | 11 |\n| 2026-12-28 19:00 | 9 | 9 | 11 |\n| 2026-12-28 18:00 | 9 | 9 | 11 |\n| 2026-12-28 17:00 | 9 | 9 | 10 |\n| 2026-12-28 16:00 | 9 | 9 | 11 |\n| 2026-12-28 15:00 | 9 | 9 | 11 |\n| 2026-12-28 14:00 | 9 | 9 | 11 |\n| 2026-12-28 13:00 | 8 | 8 | 11 |\n| 2026-12-28 12:00 | 8 | 8 | 10 |\n| 2026-12-28 11:00 | 8 | 8 | 11 |\n| 2026-12-28 10:00 | 8 | 8 | 10 |\n| 2026-12-28 09:00 | 8 | 8 | 11 |\n| 2026-12-28 08:00 | 8 | 8 | 10 |\n| 2026-12-28 07:00 | 8 | 8 | 11 |\n| 2026-12-28 06:00 | 8 | 8 | 10 |\n| 2026-12-28 05:00 | 8 | 8 | 11 |\n| 2026-12-28 04:00 | 8 | 8 | 11 |\n| 2026-12-28 03:00 | 7 | 7 | 10 |\n| 2026-12-28 02:00 | 7 | 7 | 11 |\n| 2026-12-28 01:00 | 7 | 7 | 11 |\n| 2026-12-28 00:00 | 7 | 7 | 10 |\n| 2026-12-27 23:00 | 7 | 7 | 11 |\n| 2026-12-27 22:00 | 7 | 7 | 10 |\n| 2026-12-27 21:00 | 7 | 7 | 11 |\n| 2026-12-27 20:00 | 7 | 7 | 11 |\n| 2026-12-27 19:00 | 7 | 7 | 10 |\n| 2026-12-27 18:00 | 7 | 7 | 11 |\n| 2026-12-27 17:00 | 7 | 7 | 11 |\n| 2026-12-27 16:00 | 7 | 7 | 11 |\n| 2026-12-27 15:00 | 7 | 7 | 11 |\n| 2026-12-27 14:00 | 7 | 7 | 11 |\n| 2026-12-27 13:00 | 7 | 7 | 10 |\n| 2026-12-27 12:00 | 7 | 7 | 11 |\n| 2026-12-27 11:00 | 6 | 7 | 11 |\n| 2026-12-27 10:00 | 5 | 6 | 11 |\n| 2026-12-27 09:00 | 5 | 5 | 10 |\n| 2026-12-27 08:00 | 5 | 5 | 11 |\n| 2026-12-27 07:00 | 4 | 4 | 11 |\n| 2026-12-27 06:00 | 4 | 4 | 11 |\n| 2026-12-27 05:00 | 4 | 4 | 10 |\n| 2026-12-27 04:00 | 4 | 4 | 11 |\n| 2026-12-27 03:00 | 4 | 4 | 11 |\n| 2026-12-27 02:00 | 4 | 4 | 11 |\n| 2026-12-27 01:00 | 4 | 4 | 11 |\n| 2026-12-27 00:00 | 4 | 4 | 11 |\n| 2026-12-26 23:00 | 4 | 4 | 11 |\n| 2026-12-26 22:00 | 4 | 4 | 11 |\n| 2026-12-26 21:00 | 4 | 4 | 11 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-28T21:01:03Z",
+"id": 8164166486,
+"updated_at": "2026-12-28T21:01:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-29 17:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-29T15:40:24Z",
+"id": 8190849235,
+"updated_at": "2026-12-29T15:40:24Z"
+},
+{
+"author": "igalgerman",
+"body": "Due reading, 29 Dec 2026: Q5 = 11, still red. Not closing.\n\nThe 11 counted reopens, matched by time to the issue events (the health store keeps times only, so this match is inferred). All were reopened by hand through the shared account:\n- Fix did not fully work (9): #5715, #4884 (twice), #5596, #6319, #5847, #6379, #6463, #6441\n- Proof came after the close (1): #5772 (not proven at first, passed 30 min later)\n- Kept open to watch unfinished work (1): #5789\n\nCause: tasks were closed before their Acceptance points were checked on the live system, so the check happened after the close. The metric is counting real misses. Tool reopens are already left out.\n\nNext: non-game tasks now stay open after a merge until a LIVE line is posted (#4037). Read Q5 again in 7 days; by then every reopen counted today has left the window.\n",
+"created_at": "2026-12-29T15:43:58Z",
+"id": 8190955351,
+"updated_at": "2026-12-29T15:43:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: Last release: 23 Dec; held again 24 Dec. No PR of its own. Still true: Q5 was red at the 29 Dec reading. Ends at the Due time 5 Jan 17:30: the orchestrator reads Q5 (green = LIVE line and close; red = name the reopens and the cause). No change.",
+"created_at": "2026-12-30T02:33:04Z",
+"id": 8207483645,
+"updated_at": "2026-12-30T02:33:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 2027). Q5 was red at the 29 Dec reading; the orchestrator reads it again 5 Jan 17:30. No label or date changed.",
+"created_at": "2026-12-31T22:03:15Z",
+"id": 8266508547,
+"updated_at": "2026-12-31T22:03:15Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Q5 is read 5 Jan 17:30. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:02:50Z",
+"id": 8291994425,
+"updated_at": "2027-01-01T22:02:50Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Due: 2027-01-05 17:30\nSystem health (#1068): metric Q5 (reopened issues, 7 days) is red: 6.0 , red since 2026-12-03 15:53 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.\n\n## Acceptance\n- At the Due time Q5 is read: green = close with a `LIVE:` line; still red = name the reopens it counts and the cause.\n\nשם בעברית: מדד משימות שנפתחות מחדש: לבדוק שוב בתאריך\n\nWaits for: its Due date, health reading (orchestrator)\n\nNext step: orchestrator: at the Due time 5 Jan read metric Q5: green = LIVE line and close, red = name the reopens and the cause\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": null,
+"comments_total": 35,
+"created_at": "2026-12-04T13:51:37Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:medium",
+"later",
+"model:sonnet",
+"pack",
+"sub:health",
+"verifying"
+],
+"state": "open",
+"state_reason": "reopened",
+"title": "Health: Q5 reopened issues, 7 days",
+"updated_at": "2027-01-01T22:02:50Z"
+},
+"number": 2028
+}

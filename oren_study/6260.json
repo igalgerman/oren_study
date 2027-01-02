@@ -1,0 +1,38 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator check 26 Dec 18:45: PR 6259 has no review yet because its CI was restarted by the merged-main step and the tools job only started at 18:40 Israel time (busy job pool, see #2468). Nothing to fix in the review step itself so far; look again only if the PR is green and still has no VERDICT.",
+"created_at": "2026-12-26T16:44:09Z",
+"id": 8098109142,
+"updated_at": "2026-12-26T16:44:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 26 Dec: closed. The same canary (#653) finished green at 19:27 Israel time (flow ok), so the review step works. It missed its 20 min deadline because the PR's CI waited in a busy job pool (see the 18:45 check above; the pool is #2468). No code change in the review step. The canary opens a new task if the step misses its deadline again.",
+"created_at": "2026-12-26T18:45:43Z",
+"id": 8100556071,
+"updated_at": "2026-12-26T18:45:43Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Opened by the canary (#330): canary #653, step 'review': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",
+"closed_at": "2026-12-26T18:45:44Z",
+"comments_total": 2,
+"created_at": "2026-12-26T16:43:52Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"needs-orchestrator",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Canary: step 'review' of the flow is broken",
+"updated_at": "2026-12-26T18:45:44Z"
+},
+"number": 6260
+}

@@ -1,0 +1,47 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6708\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-30T15:32:32Z",
+"id": 8225827587,
+"updated_at": "2026-12-30T15:32:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T15:50:53Z",
+"id": 8226331152,
+"updated_at": "2026-12-30T15:50:53Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: main c90c6941 (PR 6708) read on the factory server, 2026-12-30. Members 1, 3 and 4 are fixed, each with a test the reviewer saw fail on the old code (member 4's assertion was not seen failing on its own). Member 2 was already fixed on main by #6615 (PR 6620). CI for head 1e252cb was green before the merge (tools 1 and 2, console, tests).",
+"created_at": "2026-12-30T15:51:08Z",
+"id": 8226337973,
+"updated_at": "2026-12-30T15:51:08Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a held backup can be reported as done, and a lost reply can block a later accept. These are open review findings on the rolling list(s) #5989, which only run on a budget surplus.\nGain: quality: 4 recorded faults in one area are fixed in one PR.\nMeasured: 4 open level-3 review findings in these files (24-30 Dec), none taken into an own task.\nRepeated: 4 findings in the same area.\nTarget: 0 of the listed findings open.\nCheck date: 2027-01-06\nIf never done: the lines are dropped by the daily cleanup after 7 days and the faults stay on main.\n\n## Members (each keeps its own acceptance)\n1. [3/medium] @tools/backup/drive.py:219 If Drive takes the mark but the reply is lost, or the process dies before the state is saved, a second `accept` of the same name is refused with that same name, and the next run is measured against the old counts. A restore does take the copy, and accepting the next held copy recovers. Fix: when the newest copy is the named one and already has held=0, finish the state update. (PR #6471) fp:2bcb6331 d:2026-12-29\n2. [3/medium] @tools/backup/drive.py:11 The owner's command is not ready to paste: CHECKOUT is a placeholder (docs/agents/two-machines.md uses `factory/a`), and PowerShell, the owner's shell there, does not support `<` (known rule, not run here). Fix before the owner card: `cmd /c \"ssh factory ... < KEY_FILE\"`. (PR #6471) fp:96b54f75 d:2026-12-29\n3. [3/medium] @tools/move/upgrade_prep.py:73 When the new backup is held as \"much smaller\", `drive.py upload` still exits 0, so the plan says \"backup: done\" and the script exits 0, although a restore skips that copy. Seen with a fake runner. The warning text does appear on the same line of the plan and the snapshot is the main way back, so this does not block. Treat a held copy as NOT READY and test it. (PR #6509) fp:c9a6d871 d:2026-12-29\n4. [3/medium] @tools/move/upgrade_prep.py:41 The plan calls the Drive copy \"the full backup\", but `backup.py` leaves out logins, tokens and play data. The plan should say these are put back by hand after a restore to a new server. (PR #6509) fp:d7abaffa d:2026-12-29\n\n## Acceptance\n- [ ] Every member above is fixed, with a test that fails without the fix, or marked already fixed or deliberately dropped with the reason.\n- [ ] Each member is checked against main first.\n- [ ] All tests touched pass in CI.\n\nFiles: tools/backup/drive.py, tools/test_backup_drive.py, tools/move/upgrade_prep.py\n\n## Out of scope\nOther entries of the rolling lists, new settings, new alarms.\n\nשם בעברית: גיבוי ותוכנית השדרוג מדווחים תוצאה שגויה\n",
+"closed_at": "2026-12-30T15:51:09Z",
+"comments_total": 3,
+"created_at": "2026-12-30T14:46:54Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Batch: backup upload and upgrade plan report a wrong result",
+"updated_at": "2026-12-30T15:51:11Z"
+},
+"number": 6697
+}

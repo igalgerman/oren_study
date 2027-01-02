@@ -1,0 +1,98 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T00:14:58Z",
+"id": 8050514580,
+"updated_at": "2026-12-25T00:14:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T00:22:30Z",
+"id": 8050693583,
+"updated_at": "2026-12-25T00:22:30Z"
+},
+{
+"author": "igalgerman",
+"body": "The fix is done and tested, but it is not on GitHub: there is no branch and no PR.\n\n- The command guard refused my one upload command as \"forced or mass push\". It was a plain upload of `lane/5921`, chained with the `gh api` call that opens the PR and its `-f` fields. This is the known false positive #5185 / #5118. A guard block is final, so I did not try again another way.\n- Done: `scrub.scrub` now replaces a configured name joined to a word by a hyphen (Latin, Hebrew, with a prefix, several hyphens). Paths, hosts and names with `_` after the hyphen stay untouched. A bare label that looks like `<name>-word` in prose is replaced too.\n- Proof: `tools/runner/test_scrub.py` was red before the fix and is green after it. `tools/run_tool_tests.py`: 740 files, 0 failed. name_guard and pre_push_rules: ok.\n- Next: allow this session to run the plain upload alone, or apply the patch below on `lane/5921` and open the PR. The local commit is lost when this container ends.\n\n<details><summary>Patch (invented test names only)</summary>\n\n```diff\ndiff --git a/tools/runner/scrub.py b/tools/runner/scrub.py\nindex 4470a835..467a1264 100644\n--- a/tools/runner/scrub.py\n+++ b/tools/runner/scrub.py\n@@ -2,7 +2,8 @@\n The kid's real name never lives in the repo: the list is read from `private_names.txt` in the private data folder\n (`OREN_HOME`, default ~/.oren, same as tools/playlog.py) or env PRIVATE_NAMES_FILE; env PRIVATE_NAMES (comma list) also works.\n Hebrew word -> הילד, Latin word -> the kid (possessive: the kid's); Hebrew one-letter prefixes keep working.\n-Protected, never touched: a name inside a longer word, a path, a URL, a repo/branch/label name.\n+Protected, never touched: a name inside a longer word, a path, a URL, a repo/branch/label name with `/`, `_` or `.` in it.\n+A name joined to a word by a hyphen (`<name>-word`) is replaced (#5921: privacy wins over a bare label that looks the same).\n No names: nothing changes, ONE warning per day, the dashboard shows an ALARM line.\"\"\"\n import calendar, json, os, re, sys, time\n from pathlib import Path\n@@ -60,9 +61,10 @@ def require(ns=None):\n     if not ns: raise RuntimeError(MISSING)\n     return len(ns)\n \n-# a match must not touch a word/path character before, and not continue into a word, path, URL or hyphenated name after\n+# a match must not touch a word/path character before, and not continue into a word, path or URL after, also not past hyphenated words\n+# (`<name>-game/x`, `<name>-game.example.com` stay; `<name>-word` alone is replaced, #5921)\n _BEFORE = r\"(?<[\\w/\\\\@#~.\\-])\"\n-_AFTER = r\"(?[\\w\" + _NIKUD + r\"]|[/\\\\_\\-]\\w|\\.\\w|://)\"\n+_AFTER = r\"(?[\\w\" + _NIKUD + r\"]|(?:-\\w+)*(?:[/\\\\_]\\w|\\.\\w|://))\"\n _HEB_PREFIX = r\"(?:של|[ולבכמהש]{1,2})?\"\n \n def _compile(ns):\ndiff --git a/tools/runner/test_scrub.py b/tools/runner/test_scrub.py\nindex 7b647904..7bee03be 100644\n--- a/tools/runner/test_scrub.py\n+++ b/tools/runner/test_scrub.py\n@@ -29,11 +29,16 @@ assert S.scrub(f\"{LAT} x\", []) == f\"{LAT} x\", \"no names: nothing changes\"\n R_SECRET = \"tok-123456789\"; R.SECRETS.append(R_SECRET)\n assert R.redact(f\"key {R_SECRET} for {LAT}\") == f\"key *** for {LAT}\", \"redact still hides secrets (the scrub is separate)\"\n assert S.scrub(R.redact(f\"key {R_SECRET} for {LAT}\"), NS) == \"key *** for the kid\"\n+# #5921: a name joined to a word by a hyphen\n+for t, want in ((f\"ask {LAT}-recommended\", \"ask the kid-recommended\"), (f\"a {LAT.lower()}-friendly-ish map.\", \"a the kid-friendly-ish map.\"),\n+                (f\"{LAT}-1 ({LAT}-x)\", \"the kid-1 (the kid-x)\"), (f\"{HEB}-מומלץ\", \"הילד-מומלץ\"), (f\"ל{HEB}-recommended\", \"לילד-recommended\")):\n+    assert S.scrub(t, NS) == want, f\"hyphen: {t!r} -> {S.scrub(t, NS)!r}\"\n print(\"ok replacement\")\n \n # ---------- 2: protected tokens ----------\n for t in (f\"igalgerman/{LAT.lower()}-game\", f\"https://example.com/{LAT.lower()}/page\", f\"https://{LAT.lower()}.example.com/x\", f\"see tools/{LAT.lower()}/notes.md\",\n           f\"~/.{LAT.lower()}/playlog/day.json\", f\"C:\\\\Users\\\\{LAT}\\\\x.txt\", f\"branch lane/{LAT.lower()}-fix\", f\"label {LAT.lower()}_pack\", f\"{LAT}Land\", f\"x{LAT}\",\n+          f\"{LAT.lower()}-game.example.com\", f\"{LAT.lower()}-game/index.html\", f\"{LAT.lower()}-the-game/x\", f\"{LAT.lower()}-pack_a\",   # #5921: a host, path or snake name that starts with name-word\n           f\"{LAT.lower()}.md\", f\"/home/user/{HEB}/x\", f\"@{LAT.lower()}\"):\n     assert S.scrub(t, NS) == t, f\"protected: {t!r} -> {S.scrub(t, NS)!r}\"\n assert S.scrub(f\"{LAT} in the kid/{LAT}-x.\", NS) == f\"the kid in the kid/{LAT}-x.\", \"a protected token does not stop a real match next to it\"\n```\n</details>\n\nSKILLS-USED: tdd, pr\nTOKENS: input=65986 output=7636 cache_read=1011272 model=claude-opus-5-6\nRESULT: STUCK the guard refused the lane upload (false positive, #5185); the finished patch is in this comment\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T00:29:00Z",
+"id": 8050846412,
+"updated_at": "2026-12-25T00:55:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: RESULT: STUCK the guard refused the lane upload (false positive, #5185); the finished patch is in this comment\n\nLast log lines:\n```\n[runner] worker sonnet -> opus until 2026-12-26T15:00:00Z (smart_until, #5758)\n[runner] #5921: provider pick: Codex sol low, local (needs 60, has 86)\n[runner] #5921: Codex sol low did not finish (task): RESULT: FAILED command host executable missing\n[runner] worker sonnet -> opus until 2026-12-26T15:00:00Z (smart_until, #5758)\n[runner] #5921: provider pick: Claude sonnet medium, online (needs 60, has 86.35)\n[runner] #5921: smart window (smart_until, #5758): starts as Claude opus medium\n\n$ git fetch -q origin\n\n[exit 0]\n```",
+"created_at": "2026-12-25T00:29:29Z",
+"id": 8050857894,
+"updated_at": "2026-12-25T00:29:29Z"
+},
+{
+"author": "igalgerman",
+"body": "Held (manual): the guard refused the upload of the lane (reported as a false positive, #5185). The patch is not applied or pushed another way. Waits for the guard decision (with #5874).",
+"created_at": "2026-12-25T00:29:38Z",
+"id": 8050861361,
+"updated_at": "2026-12-25T00:29:38Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: the manual hold waited for the guard false positive (#5185), now fixed on main. Back to a regular task. The worker may reuse the patch in the comment above, after checking it against current main.",
+"created_at": "2026-12-27T14:25:52Z",
+"id": 8122573785,
+"updated_at": "2026-12-27T14:25:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: #5185 closed, so removed from the 'Blocked by' line (#5067).",
+"created_at": "2026-12-27T14:27:03Z",
+"id": 8122597055,
+"updated_at": "2026-12-27T14:27:03Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: LIMIT the Codex plan limit\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T15:12:10Z",
+"id": 8123486493,
+"updated_at": "2026-12-27T15:12:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: LIMIT the Codex plan limit\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T16:13:22Z",
+"id": 8124712291,
+"updated_at": "2026-12-27T16:13:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6353\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T17:23:24Z",
+"id": 8126122251,
+"updated_at": "2026-12-27T17:23:24Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the name scrubber leaves a private name unreplaced when a hyphen and a word follow it (for example '<name>-recommended' in a question option), so it can reach the console database or GitHub text. Found while doing #5748 (test name, tools/runner/test_console_mirror.py).\nGain: quality (the kid's privacy).\nMeasured: 1 reproduced case with the test name.\n\n## Acceptance\n- [ ] scrub.scrub replaces a configured name followed by a hyphen and a word. Test with a dummy name.\n\nFiles: tools/runner/scrub.py\n\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-27T17:44:35Z",
+"comments_total": 11,
+"created_at": "2026-12-24T23:17:10Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "scrub.py does not replace a private name joined to a word by a hyphen",
+"updated_at": "2026-12-27T17:44:35Z"
+},
+"number": 5921
+}

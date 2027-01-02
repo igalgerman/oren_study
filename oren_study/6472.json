@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Looks like a duplicate of #5644 (same title). Not closed: the orchestrator decides which one stays. (#2783)",
+"created_at": "2026-12-29T04:02:16Z",
+"id": 8173698687,
+"updated_at": "2026-12-29T04:02:16Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 30 Dec: a standing list, not a task, so ready-for-agent is removed (the other rolling lists, such as #5644, do not carry it). Not a duplicate of #5644: that one is the runner area, this one is 'other'.",
+"created_at": "2026-12-30T12:05:08Z",
+"id": 8220278780,
+"updated_at": "2026-12-30T12:05:08Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Rolling list of low-priority review findings (levels 3-5) for the other area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n- [3/medium] @docs/plans/plan-6443-console-data.md:60 step 1 does not say to add a line starting with `**Measured per table`, which the PR's LIVE-CHECK looks for; the numbers could be filled in and the issue would still stay open (PR #6470) fp:b9df6c86 d:2026-12-28\n- [4/low] @docs/plans/plan-6443-console-data.md:33 the 0.15M console reads leave out the journal reader that stays (cap 75k a day in section 1); with it about 0.2M = 4% (PR #6470) fp:7a3159c8 d:2026-12-28\n- [5/cosmetic] @docs/plans/plan-6443-console-data.md:23 says 14 days without a hit; the comment in `oren2/cf/tools/make_worker.py:947` says 7 (PR #6470) fp:8ddedeec d:2026-12-28\n- [4/low] @docs/plans/plan-6443-console-data.md:90 console writes after the move subtract only `events` and `console_state`; `topics_view` and `console_projects` also move (at most 2,080 rows with `con_gen`), so 56% is up to about 2 points high; say it is an upper figure (PR #6498) fp:94656dec d:2026-12-29\n- [5/cosmetic] @docs/plans/plan-6443-console-data.md:116 the step 1 check still says \"section 1 has no `?` for reads\", but some reads have no reading and stay `?` (PR #6498) fp:00b2ecc6 d:2026-12-29\n- [3/medium] @oren2/ci/deploy_path.py:97 the walk still says PASS when oren2/cf/migrations is missing from the tree (tried on this head), so `deploy-path` would be green for such a game main. Fix: fail when no migration SQL was sent. (PR #6804) fp:5c744b59 d:2026-12-31\n- [4/low] @docs/console/OWN_SITE.md:24 the removal list for #3792 names the marker but not its RENAMED entry in tools/split/common.py or tools/test_game_deploy_path.py, which will fail once the console check is removed. (PR #6804) fp:f3f2d034 d:2026-12-31\n- [5/cosmetic] @docs/agents/flow-ci.md:7 the deploy-path explanation sits in the middle of the flip steps and is hard to follow, a line of its own would be clearer. (PR #6804) fp:3f61e254 d:2026-12-31\n- [5/cosmetic] @tools/split/deploy_flip.py:31 missing space after a comma in WAIT_WORDS. (PR #6804) fp:c41eb37e d:2026-12-31\n- [4/low] @docs/agents/flow-runner.md:122 The fast path text says it starts at once also when all lanes are busy; add that a fix round past 20 min now goes first (#6823) (PR #6828) fp:ab2d048f d:2027-01-01",
+"closed_at": null,
+"comments_total": 2,
+"created_at": "2026-12-28T21:54:05Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:factory",
+"creator:followup",
+"effort:medium",
+"followup",
+"model:sonnet",
+"not-a-task",
+"pack",
+"sub:leftovers"
+],
+"state": "open",
+"state_reason": null,
+"title": "Follow-up (other): rolling list of leftover findings",
+"updated_at": "2027-01-01T02:13:38Z"
+},
+"number": 6472
+}

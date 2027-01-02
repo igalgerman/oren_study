@@ -1,0 +1,27 @@
+{
+"issue": {
+"author": "igalgerman",
+"body": "From code review #5859, finding 1 (security). Checked in #6002: a code fix is needed.\n\nNo details are kept in public text. They are in the private report on the PC: /home/factory/.oren/reports/private-6002.md. Only an agent on the PC can read it, so this is hand work, not for a cloud worker.\n\n## Acceptance\n- [ ] The point in the private report is fixed.\n- [ ] An automatic test fails without the fix and passes with it.\n- [ ] No issue, PR, commit message or comment describes the point; they refer to review 5859 finding 1 only.\n\nFiles: tools/runner/task_trigger.py, tools/runner/test_task_trigger.py\n\n\nDue: 2026-12-26 12:00 (is there a local builder for this task?)\n",
+"closed_at": "2026-12-25T18:15:43Z",
+"comments_total": 0,
+"created_at": "2026-12-25T14:21:42Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"manual",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Fix review 5859 finding 1 (details in the private report)",
+"updated_at": "2026-12-25T18:15:43Z"
+},
+"number": 6005
+}

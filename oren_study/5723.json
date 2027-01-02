@@ -1,0 +1,62 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:0f630e30c5fc): מאשר מיזוג\nQuote: yes i approve\n<!-- owner-answer:0f630e30c5fc via=inspector-chat -->",
+"created_at": "2026-12-25T18:07:29Z",
+"id": 8073043607,
+"updated_at": "2026-12-25T18:07:29Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:0f630e30c5fc -->",
+"created_at": "2026-12-25T18:07:30Z",
+"id": 8073043978,
+"updated_at": "2026-12-25T18:07:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T18:23:11Z",
+"id": 8073348377,
+"updated_at": "2026-12-25T18:23:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-25T18:23:13Z",
+"id": 8073348804,
+"updated_at": "2026-12-25T18:23:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n \"owner_asks_day_max = 1\" tools/runner/config.toml` exit 0",
+"created_at": "2026-12-25T18:50:39Z",
+"id": 8073873243,
+"updated_at": "2026-12-25T18:50:39Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: ספירה יומית של כל בקשה ממך\n\nowner_count (#5487) counts question cards and to-do steps only, with a higher alarm limit. Asks made in chat, login requests and owner scripts are not all counted. Related: #5661 (the ask ledger on the server).\n\n## Acceptance\n- [ ] One daily number counts every ask of the owner: question and merge cards, to-do steps, owner scripts, chat lines that need the owner, login requests; each counted once. Test.\n- [ ] More than 1 in a day raises one alarm that day to the agents, never to the owner. Test.\n- [ ] Each ask outside the owner-only kinds is listed in that alarm as a fault to fix. Test.\n- [ ] Only counting and alarming change; no ask is blocked or allowed differently.\n\n## Value gate (#5716)\nGain: every unneeded ask is visible to the agents the same day.\nMeasured sign: the daily count itself: target at most 1 a day. Check date: 7 Jan 2027.\n\nLadder (#5720): owner orders. owner order 24 Dec.\n\nFiles: tools/runner/owner_count.py, tools/runner/ask_ledger.py, tools/runner/config.toml",
+"closed_at": "2026-12-25T18:50:26Z",
+"comments_total": 28,
+"created_at": "2026-12-24T16:37:23Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:owner-steps"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Count every owner ask once a day and alarm the agents above one a day",
+"updated_at": "2026-12-25T18:50:40Z"
+},
+"number": 5723
+}

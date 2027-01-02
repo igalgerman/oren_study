@@ -1,0 +1,188 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F3 (PR to merge, median 24 h (min)) moved the wrong way (step). Current value 58.1667, colour y. Numbers only, no play data.\nChange point 2026-12-25 10:00 UTC: median 32.6 before (24 h), 55.8 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #5948.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-25 17:00 | 57.9375 | 58.1667 | 6 |\n| 2026-12-25 16:00 | 57.25 | 58.1667 | 7 |\n| 2026-12-25 15:00 | 55.7833 | 56.3833 | 6 |\n| 2026-12-25 14:00 | 55.7833 | 56.3833 | 7 |\n| 2026-12-25 13:00 | 55.7833 | 55.7833 | 7 |\n| 2026-12-25 12:00 | 55.7667 | 55.7833 | 8 |\n| 2026-12-25 11:00 | 55.7667 | 55.7833 | 9 |\n| 2026-12-25 10:00 | 55.3625 | 55.7833 | 8 |\n| 2026-12-25 09:00 | 52.4 | 52.5167 | 6 |\n| 2026-12-25 08:00 | 52.2 | 52.2833 | 5 |\n| 2026-12-25 07:00 | 52.2833 | 52.5167 | 6 |\n| 2026-12-25 06:00 | 52.5167 | 52.5167 | 5 |\n| 2026-12-25 05:00 | 52.2 | 52.5167 | 7 |\n| 2026-12-25 04:00 | 52.5167 | 52.75 | 9 |\n| 2026-12-25 03:00 | 50.8916 | 52.2 | 8 |\n| 2026-12-25 02:00 | 44.6167 | 47.5417 | 8 |\n| 2026-12-25 01:00 | 44.1167 | 44.1167 | 8 |\n| 2026-12-25 00:00 | 39.475 | 44.1 | 9 |\n| 2026-12-24 23:00 | 33.1167 | 33.3167 | 10 |\n| 2026-12-24 22:00 | 32.6833 | 33.0833 | 9 |\n| 2026-12-24 21:00 | 31.5917 | 32.8667 | 9 |\n| 2026-12-24 20:00 | 32.6 | 32.6 | 8 |\n| 2026-12-24 19:00 | 30.5833 | 31.5917 | 9 |\n| 2026-12-24 18:00 | 28.7167 | 30.55 | 10 |\n| 2026-12-24 17:00 | 28.7167 | 29.85 | 9 |\n| 2026-12-24 16:00 | 28.7167 | 30.2 | 10 |\n| 2026-12-24 15:00 | 26.2833 | 26.3333 | 8 |\n| 2026-12-24 14:00 | 26.2833 | 26.2833 | 1 |\n| 2026-12-24 13:00 | 28.7167 | 28.7167 | 1 |\n| 2026-12-24 12:00 | 26.3833 | 26.3833 | 1 |\n| 2026-12-24 11:00 | 26.3833 | 26.3833 | 1 |\n| 2026-12-24 10:00 | 26.3833 | 26.3833 | 1 |\n| 2026-12-24 09:00 | 31.225 | 31.225 | 1 |\n| 2026-12-24 08:00 | 33.05 | 33.05 | 1 |\n| 2026-12-24 07:00 | 33.1833 | 33.1833 | 1 |\n| 2026-12-24 06:00 | 35.8 | 35.8 | 1 |\n| 2026-12-24 05:00 | 36.3333 | 36.3333 | 1 |\n| 2026-12-24 04:00 | 33.1833 | 33.1833 | 1 |\n| 2026-12-24 03:00 | 34.6667 | 34.6667 | 1 |\n| 2026-12-24 02:00 | 35.8 | 35.8 | 1 |\n| 2026-12-24 01:00 | 35.2333 | 35.2333 | 1 |\n| 2026-12-24 00:00 | 36.1917 | 36.1917 | 1 |\n| 2026-12-23 23:00 | 39.3333 | 39.3333 | 1 |\n| 2026-12-23 22:00 | 40.6 | 40.6 | 1 |\n| 2026-12-23 21:00 | 40.8417 | 40.8417 | 1 |\n| 2026-12-23 20:00 | 41.0833 | 41.0833 | 1 |\n| 2026-12-23 19:00 | 41.0833 | 41.0833 | 1 |\n| 2026-12-23 18:00 | 40.3333 | 40.3333 | 1 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-25T18:05:07Z",
+"id": 8072997792,
+"updated_at": "2026-12-25T18:05:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-25T19:29:39Z",
+"id": 8074616621,
+"updated_at": "2026-12-25T19:29:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 25 Dec: the earlier work does not explain the newest rise of 25 Dec in this issue's health report. Worker: find its cause, fix it or show it is expected, then post the one CAUSES: line covering every path (old and new). The health numbers are in the comments here; fuller evidence is in the local .runs/health/rollup.jsonl.",
+"created_at": "2026-12-25T19:29:56Z",
+"id": 8074621652,
+"updated_at": "2026-12-25T19:29:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T19:34:50Z",
+"id": 8074715361,
+"updated_at": "2026-12-25T19:34:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T19:52:47Z",
+"id": 8075050874,
+"updated_at": "2026-12-25T19:52:47Z"
+},
+{
+"author": "igalgerman",
+"body": "**F3 step of 25 Dec 10:00 UTC: cause found, from GitHub PR, commit and CI times.** The fix is filed as #5915. No code changed here, so there is no PR.\n\n**What happened (UTC)**\n1. **Much more work at once.** After the usage reset of 24 Dec the factory was told to use the whole week (#5758, PR #5771: more tasks at once on the big files, 12 -> 24 cloud slots). 89 PRs were opened 24 Dec 16:00 to 24:00, against 41 in the same hours of 23 Dec. PR `tests` runs went from 45 to 75 per 2 hours (24 Dec 12:00 to 16:00) to 107 to 150. The extra work was ordered, so this part is expected.\n2. **CI ran out of machines.** Jobs waited 6 to 22 min (hourly median, sampled runs, evening of 24 Dec) for a runner, against about 0.1 min on 22 Dec. A successful PR run took 34 to 42 min instead of 7 to 12. The jobs themselves were not slower (`tools` job 7.5 min).\n3. **Merging main into PRs made it worse.** 124 of the runner's 292 main merges cancelled a test run that was still open, and the PR went to the back of the queue.\n\n**Why the step shows at 10:00, when CI was fast again (8 to 9 min from 08:00).** F3 counts a PR when it merges. The six PRs merged 09:54 to 11:37 (#5824, #5964, #5948, #5984, #5983, #5467) had all waited 5 hours or more since their first `RESULT: DONE`, and hardly any quick merges came in between.\n\n**The health bot's suspect, `config.toml`:** the edits near 10:00 (#5948, #5467) do not touch lanes or CI. The one that matters is #5771, 24 Dec 18:35.\n\n**Limits of this check**\n- I measured from the first `RESULT: DONE`, which gives higher minutes than F3 itself, so I compare timing, not values. The PC's `.runs/health` is not readable from here.\n- An open test run covers about 43% of the waiting time of PRs finished 24 Dec 16:00 to 25 Dec 07:00. I did not split the rest (reviews, fix rounds, holds).\n- F3 has not come down yet. PRs finished after 25 Dec 07:00 merged in a median of 33 min (14 PRs), but CI jobs wait 4 to 8 min again since 17:00, so it can rise again until #5915 is built.\n\n**Acceptance**\n1. Cause found: the 23 Dec step in the comment of 24 Dec 02:16, the 25 Dec step here.\n2. Real causes: the hung test is fixed (#5530, #5580); the CI queue and the main merges are filed as #5915, with these measurements added there.\n3. No check, test or review step was removed.\n\n**For the orchestrator:** #5915 is a P1 stopper but is held (`manual`, `blocked`) behind the guard false positive #5076. F3 stays exposed on every busy evening until that hold ends.\n\nCAUSES: 5 (test_5056_stall.py hung and doubled the tools job, fixed by #5530 and capped by #5580; overnight and held merge waits on 23 Dec, expected; main red from date-dependent tests on 5-6 Dec, fixed by #2521; CI runner queue full from 24 Dec 18:00 after the ordered full-week work, filed as #5915; main merges into PRs cancelling open test runs, filed as #5915)\n\nSKILLS-USED: mp-tdd\nTOKENS: input=129780 output=15454 cache_read=1347394 model=claude-opus-5-6\n\nRESULT: DONE no change needed: the 25 Dec step comes from a full CI queue after the ordered full-week work of 24 Dec, made worse by main merges that cancel open test runs; both are filed as #5915 with measurements, the earlier causes are already fixed, and no check was removed.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-25T19:57:58Z",
+"id": 8075147761,
+"updated_at": "2026-12-25T19:57:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Closed by the orchestrator: cause found and posted with a CAUSES line, no code change needed.",
+"created_at": "2026-12-25T20:09:14Z",
+"id": 8075360040,
+"updated_at": "2026-12-25T20:09:14Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F3 (PR to merge, median 24 h (min)) moved the wrong way (drift). Current value 247.0, colour r. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-28 03:00 | 306.35 | 435 | 10 |\n| 2026-12-28 02:00 | 435 | 591.417 | 11 |\n| 2026-12-28 01:00 | 452.367 | 452.367 | 11 |\n| 2026-12-28 00:00 | 534.892 | 534.892 | 10 |\n| 2026-12-27 23:00 | 617.417 | 682.625 | 11 |\n| 2026-12-27 22:00 | 568.829 | 617.417 | 10 |\n| 2026-12-27 21:00 | 61.6583 | 61.6583 | 11 |\n| 2026-12-27 20:00 | 55.175 | 55.175 | 11 |\n| 2026-12-27 19:00 | 55.175 | 57.45 | 10 |\n| 2026-12-27 18:00 | 52.9 | 61.6583 | 11 |\n| 2026-12-27 17:00 | 49.15 | 49.3 | 11 |\n| 2026-12-27 16:00 | 48.2833 | 49.225 | 11 |\n| 2026-12-27 15:00 | 49.15 | 49.225 | 11 |\n| 2026-12-27 14:00 | 48.2833 | 49.3 | 11 |\n| 2026-12-27 13:00 | 49.9167 | 53.6833 | 10 |\n| 2026-12-27 12:00 | 49.9167 | 57.45 | 11 |\n| 2026-12-27 11:00 | 49.9167 | 58.85 | 11 |\n| 2026-12-27 10:00 | 48.2833 | 49.15 | 11 |\n| 2026-12-27 09:00 | 49.9167 | 49.9167 | 10 |\n| 2026-12-27 08:00 | 54.3833 | 58.85 | 11 |\n| 2026-12-27 07:00 | 61 | 61.7417 | 11 |\n| 2026-12-27 06:00 | 61 | 62.4833 | 11 |\n| 2026-12-27 05:00 | 60.4625 | 61 | 10 |\n| 2026-12-27 04:00 | 59.925 | 61 | 11 |\n| 2026-12-27 03:00 | 58.85 | 59.925 | 11 |\n| 2026-12-27 02:00 | 61.7417 | 62.4833 | 11 |\n| 2026-12-27 01:00 | 61.7417 | 62.4833 | 11 |\n| 2026-12-27 00:00 | 58.85 | 61.7417 | 11 |\n| 2026-12-26 23:00 | 57.8 | 58.85 | 11 |\n| 2026-12-26 22:00 | 59.925 | 61.7417 | 11 |\n| 2026-12-26 21:00 | 61 | 61.7417 | 11 |\n| 2026-12-26 20:00 | 58.325 | 59.925 | 10 |\n| 2026-12-26 19:00 | 51.6417 | 58.325 | 11 |\n| 2026-12-26 18:00 | 53.3667 | 58.325 | 11 |\n| 2026-12-26 17:00 | 58.325 | 58.85 | 10 |\n| 2026-12-26 16:00 | 58.325 | 58.325 | 11 |\n| 2026-12-26 15:00 | 57.8 | 58.325 | 11 |\n| 2026-12-26 14:00 | 54.0583 | 56.275 | 11 |\n| 2026-12-26 13:00 | 47.25 | 47.5667 | 11 |\n| 2026-12-26 12:00 | 45.425 | 45.425 | 10 |\n| 2026-12-26 11:00 | 41.2167 | 43.9167 | 11 |\n| 2026-12-26 10:00 | 38.5167 | 40.4833 | 11 |\n| 2026-12-26 09:00 | 39.75 | 39.75 | 10 |\n| 2026-12-26 08:00 | 38.5167 | 39.75 | 11 |\n| 2026-12-26 07:00 | 36.4459 | 37.8917 | 10 |\n| 2026-12-26 06:00 | 38.5 | 39.125 | 12 |\n| 2026-12-26 05:00 | 41.2167 | 42.5667 | 11 |\n| 2026-12-26 04:00 | 42.5667 | 44.6917 | 10 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-28T04:00:58Z",
+"id": 8138550093,
+"updated_at": "2026-12-28T04:00:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F3 (PR to merge, median 24 h (min)) is red: 100.1 min, red since 2026-12-28 00:28 Israel time. No automatic fix exists for it (or it ran and did not help). Find the cause and fix it once. Evidence: the local health store (.runs/health/metrics.jsonl); no play data.",
+"created_at": "2026-12-28T13:07:00Z",
+"id": 8151218161,
+"updated_at": "2026-12-28T13:07:00Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — two P labels (P1, P2): kept P1, removed P2",
+"created_at": "2026-12-28T13:34:09Z",
+"id": 8151974294,
+"updated_at": "2026-12-28T13:34:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 28 Dec (week fill): released for a run; the earlier hold (hand label, future due line or missing ready label) is removed. To undo, restore it.",
+"created_at": "2026-12-28T16:05:47Z",
+"id": 8156244549,
+"updated_at": "2026-12-28T16:05:47Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-28T16:15:38Z",
+"id": 8156523648,
+"updated_at": "2026-12-28T16:15:38Z"
+},
+{
+"author": "igalgerman",
+"body": "**F3 red of 28 Dec: cause found, from GitHub comment and merge times. No code change in this run, so no PR.**\n\n1. **The counting changed (the step itself, expected).** #6366 merged 27 Dec 22:25 UTC, in the hour where F3 jumps from 61 to 568. F3 used to restart the clock on every resume of a task; since #6366 it counts the whole cycle. My rebuild for the 24 h up to 28 Dec 00:00 UTC: about 680 min counted the new way, about 130 the old way.\n2. **Long-held PRs merged on 27 Dec.** Several had waited one to three days (guard and approver false stops, fixed earlier by #6023 and #6262). Their whole wait landed in one 24 h window.\n3. **Owner waits counted as factory time.** Already fixed with a test by #6374 (`tools/runner/test_health.py`, the #6372 block; passes on current main).\n4. **More waits on 27-28 Dec.** Main was red from a date-dependent test (#6394, fixed by #6396). The guard refused a review verdict (#5694) and a draft PR (#5915); the guard tasks #5370 and #5076 are closed. I did not check that the #5370 owner script (#6362) has run.\n\n**Where it stands (my rebuild, not the metric itself):** PRs merged on 28 Dec 00:00-17:00 UTC have a median of about 40 min. Those merged from 08:00 have about 110, because more long-held PRs cleared then, so F3 can stay above green for another day. The local health store is not readable from here.\n\n**Acceptance**\n1. Cause found: the 23 Dec step in the comment of 24 Dec 02:16, the 25 Dec step in the comment of 25 Dec 19:57, this red here.\n2. Real causes are fixed with tests (#6374, #6396, and earlier #5580). The CI queue task #5915 is now merged (#6400).\n3. No check, test or review step was removed, and no threshold changed.\n\nLIVE-PROOF: F3 falls on the PC's health store as the 27-28 Dec long-held merges leave the 24 h window.\n\nCAUSES: 9 (test_5056_stall.py hung and doubled the tools job, fixed by #5530 and capped by #5580; overnight and held merge waits on 23 Dec, expected; main red from date-dependent tests on 5-6 Dec, fixed by #2521; full CI queue from 24 Dec after the ordered full-week work, fixed by #6400; main merges cancelling open test runs, filed with #5915; #6366 changed F3 to count the whole cycle, expected; long-held PRs cleared on 27-28 Dec, their false stops fixed by #6023 and #6262 and the guard tasks #5370 and #5076 closed; owner waits counted in F3, fixed by #6374; main red from a date-dependent test on 28 Dec, fixed by #6396)\n\nSKILLS-USED: mp-diagnosing-bugs\n\nTOKENS: input=78859 output=10487 cache_read=1341365 model=claude-sonnet-5-6\n\nRESULT: DONE no change needed: the red of 28 Dec comes from the #6366 counting change and long-held PRs merging on 27 Dec; the other real waits are already fixed, and no check was removed.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T16:18:52Z",
+"id": 8156614637,
+"updated_at": "2026-12-28T16:18:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#4343): task #2540 hit the cap with 2 worker/fix runs (waits, reviews and merge rounds are not counted). Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and re-spec or split it. This is the only diagnosis this task gets.",
+"created_at": "2026-12-28T16:19:12Z",
+"id": 8156623986,
+"updated_at": "2026-12-28T16:19:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#3674): no progress: two worker or fix runs in a row with no new commit. Blocked; the diagnosis is the comment above; one planner run re-specs or splits it. A second failure parks it for good.",
+"created_at": "2026-12-28T16:19:13Z",
+"id": 8156624479,
+"updated_at": "2026-12-28T16:19:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Planner (#3674), 2026-12-28 18:20: split and closed.\n\n**Why the runs did not finish:** they did. The runs of 25 Dec and 28 Dec each answered a different F3 alarm and both ended `RESULT: DONE no change needed` with the causes listed. Such a run has no commit by nature. The runner counts commits before it reads the result (`runner.py:4252`), so it took the second one for \"no progress\" and blocked the task. The Acceptance was not too big or unclear.\n\n**Acceptance**\n1. Cause: the 23 Dec step is explained in the comment of 24 Dec, the 25 Dec step in the comment of 25 Dec, the 28 Dec red in the comment of 28 Dec. The CAUSES line of 28 Dec covers all of them.\n2. Fixes: I checked on GitHub that #5580, #6366, #6374, #6396 and #6400 are merged and that #5915 and #6372 are closed. I did not redo the worker's time measurements.\n3. The worker reports that no check, test or review step was removed.\n\n**What is left:** the runner fault, filed as #6430.\n\n**Not verified:** F3 is not yet seen back at green. The last reading here is 100.1 min (red), and it is a 24 h median, readable only on the PC. This task was already reopened once, so a new red may show only as a line in the rolling health list, not as a reopen here. Orchestrator: read F3 on the PC after 29 Dec 20:00 Israel time; if it is still red then, the causes above do not explain it and it needs a new look.\n\nRESULT: DONE split: the F3 causes are answered, the runner fault that blocked this task is filed as #6430, and this task is closed\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T16:20:50Z",
+"id": 8156669686,
+"updated_at": "2026-12-28T16:20:50Z"
+},
+{
+"author": "igalgerman",
+"body": "Planner (#3674), 2026-12-28 18:20: split and closed.\n\n**Why the runs did not finish:** they did. The runs of 25 Dec and 28 Dec each answered a different F3 alarm and both ended `RESULT: DONE no change needed` with the causes listed. Such a run has no commit by nature. The runner counts commits before it reads the result (`runner.py:4252`), so it took the second one for \"no progress\" and blocked the task. The Acceptance was not too big or unclear.\n\n**Acceptance**\n1. Cause: the 23 Dec step is explained in the comment of 24 Dec, the 25 Dec step in the comment of 25 Dec, the 28 Dec red in the comment of 28 Dec. The CAUSES line of 28 Dec covers all of them.\n2. Fixes: I checked on GitHub that #5580, #6366, #6374, #6396 and #6400 are merged and that #5915 and #6372 are closed. I did not redo the worker's time measurements.\n3. The worker reports that no check, test or review step was removed.\n\n**What is left:** the runner fault, filed as #6430.\n\n**Not verified:** F3 is not yet seen back at green. The last reading here is 100.1 min (red), and it is a 24 h median, readable only on the PC. This task was already reopened once, so a new red may show only as a line in the rolling health list, not as a reopen here. Orchestrator: read F3 on the PC after 29 Dec 20:00 Israel time; if it is still red then, the causes above do not explain it and it needs a new look.\n\nTOKENS: input=75284 output=6693 cache_read=1115939 model=claude-opus-5-6\n\nRESULT: DONE split: the F3 causes are answered, the runner fault that blocked this task is filed as #6430, and this task is closed\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T16:21:06Z",
+"id": 8156677011,
+"updated_at": "2026-12-28T16:21:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric F3 (PR to merge, median 24 h (min)) moved the wrong way (step). Current value 64.3167, colour y. Numbers only, no play data.\nChange point 2026-12-29 22:00 UTC: median 43.2 before (24 h), 61 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #6623, #6609.\nLikely cause: PR #6607.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-30 00:00 | 63.8167 | 63.8167 | 11 |\n| 2026-12-29 23:00 | 61 | 63.3167 | 10 |\n| 2026-12-29 22:00 | 59.3667 | 60.1833 | 11 |\n| 2026-12-29 21:00 | 51.2 | 54.4333 | 11 |\n| 2026-12-29 20:00 | 46.6333 | 53.85 | 10 |\n| 2026-12-29 19:00 | 45.0667 | 46.6333 | 11 |\n| 2026-12-29 18:00 | 45.0667 | 45.0667 | 9 |\n| 2026-12-29 17:00 | 44.2333 | 45.0667 | 11 |\n| 2026-12-29 16:00 | 45.0667 | 46.6333 | 11 |\n| 2026-12-29 15:00 | 43.025 | 43.4 | 11 |\n| 2026-12-29 14:00 | 41.6667 | 42.65 | 10 |\n| 2026-12-29 13:00 | 39.0333 | 41.6667 | 11 |\n| 2026-12-29 12:00 | 40.6833 | 43.025 | 11 |\n| 2026-12-29 11:00 | 43.025 | 43.025 | 11 |\n| 2026-12-29 10:00 | 43.4 | 48.2 | 11 |\n| 2026-12-29 09:00 | 44.0375 | 48.2 | 10 |\n| 2026-12-29 08:00 | 42.65 | 48.2 | 11 |\n| 2026-12-29 07:00 | 48.975 | 56.7667 | 11 |\n| 2026-12-29 06:00 | 56.7667 | 56.7667 | 11 |\n| 2026-12-29 05:00 | 53.85 | 56.7667 | 11 |\n| 2026-12-29 04:00 | 46.8125 | 48.2 | 12 |\n| 2026-12-29 03:00 | 39.8292 | 42.65 | 10 |\n| 2026-12-29 02:00 | 35.3 | 37.9917 | 11 |\n| 2026-12-29 01:00 | 37.9917 | 37.9917 | 10 |\n| 2026-12-29 00:00 | 35.3 | 37.9917 | 11 |\n| 2026-12-28 23:00 | 34.4833 | 34.4833 | 10 |\n| 2026-12-28 22:00 | 37.9917 | 52.5917 | 11 |\n| 2026-12-28 21:00 | 56.7667 | 64.2833 | 11 |\n| 2026-12-28 20:00 | 67.2167 | 67.2167 | 11 |\n| 2026-12-28 19:00 | 66.8 | 67.2167 | 11 |\n| 2026-12-28 18:00 | 67.6333 | 77.3 | 11 |\n| 2026-12-28 17:00 | 86.9667 | 88.2333 | 10 |\n| 2026-12-28 16:00 | 92.75 | 94.8667 | 11 |\n| 2026-12-28 15:00 | 92.75 | 92.75 | 11 |\n| 2026-12-28 14:00 | 100.1 | 105.333 | 11 |\n| 2026-12-28 13:00 | 105.333 | 105.333 | 11 |\n| 2026-12-28 12:00 | 102.717 | 105.333 | 10 |\n| 2026-12-28 11:00 | 105.333 | 200.633 | 11 |\n| 2026-12-28 10:00 | 200.633 | 200.633 | 10 |\n| 2026-12-28 09:00 | 200.633 | 200.633 | 11 |\n| 2026-12-28 08:00 | 176.525 | 200.633 | 10 |\n| 2026-12-28 07:00 | 276.675 | 306.35 | 11 |\n| 2026-12-28 06:00 | 223.817 | 223.817 | 10 |\n| 2026-12-28 05:00 | 223.817 | 223.817 | 11 |\n| 2026-12-28 04:00 | 247 | 247 | 11 |\n| 2026-12-28 03:00 | 306.35 | 435 | 10 |\n| 2026-12-28 02:00 | 435 | 591.417 | 11 |\n| 2026-12-28 01:00 | 452.367 | 452.367 | 11 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-30T01:00:50Z",
+"id": 8205512212,
+"updated_at": "2026-12-30T01:00:50Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2026-12-30 03:02: guard-change check (#6593). This task stays as it is; there is no refused step to release. The task was blocked by the runner's run cap / no-progress rule (comments of 28 Dec), not by the command guard. The guard words in the comments of 25 and 28 Dec are analysis of waits on other tasks. Note: the health check reports a new F3 step (comment of 30 Dec, colour yellow); that is separate from this guard check.",
+"created_at": "2026-12-30T01:02:40Z",
+"id": 8205553554,
+"updated_at": "2026-12-30T01:02:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6445), 30 Dec 03:02 Israel time: released. The blocked and hand labels came from the 28 Dec park, caused by a runner fault (#6430), which is now closed. The health check reopened this task with a new step.\nNext step: the runner starts a run on the new step; it ends with a PR or a 'no change needed' result that answers the first Acceptance line. A second hit of the run cap parks it for good.",
+"created_at": "2026-12-30T01:02:58Z",
+"id": 8205560209,
+"updated_at": "2026-12-30T01:02:58Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T01:07:37Z",
+"id": 8205665330,
+"updated_at": "2026-12-30T01:07:37Z"
+},
+{
+"author": "igalgerman",
+"body": "**F3 step of 29 Dec 22:00 UTC: cause found, from GitHub merge, comment and CI job times. No code change in this run, so no PR.**\n\n**PR #6607 is not the cause.** It moves the governor pass to a new file. It merged 39 minutes after its own `RESULT: DONE`. The `tools` job of a later main run that includes it (30 Dec 00:24) took 625 s, no slower than before. The one cost I saw: PR #6598 needed a conflict merge because of the move.\n\n**What moved the number**\n1. **The 24 h window shifted (expected).** Between 29 Dec 18:00 and 24:00 UTC, 15 merges of 28 Dec evening left the window (median 36 min) and 18 new ones entered (median 71 min).\n2. **A flaky test stopped all merges.** The main run of 29 Dec 21:27 failed in shard 2 (`ln-math` help line) and passed on a re-run. No PR merged from 21:27 to 22:17. It has its own task, #6637, with the fix in PR #6643 (not merged yet).\n3. **CI jobs waited for a runner.** From 29 Dec 19:57 to 30 Dec 00:46, jobs often waited 5 to 13 min before they started. I did not check whether the queue hold (#5915) acted. The value gate did not file a new task; it is a line on the rolling list #5805.\n4. **The `tools` job is longer than a game shard again** (about 10 to 17 min against about 7). Between 29 Dec 15:15 and 22:33 the test files common to both runs went from 1670 s to 2124 s in total, and only 3 new files (5 s) were added. Runs of nearly the same code took either about 620 s or about 800 s, so much of this looks like runner speed (an inference). The slow files already have a task, #5581.\n\n**Limits:** my rebuild counts from the first `RESULT: DONE` and does not remove owner waits, so it gives higher minutes than F3. I compared which merges entered and left, not the values. The PC's health store is not readable from here. I have not seen F3 come back down.\n\n**Acceptance**\n1. Cause of the 29 Dec 22:00 step: points 1 to 4 above; #6607 checked.\n2. Real causes: filed as #6637 (fix in PR #6643) and #5581; the runner wait is on the rolling list #5805, not a task of its own.\n3. No check, test, review step or threshold was removed or changed.\n\nCAUSES: 12 (test_5056_stall.py hung and doubled the tools job, fixed by #5530 and capped by #5580; overnight and held merge waits on 23 Dec, expected; main red from date-dependent tests on 5-6 Dec, fixed by #2521; full CI queue from 24 Dec after the ordered full-week work, fixed by #6400; main merges cancelling open test runs, filed with #5915; #6366 changed F3 to count the whole cycle, expected; long-held PRs cleared on 27-28 Dec, false stops fixed by #6023 and #6262; owner waits counted in F3, fixed by #6374; main red from a date-dependent test on 28 Dec, fixed by #6396; quick merges of 28 Dec left the 24 h window on 29 Dec, expected; flaky ln-math check stopped merges on 29 Dec, filed as #6637; runner waits and a long tools job on 29-30 Dec, on #5805 and #5581)\n\nSKILLS-USED: mp-diagnosing-bugs\n\nTOKENS: input=102812 output=17144 cache_read=2907469 model=claude-sonnet-5-6\nTOKEN-RUN: cee1c247d0144a7b85f008970696e13e\n\nRESULT: DONE no change needed: the 29 Dec step comes from the 24 h window shifting, a flaky test that stopped merges (#6637, fix open) and jobs waiting for a runner (rolling list #5805); PR #6607 is not the cause and no check was removed.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T01:11:43Z",
+"id": 8205755875,
+"updated_at": "2026-12-30T01:11:43Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2026-12-30 03:13: closed after checking the no-change result of 30 Dec 01:11 UTC. The cause of the 29 Dec step is recorded and PR #6607 is merged and ruled out in that comment. Still open: the flaky learn check (#6637, fix in PR #6643), and the runner wait and the longer tools job (lines on #5805; #5581 is already closed). No check was removed. Reopen if the health check reports a new step.",
+"created_at": "2026-12-30T01:14:01Z",
+"id": 8205806358,
+"updated_at": "2026-12-30T01:14:01Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "שם בעברית: הזמן מבקשת שינוי ועד מיזוג התארך\n\nSystem health (#1068): metric F3 (PR to merge, median 24 h (min)) moved the wrong way (step). Current value 21.45, colour g. Numbers only, no play data.\nChange point 2026-12-05 18:00 UTC: median 11 before (24 h), 20.4 after (up to 3 h). Seen in 2 hourly checks.\nno single suspect; relevant infra PRs in the window, none blamed: #2359, #2373, #2407, #2400.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n\n## Acceptance\n- [ ] The cause of the F3 step of 29 Dec 22:00 UTC is found (from merge and check times on GitHub), or the step is shown to be expected; a comment here says which. Check the suspect PR #6607. The earlier steps are already answered in the comments.\n- [ ] A real cause is fixed with a test, or filed as its own task.\n- [ ] No check, test or review step is removed to make the number better.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n\nNext step: orchestrator: check the no-change result of 30 Dec (01:11 UTC comment) and close this task, or release it with what is missing.\n",
+"closed_at": "2026-12-30T01:14:01Z",
+"comments_total": 31,
+"created_at": "2026-12-06T04:03:26Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:medium",
+"express",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: F3 PR to merge, median 24 h (min) (step)",
+"updated_at": "2026-12-30T01:14:01Z"
+},
+"number": 2540
+}

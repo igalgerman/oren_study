@@ -1,0 +1,119 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T08:22:33Z",
+"id": 8060889013,
+"updated_at": "2026-12-25T08:22:33Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK (2026-12-25 10:25): half met. The issue stays open.\n\n- Restart above 120k: met. handoff.log: 30 \"restarted fresh from its progress file\" from 24 Dec 17:36 to 25 Dec 03:16 (Israel), windows of 5665, 5755, 5758, 5772, 5857; no \"restart failed\" since the fix of #5200 merged (23 Dec 18:13). The fresh sessions start by reading the progress file.\n- Close within 30 min of the last merge: not met. #5665: last merge 24 Dec 18:46, RESULT: DONE, tab still live and done at 22:28 (3 h 42 min); it went only around the 22:34 terminal restart. No close line in owner_task.log.\n- Why: open_items() in owner_task.py read two \"Next: nothing ...\" bullets of its progress file as open items, which holds the tab for good (reproduced on the real file). The same wording is in the file of #4984.\n- Fix: the value gate (#5716) parked the new fix task as \"nice to have\"; its text is a line in the rolling list #5805. No standalone task was opened and the gate was not bypassed.\n- Seen on the side: the window of #5857 was restarted 12 times, several only minutes apart (a fresh window passes 120k again quickly).\n\nNext: re-check the close part at the new Due (27 Dec 10:00).",
+"created_at": "2026-12-25T08:25:30Z",
+"id": 8060952210,
+"updated_at": "2026-12-25T08:25:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T08:03:01Z",
+"id": 8115433952,
+"updated_at": "2026-12-27T08:03:01Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK failed (2026-12-27, close part): not met. The issue stays open.\n\n- First owner-task window to finish after the last check: #6020. PR 6021 merged 25 Dec 20:15 (Israel); the tab was closed by close_finished (idle>=10min) at 20:46. That is 30 to 31 minutes: just over the limit.\n- The next one, #5857: last merge (PR 5861) 25 Dec 20:26, RESULT: DONE 21:10, tab closed 21:52: 86 minutes.\n- Their progress files hold no open items, so the \"Next: nothing ...\" bug (line in #5805, code unchanged) did not hold either one. It is still unfixed.\n- Why it was late: not proven. For #6020 the watchdog log shows a watchdog restart at 20:26 and skipped owner_task_tick steps at 20:15 and 20:19 (#5847) inside the wait; these are likely, not confirmed, causes.\n- The restart at 120k part was met on 25 Dec.\n\nNo other local owner-task window has finished since. Next: re-check the close part on the next one (new Due 29 Dec 10:00).\n",
+"created_at": "2026-12-27T08:04:05Z",
+"id": 8115454725,
+"updated_at": "2026-12-27T08:04:05Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-29 10:00 Israel time. The close part was not met on 27 Dec; check again. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:31Z",
+"id": 8165596596,
+"updated_at": "2026-12-28T21:57:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-29 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-29T08:05:43Z",
+"id": 8178928893,
+"updated_at": "2026-12-29T08:05:43Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK failed (2026-12-29 10:08 Israel, close part): not met. The issue stays open.\n\n- Next local owner-task window to finish: #5980. PR 6500 merged 29 Dec 08:18, issue closed, progress file says RESULT: DONE, tab done and quiet since about 08:21. At 10:06 it was still live (more than 100 min); no close_finished line in owner_task.log.\n- Why (found in the code and on disk): .runs/5980/where still says \"remote\" from the cloud attempt of 25 Dec. workers_of() therefore lists the worker as `cloud`, and close_finished skips cloud workers (tabs_for returns None), although the window was restarted locally by hand on 29 Dec.\n- #5709 (last merge 09:53) was still live at 10:06, inside its 30 min, so it is not counted either way.\n- Missing fix: a local hand start of a task removes or rewrites the old `where` record (or close_finished treats a worker with a live tab on this machine as local), with a test: old remote record + local finished tab = closed. Until then the #5980 window stays open.\n- The restart at 120k part was met on 25 Dec.\n\nNext check: Due 31 Dec 10:00.\n",
+"created_at": "2026-12-29T08:07:10Z",
+"id": 8178964731,
+"updated_at": "2026-12-29T08:07:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec 10:10: the fix was filed and the value gate parked it on the rolling list #5805 (nice to have). I set aside the stale record .runs/5980/where (renamed to where.stale-remote-25dec) so the normal cleanup can close that window. That closure is by hand help and does not count as the LIVE proof; the bug itself is still unfixed.",
+"created_at": "2026-12-29T08:07:58Z",
+"id": 8178984649,
+"updated_at": "2026-12-29T08:07:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec, guard change (#6593) check, judged by reading the guard code, nothing was run or retried: no release needed. PR 4979 is merged; the task waits for its live check.",
+"created_at": "2026-12-29T20:39:43Z",
+"id": 8199190032,
+"updated_at": "2026-12-29T20:39:43Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold released: orchestrator, 30 Dec. No refused step is open here (the push refusal ended with PR #4979). Decision: only the live reading is left. Next step: executor reads it on 31 Dec 10:00.",
+"created_at": "2026-12-30T19:10:37Z",
+"id": 8231736280,
+"updated_at": "2026-12-30T19:10:37Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE-CHECK failed (2026-12-31, close part): not met. The issue stays open. New Due: 4 Jan 10:00.\n\n**LIVE line** (owner_task.log, Israel time):\n`- | 2026-12-29 10:26 | task=owner worker | where=local | issue=#5709 | pr=#6502 | outcome=merged | rule=close_finished:idle>=30min`\n\n- #5709: last merge (PR 6502) 29 Dec 09:53, RESULT: DONE 09:54, tab closed 10:26: about 33 min, over the 30 min limit.\n- #5980 (closed 10:08) is not proof: the orchestrator set aside the stale record by hand first.\n- No other local owner-task window has finished since: no later close_finished line, and no owner-task tab is live now. #6019 is not finished (PR 6022 not merged).\n- The stale `where` record bug is still unfixed (line on #5805); it did not affect #5709.\n\n**Per Acceptance point**\n1. Closes by itself unless marked keep open: in code and it does close, but too late in the case above.\n2. Restart at about 120k: met (25 Dec; restart lines again on 29 Dec).\n3. Tests: present in tools/runner/test_owner_task.py and the handoff tests (read, not run here).\n4. LIVE close within 30 min of the last merge: not met.\n\n**Why late**\n- The 10 minute DONE wait was not used; the 30 minute fallback was. Idle time starts only after the merge, so the fallback cannot meet the 30 minute limit.\n- Why the fallback applied is not proven. The issue already carried RESULT: DONE, so either the transcript was unreadable to the watchdog at that moment or its issue data was behind. The log does not record which.\n- Seen on the side: the automatic restart's \"resume\" message is counted as an owner message (checked on the #5709 transcript, 09:34). That holds the tab for 30 min after every restart. It did not by itself cause this miss.\n\n**Proposed fix (orchestrator)**, one small task in tools/runner:\n1. close_finished writes in its log rule why it waited 30 min (no transcript / no DONE seen).\n2. owner_window does not count the restart's resume message as an owner message.\n3. A local hand start removes or rewrites the old `where` record (the #5805 line).\n\nEach with a test. Item 1 first, so the next miss shows its cause.\n",
+"created_at": "2026-12-31T08:05:31Z",
+"id": 8248360955,
+"updated_at": "2026-12-31T08:05:31Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 2027). The close part was not met at the 31 Dec check; read again 4 Jan 10:00. No label or date changed.",
+"created_at": "2026-12-31T22:03:23Z",
+"id": 8266510935,
+"updated_at": "2026-12-31T22:03:23Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Close-timing check 4 Jan 10:00. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:09Z",
+"id": 8292000435,
+"updated_at": "2027-01-01T22:03:09Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2027-01-04 10:00 (executor: re-check only the close part (restart part met 25 Dec; 31 Dec check: not met, #5709 closed about 33 min after its last merge by the 30 min fallback): did the next finished local owner-task window close within 30 min of its last merge (owner_task.log close_finished line)? Post the LIVE line here; met = close with a short note on #4788; not met = say why.)\nDue-task: executor\n\n\nMeasured: token re-measure 20 Dec, issue 4358 report section 5: owner-task windows were the largest control spike on 20 Dec (three Opus windows, 10-12 M tokens each, 8 week points in 9 h). The 120k notice from PR 4852 is only a progress notice; the window keeps its full context and stays open after its PRs merge.\n\nOwner decision (20 Dec 19:00, in owner-task 4909): close by default when the work is merged, but when the owner said to keep the window open, it stays open.\n\n## Acceptance\n- [ ] An owner-task window whose issue PRs are all merged and whose work is done closes itself (with its RESULT line), unless the owner said keep open (a \"keep open\" mark in its progress file or issue, written when he says it); then it only waits.\n- [ ] At about 120k context tokens the window saves its progress file and restarts fresh from it (same tab name), instead of only a notice.\n- [ ] Tests: done + no keep mark = close; keep mark = stays; 120k = save and restart.\n- [ ] LIVE: the next owner-task window that finishes closes within 30 min of its last merge (LIVE line).\n\nIf never done: owner windows keep the largest context open for hours after their work ends.\nFiles: .claude/skills/owner-task/SKILL.md, tools/runner/owner_task.py\nPart of #4788 (owner cost cut, owner 20 Dec: do all 8).\n\nWaits for: its Due date, live check (executor)\n\n\nNext step: executor: on 4 Jan 10:00 read the close_finished lines for the next finished local owner-task window: closed within 30 min of its last merge = LIVE line.\n\nשם בעברית: חלונות של משימות שלך נסגרים אחרי המיזוג\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": null,
+"comments_total": 18,
+"created_at": "2026-12-20T16:35:03Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:merge",
+"verifying"
+],
+"state": "open",
+"state_reason": null,
+"title": "Owner-task windows close when their work is merged (unless the owner said keep open) and restart fresh at 120k",
+"updated_at": "2027-01-01T22:03:09Z"
+},
+"number": 4964
+}

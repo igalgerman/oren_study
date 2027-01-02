@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6082\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T22:21:24Z",
+"id": 8077816300,
+"updated_at": "2026-12-25T22:21:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6082\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T22:28:18Z",
+"id": 8077943159,
+"updated_at": "2026-12-25T22:28:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6082\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T22:32:09Z",
+"id": 8078013042,
+"updated_at": "2026-12-25T22:32:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:0d29246592f2): מאשר מיזוג\nQuote: מאשר את כל ה12\n<!-- owner-answer:0d29246592f2 via=inspector-chat -->",
+"created_at": "2026-12-26T07:27:11Z",
+"id": 8087600219,
+"updated_at": "2026-12-26T07:27:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:0d29246592f2 -->",
+"created_at": "2026-12-26T07:27:13Z",
+"id": 8087600682,
+"updated_at": "2026-12-26T07:27:13Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It may not be found (PR #5546).\n2. It keeps being started until PATH has ~/.local/bin first.\n3. npm stops with EEXIST.\n4. It is never trimmed.\n\nFiles: tools/runner/runner.py, tools/runner/recover.py, tools/runner/tool_update.py\n\n## Acceptance\n- [ ] A session started over ssh by the machine switch finds claude in ~/.local/bin; test\n- [ ] An older root-owned copy is not started after an update\n- [ ] Updating over a native install does not stop with EEXIST\n- [ ] watchdog_restart.err is trimmed\n\nOut of scope: anything not listed above.\n\nIf never done: the server can run an old Claude or fail to start a session\n\nשם בעברית: Claude בשרת: עותק אחד עדכני\n",
+"closed_at": "2026-12-26T07:59:37Z",
+"comments_total": 5,
+"created_at": "2026-12-25T21:00:20Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:groomer",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:roles"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Claude command on the server: one right copy on PATH and a trimmed restart log",
+"updated_at": "2026-12-26T07:59:37Z"
+},
+"number": 6062
+}

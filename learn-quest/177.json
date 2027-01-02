@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Mirror: tools (1), tests still red after one rerun. Replacing with a fresh mirror PR.",
+"created_at": "2026-12-31T20:36:44Z",
+"id": 8264858738,
+"updated_at": "2026-12-31T20:36:44Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits 35515c80ade7..3870d28fdb20 (3 commits, 1 files changed).\n\nSynced-From: 3870d28fdb204c7e328f96d145af7fd07595bbeb",
+"closed_at": "2026-12-31T20:36:45Z",
+"comments_total": 1,
+"created_at": "2026-12-31T20:19:51Z",
+"is_pr": true,
+"labels": [
+"mirror"
+],
+"state": "closed",
+"state_reason": null,
+"title": "Mirror INFRA 35515c80ade7..3870d28fdb20",
+"updated_at": "2026-12-31T20:36:47Z"
+},
+"number": 177,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/3870d28fdb20",
+"head_sha": "c2b6678eeadee599e0159f3a9e179e44e8f7e4b7",
+"merge_sha": null,
+"merged_at": null
+}
+}

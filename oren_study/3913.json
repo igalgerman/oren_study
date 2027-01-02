@@ -1,0 +1,46 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "LIVE-CHECK failed (2026-12-25): `grep -n \"#3913: only the App bot writes a closing line\" tools/runner/merge_ok.py` exit 1\nThe issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-25T04:53:14Z",
+"id": 8056414549,
+"updated_at": "2026-12-25T04:53:14Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read on origin/main at 53103e2b (PR #4627), 25 Dec 06:55 Israel: (1) closed_stale counts a closing line only with trust.answer_ok, and a test shows a non-bot 'retired:' line does not drop a card; (2) the case 3 gate_open assert includes RET(ka3); (3) carry_map is restored in try/finally; (4) PR #3606 was merged on 12 Dec, so no new task is needed. The PR's tools CI passed. Note: the local checkout on the server did not have the line yet when read, most likely why the automatic check failed.",
+"created_at": "2026-12-25T04:53:48Z",
+"id": 8056426792,
+"updated_at": "2026-12-25T04:53:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (question window, owner-q:a95992af7467 via repair): מאשר מיזוג\n<!-- owner-answer:a95992af7467 -->",
+"created_at": "2026-12-26T09:57:16Z",
+"id": 8090236084,
+"updated_at": "2026-12-26T09:57:16Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Review of PR #3801 (PASS-NOTES). The new retired-card filter in merge_state uses closed_stale, which accepts ANSWERED lines from trust.only, and that includes the owner login. trust.answer_ok says only the App bot may write an ANSWERED line. Impact is low: the filter runs only on a head the Opus approver already approved with no owner-only reason.\n\n## Acceptance\n- The retired-card filter requires trust.answer_ok; a test shows that a non-bot 'retired:' line does not drop a card.\n- The case 3 gate_open assert in test_merge_ok.py includes RET(ka3), so it proves a retired card is never an approval.\n- test_merge_ok.py restores carry_map in try/finally.\n- If PR #3606 still gets no merge card after PR #3801, file the real cause as its own issue.\n\n\n\n\nBlocked by: #4882\n\n",
+"closed_at": "2026-12-25T04:53:49Z",
+"comments_total": 47,
+"created_at": "2026-12-13T14:02:17Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"effort:high",
+"model:sonnet",
+"pack",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Merge gate: retired-card filter must accept bot-written ANSWERED lines only (#3768 follow-up)",
+"updated_at": "2026-12-26T09:57:16Z"
+},
+"number": 3913
+}

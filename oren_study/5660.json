@@ -1,0 +1,76 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: auto-resume 1/2 at review (PR #5920 is open).",
+"created_at": "2026-12-25T00:10:16Z",
+"id": 8050408562,
+"updated_at": "2026-12-25T00:10:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: auto-resume 2/2 at review (PR #5920 is open).",
+"created_at": "2026-12-25T00:12:36Z",
+"id": 8050461542,
+"updated_at": "2026-12-25T00:12:36Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T00:16:53Z",
+"id": 8050559241,
+"updated_at": "2026-12-25T00:16:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at review (no new worker).",
+"created_at": "2026-12-25T00:16:54Z",
+"id": 8050559947,
+"updated_at": "2026-12-25T00:16:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: the tests of PR #5920 are still pending after the wait: no review is started (#3676)\n\nLast log lines:\n```\n\":\"https://github.com/github\",\"followers_url\":\"https://api.github.com/users/github/followers\",\"following_url\":\"https://api.github.com/users/github/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/github/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/github/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/github/subscriptions\",\"organizations_url\":\"https://api.github.com/users/github/orgs\",\"repos_url\":\"https://api.github.com/users/github/repos\",\"events_url\":\"https://api.github.com/users/github/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/github/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"name\":\"GitHub Actions\",\"description\":\"Automate your workflow from idea to production\",\"external_url\":\"https://help.github.com/en/actions\",\"html_url\":\"https://github.com/apps/github-actions\",\"created_at\":\"2018-07-30T09:30:17Z\",\"updated_at\":\"2026-06-18T16:17:48Z\",\"permissions\":{\"actions\":\"write\",\"administration\":\"read\",\"artifact_metadata\":\"write\",\"attestations\":\"write\",\"checks\":\"write\",\"code_quality\":\"write\",\"contents\":\"write\",\"copilot_requests\":\"write\",\"deployments\":\"write\",\"discussions\":\"write\",\"drives\":\"write\",\"issues\":\"write\",\"merge_queues\":\"write\",\"metadata\":\"read\",\"models\":\"read\",\"packages\":\"write\",\"pages\":\"write\",\"pull_requests\":\"write\",\"repository_hooks\":\"write\",\"repository_projects\":\"write\",\"security_events\":\"write\",\"statuses\":\"write\",\"vulnerability_alerts\":\"read\"},\"events\":[\"branch_protection_rule\",\"check_run\",\"check_suite\",\"create\",\"delete\",\"deployment\",\"deployment_status\",\"discussion\",\"discussion_comment\",\"fork\",\"gollum\",\"issues\",\"issue_comment\",\"label\",\"merge_group\",\"milestone\",\"page_build\",\"public\",\"pull_request\",\"pull_request_review\",\"pull_request_review_comment\",\"push\",\"registry_package\",\"release\",\"repository\",\"repository_dispatch\",\"status\",\"watch\",\"workflow_dispatch\",\"workflow_run\"]},\"pull_requests\":[{\"url\":\"https://api.github.com/repos/igalgerman/oren_study/pulls/5920\",\"id\":6037223842,\"number\":5920,\"head\":{\"ref\":\"lane/5660\",\"sha\":\"3d22a3cdf9a9561b0c2292cba8c0a8dbecca6f9c\",\"repo\":{\"id\":1472097769,\"url\":\"https://api.github.com/repos/igalgerman/oren_study\",\"name\":\"oren_study\"}},\"base\":{\"ref\":\"main\",\"sha\":\"03c4cf7ff680782dd02aead223260099fa8a1469\",\"repo\":{\"id\":1472097769,\"url\":\"https://api.github.com/repos/igalgerman/oren_study\",\"name\":\"oren_study\"}}}]}]}\n[exit 0]\n[runner] #2061 #5920: tools check still pending after 20 min, the review starts\n```",
+"created_at": "2026-12-25T00:37:10Z",
+"id": 8051038140,
+"updated_at": "2026-12-25T00:37:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 02:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T00:41:59Z",
+"id": 8051147700,
+"updated_at": "2026-12-25T00:41:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: auto-resumed 2 times, still blocked; stays blocked + needs-orchestrator (PR #5920).",
+"created_at": "2026-12-25T00:42:46Z",
+"id": 8051165667,
+"updated_at": "2026-12-25T00:42:46Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: בשרת, המפקח נשאר בלשונית במחשב גם אחרי הפעלה מחדש\n\nOwner 24 Dec (through the inspector): 'do the fix and do the missing and run the server all in parallel'. This is the missing part.\n\n## Problem\nOn a server without the herdr app there are no spaces, so no session gets the `herdr.space` label, the inspector too. `show_sessions` changes nothing, and the PC's herdr app shows no tab for the inspector. A label set by hand is lost at every restart of the role, also the automatic handoff restart.\n\n## Facts (checked 24 Dec)\n- Sessions with no tab are still listed: `hc ls` on the PC shows them as `server/<address>`. herdr.dev/mobile says the phone app lists every terminal on every machine.\n- The mark is the existing label `herdr.space=<id>` (herdr-app `defaults/AGENTS.md`: a labelled terminal shows up there; an unknown id becomes a new space). Proven on the real server: see the 15:24 comment.\n\n## Decision (by rule, reversible)\nOn a machine where the herdr app is not installed, the space lookup gives one fixed space id, the same on every start. So every path that already labels a session (role start, restart, `runner.space_args`, owner worker, governor) gets it with no second mechanism, and `show_sessions` filters as on the PC. A machine that has the app keeps today's behaviour, also when `herdr-app ls` fails there.\n\n## Acceptance\n- [ ] On a machine without the herdr app, a session that `show_sessions` lists starts with `--label herdr.space=<fixed id>`, on the first start and on the restart by handoff. Test on fakes: tools/move/test_window.py.\n- [ ] A session that `show_sessions` does not list gets no label. A named runner session (`runner.space_args`) follows the same two rules. Test on fakes: tools/move/test_window.py.\n- [ ] A machine with the herdr app never gets the fixed id, also when its space list comes back empty. Test on fakes: tools/move/test_window.py.\n- [ ] `switch.py to` and `--check` no longer report `show_sessions` as MISSING. Test: tools/move/test_switch.py.\n- [ ] docs/agents/two-machines.md says which sessions get a tab on a server, that the others are still listed and opened with `hc attach <name>`, and drops the 'does not work yet' text and its first-day checklist item.\n- [ ] Live proof, noted in a comment: after the inspector's next automatic restart on the server, `hc get inspector` there shows the label.\n- [ ] `owner_task.py start --where local` on a machine without the herdr app skips the tab naming and ends as started, with its `started` log line (today `show_tab` crashes: FileNotFoundError /usr/local/bin/herdr-app, set in config.local.toml). Test on fakes.\n\n## Out of scope\n- Hiding background sessions from the phone's list of all terminals, or a separate mark for the phone: role names already tell them apart.\n- Naming the server's space, or separate spaces for control roles and workers there.\n- Pinning, settling tabs and sounds on the server (they need the herdr app).\n- Changing the `show_sessions` default.\n\nIf never done: the owner loses the inspector's tab on the PC at every restart of the inspector.\nFiles: tools/runner/owner_task.py, tools/runner/recover.py, tools/runner/runner.py, tools/move/switch.py, tools/move/test_window.py, tools/move/test_switch.py, docs/agents/two-machines.md\nMeasured: switch.py and two-machines.md report the setting as having no effect (read on main, 2026-12-24).\n\n\n\n\nDue: 2026-12-25 03:45 (orchestrator: PR 5920 had one check pending at 02:03; if green and no verdict, unblock.py 5660 and runner.py 5660 --cloud-review --pr=5920; else move this 1 h)\n\n",
+"closed_at": "2026-12-25T02:24:16Z",
+"comments_total": 22,
+"created_at": "2026-12-24T15:06:34Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:panel",
+"creator:agent",
+"effort:medium",
+"express",
+"model:sonnet",
+"pack",
+"ready-for-agent"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Server without the herdr app: show_sessions has no effect, every session starts with no space",
+"updated_at": "2026-12-25T02:24:16Z"
+},
+"number": 5660
+}

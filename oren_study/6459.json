@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6482\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T01:06:56Z",
+"id": 8170000701,
+"updated_at": "2026-12-29T01:06:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6482\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T02:42:05Z",
+"id": 8172026046,
+"updated_at": "2026-12-29T02:42:05Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Gain: quality - the run logs of finished tasks are kept in the daily backup again.\nProblem: the name check of tools/backup/backup.py matches inside paths and identifiers, so run.log files are wrongly left out of the Drive backup.\nMeasured: 27 Dec read-only check, 121 tasks' run.log (246 MB) left out; in 120 of them the match is only inside paths or identifiers.\nStopper: a new machine restored from the backup would lack these logs.\nIf never done: the logs are lost with the machine.\nThe shrink hold of 26 Dec stays until this is fixed.\n\n## Acceptance\n- [ ] A match only inside a path or identifier no longer drops a run.log; a real mention of the child or play data still does. A test covers both.\n- [ ] backup.py size shows the kept logs; then the orchestrator decides on releasing the hold.",
+"closed_at": "2026-12-29T04:38:15Z",
+"comments_total": 2,
+"created_at": "2026-12-28T20:26:29Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Backup leaves out run logs as 'about the child' on matches inside file paths",
+"updated_at": "2026-12-29T04:38:15Z"
+},
+"number": 6459
+}

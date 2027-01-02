@@ -1,0 +1,62 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-30 10:00 Israel time. Post the 7-day numbers, then close. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:37Z",
+"id": 8165599111,
+"updated_at": "2026-12-28T21:57:37Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec, guard change (#6593) check, judged by reading the guard code, nothing was run or retried: no release needed. The PR is merged; the task waits for its live reading.",
+"created_at": "2026-12-29T20:39:47Z",
+"id": 8199191307,
+"updated_at": "2026-12-29T20:39:47Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: kept. PR #5372 merged 23 Dec; the label was removed on 23 Dec and set again on 24 Dec. The 7 day window ends this morning, 30 Dec; the reading is dated 10:00: the orchestrator posts the two numbers and closes. No change to labels or body.",
+"created_at": "2026-12-30T02:33:17Z",
+"id": 8207488043,
+"updated_at": "2026-12-30T02:33:17Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 2026-12-30 10:00 Israel time, window 7 days after the merge of PR #5372 (23 Dec 08:57 to 30 Dec 08:57), from the runner's run records and log.\n\n**Token share of unmerged tasks: 4.6% (before: 12%).** Same script and same rule for both weeks (merged by the end of the week); it gives 12.0% for the week before, which matches the number above.\n\n**Hours held by a limit (upper bounds; from the hold to the next work event of the task):**\n\n| Limit | Hours | Tasks | Still held at week end | Before |\n|---|---|---|---|---|\n| Starts limit, including no-progress stops | 556 | 21 | 5 | 536 |\n| Token ceiling | 247 | 8 | 3 | 88 |\n| Daily start limit (not changed here) | 84 | 13 | 0 | not given |\n\nOf the 556 hours, 411 are on tasks that had a no-progress stop. **Held hours did not go down.** The \"before\" hours were measured another way that is not recorded, so compare them only roughly. The run log starts 24 Dec 16:14; the first 31 hours rest on run records alone.\n\n**The other points, checked today:**\n1. No-progress stop: `test_hold_rules.py` passes on current main; the run log shows it stopped 13 tasks (both reasons: no new commit, same review point).\n2. Second chance: given to 20 tasks, one log line each, none twice.\n3. Planner, then orchestrator: covered by the test; one real third hit (#5044, 26 Dec), decided by the orchestrator 4 minutes later, no owner step.\n4. Owner orders: warning lines up to 2x in the log; the no-progress stop is in the test.\n5. Board line: the board data holds it (today: #5044, which limit, since when, next). Its look on a herdr screen was not checked.\n6. No money or plan limit changed: PR #5372 touches no config or limit file.\n\nAll points are met (the last one asks for the numbers, with no target), so closing.\n",
+"created_at": "2026-12-30T08:04:08Z",
+"id": 8214422334,
+"updated_at": "2026-12-30T08:04:08Z"
+},
+{
+"author": "igalgerman",
+"body": "Correction to the held-hours figures above (orchestrator, 30 Dec; from a read-only rerun, not a full recount): the 137 h top hold is a counting error. #5487 was closed 2 minutes after it was parked; the script ends a hold only at the next work event, so a closed task counted until the end of the window. With the GitHub close also ending a hold, starts/no-progress falls from 556 to 142 h and the token ceiling from 247 to 95 h. So 'held hours did not go down' is not supported; the earlier figures have no recorded method and may not be comparable. Hand releases with no event can still inflate the new figures.",
+"created_at": "2026-12-30T08:40:33Z",
+"id": 8215282866,
+"updated_at": "2026-12-30T08:40:33Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Measured: 22 Dec, 7 days: of the 38 tasks with 7 or more worker or fix runs, 27 were merged in the end. The token ceiling is the larger of 3 times the median and the 95th percentile of similar tasks, so some normal tasks reach it by design; the tasks it stopped were 1 to 49 percent over it. Five open owner-order tasks hit a limit in these 7 days. Tokens on tasks not merged were about 12% of all tokens.\n\nOwner, 22 Dec, on these limits: \"i dont like this limits we need to improve it\".\n\nIdea: stop a task because it makes no progress, not because it had many runs. The weekly plan still caps the total.\n\n## Acceptance\n- [ ] No-progress stop: two worker or fix runs in a row with no new commit, or with the same open review point, stop the task, even below the limits. A test covers both cases.\n- [ ] Second chance, once and automatic: a task that made progress and reaches the token ceiling or the starts limit gets 50% more, with one log line.\n- [ ] Second hit: the planner splits what is left. Third hit: the orchestrator decides within 60 minutes. No step asks the owner.\n- [ ] Owner-order tasks: the ceiling only warns up to 2 times its value; the no-progress stop still holds.\n- [ ] The board shows one line per held task: which limit, since when, what happens next.\n- [ ] No money or plan limit changes (API credit caps, Codex week lines, weekly stop).\n- [ ] LIVE: 7 days after the merge, hours held by a limit and the token share of unmerged tasks are posted here (before: 536 h for the starts limit, 88 h for the ceiling, both upper bounds; 12% share).\n\nIf never done: good tasks are parked by a count, loops below the count go on, and the owner keeps lifting limits by hand.\n\n\nDue: 2026-12-30 10:00 (orchestrator: hand step, no worker. Post held hours and unmerged token share for the 7 days after PR #5372, then close)\n\nWaits for: its Due date, held-hours reading (orchestrator)\n\nNext step: orchestrator: on 30 Dec 10:00 post the 7 day numbers and close\n",
+"closed_at": "2026-12-30T08:04:09Z",
+"comments_total": 21,
+"created_at": "2026-12-22T17:11:22Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Stop a task for no progress, not for many runs: automatic second chance instead of a hand lift",
+"updated_at": "2026-12-30T08:40:33Z"
+},
+"number": 5280
+}

@@ -1,0 +1,37 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "LIVE: read 22 Dec, from the worker's final report on this task: PRs 5077, 5084 and 3984 merged, herdr-app check passed, live data shown on the installed panel. Closed 29 Dec by the orchestrator (recommended by inbox and inspector; reversible: reopen to undo).",
+"created_at": "2026-12-29T05:51:33Z",
+"id": 8175953238,
+"updated_at": "2026-12-29T05:51:33Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "\nBuild issue 5061 (provider lanes, grades, router with fallback, minimal herdr panel + console modes, board fixes). Read the issue and its two comments first; it is the full spec and acceptance list. Keep a progress file. Report Codex usage before and after.\n\nOwner order (quote): \"i want all this + the herder modes fixes ( i want it to be minimal ) all this in owner task but lets close herder mode and we go (console + herder mode)\"\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\nHold: keep-open mark from 21 Dec; the build is merged and checked live. Ends when the owner says close (then: owner_task.py keep-open 5065 --off, and close).\nDue: 2027-01-01 10:00 (inbox: check for the owner's close word asked through the inspector)\n",
+"closed_at": "2026-12-29T05:51:36Z",
+"comments_total": 7,
+"created_at": "2026-12-21T15:17:32Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:owner",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-now",
+"owner-worker",
+"pack",
+"ready-for-agent",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner task: Build issue 5061 (provider lanes, grades, router with fallback, minima",
+"updated_at": "2026-12-29T05:51:36Z"
+},
+"number": 5065
+}

@@ -1,0 +1,38 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator: cause found. The step 'start' missed because the after-merge step (#5562, added 25 Dec) closed the reopened canary #653 for its PR #5669 merged on 24 Dec, before #5562 existed, so there was no after_merge mark. The step wrote the mark when it closed it, so this should not repeat: no code change. Reopened #653 by hand; close this once the canary starts.",
+"created_at": "2026-12-25T16:23:41Z",
+"id": 8071016058,
+"updated_at": "2026-12-25T16:23:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Canary #653 started at 18:27 Israel time (hand start, attempt 2). Cause was one-time (no after_merge mark from before #5562); no code change. A later step failing alarms by itself.",
+"created_at": "2026-12-25T16:28:11Z",
+"id": 8071104949,
+"updated_at": "2026-12-25T16:28:11Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Follows #5663 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'start': missed its 10 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",
+"closed_at": "2026-12-25T16:28:12Z",
+"comments_total": 2,
+"created_at": "2026-12-25T16:22:02Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"needs-orchestrator",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Canary: step 'start' of the flow is broken",
+"updated_at": "2026-12-25T16:28:12Z"
+},
+"number": 6011
+}

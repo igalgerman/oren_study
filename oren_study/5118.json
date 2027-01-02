@@ -1,0 +1,56 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: make_ready — needs-orchestrator untouched 833 min, orchestrator idle 98 min",
+"created_at": "2026-12-25T12:28:35Z",
+"id": 8066112591,
+"updated_at": "2026-12-25T12:28:35Z"
+},
+{
+"author": "igalgerman",
+"body": "Another case, 26 Dec: #6118, a plain lane push refused because the next command in the same line had a field option. Finished work is stranded in the cloud session.",
+"created_at": "2026-12-26T05:31:50Z",
+"id": 8085606179,
+"updated_at": "2026-12-26T05:31:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:0dbc8e052703): מאשר מיזוג\nQuote: מאשר שינוי הרשאה בשומר\n<!-- owner-answer:0dbc8e052703 via=inspector-chat -->",
+"created_at": "2026-12-27T11:15:26Z",
+"id": 8118981869,
+"updated_at": "2026-12-27T11:15:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:0dbc8e052703 -->",
+"created_at": "2026-12-27T11:15:39Z",
+"id": 8118985769,
+"updated_at": "2026-12-27T11:15:39Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "The command guard hook refused a plain lane push followed by opening the PR, in one command. Nothing was forced. Likely cause (read from the code by the worker, not reproduced): the last pattern of the inline-bad list in `.claude/hooks/guard.py` scans past command separators, so a short flag of a later command is read as part of the push. Seen 21 Dec on issue 5060: its finished commit stayed local, with no PR.\n\n## Acceptance\n- A test shows a plain push followed by a GitHub API call with a short field flag is allowed.\n- The same test shows every forced-push form that is refused today is still refused.\n- The guard is not made weaker in any other way; the PR says what changed.\n\nIf never done: finished work stays unpushed and is lost when the cloud session is reclaimed.\nFiles: .claude/hooks/guard.py\nMeasured: 1 task stuck on 21 Dec (issue 5060).\n\n\nBlocked by: #5449\n",
+"closed_at": "2026-12-27T11:18:43Z",
+"comments_total": 38,
+"created_at": "2026-12-21T21:29:46Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"manual",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Guard refuses a plain lane push when a later command in the same line has a short field flag",
+"updated_at": "2026-12-27T11:18:43Z"
+},
+"number": 5118
+}

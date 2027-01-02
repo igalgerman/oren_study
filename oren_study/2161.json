@@ -1,0 +1,91 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 20:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T18:10:44Z",
+"id": 8073106881,
+"updated_at": "2026-12-25T18:10:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 2026-12-25 20:20 Israel time: not closing, C2 is red.\n\nNumbers (local health store): 575 idle minutes in 24 h (green up to 60, red from 180); it was 135 at the read on 24 Dec. Split: startable work not started 575, held for the owner 10, daily budget 0, core limit 0 (read at 20:04).\n\nCause from the rollup: the rise is almost all in one night, 24 Dec 20:00 to 25 Dec about 09:00 (25 to 45 minutes added every hour). Since 12:00 on 25 Dec only about 35 minutes were added. In that night an owner boost allowed far more lanes than there was work that passed the start checks. Of 577 watchdog lane lines with a free lane (24 Dec 20:00 to 25 Dec 11:59), 426 show refused picks (3-failed-attempts stop, PR wait, same file), 81 a GitHub read refused by the budget guard, 31 no free local or cloud slot (a line can show more than one; these are log lines, not minutes).\n\nPart already fixed today: PR #6006 stops counting a task stopped after 3 failed attempts as startable. No new fix opened. The night's minutes leave the 24 h window by about midday on 26 Dec; if C2 is still above 60 at the next read, the remaining cause is separate and needs its own fix.\n\nDue moved to 26 Dec 20:00.\n",
+"created_at": "2026-12-25T18:20:09Z",
+"id": 8073289483,
+"updated_at": "2026-12-25T18:20:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 2026-12-26 23:50 Israel time: not closing, C2 is still red.\n\nNumbers (local health store): 330 idle minutes in 24 h (green up to 60, red from 180), down from 575 at the last read. By when they were added: 25 Dec 23:00 to 26 Dec 09:59 about 120, 10:00-16:59 about 200, 17:00 to now about 10. Held minutes, not counted in C2: core limit 255, owner 15.\n\nCause of a large part of the daytime block: the C2 count and the runner pass disagree on \"startable\". The pass refuses a task whose open PR has no resume step (pr-wait). The count reads that from the GitHub cache, and `ready_hold.cached_lookup` returns None when the PR's comments are cut (`comments_cut`), so such a task stays counted as startable. Checked live now: three startable tasks have an open PR with cut comments, among them #5795 (PR #5992), which the pass refused with pr-wait 123 times between 10:00 and 16:59. In that window, the last pass before 35 of the 40 counted ticks logged pr-wait refusals (an overlap, not a split of the minutes: the same pass lines also show same-file refusals). How many minutes this alone explains is not proven.\n\nProposed fix, for the orchestrator (not opened here, no code changed): the count should use the pass's own pr-wait answer (for example the refusals the pass records), or treat an open PR with cut comments and no stored resume step as not startable after reading its comments within the budget. Test: an open PR with cut comments that the pass refuses is not counted by C2. Follow-up of #4707. Same-file refusals also appear at counted ticks and should be compared in the same test.\n\nThe acceptance list is not met (C2 not normal, no fix, no test). Due moved to 27 Dec 20:00, when the 10:00-16:59 block of 26 Dec has left the 24 h window.\n",
+"created_at": "2026-12-26T21:50:22Z",
+"id": 8104113003,
+"updated_at": "2026-12-26T21:50:22Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 2026-12-27 20:06 Israel time: not closing. C2 is yellow, not back to green yet, but much better.\n\nNumbers (local health store): 100 idle minutes in 24 h (green up to 60, red from 180); 330 at the last read, 575 on 25 Dec. Owner-held 0, core limit 0, daily budget 0.\n\nFix: the cause named at the last read was fixed once in PR #6283 (#6271, merged 27 Dec 03:59, with tests; tools check green on the PR). Tasks waiting on a PR now show as pr_wait in the lane lines, not as startable. 10:00-16:59 added about 200 minutes on 26 Dec and 35 on 27 Dec (the days also differ in how many lanes were allowed, so not all of that is the fix).\n\nWhat is left: 25 of the 100 minutes are from before the merge. The 75 after it (from 04:00) are 13 short stretches, 11 of one health sample and 2 of two, so each gap between tasks was short (a sample counts as 5 minutes). The lane lines near them show mixed reasons (refused pick at the run cap or pr-wait, no free cloud slot, a pick pass that chose none); no single cause is proven, so no \"expected:\" line and no second fix yet.\n\nNext read on 28 Dec, when the whole 24 h window is after the fix (also the check date of #6271). Due moved to 28 Dec 20:00.\n",
+"created_at": "2026-12-27T18:06:48Z",
+"id": 8126986925,
+"updated_at": "2026-12-27T18:06:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 20:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T18:08:22Z",
+"id": 8159617744,
+"updated_at": "2026-12-28T18:08:22Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 2026-12-28 20:09 Israel time: not closing. C2 is still yellow: 100 idle minutes in 24 h now (green up to 60, red from 180), range 90 to 115 over the last 24 h, same level as the 27 Dec read. So the fix from #6283 took it out of red, and the rest has not gone down. No 'expected:' line yet: today's gaps were not attributed. Next read 29 Dec 20:00; if still above 60, attribute each idle stretch from the lane lines and fix that cause or write the 'expected:' line.",
+"created_at": "2026-12-28T18:08:44Z",
+"id": 8159627590,
+"updated_at": "2026-12-28T18:08:44Z"
+},
+{
+"author": "igalgerman",
+"body": "Due read 2026-12-28 20:10 Israel time: closing. C2 is not green (100 idle minutes in 24 h; green up to 60, red from 180; 100 on 27 Dec, 330 on 26 Dec, 575 on 25 Dec), so this closes on the second Acceptance point: one fix, then an \"expected\" line for the rest. The whole 24 h window is now after the fix.\n\nCause and fix (once): the count included tasks the pass refuses to start; fixed in PR #6283 (#6271).\n\nexpected: about 100 idle minutes are mostly the short gap between one task ending and the next starting. Rule: `health.py` C2 adds 5 minutes for every single health sample that sees a free lane and startable work, however short the gap is. Of the 20 counted samples, 19 had a real task start within 4 minutes (run records).\n\nWhat this does not cover: one sample (28 Dec 09:23) had no start for 59 minutes while the lane lines listed nothing startable; in a few samples around 11:29-11:40 the pass refused a task that the lane line still listed as startable. These are a few samples, too small for a second fix. The 60 target of #6271 was not reached.\n\nTest (lanes free and work ready leads to a start within a tick): `tools/runner/test_3371_lane_free_start.py`; the count itself: `tools/runner/test_ready_hold.py`. The tests workflow on main (1eb3581c) is green. No play data. If C2 turns red again, the health system files it again, or reopen this.",
+"created_at": "2026-12-28T18:10:13Z",
+"id": 8159666897,
+"updated_at": "2026-12-28T18:10:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Reopened: I closed this without seeing the 20:08 read posted a moment before, which keeps it open with Due 29 Dec 20:00. That decision and Due stand. The attribution it asks for is in my comment above (19 of 20 counted samples had a real start within 4 minutes, with the rule and the tests), so whoever reads next can close on that 'expected:' line if they agree.",
+"created_at": "2026-12-28T18:10:26Z",
+"id": 8159672606,
+"updated_at": "2026-12-28T18:10:26Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: accepted the 'expected:' line in the 20:10 comment (rule checked in tools/runner/health.py, c2: 5 min per idle sample). Closing on the second Acceptance point; this replaces the 29 Dec 20:00 read. The 60 target is still not reached.",
+"created_at": "2026-12-28T18:11:04Z",
+"id": 8159689737,
+"updated_at": "2026-12-28T18:11:04Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric C2 (idle minutes in 24 h, lanes free and work ready) moved the wrong way (drift). Current value 40.0, colour g. Numbers only, no play data.\nLikely cause: PR #2144; the orchestrator's comment says likely the same cause as #2185 (run-pass crash on a budget-guard refusal leaves lanes idle). Evidence: .runs/health/rollup.jsonl (local, never on GitHub). Blocked by: #2185 (check after it, then fix separately only if needed).\n\n## Acceptance\n- [ ] After #2185 is merged, the idle minutes of the next rollups are read: if C2 is back to normal, the issue is closed with one line (numbers only).\n- [ ] If not, the cause is named from the rollup numbers and fixed once, or the line 'expected: <reason>' is written with the rule that makes it so.\n- [ ] A test or check proves the fix (lanes free and work ready leads to a start within a tick), unless the issue is closed as solved by #2185.\n- [ ] tools CI green; no play data.\nOut of scope: changing the governor numbers.\nPriority P2. Lane pack.\n\nDue: 2026-12-29 20:00\n\nWaits for: the health re-check on its Due date (orchestrator)\n\n\n\n\n",
+"closed_at": "2026-12-28T18:11:05Z",
+"comments_total": 34,
+"created_at": "2026-12-05T01:00:58Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"blocked",
+"effort:medium",
+"express",
+"hand",
+"model:sonnet",
+"pack",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: C2 idle minutes in 24 h (lanes free, work ready) (drift)",
+"updated_at": "2026-12-28T18:11:05Z"
+},
+"number": 2161
+}

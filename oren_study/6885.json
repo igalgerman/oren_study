@@ -1,0 +1,184 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2027-01-01T16:45:24Z",
+"id": 8285896510,
+"updated_at": "2027-01-01T16:45:24Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read on the server checkout at b85e5795 (2027-01-01 18:45): projects.code_repo('game') is learn-quest; deploy start, brake variable, nightly and scoreboard code read code_repo; PR 6886 CI green, with the test for two different game repo names. No owner-script deploy start was seen yet, so that live proof is still unseen. Review follow-ups (scoreboard 'new issues' likely unknown, console merged-PR rows, file.py pr default) were filed and parked by the value gate (jb0ef9b), not fixed.",
+"created_at": "2027-01-01T16:46:08Z",
+"id": 8285910681,
+"updated_at": "2027-01-01T16:46:08Z"
+}
+],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:38Z",
+"event": "labeled",
+"id": 41473035360,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:38Z",
+"event": "labeled",
+"id": 41473035560,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:38Z",
+"event": "labeled",
+"id": 41473035767,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:38Z",
+"event": "labeled",
+"id": 41473035965,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:38Z",
+"event": "labeled",
+"id": 41473036143,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:39Z",
+"event": "labeled",
+"id": 41473036351,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:39Z",
+"event": "labeled",
+"id": 41473036536,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:17:39Z",
+"event": "labeled",
+"id": 41473036762,
+"label": "hand"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:20:07Z",
+"event": "unlabeled",
+"id": 41473206437,
+"label": "area:game"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:20:07Z",
+"event": "labeled",
+"id": 41473206465,
+"label": "area:3-repos"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:20:07Z",
+"event": "unlabeled",
+"id": 41473206467,
+"label": "sub:fixes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:20:07Z",
+"event": "labeled",
+"id": 41473206552,
+"label": "sub:move"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:44:03Z",
+"event": "closed",
+"id": 41474841254,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:45:23Z",
+"event": "reopened",
+"id": 41474941754,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:45:24Z",
+"event": "labeled",
+"id": 41474943916,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:45:24Z",
+"event": "labeled",
+"id": 41474944016,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:46:09Z",
+"event": "closed",
+"id": 41474997944,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:46:10Z",
+"event": "unlabeled",
+"id": 41474998554,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T16:46:10Z",
+"event": "unlabeled",
+"id": 41474999606,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:07Z",
+"event": "labeled",
+"id": 41475068498,
+"label": "verifying"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: after part B of the move (#796) `projects.toml` still gives `oren_study` as the one repo of the game. Four tools use it for things that now live in learn-quest: owner scripts start the deploy workflow in the repo where deploys are off, the brake for the daily Cloudflare limits writes its variable there, and two nightly counts miss the game's own PRs.\n\nGain: quality. Deploys, the brake and the counts act on the repo where the game is.\nStopper: an owner script that needs a deploy changes nothing on the site (#6883 waits for it).\nMeasured: 5 calls of `repo_for(\"game\")` in 4 files meant the code's repo (read on main 49b6fb873, 1 Jan 2027).\nTarget: 0 tools look for the game's PRs, workflows or variables in the old repo.\nCheck date: 2027-01-05\nIf never done: an owner script reports a deploy that never goes live.\n\nFiles: projects.toml, tools/projects.py, tools/owner_scripts/_deploy_dispatch.py, tools/runner/d1_meter_tick.py, tools/runner/nightly.py, tools/runner/scoreboard.py\n\n## Acceptance\n- [ ] The registry names the repo of the game's code; its tasks stay in this backlog\n- [ ] `_deploy_dispatch.py` starts the deploy in learn-quest, the brake writes its variable there, and the two nightly counts read its PRs\n- [ ] A test fails when `projects.toml` and `config.toml` name two different game repos\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\nשם בעברית: אחרי המעבר: פריסה, בלם המכסה וספירות הלילה במאגר של המשחק\n\nNext step: the hand session working on it: open the PR here; orchestrator: at the Due line check it, and start or reassign the work if there is none.\nDue: 2027-01-02 10:00\n",
+"closed_at": "2027-01-01T16:46:09Z",
+"comments_total": 2,
+"created_at": "2027-01-01T16:17:36Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:3-repos",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"sub:move",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "After the move: deploy start, limits brake and nightly counts use the game's own repo",
+"updated_at": "2027-01-01T16:47:07Z"
+},
+"number": 6885
+}

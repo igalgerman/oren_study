@@ -1,0 +1,42 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6277\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T23:27:11Z",
+"id": 8106328940,
+"updated_at": "2026-12-26T23:27:11Z"
+},
+{
+"author": "igalgerman",
+"body": "Relevant to the health alarm of 27 Dec (open P0-P2 growing by 17 a day): 107 issues were created in the 24 h to about 00:55, 78 by role sessions, while the groomer's cut runs applied nothing.",
+"created_at": "2026-12-26T23:36:30Z",
+"id": 8106503187,
+"updated_at": "2026-12-26T23:36:30Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Under #4483 (task hygiene builds).\n\nProblem: the groomer's night run takes every changed and queued task at once, goes over its 600k run limit (reviewer included), and drops all its decisions.\nGain: money: model use that now produces nothing starts to judge tasks.\nMeasured: `.runs/groom_runs.jsonl`: 23 Dec 967k, 25 Dec 669k, 26 Dec 632k tokens, all three cut, 0 applied; 24 Dec skipped (week budget tight). 92 tasks queued, the oldest since 22 Dec.\n\nRepeated: 3+ times (cut runs on 23, 25 and 26 Dec)\nTarget: 0\nCheck date: 2026-12-30\nFiles: tools/runner/groom.py\n\n## Acceptance\n- [ ] A night or weekly run takes only as many tasks as fit the run limit, proposer and reviewer together, oldest queued first (test).\n- [ ] The tasks left out stay queued for the next run (test).\n- [ ] The run limit and the daily ceiling are not raised.\n\nIf never done: queued tasks are never judged and each night's model use is thrown away.",
+"closed_at": "2026-12-26T23:45:16Z",
+"comments_total": 2,
+"created_at": "2026-12-26T22:02:10Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Groomer night run goes over its limit and drops every decision: judge fewer tasks per run",
+"updated_at": "2026-12-26T23:45:16Z"
+},
+"number": 6274
+}

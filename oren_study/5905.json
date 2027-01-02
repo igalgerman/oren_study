@@ -1,0 +1,49 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 02:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T00:41:52Z",
+"id": 8051145072,
+"updated_at": "2026-12-25T00:41:52Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: STUCK the guard (#800) blocked an orchestrator command that included the landing step for PR 5917. A guard block is final, so that step was not retried. The PR's review verdict is PASS-NOTES.",
+"created_at": "2026-12-25T00:42:23Z",
+"id": 8051156863,
+"updated_at": "2026-12-25T00:42:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n \"reviewer_eval.tick(alarm, log)\" tools/runner/watchdog.py` exit 0; output: 1095: import reviewer_eval; reviewer_eval.tick(alarm, log) # #5905: the reviewer eval set, only after its prompt, model or effort changed",
+"created_at": "2026-12-25T00:49:35Z",
+"id": 8051323669,
+"updated_at": "2026-12-25T00:49:35Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: The reviewer is never tested itself, and a model or prompt change can change what it catches.\n\nFrom the research report of #5834 (sources there).\n\n## Acceptance\n- [ ] 20-30 fixed cases from merged PRs: about two thirds with a known defect (escapes, reverts, reopens), one third clean.\n- [ ] One command runs the current reviewer prompt on the set and prints defects caught and false alarms.\n- [ ] It runs only when the reviewer prompt, model or effort changes, inside the usage budget, never on every PR.\n- [ ] A drop below the saved baseline gives one alarm to the orchestrator.\n- [ ] No play data and no names in the cases (CI check).\n\nשם בעברית: מבחן קבוע לסוקר הקוד מתוך טעויות העבר\n\n\nOwner order (his words): also add a task that search online the best prcaices of sw factory and apply it - deep dive seatch\n\nDue: 2026-12-25 03:45 (orchestrator: PR 5917 checks were queued at 01:41; if green, unblock.py 5905 and runner.py 5905 --cloud-review --pr=5917; else move this 1 h)\n\n",
+"closed_at": "2026-12-25T00:48:20Z",
+"comments_total": 11,
+"created_at": "2026-12-24T22:29:34Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:opus",
+"owner-order",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Reviewer eval set built from our own past misses",
+"updated_at": "2026-12-25T00:49:36Z"
+},
+"number": 5905
+}

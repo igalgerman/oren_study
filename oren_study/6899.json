@@ -1,0 +1,91 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:02Z",
+"event": "labeled",
+"id": 41501149319,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:02Z",
+"event": "labeled",
+"id": 41501149475,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501149653,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501149815,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501149963,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501150124,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501150278,
+"label": "sub:backlog"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:03Z",
+"event": "labeled",
+"id": 41501150453,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T23:14:04Z",
+"event": "labeled",
+"id": 41501150635,
+"label": "value:gain"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "From the daily retro of 2027-01-01 (line 1, on #4346).\nProblem: a test shard goes red for its running time alone although every suite in it passed; main and three PRs were hit in one day and finished work waits. The game repo's split was fixed by #6862; this repo keeps the old split until #797 removes the game tree here.\n\n## Acceptance\n- While the game tree is still here, the time budget is judged from the summed suite seconds, not the wall clock of a shared machine.\n- A suite set that is really slower still goes red (test).\n- Overlaps: close as not needed if #797 removes the shards here first.\n\nGain: speed, finished PRs and a red main no longer wait for a rerun.\nMeasured: on 2027-01-01 runs of 482 s, 484 s, 486 s and 491 s against a 480 s limit on main and PRs #6860, #6864, #6866.\nFiles: .github/workflows, oren2/tests/shards.txt\nRepeated: 4 times in one day\nTarget: 0 red runs for time alone\nCheck date: 2027-01-09",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T23:14:01Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:backlog",
+"value:gain"
+],
+"state": "open",
+"state_reason": null,
+"title": "Tests fail on running time alone: judge the shard budget by summed suite seconds",
+"updated_at": "2027-01-01T23:14:01Z"
+},
+"number": 6899
+}

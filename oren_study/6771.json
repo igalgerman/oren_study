@@ -1,0 +1,183 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6772\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-31T02:18:02Z",
+"id": 8241635857,
+"updated_at": "2026-12-31T02:18:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-31T02:32:32Z",
+"id": 8241917167,
+"updated_at": "2026-12-31T02:32:32Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: on main at d1425575, orphans() run on the real #5880 (rolling list) and its closed batch #6686 returned nothing; removed ready-for-agent from #5880 once. Not yet seen: a later watchdog pass leaving the label off (Check date 2 Jan). Read 2026-12-31 04:32 Israel time.",
+"created_at": "2026-12-31T02:32:52Z",
+"id": 8241923763,
+"updated_at": "2026-12-31T02:32:52Z"
+}
+],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:30Z",
+"event": "labeled",
+"id": 41320006629,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:30Z",
+"event": "labeled",
+"id": 41320006862,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:30Z",
+"event": "labeled",
+"id": 41320007092,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:31Z",
+"event": "labeled",
+"id": 41320007309,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:31Z",
+"event": "labeled",
+"id": 41320007526,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:31Z",
+"event": "labeled",
+"id": 41320007812,
+"label": "area:factory"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:31Z",
+"event": "labeled",
+"id": 41320008131,
+"label": "sub:lanes"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:31Z",
+"event": "labeled",
+"id": 41320008422,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:14:32Z",
+"event": "labeled",
+"id": 41320008688,
+"label": "value:gain"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:16:47Z",
+"event": "labeled",
+"id": 41320184503,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:17:53Z",
+"event": "unlabeled",
+"id": 41320269530,
+"label": "hand"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:31:30Z",
+"event": "closed",
+"id": 41321246034,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:32:31Z",
+"event": "reopened",
+"id": 41321318174,
+"label": null
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:32:32Z",
+"event": "labeled",
+"id": 41321319997,
+"label": "blocked"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:32:32Z",
+"event": "labeled",
+"id": 41321320063,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T02:32:34Z",
+"event": "unlabeled",
+"id": 41321321788,
+"label": "ready-for-agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:32:53Z",
+"event": "closed",
+"id": 41321344743,
+"label": null
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:32:55Z",
+"event": "unlabeled",
+"id": 41321346630,
+"label": "blocked"
+},
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T02:32:55Z",
+"event": "unlabeled",
+"id": 41321346651,
+"label": "needs-orchestrator"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: orphans() in tools/runner/parked.py gives ready-for-agent back to every open member of a closed batch, including rolling lists, which no lane works. The label returns after each removal and the watchdog raises STUCK ready-unpickable again.\nGain: quality - no repeating false stuck alarm, so a real stuck task is not hidden.\nMeasured: #5880 got the label back from batch #6686 5 times, 30 Dec 17:37 to 31 Dec 01:43 Israel time.\nRepeated: 5 times\nTarget: 0 labels given back to a rolling list\nCheck date: 2027-01-02\nWhy not remove: the release of real members of a closed batch is still needed; only lists are excluded.\n\n## Acceptance\n- orphans() never returns a rolling list or pinned mailbox (no_lane.system_item).\n- A normal open member of a closed batch is still released.\n- tools/runner/test_parked.py covers both.\n\nFiles: tools/runner/parked.py, tools/runner/test_parked.py\n\nNext step: runner: merge PR 6772 once CI is green (review PASS-NOTES); the wait ends at that merge. Then orchestrator: remove ready-for-agent from #5880 once.\n",
+"closed_at": "2026-12-31T02:32:53Z",
+"comments_total": 3,
+"created_at": "2026-12-31T02:14:29Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"sub:lanes",
+"value:gain"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "A closed batch keeps giving ready-for-agent back to a rolling list (false 'ready but no lane takes it')",
+"updated_at": "2026-12-31T02:32:55Z"
+},
+"number": 6771
+}

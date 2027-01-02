@@ -1,0 +1,23 @@
+{
+"issue": {
+"author": "igalgerman",
+"body": "<!-- desks #306 -->\n## Phone links (open in the Claude app)\n- **Game inbox (cloud)** (write a new task, Hebrew ok · כתוב משימה חדשה): https://claude.ai/code/session_01USAbYPny46g1acBBwJ8uxy?from=cli&m=0 — ok\n- **Game ask (cloud)** (ask what is running · שאל מה קורה): https://claude.ai/code/session_01USAbYPvy1eM4XENa2X8YUF?from=cli&m=0 — ok\n\nUpdated 2026-12-24T15:16:37Z.\n\n(#306: written by the watchdog, edited in place. Label `standing`: the runner ignores this issue.)",
+"closed_at": null,
+"comments_total": 5,
+"created_at": "2026-11-26T13:31:58Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:factory",
+"not-a-task",
+"pack",
+"standing",
+"sub:backlog"
+],
+"state": "open",
+"state_reason": null,
+"title": "Cloud desks: phone links",
+"updated_at": "2026-12-24T15:19:25Z"
+},
+"number": 317
+}

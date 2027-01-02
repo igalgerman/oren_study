@@ -1,0 +1,70 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T12:37:53Z",
+"id": 8093148573,
+"updated_at": "2026-12-26T12:37:53Z"
+},
+{
+"author": "igalgerman",
+"body": "26 Dec (orchestrator), log-mode result: precheck_new STAYS on log. Last 3 days: 110 of 359 PRs would be refused (proof 105, files 5). A sample of 8 proof refusals were all false positives, judged on the current PR bodies. Matcher fix needed before switching on: a file named once in the Acceptance heading covers all points; accept 'same test/file', .png, .txt and folder paths; skip 'Related' points; accept a separate LIVE-PROOF line. The files rule looks usable, but one switch drives both rules, so splitting it is part of the same fix. Then measure again and decide.",
+"created_at": "2026-12-26T12:43:05Z",
+"id": 8093245209,
+"updated_at": "2026-12-26T12:43:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6234\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T13:19:33Z",
+"id": 8094011883,
+"updated_at": "2026-12-26T13:19:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6234\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T14:28:22Z",
+"id": 8095343940,
+"updated_at": "2026-12-26T14:28:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6234\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T15:04:54Z",
+"id": 8096080486,
+"updated_at": "2026-12-26T15:04:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Pre-check log mode, 3 days: would have refused 81 PRs (over 10 files: 4, missing proof line: 81). After reviewing the sample, use `precheck_files = \"on\"`, `precheck_proof = \"on\"` in tools/runner/config.toml to enable enforcement.",
+"created_at": "2026-12-30T21:01:41Z",
+"id": 8234553801,
+"updated_at": "2026-12-30T21:01:41Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Measured: 22 Dec, the last 700 merged and 27 open PRs. A PR with 12 or more files had a real conflict in 43% of cases, a PR with 1 or 2 files in 6%. The 82 big PRs are 11% of all PRs and 48% of all conflict merges. Five of the nine PRs that conflict now have 27 to 61 files. Reviews, 7 days: 144 of 197 tagged FIX reasons are a missed Acceptance point.\n\nThe planner aims at about 200 lines, but no rule looks at the number of files, and the pre-check allows 6000 lines. The worker is told to list a proof per Acceptance point, but the pre-check does not look for it, so the Opus review finds the gap.\n\nFiles: split_plan.py, precheck.py.\n\n## Acceptance\n- [ ] The planner splits a task that is expected to change more than 10 files, or writes one line why it cannot be split.\n- [ ] The pre-check sends back a PR with more than 10 files (tests, docs and built files not counted) that has no `Cannot split: <why>` line. Mechanical moves and renames pass with that line.\n- [ ] The pre-check sends back a PR whose body has no proof line (a test or a file) for an Acceptance point of its issue, and names the missing points. No model runs.\n- [ ] Both checks run in log mode for 3 days first; the count of would-be refusals is posted here before they are switched on.\n- [ ] LIVE: 7 days after the switch, posted here: share of PRs with 12 or more files (before 11%, target under 4%) and FIX share of review verdicts (before 27%, target under 20%).\n\nIf never done: a few very big PRs keep making half of the conflicts, and Opus reviews keep finding gaps a script can see.\n\n\n\n\n\n",
+"closed_at": "2026-12-26T17:00:56Z",
+"comments_total": 19,
+"created_at": "2026-12-22T17:12:27Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Pre-check: refuse a PR over 10 files without a reason, and a PR with no proof line for an Acceptance point",
+"updated_at": "2026-12-30T21:01:42Z"
+},
+"number": 5282
+}

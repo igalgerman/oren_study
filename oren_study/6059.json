@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6070\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T21:16:49Z",
+"id": 8076626253,
+"updated_at": "2026-12-25T21:16:49Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Split from the rolling list #5634. Confirm each point against main first; a point that is no longer true is dropped with one line saying why.\n\n## What is wrong\n1. It holds the whole queue without a restart request (PR #5939, lanes.py).\n2. It can fail at random under load.\n3. The limit of 4 step threads skips the step whose alarm the test waits for.\n\nFiles: tools/runner/lanes.py, tools/runner/test_tick_steps.py, tools/runner/test_linux_run_5318.py\n\n## Acceptance\n- [ ] A poller over its memory limit with 2 retired pollers alive still asks for a restart or starts picks; test with running lanes and a queued pick\n- [ ] test_tick_steps lifts the step cap so it cannot fail at random\n- [ ] test_linux_run_5318 passes under load\n\nOut of scope: anything not listed above.\n\nIf never done: all new work can stop with no alarm and CI fails at random\n\nשם בעברית: תור העובדים לא ייעצר בגלל תהליך כבד\n",
+"closed_at": "2026-12-25T21:45:15Z",
+"comments_total": 1,
+"created_at": "2026-12-25T21:00:12Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:groomer",
+"effort:medium",
+"hand",
+"model:opus",
+"pack",
+"ready-for-agent",
+"sub:lanes"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Runner lanes: heavy poller with two retired ones must not hold the queue",
+"updated_at": "2026-12-25T21:45:15Z"
+},
+"number": 6059
+}

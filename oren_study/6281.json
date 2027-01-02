@@ -1,0 +1,36 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6285\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T00:32:23Z",
+"id": 8107573016,
+"updated_at": "2026-12-27T00:32:23Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Follow-up of #6270 (review of PR #6279). The owner approved that the broken end-to-end canary and the live site outage block the move; go_line.py blocks only fixed issue numbers.\n\nProblem: a canary P0 opened later, with a new number, does not block the repo move.\n\nGain: speed and quality of the move: it cannot start while the end-to-end check is broken.\n\nMeasured: review finding on PR #6279; today 2 canary issues are listed by number (#5314, #6260).\n\nStopper: the move cutover (#796) could show GO with a broken end-to-end check.\n\n## Acceptance\n- [ ] Any open P0 issue labelled creator:canary blocks the move, besides the listed numbers (test).\n- [ ] With one blocker open and another issue unreadable, both reasons are reported (test).\n- [ ] Other open P0 issues still do not block (test).",
+"closed_at": "2026-12-27T00:48:59Z",
+"comments_total": 1,
+"created_at": "2026-12-27T00:14:45Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:3-repos",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:move",
+"value:stopper"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Repo move: a canary P0 opened later must block too (match by creator:canary, not only fixed numbers)",
+"updated_at": "2026-12-27T00:48:59Z"
+},
+"number": 6281
+}

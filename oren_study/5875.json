@@ -1,0 +1,11 @@
+{
+"number": 5875,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5857-notes",
+"head_sha": "72f4be63e0fa13bb964b5a3654222ba7a303c560",
+"merge_sha": "9c6af86c25fff40b564e5c18e7057a28c702818b",
+"merged_at": "2026-12-24T22:29:31Z"
+}
+}

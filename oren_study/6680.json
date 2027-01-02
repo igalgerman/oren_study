@@ -1,0 +1,105 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-30T10:48:56Z",
+"id": 8218421320,
+"updated_at": "2026-12-30T10:48:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6685\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-30T10:55:32Z",
+"id": 8218585731,
+"updated_at": "2026-12-30T10:55:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T11:05:04Z",
+"id": 8218818316,
+"updated_at": "2026-12-30T11:05:04Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at review (no new worker).",
+"created_at": "2026-12-30T11:05:05Z",
+"id": 8218818895,
+"updated_at": "2026-12-30T11:05:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: tester started (T2, PR #6685): https://claude.ai/code/session_01USAbYNtqkBrtrUpjD3KZzk?from=cli&m=0",
+"created_at": "2026-12-30T11:05:22Z",
+"id": 8218825909,
+"updated_at": "2026-12-30T11:05:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T11:54:44Z",
+"id": 8220024959,
+"updated_at": "2026-12-30T11:54:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-30T11:54:46Z",
+"id": 8220025643,
+"updated_at": "2026-12-30T11:54:46Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker sonnet, effort medium, reviewer opus).",
+"created_at": "2026-12-30T12:40:42Z",
+"id": 8221163507,
+"updated_at": "2026-12-30T12:40:42Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-30T12:40:43Z",
+"id": 8221164059,
+"updated_at": "2026-12-30T12:40:43Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-30 14:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-30T12:45:57Z",
+"id": 8221300266,
+"updated_at": "2026-12-30T12:45:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: production smoke ok on https://oren-game.pages.dev (2026-12-30): page loads, save round trip, D1 bound, voice status",
+"created_at": "2026-12-30T12:50:53Z",
+"id": 8221424034,
+"updated_at": "2026-12-30T12:50:53Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the two voice test pages are hard to use on a phone: the note box is too low to read a long note, the result page does not say it is the voice test, and the sample labels wrap badly. Entries of list #5634 (tester of PR #6452 / #6447, 28 Dec).\nGain: quality: a parent can write and reread a note and can tell what the result page is.\nMeasured: the note box is about 21 px high on a phone; the other controls are 44 px or more (tester reading, 28 Dec).\nRepeated: 3 faults on the two voice test pages in one test; they show on every phone visit to these pages.\nTarget: 0 controls under 44 px on the listening page and 0 wrapped sample labels at 390x844.\nCheck date: 2027-01-06\n\n## What the code shows (intake, 30 Dec, main 84f72962)\nAll three are on the blind test page (`/api/tts/listen?b=<key>`), in `LISTEN` of `oren2/cf/tools/make_worker.py`.\n- The low box is the one-line `<input id=\"blind-note\">` in `blindDraw()`. The `textarea` boxes of the other listening screens already have min-height 56 px: leave them.\n- `blindResult()` puts only the result in the `h1`. It serves both `&result=1` and the plain `?b=` link once the model result is in.\n- Each sample is `<p>label <audio></p>`, so the label and the player share a line.\n- The existing size check in `oren2/tests/blindtest.test.js` looks at `button` and `.w` only, so it misses the note box.\n\n## Acceptance\n- [ ] Blind test page at 390x844 and 375x667: the optional note is a multi-line box at least 88 px high; a 400-character note wraps inside it with no sideways scroll. Test: `blindtest.test.js`, size check extended to `input` and `textarea`.\n- [ ] No control on the blind test page is under 44 px high at either size. Test: the same extended check.\n- [ ] The note keeps its label, its 400-character limit and its text when the screen redraws, and is saved with the marks. Test: `blindtest.test.js`.\n- [ ] Result page: the heading is `תוצאת מבחן הקולות: <result>`, for all three results. Test: `blindtest.test.js`.\n- [ ] Result page at 390x844 and 375x667: each sample label is one line, directly above its own audio player, and the page has no sideways scroll. Test: `blindtest.test.js`, label and player positions.\n- [ ] `blindtest.test.js` and `listenpage.test.js` pass in CI.\n\nFiles: oren2/cf/tools/make_worker.py, oren2/tests/blindtest.test.js\n\n## Out of scope\nNew buttons, options or screens; the other listening screens; the review page; the test's rating and result logic.\n\nשם בעברית: דפי מבחן הקולות נוחים יותר בטלפון\n\n\nDue: 2026-12-30 15:15 (orchestrator: PR 6685 checks were rerunning on head 3d1dfb5e; green = merge.py 6685; skip if merged)\n\n",
+"closed_at": "2026-12-30T12:50:54Z",
+"comments_total": 11,
+"created_at": "2026-12-30T10:13:27Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:game",
+"creator:agent",
+"effort:medium",
+"game",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:voice"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Batch: voice test pages on a phone - 3 entries of game rolling list 5634",
+"updated_at": "2026-12-30T12:50:55Z"
+},
+"number": 6680
+}

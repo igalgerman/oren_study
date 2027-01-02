@@ -1,0 +1,91 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-26T09:40:20Z",
+"id": 8089939448,
+"updated_at": "2026-12-26T09:40:20Z"
+},
+{
+"author": "igalgerman",
+"body": "Fresh review of #5560 (issue #5520), head fe8abb2: the whole non-game diff, not only the last merge. Read-only.\n\nChecked: `test_selfcheck`, `test_harden`, `test_owner_script_5520`, `test_state_formats` and the console `api.test.js` (507/0) pass here; CI on this head is green. No `oren2/` change. Nothing was tried on a real server or real Cloudflare (the PR says the same).\n\n## Spec\n- Point 1 (outside check): built, tested with fakes. LIVE-PROOF: it is only fast after the owner runs the clock script.\n- Point 2 (self-check): all seven checks are built and tested. Four weak spots below, none blocks.\n- Point 3 (weekly re-check): built and tested. One gap below.\n\nFINDING: 3 @tools/owner_scripts/5520_cloud_clock.py:83 (older note, still open) when the console deploy fails or is not proven the run exits 2, but a second run says \"already set up\" and exits 0 without checking that the console accepts the key. Until this is fixed, only a real test alarm proves the clock works. Fix: probe the route or start the deploy again on a rerun.\nFINDING: 3 @tools/move/selfcheck.py:145 one problem can be told twice: when the first send is deferred, the watchdog's own queue sends it later, and the next self-check sends it again because the text has a new `(since #...)`. Reproduced with the real `watchdog.alarm` queue and a fake sender: 2 sends, then quiet. Fix: keep the first-seen time per problem in the state and count a queued alarm as told.\nFINDING: 3 @tools/move/harden.py:342 the weekly report leaves out the `MISSING` lines that `--check` prints. Reproduced: root's key removed, `--check` says MISSING and exits 1, the drift report says \"nothing to change\". Fix: write those lines to the report and let `selfcheck.drift()` match them.\nFINDING: 3 @tools/move/selfcheck.py:78 the \"waited over two days\" clock is shared by all packages: a different package pending each day gives an alarm about one that only just appeared. Reproduced. Fix: one start time per package.\nFINDING: 3 @tools/move/selfcheck.py:74 `apt-get -s upgrade` does not list updates that need a new package, which is usual for kernel updates, so a stuck kernel security update is not seen. From apt's documented behaviour, not run. Fix: add `--with-new-pkgs`.\nFINDING: 3 @tools/runner/watchdog.py:1117 the PR body's `LIVE-CHECK: grep -n server_tick` only proves that the code was merged. It passes while the outside clock is not installed, so the issue could close before point 1 works. Fix: `python3 tools/owner_scripts/5520_cloud_clock.py --check | grep -q \"already set up\"`, plus the test alarm.\nFINDING: 4 @tools/move/selfcheck.py:99 a loopback listener written as `[::ffff:127.0.0.1]` is called open to the outside (reproduced). A VPN program's own ports would probably also raise one alarm each (not checked on a server).\nFINDING: 4 @tools/move/selfcheck.py:65 when the user services cannot be read, it counts as \"none failed\" and forgets what was told, against the file's own rule \"a check that cannot run changes nothing\".\n\n## Standards\nFINDING: 4 @tools/move/harden.py:19 \"after harden.py changes, run it again\" is a manual step that nothing checks: root's copy compares itself with itself, so an old copy never shows as drift. Fix: let `selfcheck.py` compare it with the checkout.\nFINDING: 5 @tools/console/console_part.js:545 the notice always says \"(השרת)\", also while the factory still runs on the PC. Neutral wording fits both.\nFINDING: 5 @tools/owner_scripts/5520_cloud_clock.py:40 `ring()` repeats `K.http`, which is already loaded.\n\nOtherwise fine: registry entry, `--check`, strict flags, backup, undo, the key is never printed, state fixture, no unrelated changes. The Hebrew is parent-facing, so it needs no nikud.\n\nSummary: Spec 8 notes (worst: the second run of the clock script), Standards 3 (worst: the unchecked old copy). No level 1 or 2 finding.\n\n**Owner gate:** this review does not open it. The PR adds a secret and needs a wider token permission, and the approver marked it OWNER-ONLY. `owner_q.py gate '#5520'` could not be read from this session (GitHub 403), so I do not know its state; a comment on the issue that relays a yes does not count.\n\nTOKENS: input=402267 output=31750 cache_read=2185751 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: PASS-NOTES a second run of 5520_cloud_clock.py says \"already set up\" without proof that the console accepts the key; a deferred alarm can be told twice; the weekly report leaves out the MISSING lines of --check; the two-day update clock is shared by all packages; kernel updates that need a new package are not seen; the LIVE-CHECK line does not measure the outside clock; small points on loopback and VPN ports, unreadable user services, root's old harden.py copy, notice wording and a repeated helper\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T12:05:59Z",
+"id": 8119894958,
+"updated_at": "2026-12-27T12:05:59Z"
+},
+{
+"author": "igalgerman",
+"body": "השינוי מוסיף מפתח סודי חדש ודורש להרחיב הרשאה בחשבון שלך, והתשובה האחרונה שלך שרשומה במשימה היא \"לא עכשיו\", ולכן רק אתה יכול לאשר אותו. אם תאשר, השרת של המפעל יבדוק את עצמו כל רבע שעה, ואחרי שתפעיל פעם אחת שעון חיצוני תקבל התראה לטלפון כשהמפעל שותק חצי שעה, גם כשהמחשב בבית כבוי.\n\napprover PR #5560 head fe8abb21efab020a7f4d56387266773e59804a25 REJECT cafe1d3d42828da8\n\nTOKENS: input=108600 output=2322 cache_read=384844 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: yes\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T12:08:36Z",
+"id": 8119943878,
+"updated_at": "2026-12-27T12:08:36Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 27 Dec 19:17 Israel time. Merge of this PR was asked for in the owner's chat (relayed to the orchestrator). Not merged yet: the merge gate still has no record of it, and the inspector was asked to record it or say why not. PR 6191 is merged first. This covers the merge only, not running 5520_cloud_clock.py. Head now: 11d383b7.",
+"created_at": "2026-12-27T17:16:08Z",
+"id": 8125976747,
+"updated_at": "2026-12-27T17:16:08Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 27 Dec: the inspector did NOT record the merge OK, so this PR is not merged. Reason: a yes relayed by another session does not count, and the factory cannot verify the typed words. What records it: one direct answer from the owner in the inspector chat, or on a console card, for head 11d383b7, merge only (not 5520_cloud_clock.py). PR 6191 is in the same state (no record yet, asked, head 3d7a42b5) and goes first.",
+"created_at": "2026-12-27T17:16:14Z",
+"id": 8125978693,
+"updated_at": "2026-12-27T17:16:14Z"
+},
+{
+"author": "igalgerman",
+"body": "Review run of this PR, head 11d383b: the review is finished, but its comment was not posted. The guard hook (#800) stopped the command that writes and posts it, naming a protected-branch rule. The command only posted a comment, so this looks like a false match on the comment's text. A block is final (#4493), so I did not try another way. There is no verdict from this run; the full text is in the session's last message.\n\nNext, for the orchestrator: check the guard's match, then start the review again.\n\nSKILLS-USED: mp-code-review\nRESULT: STUCK the guard blocked posting the review comment (looks like a false match)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T18:53:49Z",
+"id": 8127918540,
+"updated_at": "2026-12-27T18:53:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-27T19:14:07Z",
+"id": 8128317201,
+"updated_at": "2026-12-27T19:14:07Z"
+},
+{
+"author": "igalgerman",
+"body": "Fresh review of #5560 (issue #5520), head b1b6b95: the whole diff. Read-only.\n\nChecked on this head: `test_selfcheck`, `test_harden`, `test_owner_script_5520`, `test_state_formats` and the console `api.test.js` (515/0) pass here; CI is green. No `oren2/` change, no unrelated change. Nothing was tried on a real server or real Cloudflare (the PR says the same).\n\n## Spec\n- Point 1 (outside check): built and tested with fakes. LIVE-PROOF: the 30-minute alarm works only after the owner runs the clock script.\n- Point 2 (self-check): all seven checks, one alarm per problem, and the two safe fixes are built and tested. Weak spots below, none blocks.\n- Point 3 (weekly re-check): built and tested. One gap below.\n\nThese notes were all in the 27 Dec review of head fe8abb2 and are still open:\n\nFINDING: 3 @tools/owner_scripts/5520_cloud_clock.py:83 when the console deploy fails or is not proven, the run exits 2 and can say \"run this script again\"; that second run says \"already set up\" and exits 0 without checking that the console accepts the key. Fix: probe the route or start the deploy again on a rerun.\nFINDING: 3 @tools/move/selfcheck.py:146 one problem can be told twice: a deferred alarm is sent later by the watchdog's queue, and the next self-check sends it again, because the new `(since #...)` makes the text look different. Reproduced with the real `watchdog.alarm` queue and a fake sender: 3 problems, 6 sends, then quiet. Fix: keep the first-seen time per problem in the state.\nFINDING: 3 @tools/move/harden.py:342 the weekly report leaves out the `MISSING` lines (no root key, phone push not ready), because `main()` prints them after `apply()` and `drift()` only runs `apply()`. Fix: write them to the report and let `selfcheck.drift()` match them.\nFINDING: 3 @tools/move/selfcheck.py:78 the \"waited over two days\" clock is shared by all packages, so a different package pending each day gives an alarm about one that only just appeared. Fix: one start time per package.\nFINDING: 3 @tools/move/selfcheck.py:74 `apt-get -s upgrade` leaves out updates that need a new package, which is usual for kernel updates, so a stuck one is not seen. From apt's documented behaviour, not run. Fix: add `--with-new-pkgs`.\nFINDING: 3 @tools/runner/watchdog.py:1133 the PR body's `LIVE-CHECK: grep -n server_tick` only proves that the code was merged, so the issue could close while the outside clock is not installed. Fix: `python3 tools/owner_scripts/5520_cloud_clock.py --check | grep -q \"already set up\"`, plus a test alarm.\nFINDING: 4 @tools/move/selfcheck.py:99 a loopback listener written as `[::ffff:127.0.0.1]` is called open to the outside.\nFINDING: 4 @tools/move/selfcheck.py:65 when the user services cannot be read, it counts as \"none failed\" and forgets what was tried and told, against the file's own rule \"a check that cannot run changes nothing\".\n\n## Standards\nFINDING: 4 @tools/move/harden.py:19 \"after harden.py changes, run it again\" is a manual step that nothing checks: root's copy compares itself with itself, so an old copy never shows as drift. Fix: let `selfcheck.py` compare it with the checkout.\nFINDING: 5 @tools/console/console_part.js:560 the notice always says \"(השרת)\", also while the factory still runs on the PC.\n\nOtherwise fine: registry entry, `--check`, strict flags, backup, undo, the key is never printed, state fixture. The Hebrew is parent-facing, so it needs no nikud.\n\nSummary: Spec 8 notes (worst: the second run of the clock script), Standards 2 (worst: the unchecked old copy). No level 1 or 2 finding. Both axes were reviewed in this one session, without the skill's sub-agents.\n\n**Owner gate:** this review does not open it. `owner_q.py gate '#5520'` could not be read from this session (GitHub 403), so its state is unknown here; the runner has to check it.\n\nTOKENS: input=108519 output=3936 cache_read=648377 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: PASS-NOTES a second run of 5520_cloud_clock.py says \"already set up\" without proof that the console accepts the key; a deferred alarm can be told twice; the weekly report leaves out the MISSING lines; the two-day update clock is shared by all packages; updates that need a new package are not seen; the LIVE-CHECK line does not measure the outside clock; small points on a loopback address form, unreadable user services, root's old harden.py copy and notice wording\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T20:18:46Z",
+"id": 8129558457,
+"updated_at": "2026-12-27T20:18:46Z"
+},
+{
+"author": "igalgerman",
+"body": "השינוי מוסיף מפתח סודי חדש ודורש להרחיב הרשאה בחשבון שלך, ולכן ההחלטה היא שלך ולא שלי; בבדיקה לא מצאתי תקלה שחוסמת, והמערכת צריכה לבדוק אם התשובה שנרשמה ממך היום מכסה בדיוק את הגרסה הזאת. אם זה ייכנס, השרת של המפעל יבדוק את עצמו כל רבע שעה, ורק אחרי שתפעיל פעם אחת את השעון החיצוני תקבל התראה לטלפון כשהמפעל שותק חצי שעה, גם כשהמחשב בבית כבוי.\n\napprover PR #5560 head b1b6b95b2687f3f9c2133af9b91bd3348c297a5f REJECT cafe5ef330959bcc\n\nTOKENS: input=113887 output=3576 cache_read=568377 model=claude-opus-5-6\n\nCHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: yes\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T20:21:11Z",
+"id": 8129604756,
+"updated_at": "2026-12-27T20:21:11Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\n```text\noutside:  factory-clock (free Cloudflare cron, 5 min)   NEW, needs one owner command\n            -> console /api/console/pc-watch            existing: silent 30 min -> one phone push, one \"back\"\n                 <- console_state pushed by the watchdog (the server's, after the move)\n\nserver:   watchdog -> server_tick -> selfcheck.py       NEW, only where /etc/factory-harden exists\n            disk, memory, failed services, security updates, login watch, open ports, backup age\n            one alarm per problem; fixes: sweep old worktrees, restart a failed user service once\n\nweekly:   root cron -> root-owned copy of harden.py --drift -> /etc/factory-harden/drift -> selfcheck alarms it\n```\n\nThe issue asks for `harden.py --check` weekly. `--check` needs root and the factory user must not have it, so root runs its own copy of the script (never the checkout) and writes a report.\n\nAcceptance:\n1. `tools/console/tests/api.test.js` (pc-watch, its own clock key), `tools/test_owner_script_5520.py` (fake Cloudflare, the Worker run with a fake fetch).\n2. `tools/move/test_selfcheck.py` (fake server).\n3. `tools/move/test_harden.py` (\"the weekly re-check\"), `tools/move/test_selfcheck.py` (drift report).\n\nCannot split: the self-check, the weekly drift report it reads and the outside clock are one alarm path; alarm name, budget and owner-script entries must land with the code that uses them.\n\nLIVE-PROOF: after the owner script runs, a server silent for 30 minutes sends one push to the phone.\n\nLIVE-CHECK: grep -n server_tick tools/runner/watchdog.py\n\n**Not live yet**\n- Point 1 is only fast after the owner runs `python3 tools/owner_scripts/5520_cloud_clock.py` (secrets; the Cloudflare token needs \"Workers Scripts: Edit\").\n- Until then the only clock is the cloud observer (hours). From reading the code, its key may also be missing on the current console site: the script that set it (3503) wrote to the old Pages project. Not checked live.\n- Nothing was tried on a real server or real Cloudflare: none of it can be from here.\n\n## Evidence\n\n- **Before:** no `selfcheck.py`, no `--drift`, no clock of its own for `pc-watch`.\n  **After:** `test_selfcheck`, `test_harden`, `test_owner_script_5520` pass; console suites pass (api 489/0). Full tool-test run found two failures (missing D1 budget entry, missing no-window flag); both fixed and those two files re-run green.\n\n## Merge Danger\n\n**Door:** two-way\n\nThe clock does nothing until the owner script runs (`--undo` removes it). The self-check does nothing on a machine `harden.py` did not harden.\n\n**Blast Radius:** factory\n\nThe console route accepts one more key (unset = refused). The silent notice now says \"the factory's computer (the server)\". A server hardened before this needs `harden.py` run once more (none exists yet).\n\nOWNER-ACTION: להפעיל את השעון החיצוני להתראה \"המפעל שותק\" (לטוקן של Cloudflare צריך הרשאת Workers Scripts: Edit)\nOWNER-SCRIPT: tools/owner_scripts/5520_cloud_clock.py\n\nRefs igalgerman/oren_study#5520\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-28T19:25:24Z",
+"comments_total": 47,
+"created_at": "2026-12-24T00:16:43Z",
+"is_pr": true,
+"labels": [
+"owner-merge"
+],
+"state": "closed",
+"state_reason": null,
+"title": "#5520: the factory watches its own server",
+"updated_at": "2026-12-28T19:25:26Z"
+},
+"number": 5560,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5520",
+"head_sha": "b1b6b95b2687f3f9c2133af9b91bd3348c297a5f",
+"merge_sha": "ca881420e93b6ffb7ba16d89103c1f160b011645",
+"merged_at": "2026-12-28T19:25:23Z"
+}
+}

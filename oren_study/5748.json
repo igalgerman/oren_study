@@ -1,0 +1,69 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T00:22:22Z",
+"id": 8050690369,
+"updated_at": "2026-12-25T00:22:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-25T00:22:25Z",
+"id": 8050691804,
+"updated_at": "2026-12-25T00:22:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: CI timed out\n\nLast log lines:\n```\n[exit 0]\n\n$ gh pr checks 5922 --json name,bucket --repo igalgerman/oren_study\nunknown flag: --json\n\nUsage:  gh pr checks [<number> | <url> | <branch>] [flags]\n\nFlags:\n      --fail-fast          Exit watch mode on first check failure\n  -i, --interval --watch   Refresh interval in seconds when using --watch flag (default 10)\n      --required           Only show checks that are required\n      --watch              Watch checks until they finish\n  -w, --web                Open the web browser to show details about checks\n  \n\n[exit 1]\n\n$ gh pr merge 5922 --disable-auto --repo igalgerman/oren_study\n\n[exit 0]\n```",
+"created_at": "2026-12-25T01:33:18Z",
+"id": 8052261727,
+"updated_at": "2026-12-25T01:33:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: started (pack lane, remote, worker opus, effort medium, reviewer opus).",
+"created_at": "2026-12-25T01:36:19Z",
+"id": 8052328239,
+"updated_at": "2026-12-25T01:36:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: resuming at merge (no new worker).",
+"created_at": "2026-12-25T01:36:28Z",
+"id": 8052331536,
+"updated_at": "2026-12-25T01:36:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n \"cut(opts\\[ri\\], 200)\" tools/runner/console_mirror.py` exit 0; output: option as sent (the console stars the equal one); #5734: the server refuses an empty one or one over 200; scrubbed above, so a cut never leaves a part of a name",
+"created_at": "2026-12-25T01:37:36Z",
+"id": 8052356432,
+"updated_at": "2026-12-25T01:37:36Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Found during the intake of #5734 (code reading). `question_payload` (tools/runner/console_mirror.py) strips the \"(מומלץ)\" / \"(recommended)\" marker from `recommended` but sends the options with it. The console stars and puts first only the option that is exactly equal to `recommended` (tools/console/console_page.html `openCard`, tools/console/console_part.js `q1`), so a normal card shows no star and keeps the original order. Merge cards are fine (their options are sent plain).\n\nEvidence: tools/runner/test_qwin.py expects `options == [\"כן (מומלץ)\", \"לא\"]` with `recommended == \"כן\"`.\n\n## Acceptance\n- [ ] On a normal card with a marked option, `recommended` in the payload is exactly equal to one of the sent `options`. Test in tools/runner/test_console_mirror.py, for both marker words.\n- [ ] The option texts sent are unchanged, so the answer text of a tap is the same as today. Same test.\n- [ ] A merge card still sends the plain option as `recommended`: tools/runner/test_merge_card_rejected.py passes unchanged.\n- [ ] The round plan (tools/runner/owner_round.py `plan`) does not list the recommended option twice. Test in tools/runner/test_owner_round.py with a payload built by `question_payload`.\n- [ ] An option that is only the marker word still sends no `recommended` (the rule of #5734). Test in tools/runner/test_console_mirror.py.\n- [ ] tools/runner/test_qwin.py expects the marked option as `recommended` and passes.\n\n## Out of scope\n- Changing the console pages or the server.\n- A recommended option over 200 characters (the server limit, #5734): it may stay without a star.\n\nIf never done: the owner sees no recommended button on normal console cards.\n\nFiles: tools/runner/console_mirror.py, tools/runner/test_console_mirror.py, tools/runner/test_qwin.py, tools/runner/test_owner_round.py\n\n\nשם בעברית: כפתור ההמלצה בקונסולה לא מסומן בכוכב\n\n\n",
+"closed_at": "2026-12-25T01:36:36Z",
+"comments_total": 10,
+"created_at": "2026-12-24T16:56:38Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:console-screens"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Console card: the recommended button gets no star on a normal card",
+"updated_at": "2026-12-25T01:37:37Z"
+},
+"number": 5748
+}

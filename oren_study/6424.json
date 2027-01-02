@@ -1,0 +1,89 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Draft on purpose (orchestrator, 28 Dec): the command guard refused the reviewer's verdict post. Not worked around; the review is held until the guard fix is live (#6416). Then: mark ready and run the cloud review.",
+"created_at": "2026-12-28T15:06:28Z",
+"id": 8154557277,
+"updated_at": "2026-12-28T15:06:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-28T20:01:13Z",
+"id": 8162627088,
+"updated_at": "2026-12-28T20:01:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6424 (issue #5299), head 2cfe63dc6ca09fa26bc9f3a15c1d8c83a5a5222f\n\nThe main rule is right: only the fixed list, secret-looking text and an unreadable file list make an owner card, and a plain REJECT goes back to the worker. The full tool test run passes on this head here (806 files, 0 failed) and CI is green. Three paths around the rule are wrong, and the PR's list of moved cases is incomplete.\n\nHow checked: I read the code and confirmed findings 1 to 3 by calling the PR's own functions with fakes in a scratch script (no network, nothing committed). I am read-only, so there is no `repro:` test file in the repo.\n\n## Spec\n\nFINDING: 2 [security] @tools/runner/merge.py:990 `approver_again` looks only at the age of the alarm file, never at whether the approver answered in the meantime, and deletes the run's code. input: the approver is silent twice (alarm at T), then posts REJECT with `OWNER-CARD: secret-or-money` before T+6 h. effect: at T+6 h the code is deleted, `card_allowed` turns from True to False, `not_owners` closes the owner's open card and a new approver run may approve a change that a run already found to touch a real secret or paid limit. Fix: read the approval state first and clear only when it is `none`; unreadable comments clear nothing. Add a test row.\nFINDING: 2 [security] @tools/runner/approver.py:60 `RE_TRUST_KEY` knows only `owner_login` and `bot_logins`, but `trust_since` in the same config also decides whose answer counts as the owner's (trust.py `answer_ok`). input: a config.toml patch that moves `trust_since` to 2099. effect: `needs_owner` returns '' and the approver alone decides; after that every answer line written under the owner's login, which agents also post with, counts as his answer. \"Who counts as the owner\" is on the fixed list. On main this line also went to the approver, but this PR is where the list gets defined. Fix: add `trust_since` to the regex, a test row and the doc line.\nFINDING: 2 [code] @tools/runner/merge.py:1062 a PR with no owner label is held with nobody deciding. When the review was not an Opus medium+ run and the approver start fails for a reason other than the run cap, `model_gate_wait` still treats \"no code\" as the owner's case. On main that made a card; now `card_allowed` refuses it. The hold is saved as an owner hold, so `held_merge_ok` returned True on every pass, after 48 h, and also after the approver had approved, with no new start from that hold. Fix: when the card is not allowed, raise a `model=True` wait so the start is tried again. Add a test.\nFINDING: 2 [acceptance] @tools/runner/test_approver.py:43 Acceptance 2 says \"The PR lists each case that moved\". Missing in the PR body: every other `*_gate.py`, a brand new one included (this line); FLOW.md lines with permission, spending or bypass words (test_self_managed.py:81 and :104); a comment-only change of merge_rules.py or tester.py, which moved to the review alone, not to the approver (test_comment_only.py); a REJECT with a missing or unclear OWNER-ONLY line (test_4850_reject_to_fix.py). Fix: add them to the body.\nFINDING: 3 [code] @tools/runner/merge.py:1088 `his_file_renamed` has no test. Six test files fake it with the comment \"tested in test_5299_no_merge_card.py\", but that file never calls it.\nFINDING: 3 [code] @tools/runner/merge.py:1112 the rename check runs only in the wait step. `_merge_block` sees only the new path, so a fixed-list file renamed away in an unlabelled PR that never went through the wait step is not caught there. Same on main, but the comment says the guard sees it.\nFINDING: 3 [code] @docs/agents/owner-only-areas.md:65 the doc says a review alone never merges `reversible-delete`, but a plain deleted file gets no Tier R label, so an Opus review alone does merge it. The new test skips this with `or status == \"removed\"`.\nFINDING: 3 [code] @tools/runner/approver.py:49 a new gate file that lets agents run scripts now goes to the approver, although such gates are on the fixed list. At least tell the approver in the merge-system rule to reject a new gate of that kind with OWNER-ONLY: yes.\n\nAcceptance: 1 met, 2 not met (the list in the body), 3 met, 4 met (with a faked start), 5 met, 6 met. LIVE-PROOF (open cards really get closed) is named in the PR body and is not a point to wait for. The LIVE-CHECK line proves only that the wiring is on main, which is fine next to the LIVE-PROOF.\n\nTests removed: the stated reason fits the four workflow assertions. A few duplicate checks in test_approver_kinds.py and test_self_managed.py also went; their cases are still covered.\n\n## Standards\n\nFINDING: 3 [code] @tools/runner/merge.py:1060 the log and wait texts still say \"owner card\" for a silent, refused or rejected approver, and `owner=True` makes health count that time as waiting for the owner, although no card is made.\nFINDING: 4 [code] @docs/agents/owner-asks.md:9 still states the old rule (money names, gate files, workflows and labels are \"his\"), and flow-owner-questions.md points readers there. It is outside the six listed docs, so it needs a follow-up.\nFINDING: 4 [code] @tools/runner/approver.py:135 old comments and docstrings contradict the new rule (also lines 226 to 235 and 442).\nFINDING: 5 [code] @tools/runner/merge_ok.py:33 `owner_only_rejected` now tests the OWNER-CARD line, so its name misleads.\n\nSummary: Spec 8 findings, the worst is the erased late verdict. Standards 4 findings, the worst is the wrong owner-wait flag.\n\nSKILLS-USED: code-review\nTOKENS: input=809934 output=52597 cache_read=4927168 model=claude-opus-5-6\nTEST: T0\nVERDICT: FIX merge.py:990 approver_again must not erase a verdict that arrived late (it closes the owner's open secret-or-money card); approver.py:60 trust_since must count as \"who counts as the owner\"; merge.py:1062 a failed approver start on an unlabelled PR must be tried again, not held forever as an owner wait with no card; Acceptance 2: the PR body must list every moved case (other gate files, FLOW.md lines, comment-only merge_rules.py and tester.py, REJECT with no clear OWNER-ONLY line)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T20:59:18Z",
+"id": 8164122474,
+"updated_at": "2026-12-28T20:59:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6424: fix round queued from the red review (done)",
+"created_at": "2026-12-28T21:59:31Z",
+"id": 8165645930,
+"updated_at": "2026-12-28T21:59:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T22:00:13Z",
+"id": 8165664426,
+"updated_at": "2026-12-28T22:00:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6424 review of 9087bd1: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-29T01:34:20Z",
+"id": 8170589986,
+"updated_at": "2026-12-29T01:34:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6424 review of 9087bd1: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-29T02:35:39Z",
+"id": 8171892318,
+"updated_at": "2026-12-29T02:35:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T03:34:17Z",
+"id": 8173123890,
+"updated_at": "2026-12-29T03:34:17Z"
+},
+{
+"author": "igalgerman",
+"body": "Delta re-review of PR #6424 (issue #5299), 2cfe63d -> 44386cd1a723b5cb7b8fb1e5c6568768c19068ee\n\nAll four round-1 RED points are fixed. The two main merges changed nothing in the PR's own patch: compared line by line (outside `oren2/`), only the fix-round lines differ.\n\n## Spec\n\n1. Late verdict (merge.py `approver_again`): fixed. It reads the verdict first (`approver_answered`) and clears markers only when there is surely none; unreadable comments clear nothing. A late REJECT with `OWNER-CARD: secret-or-money` keeps the owner's card, and a late APPROVE ends the hold. Tested.\n2. `trust_since`: fixed. It is in `RE_TRUST_KEY`, in both doc lines, and has rows in two tests.\n3. Failed approver start on an unlabelled PR: fixed. `model_gate_wait` now raises an approver wait, not an owner wait, and the next pass tries the start again. A fixed-list change still goes to the owner. Tested, also with an unreadable file list.\n4. Acceptance 2: fixed. The PR body now lists the other gate files, the FLOW.md lines, the comment-only change of merge_rules.py and tester.py, and the REJECT with no clear OWNER-ONLY line.\n\nAcceptance: 1 to 6 met. The closing of open cards on the live system stays a LIVE-PROOF, as the PR body says. The LIVE-CHECK text is present on this head; it proves the wiring only.\n\n## Standards\n\nNo new blocking point in the delta. The round-1 notes of level 3 to 5 were not re-checked, because this round covers only the RED points.\n\nHow checked: in a scratch copy of this head I ran 37 related test files (approver, merge card, merge gate, #5299 and the scenarios): 37 passed. With the old merge.py or the old approver.py put back, the new tests fail, so they do guard the fixes. I did not repeat the full tool run; the CI checks `tools` and `tests` are green on this head. Both review axes were done in one session, without sub-agents, because the delta is small.\n\nSKILLS-USED: code-review\nTOKENS: input=77208 output=3804 cache_read=376113 model=claude-opus-5-6\nTEST: T0\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T03:50:22Z",
+"id": 8173454854,
+"updated_at": "2026-12-29T03:50:22Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nThe Opus approver decides every merge except the owner's fixed list (#5299, owner orders of 24 Dec). The rule code comes from `claude/github-issue-5299-r4hedz`; this run finished the older tests, the card list and the docs.\n\n```text\nneeds a merge card?\n  hooks / guard, Claude settings and permissions, who counts as the owner, script gates   -> owner\n  secret-looking added text in a money or secret-named file, unreadable file list         -> owner\n  approver REJECT with OWNER-CARD: secret-or-money, or approval after his own \"no\"        -> owner\n  everything else (also a keep-owner / owner-merge label)                                 -> Opus approver\n  approver REJECT -> back to the worker; silent or refused -> asked again after 6 h\n```\n\nFixes igalgerman/oren_study#5299\n\nCases that moved from owner to approver (each is a changed assertion):\n1. A delete: any tool file, console part, send tool, owner script, merge-system file, secret-named file, CLAUDE.md.\n2. A money or secret word in a file name or old name, with no secret-looking added line (billing, credit, paid limits, token, login, vapid, budget files), also with no readable patch.\n3. A workflow that touches secrets, permissions or merge calls, or has an unreadable patch.\n4. The `keep-owner` label, and on `owner_cards.py list` the `owner-merge` / `no-automerge` label.\n5. CLAUDE.md in every form (also with permission or spending words, both self-managed switch states), merge_rules.py, tester.py.\n6. An approver REJECT with only `OWNER-ONLY: yes`.\n7. Every other non-test `*_gate.py` in `tools/runner`, a brand new one included (`test_approver.py`). The script gates on the fixed list stay his.\n8. FLOW.md lines with permission, spending or bypass words: kind `working-rules` (`test_self_managed.py`).\n9. An approver REJECT with a missing or unclear `OWNER-ONLY` line: back to the worker (`test_4850_reject_to_fix.py`).\n\nMoved from owner to the review alone (no approver run): a comment-only change of merge_rules.py or tester.py (`test_comment_only.py`).\n\nCases that stay with the owner or became stricter: every file of the fixed list, secret-looking text, the unreadable file list, the `owner_login` / `bot_logins` lines, and a `config.toml` change whose patch is missing or does not show which setting a line belongs to.\n\n## Evidence\n\n- **Before:** 7 red files on the saved branch: `test_approver`, `test_approver_kinds`, `test_comment_only`, `test_owner_four_kinds`, `test_self_managed`, `test_5523_scenarios`, `test_5832_project_present`.\n  **After:** `python3 tools/run_tool_tests.py`: 803 files, 0 failed (with main merged in).\n\nAcceptance:\n1. `test_approver_kinds.py`, `test_self_managed.py`, `test_comment_only.py`, `test_owner_four_kinds.py`, `scenarios_5523/owner_merge_approver.py` (PR 33 gets the approver; new PR 34 with secret-looking text gets the card), `scenarios_5523/owner_only_card.py` (new PR 9: only `OWNER-ONLY: yes` = no card)\n2. The two lists above\n3. `test_comment_only.py`, row 15 of the card list (label only, not on the list)\n4. `test_5299_no_merge_card.py`, the silent-approver block\n5. `test_approver.py` doc check; `docs/agents/owner-only-areas.md` and the stale lines in the five other docs, FLOW.md and ORCHESTRATOR.md\n6. `python3 tools/run_tool_tests.py`: 803 files, 0 failed\n\nTests removed: none dropped on purpose. The four single workflow assertions of `test_comment_only.py` became one loop over the same four patches.\n\nCannot split: the rule, its tests and the doc check in `test_approver.py` only pass together.\n\nLIVE-CHECK: grep -n \"not_owners=MO.not_owners\" tools/runner/owner_q.py\n\nLIVE-PROOF: open cards that are no longer his get closed. So far tested with fakes only. After the merge: run `python3 tools/runner/owner_cards.py table`; no row should be for a PR outside the fixed list, and each closed card carries a `retired:` line naming #5299.\n\n## Not done, and things to know\n\n- The probe commands the guard refused in earlier runs were not run again. The guard, the settings, the hooks, the skills and CLAUDE.md are untouched.\n- `lane/5299` on the remote holds the superseded 22 Dec attempt with unrelated history, so this PR uses `claude/github-issue-5299-nl804g`. The old branch is untouched.\n- The orchestrator's note of 28 Dec (a permission answer may read as an open merge gate) is not one of the six points and was not checked. It is on the rolling list (#5880). The answers on this task were permissions, not a merge OK for this PR.\n- Docs outside the listed ones were not edited (`owner-asks.md`, `dot-protocol.md`, the owner-round and three-repos skills mention merge cards).\n\n## Merge Danger\n\n**Door:** two-way\n\nA revert brings the old cards back. A merge made in the meantime stays merged.\n\n**Blast Radius:** merge approval\n\nThis changes the approval rules, so today's rules on main give this PR one owner card.\n\nhttps://claude.ai/code/session_01USAbYSkaGRTChPs5QQrvWu\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-29T03:52:37Z",
+"comments_total": 9,
+"created_at": "2026-12-28T14:17:44Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "No merge OK from the owner: review and checks decide every merge (#5299)",
+"updated_at": "2026-12-29T03:52:40Z"
+},
+"number": 6424,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "claude/github-issue-5299-nl804g",
+"head_sha": "44386cd1a723b5cb7b8fb1e5c6568768c19068ee",
+"merge_sha": "b3a80b20000fdad73f3149b07c4df311021ba6d2",
+"merged_at": "2026-12-29T03:52:37Z"
+}
+}

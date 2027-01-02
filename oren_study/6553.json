@@ -1,0 +1,47 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6553 (issue #6547) at head 86a813f1cc512412e2d1610b04c90291ee5d2faf\nCodex run: model gpt-6.3-astra, effort medium.\n\n## Standards\nThe changes are scoped to runner tooling and documentation. No game screens or kid-facing text changed. The targeted tests passed with offline command substitutes.\n\n## Spec\nFINDING: 3 [acceptance] @tools/runner/merge.py:927 Acceptance 3 has a remaining cache gap. I reproduced a changed head returning the previous SHA inside `ghcache.pass_memo()`. Wrap the fresh read in `ghcache.live_prs()` and add a regression test covering that context.\n\nFINDING: 3 [code] @tools/runner/runner_ci.py:220 A skipped rerun returns `None`, which `ci_merge` counts as a started rerun. A newly failed head can therefore lose its retry. Return a distinct moved-head result and restart the wait for that head.\n\nThe owner gate is CLOSED. The PR’s LIVE-CHECK matches the health guard but does not verify the approver guard.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T0\nVERDICT: PASS-NOTES Bypass the pass memo for the fresh approver read; preserve the retry allowance when a head moves; extend LIVE-CHECK to cover the approver guard\n\nTOKENS: input=61340 output=1828 cache_read=549715\n",
+"created_at": "2026-12-29T11:56:31Z",
+"id": 8184657920,
+"updated_at": "2026-12-29T11:56:31Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6553 (issue #6547) at head adc779e580b8ed0745c370b20b4f9fb91eb8b409\n\nThe mp-code-review skill loaded. Both axes were reviewed in this one session, without its two sub-agents (small diff).\n\n## Standards\n- Runner tooling and its docs only: no game screen, no kid-facing text, no unrelated change. The docs that describe the changed behaviour are updated.\n- No test was removed or skipped. Three existing approver tests got a stub for the new head read; their assertions are unchanged.\n\n## Spec\n1. Met. `a_rerun_pr` compares the run's commit with the PR head read at that moment. Old commit: not run again. Current head: once. Unreadable head: not run again. Tests: `test_health_act.py`, `scenarios_5523/old_head_rerun.py`.\n2. Met. I searched the tools for rerun calls and compared them with the list in the PR body: no caller is missing. The two that had the gap are fixed and tested in `test_ci_rerun.py`.\n3. Met in the main paths, with one narrow gap (first finding). The head is read by REST just before the start; a moved head starts no run and leaves no marker. Test: `test_5114_approver_one_run.py`.\n\nRan on this head, all pass: test_health_act, test_ci_rerun, test_5114_approver_one_run, test_5523_scenarios, test_4631_approver_reason, test_4649_approver_first_main_only, test_6371_approver_cap. CI on this head is green (`tests`, `tools`, `console`). I did not run the full tool suite myself.\n\nBoth open follow-up lines are still open (no FIXED line). They are the first two findings:\n\nFINDING: 3 [code] @tools/runner/merge.py:931 The head read can still come from the memo (up to 90 s old) when the approver is asked inside a memoised pass or tick and the same read was made earlier there. Reproduced on the memo itself: a second identical read inside `pass_memo()` returned the old sha, and inside `live_prs()` the new one. The main path, `merge_ok_sweep_tick`, already reads live, so this is narrow. Fix: wrap the read in `ghcache.live_prs()` and add a test inside `pass_memo()`. (same as fp:fb699afc)\n\nFINDING: 3 [code] @tools/runner/runner_ci.py:220 A skipped rerun returns None, and `ci_merge` counts it as the one rerun. Reproduced: checks red, then pending, then red on the new head end as `red` with no rerun made, after about 5 more minutes of waiting because the stamp still follows the old sha. The PR then goes to a fix round for what may be a flaky check. Fix: return a separate 'moved' result so the wait starts again for the new head. (same as fp:0fbb2c6e)\n\nFINDING: 4 [code] @tools/runner/runner_ci.py:256 The `ci_merge` docstring still says None means a run was started; since this PR None also means the rerun was skipped.\n\nFINDING: 4 [acceptance] @tools/runner/health_act.py:269 The LIVE-CHECK line works (exit 0 on this head) but measures only point 1. A second grep for `live != sha` in `tools/runner/merge.py` would cover point 3.\n\nOwner gate: `owner_q.py gate '#6547'` could not be read from this session (GitHub refused the GraphQL read, 403), so its state is unknown here. The runner checks it before the merge.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=90948 output=4812 cache_read=614345\nTEST: T0\nVERDICT: PASS-NOTES decided: an unreadable head still lets the approver start (a wasted run costs less than a delayed merge), other options: block the start until the head can be read; read the approver head inside ghcache.live_prs() with a test in pass_memo(); let a skipped rerun restart the wait for the new head and keep its one rerun; correct the ci_merge docstring about None; extend LIVE-CHECK to the approver guard\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T12:58:11Z",
+"id": 8186246605,
+"updated_at": "2026-12-29T12:58:11Z"
+},
+{
+"author": "igalgerman",
+"body": "המפעל יריץ שוב בדיקות ויתחיל אישורים רק על הגרסה האחרונה של כל שינוי, ולכן פחות עבודה גמורה תיתקע ותחכה שוב בתור. במשחק עצמו שום דבר לא משתנה, ואין צורך שתעשה משהו.\n\napprover PR #6553 head adc779e580b8ed0745c370b20b4f9fb91eb8b409 APPROVE cafe53c1d940511f\nTOKENS: input=88147 output=3400 cache_read=472576 model=claude-opus-5-6\nCHECKS: acceptance=ok tests=ok blockers=ok\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T13:02:00Z",
+"id": 8186346465,
+"updated_at": "2026-12-29T13:02:00Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nReruns and approver starts act only on a PR's current head.\n\n```text\nhealth a_rerun_pr      failed run.head_sha != head read now (or unreadable) -> not run again\nmerge CI wait          head read now != reviewed sha (or unreadable) -> not run again, wait for the new head's checks\nflaky rerun (#3676)    head read uncached; unreadable -> not run again, judged real\napprover start         head read now is another sha -> no run, no marker (an unreadable head starts as before)\n```\n\nEvery other caller of a PR rerun, checked for the same gap:\n- `runner_ci.ci_rerunner` from `merge._ci_integrate`: had the gap (the head could move during the CI wait). Fixed.\n- `runner.flaky_rerun`: had the gap (head from a cache up to 180 s old; an unreadable head matched any commit). Fixed.\n- `runner_ci.retry_main_red_checks`: no gap (PR head and checks are read live just before).\n- `tools/split/mirror.py`: no gap (run ids come from the check list of the PR read just before).\n- `health_act.a_rerun_main`, `a_rerun_deploy`, `main_red` rerun, `deploy_watch`: runs on main, not PR runs.\n\nOne choice to check: the approver start blocks only on a readable head that differs. An unreadable head costs at most a wasted run, while blocking would delay merges whenever a read is refused. Reruns are strict, because a wrong one cancels the newer run.\n\nAcceptance:\n1. `tools/runner/test_health_act.py` (old commit not run again, current head once, unreadable head not guessed); `tools/runner/scenarios_5523/old_head_rerun.py`; `tools/runner/test_ci_rerun.py`\n2. The caller list above; `tools/runner/test_ci_rerun.py` (merge wait and flaky rerun)\n3. `tools/runner/test_5114_approver_one_run.py` (moved head: no run, no marker; same head: starts)\n\nLIVE-CHECK: grep -n 'if r.get(\"head_sha\") != heads\\[b\\]' tools/runner/health_act.py\n\n## Evidence\n\n- **Before:** the new tests failed: run 22 of old commit `s0` was sent `rerun-failed-jobs`; an approver started for a head that had moved to `bbbbbbb`.\n  **After:** `python3 tools/run_tool_tests.py`: 820 files, 0 failed.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** runner\n\nA rerun is now skipped when the head cannot be read; a red check then goes to the fix round as before.\n\nFixes igalgerman/oren_study#6547\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-29T13:22:32Z",
+"comments_total": 3,
+"created_at": "2026-12-29T11:40:37Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Reruns and approver starts use only a PR's current head (#6547)",
+"updated_at": "2026-12-29T13:22:35Z"
+},
+"number": 6553,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6547",
+"head_sha": "adc779e580b8ed0745c370b20b4f9fb91eb8b409",
+"merge_sha": "2a36eba4f8273ec10e3aee7cf7ed1fb07d731ba9",
+"merged_at": "2026-12-29T13:22:32Z"
+}
+}

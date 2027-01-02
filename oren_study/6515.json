@@ -1,0 +1,50 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6516\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T08:02:27Z",
+"id": 8178850156,
+"updated_at": "2026-12-29T08:02:27Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T07:32:49Z",
+"id": 8213718545,
+"updated_at": "2026-12-30T07:32:49Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: nightly run 52701021606 read 30 Dec: full run green, moved clock +30 and +90 days name no date-bound file.",
+"created_at": "2026-12-30T07:35:39Z",
+"id": 8213781458,
+"updated_at": "2026-12-30T07:35:39Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: a tool test passes today and fails on a later date: it would turn main red with no code change.\nGain: quality; fixed before it holds every merge.\nRun: https://github.com/igalgerman/oren_study/actions/runs/52474492368\n\n- `tools/runner/test_4543_gh_calls_2h.py`: fails with the clock moved +90 days\n- `tools/runner/test_codex_linux.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_dot_do.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_ghcache.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_handoff_auto.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_merge_actions.py`: fails with the clock moved +90 days\n- `tools/runner/test_owner_wait.py`: fails with the clock moved +30, +90 days\n- `tools/runner/test_sos.py`: fails with the clock moved +90 days\n- `tools/test_owner_script_4474.py`: fails with the clock moved +90 days\n- `tools/test_setup_linux.py`: fails with the clock moved +90 days\n\ndate-bound-file: tools/runner/test_4543_gh_calls_2h.py\ndate-bound-file: tools/runner/test_codex_linux.py\ndate-bound-file: tools/runner/test_dot_do.py\ndate-bound-file: tools/runner/test_ghcache.py\ndate-bound-file: tools/runner/test_handoff_auto.py\ndate-bound-file: tools/runner/test_merge_actions.py\ndate-bound-file: tools/runner/test_owner_wait.py\ndate-bound-file: tools/runner/test_sos.py\ndate-bound-file: tools/test_owner_script_4474.py\ndate-bound-file: tools/test_setup_linux.py\n\nIf never done: main turns red on a later date with no change to blame.\n\nready-for-agent\npack\nP1\n\n## Acceptance\n- [ ] `tools/runner/test_4543_gh_calls_2h.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/runner/test_codex_linux.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_dot_do.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_ghcache.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_handoff_auto.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_merge_actions.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/runner/test_owner_wait.py` passes with the clock moved +30 and +90 days (`python3 tools/run_tool_tests.py --all --moved 30` does not name it) and without the move.\n- [ ] `tools/runner/test_sos.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/test_owner_script_4474.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n- [ ] `tools/test_setup_linux.py` passes with the clock moved +90 days (`python3 tools/run_tool_tests.py --all --moved 90` does not name it) and without the move.\n\nWaits for: the running Codex run on this task (started 29 Dec 09:56) and then the review and merge of its PR; if the run ends with no PR, the orchestrator removes the hand label so a lane can take it\nשם בעברית: בדיקות כלים שייכשלו בתאריך עתידי\n",
+"closed_at": "2026-12-30T07:35:40Z",
+"comments_total": 3,
+"created_at": "2026-12-29T07:55:18Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:main-red",
+"effort:medium",
+"hand",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:backlog",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Date-bound tests: 10 files (run 52474492368)",
+"updated_at": "2026-12-30T07:35:40Z"
+},
+"number": 6515
+}

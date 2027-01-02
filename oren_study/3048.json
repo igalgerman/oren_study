@@ -1,0 +1,62 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric T1 (merges per hour, last 6 h) moved the wrong way (step). Current value 1.3333, colour y. Numbers only, no play data.\nChange point 2026-12-25 13:00 UTC: median 5.04 before (24 h), 1.75 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #5999.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-25 17:00 | 1.3333 | 1.5 | 6 |\n| 2026-12-25 16:00 | 1.5 | 1.6667 | 7 |\n| 2026-12-25 15:00 | 1.75 | 1.8333 | 6 |\n| 2026-12-25 14:00 | 1.6667 | 2 | 7 |\n| 2026-12-25 13:00 | 2.3333 | 3.1667 | 7 |\n| 2026-12-25 12:00 | 3.6667 | 4 | 8 |\n| 2026-12-25 11:00 | 4 | 4 | 9 |\n| 2026-12-25 10:00 | 4.25 | 4.5 | 8 |\n| 2026-12-25 09:00 | 4.25 | 4.8333 | 6 |\n| 2026-12-25 08:00 | 5 | 5.1667 | 5 |\n| 2026-12-25 07:00 | 5.0833 | 5.1667 | 6 |\n| 2026-12-25 06:00 | 4.8333 | 5 | 5 |\n| 2026-12-25 05:00 | 5.1667 | 5.5 | 7 |\n| 2026-12-25 04:00 | 5.8333 | 5.8333 | 9 |\n| 2026-12-25 03:00 | 6.0833 | 6.6667 | 8 |\n| 2026-12-25 02:00 | 6.1667 | 6.8333 | 8 |\n| 2026-12-25 01:00 | 6.75 | 6.8333 | 8 |\n| 2026-12-25 00:00 | 7.1667 | 7.3333 | 9 |\n| 2026-12-24 23:00 | 6.8333 | 7 | 10 |\n| 2026-12-24 22:00 | 6.8333 | 7 | 9 |\n| 2026-12-24 21:00 | 6.5 | 7.1667 | 9 |\n| 2026-12-24 20:00 | 6 | 6.6667 | 8 |\n| 2026-12-24 19:00 | 5.8333 | 5.8333 | 9 |\n| 2026-12-24 18:00 | 4.5833 | 5.6667 | 10 |\n| 2026-12-24 17:00 | 4.6667 | 4.6667 | 9 |\n| 2026-12-24 16:00 | 4.6667 | 4.8333 | 10 |\n| 2026-12-24 15:00 | 3.8333 | 4.3333 | 8 |\n| 2026-12-24 14:00 | 3.8333 | 3.8333 | 1 |\n| 2026-12-24 13:00 | 3.8333 | 3.8333 | 1 |\n| 2026-12-24 12:00 | 3.5 | 3.5 | 1 |\n| 2026-12-24 11:00 | 3.6667 | 3.6667 | 1 |\n| 2026-12-24 10:00 | 4.3333 | 4.3333 | 1 |\n| 2026-12-24 09:00 | 4 | 4 | 1 |\n| 2026-12-24 08:00 | 4.3333 | 4.3333 | 1 |\n| 2026-12-24 07:00 | 4.6667 | 4.6667 | 1 |\n| 2026-12-24 06:00 | 4.6667 | 4.6667 | 1 |\n| 2026-12-24 05:00 | 4.6667 | 4.6667 | 1 |\n| 2026-12-24 04:00 | 4.3333 | 4.3333 | 1 |\n| 2026-12-24 03:00 | 4.8333 | 4.8333 | 1 |\n| 2026-12-24 02:00 | 4.8333 | 4.8333 | 1 |\n| 2026-12-24 01:00 | 4.3333 | 4.3333 | 1 |\n| 2026-12-24 00:00 | 4.5 | 4.5 | 1 |\n| 2026-12-23 23:00 | 4.1667 | 4.1667 | 1 |\n| 2026-12-23 22:00 | 3.5 | 3.5 | 1 |\n| 2026-12-23 21:00 | 3.5 | 3.5 | 1 |\n| 2026-12-23 20:00 | 2.8333 | 2.8333 | 1 |\n| 2026-12-23 19:00 | 3.5 | 3.5 | 1 |\n| 2026-12-23 18:00 | 3.5 | 3.5 | 1 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-25T18:05:15Z",
+"id": 8073000424,
+"updated_at": "2026-12-25T18:05:15Z"
+},
+{
+"author": "igalgerman",
+"body": "**Read 25 Dec 20:20 Israel time (reopen of 25 Dec). Not recovered yet, so this stays open.**\n\nWindow 25 Dec 14:20 to 20:20: **10 PRs merged in 6 h, 1.67 per hour** (GitHub merge list). The median before the step was 5.04.\n\n**Cause: the week-budget brake held the factory at one worker lane for most of the day.**\n- Lane record: 0 at about 09:57, 1 from 10:57, next rise at 19:58 (to 3, then 4).\n- Runner log, 11:16 to 16:44: \"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day\".\n- Rollup T1: about 5 per hour until 10:00 Israel time, about 4 by 13:00, about 1.3 by 19:00. The 6 h window trails the lane cut.\n- Merge list: 8 merges in the 09:00 hour, then 0 to 3 per hour from 11:00 on.\n- \"Likely cause: config.toml changed\" in the health note does not fit: the lanes were cut before that day's config change to the brake, and that change lifts the brake.\n\n**Fix: already filed and merged as #5995** (a recovered forecast or an owner boost now lifts the one-worker floor, merged 19:45). No new issue. Lanes rose 13 minutes later; at 20:19 the status shows 10 working. I did not prove whether that rise came from the fix or from the owner's usage reset at about 19:16.\n\nAlso present, not the cause of this step: about 11 open PRs wait for the owner's merge-OK and about 6 for the Opus merge approver.\n\nNext read: 26 Dec 10:00, on the window 04:00 to 10:00. Back in the normal band = close as \"fixed by #5995\". Still low with lanes open = look at the merge holds above and at the broken canary merge step (#5314).\n",
+"created_at": "2026-12-25T18:20:25Z",
+"id": 8073294995,
+"updated_at": "2026-12-25T18:20:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T08:06:58Z",
+"id": 8088291309,
+"updated_at": "2026-12-26T08:06:58Z"
+},
+{
+"author": "igalgerman",
+"body": "**Due read, 26 Dec 10:07 Israel time: back within the normal band. Closing as fixed by #5995.**\n\nWindow 26 Dec 04:00 to 10:00 (Israel time): **27 PRs merged in 6 h, 4.5 per hour** (GitHub merge list). Median before the step: 5.04, so the difference (0.54) is well inside the 25% band. Health T1 reads 4.67, green; the step check on the rollup now finds no step. The host was up for the whole window.\n\nOne part of Acceptance is not met as written: owner merge-OK cards held were **not zero** (several green PRs were waiting at the start of the window and some still are). Cards can only lower the merge rate, so a normal rate despite them does not change the result (same reading as the 22 Dec close).\n\nCause, as found on 25 Dec: the week-budget brake held one worker lane; the fix is #5995. Not proven whether the lanes rose because of that fix or because of the usage reset that evening.\n\nOutcome: fixed by #5995; no new issue.",
+"created_at": "2026-12-26T08:08:34Z",
+"id": 8088323765,
+"updated_at": "2026-12-26T08:08:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Read 26 Dec 10:07 Israel: 26 PRs merged in the 6 h window 04:07-10:07, 4.3 per hour (median before the step 5.08). Not a full normal window: owner merge-OK cards held green PRs at its start. Read again tomorrow.",
+"created_at": "2026-12-26T08:09:43Z",
+"id": 8088344562,
+"updated_at": "2026-12-26T08:09:43Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "\nSystem health (#1068): metric T1 (merges per hour, last 6 h) moved the wrong way (step). Current value 2.5, colour g. Numbers only, no play data.\nChange point 2026-12-08 12:00 UTC: median 5.08 before (24 h), 2.33 after (up to 3 h). Seen in 2 hourly checks.\nNo relevant infra PR in the window. Other infra PRs there: #3014.\nLikely cause: config.toml changed.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n\n## Acceptance\nHand work (label manual): the orchestrator does it, the watchdog Due reminder (#241) is the trigger. Not before 2026-12-10 14:00 (the PC was off 01:29-13:19 on 9 Dec, so the 6 h window is not clean before that).\n- [ ] The T1 rate is re-read from .runs/health/rollup.jsonl over a full normal window: PC on for all 6 h, and no owner merge-OK card holding green PRs at the start of it. The window start and end are written in one comment (no play data).\n- [ ] Compared with the 24 h median before the change point (5.08 per hour): back within the normal band = close as expected, with the one-line basis (\"N merges in 6 h, window ..., owner cards held: 0\").\n- [ ] Still low = the cause is named in one comment, with evidence from the rollup and the merge list (candidates in order: owner merge-OK cards holding green PRs (fix in flight in #3049), the config.toml change, lanes held by a stop or pace brake), and ONE fix is filed as its own issue through tools/file.py (duplicate check first), linked here.\n- [ ] If the metric itself was wrong (it counted the PC-off hours as a drop), say so and file one issue for the health check to skip hours with the PC off; do not file it if the check already skips them.\n- [ ] #3048 is closed with the outcome in one line (expected / fixed by #n).\n\nTests that prove it: the comment with the window and numbers (a human-checkable record); if a health-check fix is filed, its own issue carries its own test in tools/runner. No new test is needed for \"expected\".\n\n## Out of scope\n- Fixing the owner merge-OK card flow itself (that is #3049).\n- Changing config.toml numbers, lanes or governor limits.\n- Posting raw play data or the rollup file to GitHub (numbers about merges only).\n\n\nDue: 2026-12-27 10:00 (orchestrator: re-read T1 over 6 h with no owner merge-OK card holding green PRs at the start)\n",
+"closed_at": "2026-12-26T08:08:35Z",
+"comments_total": 14,
+"created_at": "2026-12-08T20:05:45Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Health regression: T1 merges per hour, last 6 h (step)",
+"updated_at": "2026-12-26T08:09:45Z"
+},
+"number": 3048
+}

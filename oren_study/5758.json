@@ -1,0 +1,113 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Measurement of one full GitHub hour, 25 Dec 02:17 to 03:14 Israel time (after the restart of the lanes poller at 02:11).\n\n| what | number | verdict |\n|---|---|---|\n| worker starts | 26 of 26 on Opus | good |\n| passes that failed on the GitHub budget guard | 0 | good |\n| repeat reads answered free | 71% | good |\n| week used | 33% to 36% in 53 minutes, about 3% per hour; about 1.7% per hour is needed for 100% by Sat 17:00 | good, above the pace |\n| working / allowed lanes | 5 to 10 of 9 to 15 | not good: lanes stay free |\n\n- Why lanes stay free: not GitHub and not the budget. Most ready tasks wait for the merge of their own open PR (`pr-wait`) or for another task on the same file (mostly `tools/runner/runner.py`). At 03:06 the merge gap list had 14 PRs, all held as owner or approver merges.\n- \"Projected 83%\" in the governor is a 24 hour average that includes the idle hours before the usage reset, so it reads low now.\n- The \"sonnet\" count of busy lanes in `usage_hist.jsonl` is the task label, not the model that runs (`busy_models` in runner.py). The run records of the 6 tasks checked say Opus.\n\nBefore the poller restart 7 of 23 starts (01:37 to 02:16) were still on Sonnet: the old poller kept the old router in memory. PR 5940 removes that cause.\n\nThis issue stays open: PR 5861 waits for its merge, and the free lanes are with the orchestrator.",
+"created_at": "2026-12-25T01:16:45Z",
+"id": 8051910059,
+"updated_at": "2026-12-25T01:16:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 06:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T04:57:32Z",
+"id": 8056504353,
+"updated_at": "2026-12-25T04:57:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 08:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T06:41:20Z",
+"id": 8058694845,
+"updated_at": "2026-12-25T06:41:20Z"
+},
+{
+"author": "igalgerman",
+"body": "Status at the 08:00 Due, read 25 Dec 08:42 Israel time (executor). The issue stays open.\n\n| what | measured | note |\n|---|---|---|\n| week used | 59% at 08:37 | about 1.3% per hour is needed for 100% by Sat 17:00; about 2.3% per hour from 06:00 to 08:37 |\n| PR #5886, #5897, #5901 | merged | |\n| full GitHub hour after those three | done, 02:17 to 03:14 (comment above) | 0 budget guard failures, 26 of 26 starts on Opus, lanes not filled |\n| PR #5814 (task #5777) | open, approved by the approver at 08:40 | checks still queued or running |\n| PR #5861 (review notes) | open, checks green | merge approval card is in the owner question queue, held for the round |\n\nLeft: #5814 merges when its checks are green (runner / orchestrator), then one more full hour is measured here with all four live. PR #5861 waits for the owner card.\n",
+"created_at": "2026-12-25T06:42:52Z",
+"id": 8058726756,
+"updated_at": "2026-12-25T06:42:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T10:23:59Z",
+"id": 8063418637,
+"updated_at": "2026-12-25T10:23:59Z"
+},
+{
+"author": "igalgerman",
+"body": "Status at the 12:00 Due, read 12:25 Israel time (executor). The issue stays open.\n\nPR #5814 merged at 08:53. One full hour after it, 11:16 to 12:16:\n\n| what | measured | note |\n|---|---|---|\n| passes that failed on the GitHub budget guard, and GitHub limit hits | 0 and 0 | none since 08:53 either |\n| repeat reads answered free | 69% | 54% before the fixes |\n| workers started (#5969, #5789, #5761) | run records say Opus | |\n| working / allowed lanes | 0 to 1 of 1 | so this hour is not a load test of the GitHub budget |\n| week used | 60% to 61% (60% at 10:02) | about 1.4% per hour is needed now for 100% by Sat 17:00 |\n\n**Not fine: the week is held at one worker until midnight.**\n- 09:55: the budget-0 brake set 0 workers, forecasting 127% at the reset from a base burn of 1.92% per hour.\n- 10:57: the 1 hour brake was used up, so `budget_zero.braked` keeps the floor of 1 worker until the next Israel day.\n- The forecast was far too high: usage rose about 1% in the two hours from 10:02. The governor now says \"behind pace\" and 8 tasks ready, but the cap stays.\n- Estimate (not measured): about 67% at midnight, then about 1.9% per hour is needed until Sat 17:00. This morning 06:00 to 08:37 gave about 2.3% per hour, so it is possible but tight.\n\nLeft:\n1. Orchestrator: decide whether to lift today's one-worker cap now, and fix the brake so a wrong forecast does not hold the rest of the day while the week is behind pace.\n2. PR #5861 (review notes) still waits for its merge card.\n3. Next check after the cap ends at midnight: lanes fill again and the pace is enough.\n",
+"created_at": "2026-12-25T10:25:28Z",
+"id": 8063448632,
+"updated_at": "2026-12-25T10:25:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:7dd68111828e): מאשר מיזוג\nQuote: yes\n<!-- owner-answer:7dd68111828e via=inspector-chat -->",
+"created_at": "2026-12-25T17:41:51Z",
+"id": 8072549649,
+"updated_at": "2026-12-25T17:41:51Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:7dd68111828e -->",
+"created_at": "2026-12-25T17:41:57Z",
+"id": 8072551727,
+"updated_at": "2026-12-25T17:41:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:5dc67c760591): מאשר מיזוג\nQuote: yes i approve\n<!-- owner-answer:5dc67c760591 via=inspector-chat -->",
+"created_at": "2026-12-25T18:07:25Z",
+"id": 8073042363,
+"updated_at": "2026-12-25T18:07:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:5dc67c760591 -->",
+"created_at": "2026-12-25T18:07:28Z",
+"id": 8073043207,
+"updated_at": "2026-12-25T18:07:28Z"
+},
+{
+"author": "igalgerman",
+"body": "Update, read 2026-12-25 21:10 Israel time (owner-task-5857). The issue stays open for its Due of 26 Dec 01:30.\n\n| what | measured |\n|---|---|\n| PR 5933 and PR 5861 | merged 20:08 and 20:26, live |\n| worker starts in the last 6 hours | 25 of 25 on Opus |\n| GitHub budget guard refusals in the watchdog log | none since 24 Dec 23:13 |\n| lanes allowed | 4 (the budget-0 brake already lifted its floor) |\n| week used | 66%, behind the pace for 100% by Sat 17:00 |\n\nLeft for the 01:30 check: are the lanes really filled, and does the week pace catch up; if not, what holds it.\n",
+"created_at": "2026-12-25T19:10:47Z",
+"id": 8074257988,
+"updated_at": "2026-12-25T19:10:47Z"
+},
+{
+"author": "igalgerman",
+"body": "Final check (26 Dec, read 17:50 Israel time, executor), from usage_hist.jsonl.\n\n- **Week reached at the Sat 17:00 reset: 85%** (last reading before the reset). Not 100%.\n- 02:00 to 10:00: about 0.5% per hour, hourly average of 0 to 4 workers busy. 10:00 to 17:00: about 1.3% per hour, hourly average up to 10 busy.\n- What held it: too few startable tasks. The automatic lane count followed the ready work down (for example \"1 ready\" at 1.9 h before the reset), and a manual boost was brought back down within minutes.\n- Fixed on the way: the GitHub budget guard refusals and the one-worker brake.\n\nClosing: the window is over, so nothing more can be measured or gained here. The lane-count decider is #5714; the parent is #5756.",
+"created_at": "2026-12-26T15:46:04Z",
+"id": 8096937725,
+"updated_at": "2026-12-26T15:46:04Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Task 5756, urgent, now: the owner did the usage reset about 19:16 Israel time; the factory must use 100 percent of the fresh week by Sat 26 Dec 17:00 while he is away. Now usage.json still says 94 (read_at 19:04), 0 lanes, governor stop=True rule=week pace. Find why the reset is not seen and why lanes are 0, fix it, check every other hold that could idle lanes (week stop 100, fixed 99 stop, pace rule, budget_zero switch-back 25 Dec 09:54, boost end, few startable tasks), add the unattended check with alarm, and prove workers are running. Coordinate with the orchestrator. Report to the inspector in short lines.\n\nOwner order (quote): \"ok again i am saying we have 100% use smart model and make sure we will use it and not have bug there now!!!\"\nRequested: model=opus effort=high urgency=normal | ACTUAL model=opus effort=high urgency=normal\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\n\n\n\n\n\nDue: 2026-12-26 17:15 (executor: final check: the week percent reached at the Sat 17:00 reset, from usage_hist.jsonl; if under 100, say what held it, then close or keep open. At 01:44: week 71, 4 of 4 lanes, projected 93, few startable tasks)\n\n\n\n\n\n\n",
+"closed_at": "2026-12-26T15:46:04Z",
+"comments_total": 23,
+"created_at": "2026-12-24T17:18:04Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:credit",
+"creator:owner",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-now",
+"owner-worker",
+"pack",
+"sub:budget"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner task: Task 5756, urgent, now: the owner did the usage reset about 19:16 Isra",
+"updated_at": "2026-12-26T15:46:04Z"
+},
+"number": 5758
+}

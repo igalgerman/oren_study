@@ -1,0 +1,70 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.",
+"created_at": "2026-12-27T00:29:57Z",
+"id": 8107527995,
+"updated_at": "2026-12-27T00:29:57Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator: no CAUSES line yet, because the second cause is still on main (ci_rerunner in tools/runner/runner.py still asks `gh run list` for `attempt`). The after-merge step ran on the old PR #2944 (merged before the reopen) and blocked the task; unblocked for a worker. After the fix, post `CAUSES: 2 (...)` naming both: the refused rerun under the App token (fixed in #2944) and the unknown `attempt` field.",
+"created_at": "2026-12-27T00:30:31Z",
+"id": 8107538055,
+"updated_at": "2026-12-27T00:30:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6286\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T00:35:11Z",
+"id": 8107624944,
+"updated_at": "2026-12-27T00:35:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T00:49:19Z",
+"id": 8107883450,
+"updated_at": "2026-12-27T00:49:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6286\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T01:57:25Z",
+"id": 8109196015,
+"updated_at": "2026-12-27T01:57:25Z"
+},
+{
+"author": "igalgerman",
+"body": "CAUSES: 2 (the rerun of failed checks was refused under the App token, fixed in #2944; `ci_rerunner` asked `gh run list` for the unknown field `attempt`, fixed in #6286)",
+"created_at": "2026-12-27T02:59:19Z",
+"id": 8110344367,
+"updated_at": "2026-12-27T02:59:19Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Reopened 27 Dec: the rerun still never happens, now for a second cause. `gh` 2.45.0 on this machine has no `attempt` field, so `gh run list --json ...,attempt` (runner.py, ci_rerunner) exits with `Unknown JSON field: \"attempt\"`. The runner reads that as \"no failed run\" and sends the red straight to a fix round.\nMeasured: run logs on this machine: 47 \"no failed run of ... to rerun\" lines in 27 tasks, 0 reruns (example: .runs/6143/run.log).\n\n## Acceptance\n- [ ] On gh 2.45.0 the failed run of the PR head is found and rerun; the run list asks for no field this gh lacks (test)\n- [ ] A rerun that started is still told apart from the old finished run without `attempt` (test)\n- [ ] A run list that fails is logged as a failed read, never as \"no failed run\" (test)\n- [ ] The refused-rerun and run-choice tests in tools/runner/test_ci_rerun.py stay green\n\n## Out of scope\n- Widening any token or app permission (owner to-do list if it is the only way).\n- Upgrading gh on the machine.\n- Changing when a fix round starts.\n\n---\nOriginal report (8 Dec):\n\nThe runner's \"rerun the failed checks once (flaky)\" step (#74) never works: `gh run rerun <id> --failed` is refused with `cannot be rerun; Resource not accessible by integration`. Every run log that tried it (16 of 16, 1-8 Dec) shows the refusal. Example: run of issue 2856 on 8 Dec 03:57.\n\nEffect: a flaky red check is not retried. The runner waits about 5 minutes for a new run that never starts, then sends a cloud fix round.\n\nSecond thing to check: the run it picks is the newest run of the branch (`gh run list --branch lane/<n> --limit 1`), which can be a green workflow and not the failed one (seen on issue 2856: it picked a successful `bench` run; the failed run had another id).\n\nFiles: `tools/runner/runner.py` (ci_merge, rerun), `tools/runner/ghcache.py`.\n\nDo not widen any token or app permission by yourself; if that is the only way, put it on the owner to-do list.\n\nשם בעברית: בדיקה שנכשלה באקראי לא רצה שוב לפני תיקון\n",
+"closed_at": "2026-12-27T02:58:58Z",
+"comments_total": 18,
+"created_at": "2026-12-08T01:58:02Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"bug",
+"effort:high",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Runner: the one retry of failed checks is always refused, so a flaky red goes straight to a fix round",
+"updated_at": "2026-12-27T02:59:19Z"
+},
+"number": 2939
+}

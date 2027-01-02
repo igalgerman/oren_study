@@ -1,0 +1,110 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T17:08:12Z",
+"id": 8193384020,
+"updated_at": "2026-12-29T17:08:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6581 (issue #6565) at head 616e98e15e7803d20567594874b6141cb0b6c813\nCodex run: model gpt-6.3-astra, effort medium.\n\nFINDING: 3 [acceptance] @oren2/talents.js:1639 Acceptance 4 is incomplete. If another device enables gradual opening and unlocks buildings, tapping the stale off switch resets the synced base, extra and seen fields. Reproduced directly in Node. Initialize those fields only on an actual off-to-on transition and extend the switch probe to verify they survive.\nBoth rebuilt copies match. Syntax checks passed. Browser tests were blocked by sandbox restrictions, and Acceptance 5 remains unverified. The owner gate is CLOSED.\nREAD: diff=ok issue=ok gate=ok\nTEST: T3\nVERDICT: PASS-NOTES Preserve synced gradual-opening progress when the switch is already enabled remotely.\n\nTOKENS: input=60388 output=1661 cache_read=545320\n",
+"created_at": "2026-12-29T17:09:43Z",
+"id": 8193427352,
+"updated_at": "2026-12-29T17:09:43Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6581 (issue #6565) at head 616e98e15e7803d20567594874b6141cb0b6c813\nCodex run: model gpt-6.2-sol, effort medium.\n\nSCENARIO 1: Leave the phone’s Time tab open, change the daily limit from the laptop, reach the limit, then grant more time from the phone. The grant saved, the laptop unlocked, and the daily limit stayed set -> pass\n\nSCENARIO 2: After syncing a change from the laptop, tap each of the seven other Time controls on the phone. Each saved, both switches followed their displayed state, and independent settings survived -> pass\n\nSCENARIO 3: Change settings across the parent tabs after a sync, including reading help and password. Those saved, but tapping the stale gradual-opening switch relocked a building opened from the laptop -> fail\n\nSCENARIO 4: Send a message after a settings sync, acknowledge it on the laptop, reload the phone’s parent panel, and resume play. The message appeared once and live progress resumed -> pass\n\nMAIN-FAULT: Next Up pace tap does not save on its own | main: 5bb23056b63cec823366a94ef7686d7ed6fb0bad | task: #6582 | repro: On the 390×844 phone, leave Next Up open, sync a Time setting from the 1366×768 laptop, then tap Fast | seen on main: The in-memory pace changed immediately, while the saved pace stayed at its previous value until another save\n\nThe scripted and hands-on regression tours passed at 1366×768 and 390×844, including playback of the preview’s stand-in clips for the question and help. The parent-tab walk passed against the preview. The full PR CI check remains unverified. Screenshots are in `_factory/shots/`. The open PR list showed no direct overlap with the affected controls.\n\nSome early helper runs contacted production using generated test-family IDs because the harness inherited the tour’s default URL. I excluded those results and reran the reported checks against the local previews.\n\n2026-12-29 19:23\n\nTEST: FAIL On the 390×844 phone, open the parent panel’s Enable / Disable Parts tab while Gradual Opening is Off. On the 1366×768 laptop, enable Gradual Opening and tap Open the Next Building Now. Wait for the change to sync, then tap the phone’s still-displayed Off switch. The extra building is locked again.\n\nTOKENS: input=133000 output=24234 cache_read=7061509\n",
+"created_at": "2026-12-29T17:23:33Z",
+"id": 8193826097,
+"updated_at": "2026-12-29T17:23:33Z"
+},
+{
+"author": "igalgerman",
+"body": "Runner: a fault also on main is tracked in #6582: Next Up pace tap does not save on its own (#6464).",
+"created_at": "2026-12-29T17:23:37Z",
+"id": 8193827987,
+"updated_at": "2026-12-29T17:23:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T17:23:46Z",
+"id": 8193832787,
+"updated_at": "2026-12-29T17:23:46Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6581 (issue #6565) at head 3fdfde28b69ed4657eba4ff2cd56539bc1e6be38\nCodex run: model gpt-6.3-astra, effort medium.\n\nAcceptance 4 is fixed. A focused Node check confirmed that tapping the stale Off switch preserves synced progress and keeps the extra building open. Normal activation still initializes progress correctly. Both built copies contain the fix. The owner gate remains CLOSED.\n\nFIXED: fp:dc1e8a15\nREAD: diff=ok issue=ok gate=ok\nTEST: T3\nVERDICT: PASS\n\nTOKENS: input=30607 output=1119 cache_read=216885\n",
+"created_at": "2026-12-29T17:44:10Z",
+"id": 8194420090,
+"updated_at": "2026-12-29T17:44:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6581 (issue #6565) at head 3fdfde28b69ed4657eba4ff2cd56539bc1e6be38\nCodex run: model gpt-6.2-sol, effort medium.\n\nSCENARIO 1: Leave Time open on the phone, change the daily limit from a second parent session, then let the laptop reach the new limit. Tap +minutes once. The laptop unlocked without a reload, and the grant and daily limit survived a phone reload -> pass\n\nSCENARIO 2: Sync a change before tapping each of the seven other Time controls. All seven saved, both switches followed their displayed state, and unrelated settings survived -> pass\n\nSCENARIO 3: Change settings on open parent tabs after a sync. Reading help and the new password survived reload, and the stale Gradual Opening switch kept the building opened by the other device. The 19-tab automated walk passed at both sizes. Next Up pace reproduced the existing save fault below -> pass (fault also on main)\n\nSCENARIO 4: At the time limit, tap the one-minute grant twice in succession. The second grant replaced the first, so the laptop locked at the first expiry -> pass (fault also on main)\n\nMAIN-FAULT: Next Up pace waits for another save | main: 666d09500d8b6b8886d4dd2824507ff21259fd34 | task: #6582 | repro: On the 390×844 phone, leave Next Up open, sync a Time change from the 1366×768 laptop, then tap Fast | seen on main: The pace changed on screen, but the saved pace stayed at its previous value.\n\nMAIN-FAULT: Consecutive time grants replace each other | main: 666d09500d8b6b8886d4dd2824507ff21259fd34 | task: new | repro: With the 1366×768 laptop locked at its daily limit, tap the one-minute grant twice on the 390×844 phone, then use one minute of active time | seen on main: The laptop locked after one minute.\n\nThe scripted tour passed at both sizes. The hands-on tour opened all three daily missions, completed one, answered a story question, verified question and help clip playback, checked music across screens, and confirmed live progress, message delivery, and time-limit recovery. I advanced the throwaway family’s active-play counter to test expiry. The fit check found no blocking behavior or direct conflict in the supplied open PR list. Screenshots are in `_factory/shots/`.\n\nThe supplied issue notes report green CI. I could not independently verify the full `tests` check for this head. The initial preview launcher attempted its built-in revision lookup and returned `?`. Subsequent preview launches disabled that lookup, and the main commit came from the supplied snapshot.\n\n2026-12-29 19:52 Israel time\n\nTEST: PASS\n\nTOKENS: input=101884 output=16157 cache_read=5168673\n",
+"created_at": "2026-12-29T17:52:34Z",
+"id": 8194653900,
+"updated_at": "2026-12-29T17:52:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Runner: a fault also on main is tracked in #6582: Next Up pace waits for another save (#6464).",
+"created_at": "2026-12-29T17:52:38Z",
+"id": 8194655872,
+"updated_at": "2026-12-29T17:52:38Z"
+},
+{
+"author": "igalgerman",
+"body": "Runner: a fault also on main is tracked in #6587: Consecutive time grants replace each other (#6464).",
+"created_at": "2026-12-29T17:52:41Z",
+"id": 8194656982,
+"updated_at": "2026-12-29T17:52:41Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T17:52:54Z",
+"id": 8194663089,
+"updated_at": "2026-12-29T17:52:54Z"
+},
+{
+"author": "igalgerman",
+"body": "שינוי שעושים בלוח ההורים הפתוח, כמו הוספת דקות משחק, נשמר עכשיו גם אם בינתיים הגיע שינוי ממכשיר אחר. המסך של הילד נפתח כמו שצריך, וההגדרות שנקבעו במכשיר האחר נשארות.\n\napprover PR #6581 head 6e43b6c7cddda523992b758b16793840f74e344f APPROVE 1f1b9d84e5bd1d1e\nTOKENS: input=78728 output=5674 cache_read=1118196\nCHECKS: acceptance=ok tests=ok blockers=ok\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T18:07:11Z",
+"id": 8195060437,
+"updated_at": "2026-12-29T18:07:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T18:15:16Z",
+"id": 8195283158,
+"updated_at": "2026-12-29T18:15:16Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nRoot cause: on a sync, `mergeIn` swapped the whole `save.set` object for the other device's copy. An open parent tab still held the old object (`l=LIM()`, `st=SET()`, `g=st.grad`), so its next tap was written into a discarded copy and never saved.\n\n```diff\n mergeIn (newer settings)\n-  save.set = o.set\n+  setTake(o.set)      // same object; lim, grad, hide, offA, offW keep theirs too\n restoreTake (restored family save)\n+  the settings object is kept the same way\n parent switches (finish, stop-when-done, gradual, daily tasks, friend visits, all levels)\n-  flip the value at tap time\n+  write the opposite of what the panel showed\n```\n\nNewer settings still win as a whole, and the panel is not redrawn (both as the issue's Out of scope says).\n\n## Evidence\n\n- **Before:** `tests/timelimit.test.js` on the old code: the grant on the open panel is not saved and the kid's screen stays locked. `tests/setsync.test.js` on the old code: 8 tabs lose the tap.\n  **After:** `timelimit.test.js` 75/0 (desktop), `setsync.test.js` 2/0.\n\nAcceptance:\n1. `oren2/tests/timelimit.test.js`: `#6565 repro` checks (lock, +minutes saved, unlock), two parent sessions and the kid's session.\n2. `oren2/tests/timelimit.test.js`: `#6565 <control>: saved on the panel opened before a synced change` for the seven other controls.\n3. `oren2/tests/setsync.test.js`: walks every tab in `MORE` with `tests/walk.js` and lists the tabs that lose the change (password change and reading help included; a new tab without a probe fails). In `suites-extra.txt`, so CI runs it.\n4. Both tests check that the other device's change stays; the switch cases flip the same switch from the other device.\n5. The PR's `tests` check.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** sync\n\nEvery family-settings merge and restore goes through `setTake`. `rem`, `pz`, `rcpt` and the other records are still replaced as before, not edited in place.\nFixes igalgerman/oren_study#6565\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-29T18:15:13Z",
+"comments_total": 12,
+"created_at": "2026-12-29T16:52:25Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "An open parent tab keeps saving after a synced settings change (#6565)",
+"updated_at": "2026-12-29T18:15:16Z"
+},
+"number": 6581,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6565",
+"head_sha": "6e43b6c7cddda523992b758b16793840f74e344f",
+"merge_sha": "4b1b072abda745e7f25cebdf5d2addf60bcd9fc4",
+"merged_at": "2026-12-29T18:15:13Z"
+}
+}

@@ -1,0 +1,27 @@
+{
+"issue": {
+"author": "igalgerman",
+"body": "Private task: do #6005 only (fix review 5859 finding 1, details in ~/.oren/reports/private-6002.md on this server; this worker takes #6005 over). Show the owner the whole result in this tab. Keep every public title, issue, PR, commit and comment neutral and put no details on GitHub.\n\nOwner order (quote): \"yes show me all\"\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n",
+"closed_at": "2026-12-25T18:15:43Z",
+"comments_total": 0,
+"created_at": "2026-12-25T17:42:22Z",
+"is_pr": false,
+"labels": [
+"area:factory",
+"creator:owner",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-now",
+"owner-worker",
+"pack",
+"ready-for-agent",
+"sub:merge"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner task: Private task: do #6005 only (fix review 5859 finding 1, details in ~/.",
+"updated_at": "2026-12-25T18:15:43Z"
+},
+"number": 6020
+}

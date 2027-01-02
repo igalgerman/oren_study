@@ -1,0 +1,11 @@
+{
+"number": 5886,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5758-gql",
+"head_sha": "7f5116c46906060d9e04ab9015b9b3cbaf958ad7",
+"merge_sha": "d6d9ac8aa4ca2ceebfebd365c7f4172fc8e0e712",
+"merged_at": "2026-12-24T22:27:54Z"
+}
+}

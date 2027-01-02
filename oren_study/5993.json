@@ -1,0 +1,50 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: fix_labels — no P label: added P2 (default)",
+"created_at": "2026-12-25T10:02:05Z",
+"id": 8062971340,
+"updated_at": "2026-12-25T10:02:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T11:07:54Z",
+"id": 8064289604,
+"updated_at": "2026-12-25T11:07:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6015\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T17:13:07Z",
+"id": 8071989661,
+"updated_at": "2026-12-25T17:13:07Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: worker questions waiting to be posted are never posted when merge-OK cards are ahead of them in the queue. owner_q.py `_flush_one` wraps the whole retry queue in one 10 s GitHub budget (ghcache.quick, QUICK_S); the cards' slow checks spend it, then every later post is refused and counted as a try. Seen 25 Dec 09:08: four worker questions at 10 tries each, still pending.\nGain: speed, a worker's question reaches the owner round instead of waiting with no further alarm.\n\n## Acceptance\n- Each queued entry has its own GitHub budget, or worker questions are tried before merge-OK cards; the watchdog step limit still holds (#2633).\n- A test with slow merge cards ahead shows a worker question is posted.\n- A refused post logs why.\n\nIf never done: worker questions can stay unposted and their tasks stay stuck.\nFiles: tools/runner/owner_q.py\nMeasured: .runs/watchdog.log 25 Dec 09:08 alarm; .runs/owner_q.json 4 pending, tries=10 at 09:15; no longer pending at 11:55.\nStopper: a worker waiting for an answer stands still while its question is never posted.",
+"closed_at": "2026-12-25T20:14:01Z",
+"comments_total": 3,
+"created_at": "2026-12-25T09:55:05Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:lanes",
+"value:stopper"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Worker questions are never posted: merge cards use up the shared 10 s budget",
+"updated_at": "2026-12-25T20:14:01Z"
+},
+"number": 5993
+}

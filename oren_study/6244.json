@@ -1,0 +1,80 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "OWNER ORDER #6244 -> lane C (repo code): ETA no time given (basis: #6244: unknown issue)",
+"created_at": "2026-12-26T14:20:32Z",
+"id": 8095187821,
+"updated_at": "2026-12-26T14:20:32Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6255\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T15:17:54Z",
+"id": 8096365505,
+"updated_at": "2026-12-26T15:17:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE #6255\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T15:24:11Z",
+"id": 8096490604,
+"updated_at": "2026-12-26T15:24:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-26T15:49:39Z",
+"id": 8097017290,
+"updated_at": "2026-12-26T15:49:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: the Codex PR is still red after 2 fix rounds; the orchestrator takes it from here.",
+"created_at": "2026-12-26T15:53:05Z",
+"id": 8097085502,
+"updated_at": "2026-12-26T15:53:05Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 20:30). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T21:48:18Z",
+"id": 8104074526,
+"updated_at": "2026-12-26T21:48:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check (hand step, 26 Dec 23:48 Israel). Read-only: nothing was run, rerun or changed in code.\n\n- Not done. PR 6255 is open, head 47826f9, mergeable but blocked. The change is not on main.\n- Review round 2 on this head: PASS with notes (count the message rows in the D1 budget; add a test for the watchdog-to-messages link).\n- Red checks: shard (4) failed in the sfx sound suite, also when run again alone; preview failed because the preview did not take its own test save and test log batch. The `tests` check is red with them. The `tools` and `console` checks passed.\n- Probably unrelated to this change (inference, not proven): the PR touches only console, watchdog and their tests, no game files; the preview failure may come from the daily Workers limit of that day.\n- The cloud fix named in the old Due line was not started. It was set to follow #6183, which is still open.\n- `runner.py 6244 --cloud-fix` without `=` does not take the cloud-fix path in the code (it needs `--cloud-fix=<points>`).\n\nNext (orchestrator): rerun the failed jobs on PR 6255; if green, merge; if the same suites stay red, compare with main before any fix round. The issue stays open: its two acceptance points are met only on the PR branch.\n",
+"created_at": "2026-12-26T21:49:52Z",
+"id": 8104103867,
+"updated_at": "2026-12-26T21:49:52Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Due: 2026-12-27 12:00 (orchestrator; was 2026-12-26 20:30. PR 6255 head 47826f9 passed review with notes; merge is held by two red checks, preview and shard (4). Rerun the failed jobs first; a cloud fix only if they stay red, after #6183, as runner.py 6244 --cloud-fix=\"<points>\" with the = form)\n\nProblem: the server polls the console every 20 seconds with separate reads and spends daily Workers requests.\nGain: the live game and console stop less often at the daily limit.\nMeasured: 26 Dec, the live game and console answered 404 from about 15:25 Israel time (#6240).\n\n## Acceptance\n- [ ] The command pull runs every 60 seconds; a click in the console is still taken up within about a minute (test).\n- [ ] Reads made in the same pass are joined into one request where the server allows it (test).\n\nFiles: tools/runner/watchdog.py, tools/runner/console_now.py\n\nOwner order (his words): ברור (his yes to running the whole Cloudflare plan, relayed from another session 26 Dec 16:17)\n",
+"closed_at": "2026-12-27T02:04:34Z",
+"comments_total": 7,
+"created_at": "2026-12-26T14:19:28Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"blocked",
+"creator:agent",
+"effort:medium",
+"hand",
+"model:sonnet",
+"needs-orchestrator",
+"owner-order",
+"pack",
+"ready-for-agent",
+"sub:console-screens"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Console command pull every 60 seconds instead of 20, with joined reads",
+"updated_at": "2026-12-27T02:04:34Z"
+},
+"number": 6244
+}

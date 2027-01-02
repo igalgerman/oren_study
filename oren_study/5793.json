@@ -1,0 +1,34 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner blocked: CI timed out\n\nLast log lines:\n```\n[exit 0]\n\n$ gh pr checks 5891 --json name,bucket --repo igalgerman/oren_study\nunknown flag: --json\n\nUsage:  gh pr checks [<number> | <url> | <branch>] [flags]\n\nFlags:\n      --fail-fast          Exit watch mode on first check failure\n  -i, --interval --watch   Refresh interval in seconds when using --watch flag (default 10)\n      --required           Only show checks that are required\n      --watch              Watch checks until they finish\n  -w, --web                Open the web browser to show details about checks\n  \n\n[exit 1]\n\n$ gh pr merge 5891 --disable-auto --repo igalgerman/oren_study\n\n[exit 0]\n```",
+"created_at": "2026-12-25T00:32:35Z",
+"id": 8050930690,
+"updated_at": "2026-12-25T00:32:35Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Sessions follow refused commands, wrong names and old history notes. From the reviewed prompt audit of 24 Dec (task 5). Replaces those parts of #5776.\n\n## Acceptance\n- [ ] `owner-round`: while self-managed is on, judgment items are not asked; take the recommended option and list it in the round as a notice. The Telegram note is gone.\n- [ ] `play-review`: names the section 'Play data never goes to GitHub'; summary in plain English; duplicate check also searches by key word.\n- [ ] `status.md`: \"one screen\" instead of \"8 lines\".\n- [ ] `batch`: size is 3 to 8, as `batch_plan.py` uses. `owner-task`: the setting is `handoff_owner_task_tokens`.\n- [ ] `three-repos`: inbox and workers read it only when an issue touches the move; history notes removed there and in `flow-upkeep`, `flow-inspector`, `flow-tester`; no rule changes meaning.\n- [ ] `test_play_review_skill.py`, `test_three_repos.py`, `test_role_skills.py`, `test_5108_model_named.py` pass.\n- [ ] Instruction-file edits get an Opus review and a backup. The sentences that `tools/owner_scripts/5273_blocked_by_wording.py` replaces stay word for word (`tools/test_owner_script_5273.py`).\n\nRelated: open PR #5750 edits `three-repos`, open PR #5739 edits `flow-upkeep`.\n\nFiles: .claude/skills/owner-round/SKILL.md, .claude/skills/play-review/SKILL.md, .claude/commands/status.md, .claude/skills/batch/SKILL.md, .claude/skills/owner-task/SKILL.md, .claude/skills/three-repos/SKILL.md, .claude/skills/flow-upkeep/SKILL.md, .claude/skills/flow-inspector/SKILL.md, .claude/skills/flow-tester/SKILL.md\n\nשם בעברית: לתקן כישורים ופקודת מצב שאומרים דברים לא נכונים",
+"closed_at": "2026-12-25T00:33:07Z",
+"comments_total": 9,
+"created_at": "2026-12-24T17:52:17Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:cleanup"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Prompt audit: skills and /status state things that are not so",
+"updated_at": "2026-12-25T00:33:07Z"
+},
+"number": 5793
+}

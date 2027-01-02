@@ -1,0 +1,39 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: make_ready — P0 needs-orchestrator untouched 42 min, orchestrator idle 31 min",
+"created_at": "2026-12-27T19:57:21Z",
+"id": 8129144973,
+"updated_at": "2026-12-27T19:57:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6361\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-27T20:01:50Z",
+"id": 8129230665,
+"updated_at": "2026-12-27T20:01:50Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Follows #6349 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'start': stuck for 3 h, canary closed.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.",
+"closed_at": "2026-12-27T20:23:36Z",
+"comments_total": 2,
+"created_at": "2026-12-27T19:14:14Z",
+"is_pr": false,
+"labels": [
+"P0",
+"area:factory",
+"creator:canary",
+"hand",
+"ready-for-agent",
+"sub:health"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Canary: step 'start' of the flow is broken",
+"updated_at": "2026-12-27T20:23:36Z"
+},
+"number": 6359
+}

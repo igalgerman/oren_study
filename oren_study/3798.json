@@ -1,0 +1,56 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q7 (canary: failures among the last 3 runs) moved the wrong way (drift). Current value 1.0, colour y. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-28 17:00 | 1 | 1 | 10 |\n| 2026-12-28 16:00 | 1 | 1 | 11 |\n| 2026-12-28 15:00 | 1 | 1 | 11 |\n| 2026-12-28 14:00 | 1 | 1 | 11 |\n| 2026-12-28 13:00 | 1 | 1 | 11 |\n| 2026-12-28 12:00 | 1 | 1 | 10 |\n| 2026-12-28 11:00 | 1 | 1 | 11 |\n| 2026-12-28 10:00 | 1 | 1 | 10 |\n| 2026-12-28 09:00 | 1 | 1 | 11 |\n| 2026-12-28 08:00 | 1 | 1 | 10 |\n| 2026-12-28 07:00 | 1 | 1 | 11 |\n| 2026-12-28 06:00 | 1 | 1 | 10 |\n| 2026-12-28 05:00 | 1 | 1 | 11 |\n| 2026-12-28 04:00 | 1 | 1 | 11 |\n| 2026-12-28 03:00 | 1 | 1 | 10 |\n| 2026-12-28 02:00 | 1 | 1 | 11 |\n| 2026-12-28 01:00 | 1 | 1 | 11 |\n| 2026-12-28 00:00 | 1 | 1 | 10 |\n| 2026-12-27 23:00 | 1 | 1 | 11 |\n| 2026-12-27 22:00 | 1 | 1 | 10 |\n| 2026-12-27 21:00 | 1 | 1 | 11 |\n| 2026-12-27 20:00 | 1 | 1 | 11 |\n| 2026-12-27 19:00 | 1 | 1 | 10 |\n| 2026-12-27 18:00 | 0 | 0 | 11 |\n| 2026-12-27 17:00 | 0 | 0 | 11 |\n| 2026-12-27 16:00 | 0 | 0 | 11 |\n| 2026-12-27 15:00 | 0 | 0 | 11 |\n| 2026-12-27 14:00 | 0 | 0 | 11 |\n| 2026-12-27 13:00 | 0 | 0 | 10 |\n| 2026-12-27 12:00 | 0 | 0 | 11 |\n| 2026-12-27 11:00 | 0 | 0 | 11 |\n| 2026-12-27 10:00 | 0 | 0 | 11 |\n| 2026-12-27 09:00 | 0 | 0 | 10 |\n| 2026-12-27 08:00 | 0 | 0 | 11 |\n| 2026-12-27 07:00 | 0 | 0 | 11 |\n| 2026-12-27 06:00 | 0 | 0 | 11 |\n| 2026-12-27 05:00 | 0 | 0 | 10 |\n| 2026-12-27 04:00 | 0 | 0 | 11 |\n| 2026-12-27 03:00 | 0 | 0 | 11 |\n| 2026-12-27 02:00 | 0 | 0 | 11 |\n| 2026-12-27 01:00 | 0 | 0 | 11 |\n| 2026-12-27 00:00 | 0 | 0 | 11 |\n| 2026-12-26 23:00 | 0 | 0 | 11 |\n| 2026-12-26 22:00 | 0 | 0 | 11 |\n| 2026-12-26 21:00 | 0 | 0 | 11 |\n| 2026-12-26 20:00 | 0 | 0 | 10 |\n| 2026-12-26 19:00 | 0 | 0 | 11 |\n| 2026-12-26 18:00 | 0 | 0 | 11 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-28T18:00:43Z",
+"id": 8159409727,
+"updated_at": "2026-12-28T18:00:43Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 29 Dec: closed again. It is marked wontfix (put aside on purpose); the new 28 Dec drift reading is yellow, not red, and the text names a config change as the likely cause. Reopen to undo.",
+"created_at": "2026-12-29T02:35:37Z",
+"id": 8171891763,
+"updated_at": "2026-12-29T02:35:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q7 (canary: failures among the last 3 runs) moved the wrong way (drift). Current value 1.0, colour y. Numbers only, no play data.\nLikely cause: config.toml changed.\n\nEvidence (hourly, UTC), newest first:\n\n| hour | p50 | max | n |\n|---|---|---|---|\n| 2026-12-29 18:00 | 1 | 1 | 9 |\n| 2026-12-29 17:00 | 1 | 1 | 11 |\n| 2026-12-29 16:00 | 1 | 1 | 11 |\n| 2026-12-29 15:00 | 1 | 1 | 11 |\n| 2026-12-29 14:00 | 1 | 1 | 10 |\n| 2026-12-29 13:00 | 1 | 1 | 11 |\n| 2026-12-29 12:00 | 1 | 1 | 11 |\n| 2026-12-29 11:00 | 1 | 1 | 11 |\n| 2026-12-29 10:00 | 1 | 1 | 11 |\n| 2026-12-29 09:00 | 1 | 1 | 10 |\n| 2026-12-29 08:00 | 1 | 1 | 11 |\n| 2026-12-29 07:00 | 1 | 1 | 11 |\n| 2026-12-29 06:00 | 1 | 1 | 11 |\n| 2026-12-29 05:00 | 1 | 1 | 11 |\n| 2026-12-29 04:00 | 1 | 1 | 12 |\n| 2026-12-29 03:00 | 1 | 1 | 10 |\n| 2026-12-29 02:00 | 1 | 1 | 11 |\n| 2026-12-29 01:00 | 1 | 1 | 10 |\n| 2026-12-29 00:00 | 1 | 1 | 11 |\n| 2026-12-28 23:00 | 1 | 1 | 10 |\n| 2026-12-28 22:00 | 1 | 1 | 11 |\n| 2026-12-28 21:00 | 1 | 1 | 11 |\n| 2026-12-28 20:00 | 1 | 1 | 11 |\n| 2026-12-28 19:00 | 1 | 1 | 11 |\n| 2026-12-28 18:00 | 1 | 1 | 11 |\n| 2026-12-28 17:00 | 1 | 1 | 10 |\n| 2026-12-28 16:00 | 1 | 1 | 11 |\n| 2026-12-28 15:00 | 1 | 1 | 11 |\n| 2026-12-28 14:00 | 1 | 1 | 11 |\n| 2026-12-28 13:00 | 1 | 1 | 11 |\n| 2026-12-28 12:00 | 1 | 1 | 10 |\n| 2026-12-28 11:00 | 1 | 1 | 11 |\n| 2026-12-28 10:00 | 1 | 1 | 10 |\n| 2026-12-28 09:00 | 1 | 1 | 11 |\n| 2026-12-28 08:00 | 1 | 1 | 10 |\n| 2026-12-28 07:00 | 1 | 1 | 11 |\n| 2026-12-28 06:00 | 1 | 1 | 10 |\n| 2026-12-28 05:00 | 1 | 1 | 11 |\n| 2026-12-28 04:00 | 1 | 1 | 11 |\n| 2026-12-28 03:00 | 1 | 1 | 10 |\n| 2026-12-28 02:00 | 1 | 1 | 11 |\n| 2026-12-28 01:00 | 1 | 1 | 11 |\n| 2026-12-28 00:00 | 1 | 1 | 10 |\n| 2026-12-27 23:00 | 1 | 1 | 11 |\n| 2026-12-27 22:00 | 1 | 1 | 10 |\n| 2026-12-27 21:00 | 1 | 1 | 11 |\n| 2026-12-27 20:00 | 1 | 1 | 11 |\n| 2026-12-27 19:00 | 1 | 1 | 10 |\n\nFind the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC).",
+"created_at": "2026-12-29T19:00:31Z",
+"id": 8196516885,
+"updated_at": "2026-12-29T19:00:31Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (inbox, 29 Dec). Hold cleared: it waited on the command-guard fix. PR #5471 merged 24 Dec; #5449 and #5118 are closed (27 Dec).\n\nAcceptance 3 is now met: the Q7 colour in the 29 Dec reading is **yellow, not red**. A later canary run (29 Dec) finished with its PR (#6579) merged. Points 1 and 2 were answered in the 24 Dec comment. Closing as answered. Reopen to undo.\n",
+"created_at": "2026-12-29T19:04:19Z",
+"id": 8196620989,
+"updated_at": "2026-12-29T19:04:19Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "System health (#1068): metric Q7 (canary: failures among the last 3 runs) moved the wrong way (drift). Current value 1.0, colour r. Numbers only, no play data.\nLikely cause: config: factory_max_pct changed.\nFind the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).\n\n## Acceptance\n- One comment names the failed canary run behind the value (run and failed step).\n- The cause is fixed with a test, or the comment says why it is expected.\n- After the merge or the decision, one comment quotes the next Q7 colour and it is not red.\n\n## Out of scope\n- The age limit of Q7 (#3665) and other health metrics.\n\n",
+"closed_at": "2026-12-29T19:04:20Z",
+"comments_total": 11,
+"created_at": "2026-12-12T21:33:12Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:high",
+"express",
+"model:sonnet",
+"needs-orchestrator",
+"pack",
+"sub:health",
+"wontfix"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Health regression: Q7 canary: failures among the last 3 runs (drift)",
+"updated_at": "2026-12-29T19:04:20Z"
+},
+"number": 3798
+}

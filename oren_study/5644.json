@@ -1,0 +1,63 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Taken into its own task, do not split again: fp:b6b19b24 (#6031).",
+"created_at": "2026-12-25T18:37:16Z",
+"id": 8073621173,
+"updated_at": "2026-12-25T18:37:16Z"
+},
+{
+"author": "igalgerman",
+"body": "Entry (orchestrator, 29 Dec): the governor allowed 1 lane, but two cloud runs started within about a minute (13:55-13:57): the fix round of #6529 and the first run of #6550. Result: working 2, allowed 1, LANES-COUNT alarm. Likely cause, not verified: the resume path and the new-pick path each count free lanes before the other run shows up. Wanted: both paths take the slot from one shared count, with a test.",
+"created_at": "2026-12-29T11:57:28Z",
+"id": 8184681474,
+"updated_at": "2026-12-29T11:57:28Z"
+},
+{
+"author": "igalgerman",
+"body": "Entry (orchestrator, 29 Dec): false STUCK alarm. The #5520 lane logs \"the fix run of PR #6521 belongs to #5542: waiting for its push, no model start\" and then writes nothing, so #248 reports run-5520 as stuck every 30 min to hours. The fix round of #5542 was refused over the lane cap. No window or process of its own exists (virtual row of the poller). Wanted: a lane that waits on another task records that wait and is not counted as stuck, with a test.",
+"created_at": "2026-12-29T12:22:03Z",
+"id": 8185309841,
+"updated_at": "2026-12-29T12:22:03Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 29 Dec: released. No dependency on #5281 (it only waits for a list). Recheck the pace.py express line when it is worked.",
+"created_at": "2026-12-29T19:38:38Z",
+"id": 8197566680,
+"updated_at": "2026-12-29T19:38:38Z"
+},
+{
+"author": "igalgerman",
+"body": "Taken into own tasks, do not split again: fp:ae59decb f27f1a15 d3ffe9bb (#6695).",
+"created_at": "2026-12-30T14:48:43Z",
+"id": 8224599567,
+"updated_at": "2026-12-30T14:48:43Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Rolling list of low-priority review findings (levels 3-5) for the runner area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than 7 days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n\n\n- [5/cosmetic] @tools/runner/bench.py:107 the `pick()` docstring still says \"its min\" for gh_calls; correct, but \"the same in every run\" (as in the module docstring) reads clearer (PR #6158) fp:b85936a4 d:2026-12-26\n- [3/medium] @tools/runner/provider_run.py:248 a sampled run gets the label `hand`, which the lane count skips, so its worker slot can count as free and a late fallback can put Claude one over the governor's number (PR #6187) fp:d3aa7cb0 d:2026-12-26\n- [3/medium] @tools/runner/config.toml:501 the 5-hour line is outside this issue's Acceptance list; record the request in the issue (PR #6187) fp:c3d2101a d:2026-12-26\n- [4/low] @tools/runner/config.toml:503 the PR's LIVE-CHECK greps only `five_hour_limit = 80`, which does not show the worker share; grep `worker_share_pct` as well (PR #6187) fp:9f3c9bed d:2026-12-26\n- (cleanup 2027-01-02: dropped 250 finding(s) older than 7 days, never started)",
+"closed_at": null,
+"comments_total": 11,
+"created_at": "2026-12-24T12:06:17Z",
+"is_pr": false,
+"labels": [
+"P3",
+"area:factory",
+"creator:followup",
+"effort:medium",
+"followup",
+"model:sonnet",
+"not-a-task",
+"pack",
+"sub:leftovers"
+],
+"state": "open",
+"state_reason": null,
+"title": "Follow-up (runner): rolling list of leftover findings",
+"updated_at": "2027-01-01T22:01:02Z"
+},
+"number": 5644
+}

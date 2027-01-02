@@ -1,0 +1,56 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 task tree): added needs-triage (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong).",
+"created_at": "2026-12-29T20:33:35Z",
+"id": 8199030733,
+"updated_at": "2026-12-29T20:33:35Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6633\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-29T21:35:18Z",
+"id": 8200622672,
+"updated_at": "2026-12-29T21:35:18Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T07:31:06Z",
+"id": 8213680437,
+"updated_at": "2026-12-30T07:31:06Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 30 Dec in the watchdog log. PR #6633 merged 30 Dec 00:33. Task 6540 (still open) was last listed by SPLIT MISMATCH at 00:35; the later alarm lines up to 03:55 list other tasks only.",
+"created_at": "2026-12-30T07:31:43Z",
+"id": 8213694522,
+"updated_at": "2026-12-30T07:31:43Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: the board alarm SPLIT MISMATCH counts a factory task as a game task missing its label when its text only names the game folder in a merge rule (6540). No label is wrong, so nothing clears it.\nGain: speed. Fewer repeated alarm lines in the orchestrator's digest.\nMeasured: 276 repeats for 6540 since 14:48 on 29 Dec.\n\nCause: `_split_check` in `tools/herdr/factory-board/board.py` takes any occurrence of the game folder path in the title or body, also the bare folder with no file (6540: \"PRs that touch ... or <game folder> still wait for a green main\").\n\n## Acceptance\nWords used here: \"non-game area label\" = an `area:*` label other than `area:game`; \"game file\" = a path under the game folder that ends in a file name with an extension; \"bare mention\" = the folder path with no file name after it.\n- [ ] An open task with a non-game area label and no `core` / `game` label, whose title and body only have bare mentions, is not in `split_check.mismatch` and raises no SPLIT MISMATCH. Test with the sentence shape of 6540 (the folder in backticks inside a merge rule).\n- [ ] The same task that names a game file is still listed and still raises the alarm. Test (also with both a bare mention and a game file in one body).\n- [ ] A task with no area label, or with `area:game`, and no `core` / `game` label is listed for a bare mention as today. Test.\n- [ ] The existing split tests in `tools/herdr/factory-board/test_board.py` (#2416, #2857) pass unchanged, and the new tests are in that file (CI runs it).\n\n## Out of scope\n- Changing the labels or the text of 6540 or any other task.\n- The rolling-list and \"Health regression:\" skips (#2857), the project counts, and the game-row-below-labelled alarm.\n- How often the watchdog repeats an alarm.\n- Which repo a task is routed to (`repos.route`).\n\n\nFiles: tools/herdr/factory-board/board.py, tools/herdr/factory-board/test_board.py\n\nשם בעברית: התראת שווא בלוח על משימת מפעל שרק מזכירה את תיקיית המשחק",
+"closed_at": "2026-12-30T07:31:44Z",
+"comments_total": 4,
+"created_at": "2026-12-29T19:57:02Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:panel",
+"blocked",
+"bug",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"needs-orchestrator",
+"pack"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Board SPLIT MISMATCH fires for a factory task that only names the game folder",
+"updated_at": "2026-12-30T07:31:44Z"
+},
+"number": 6610
+}

@@ -1,0 +1,99 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 02:55). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T03:45:25Z",
+"id": 8055024949,
+"updated_at": "2026-12-25T03:45:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 06:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T04:57:34Z",
+"id": 8056505002,
+"updated_at": "2026-12-25T04:57:34Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 25 Dec 07:00: week 55 percent, 34 h left, forecast 98 percent; governor not stopped, 6 of 10 lanes working. No change needed.",
+"created_at": "2026-12-25T04:58:11Z",
+"id": 8056517627,
+"updated_at": "2026-12-25T04:58:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 08:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T06:41:23Z",
+"id": 8058695618,
+"updated_at": "2026-12-25T06:41:23Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 18:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T16:45:37Z",
+"id": 8071449486,
+"updated_at": "2026-12-25T16:45:37Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 25 Dec 18:45: week 64 percent, 22 h left. Boost 3 lanes is already on (rule 33, to 26 Dec 00:04), so nothing to renew. The budget 0 brake still holds 1 lane until the next day (fix: PR 6003, waits for the merge-OK). Next check 26 Dec 00:15.",
+"created_at": "2026-12-25T16:45:50Z",
+"id": 8071453726,
+"updated_at": "2026-12-25T16:45:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-27 16:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-27T14:49:04Z",
+"id": 8123028332,
+"updated_at": "2026-12-27T14:49:04Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 27 Dec 16:49: 2-lane cap renewed for 24 h (rule 37). Next check 28 Dec 17:15.",
+"created_at": "2026-12-27T14:49:22Z",
+"id": 8123034401,
+"updated_at": "2026-12-27T14:49:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 17:15). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T15:38:58Z",
+"id": 8155481506,
+"updated_at": "2026-12-28T15:38:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 28 Dec: closed, the window is over. Result: 85% of the week at the Sat 26 Dec 17:00 reset, not 100%. What held it: too few startable tasks, so lanes followed the ready work down. After the window: the 2-lane cap has ended (governor status: cap none); the only changed parameters now are the governor's own on/off share until 29 Dec 14:19. Not shown: an automatic pace alarm that acts by itself. Reopen if wanted.",
+"created_at": "2026-12-28T15:40:17Z",
+"id": 8155518445,
+"updated_at": "2026-12-28T15:40:17Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "OPEN\nThe owner does the free usage reset tonight and is away tomorrow. The factory must use the whole allowance without him, then behave normally again.\n\n## Acceptance\n- [ ] Facts after a reset checked: what the meter and reset time show, and that the governor, the 97 percent stop, the boost (ends 25 Dec 09:54) and the budget_zero override (switches back 25 Dec 09:54) do not leave lanes idle.\n- [ ] Enough startable work for the whole window (same-file holds, blocked and waiting tasks counted); shortfall fixed.\n- [ ] Merge gate, reviews and control sessions keep moving with nobody answering cards.\n- [ ] A forecast of the week percent at Sat 17:00 and an automatic check with a deterministic alarm when the pace falls behind, acting by itself (not asking him).\n- [ ] After the window everything returns to normal by itself.\n\nOwner order (his words): another thing i want to talk about: tommorw i will not connected and i will do reset, so we will have two days for 100% we need to use it please do investagtion to make sure it will be the case after i will do reset soon it should back to normal but it must use all make sure\n\nBlocked by: #5758\n\n\nDue: 2026-12-28 17:15 (orchestrator: after the plan change, check that cap rule 37, reserve 10 and day_max 10 have ended and that lanes are back to normal; then judge the Acceptance points and close or name what is missing)\n\n\n\n\n\n\n\n\n\n",
+"closed_at": "2026-12-28T15:40:18Z",
+"comments_total": 22,
+"created_at": "2026-12-24T17:04:54Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"blocked",
+"creator:agent",
+"effort:medium",
+"manual",
+"model:opus",
+"owner-order",
+"pack",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "not_planned",
+"title": "Use 100 percent of the fresh week between the owner reset (24 Dec) and Sat 26 Dec 17:00, unattended",
+"updated_at": "2026-12-28T15:40:18Z"
+},
+"number": 5756
+}

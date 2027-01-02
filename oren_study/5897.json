@@ -1,0 +1,11 @@
+{
+"number": 5897,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5857-smart",
+"head_sha": "e59bcc7dba87dfc657eef5fdb2e2ea7f7c3cd473",
+"merge_sha": "d16bb075765b0aca199969a48044885a8c14bf86",
+"merged_at": "2026-12-24T23:54:52Z"
+}
+}

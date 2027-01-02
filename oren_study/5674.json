@@ -1,0 +1,93 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-26 23:45). Reminder from the watchdog (#241).",
+"created_at": "2026-12-26T21:48:28Z",
+"id": 8104077649,
+"updated_at": "2026-12-26T21:48:28Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check, 2026-12-26 23:51 (read-only, from transcripts and local logs). **Not all acceptance points are met; stays open.**\n\n**Usage after the change, %/h of the week** (orchestrator / inbox / inspector / executor = total):\n- 24 Dec 23:40 to 25 Dec 23:40: 0.20 / 0.02 / 0.05 / 0.05 = 0.32\n- 25 Dec 23:40 to 26 Dec 23:40: 0.09 / 0.01 / 0.03 / 0.02 = 0.16 (worked out by hand: the weekly meter reset inside the window, so control_usage.py prints near-zero values there; do not use its compare output for today)\n- Share of all usage, the four together: 18.0% then 18.5% (orchestrator 11.2% then 11.1%).\n- **No before number from the tool**: it reads zero steps for the 24 h before 24 Dec 14:25. The only baseline is the governor's (control 0.18%/h with 0 lanes; orchestrator 2.08% in 24 h), measured another way. A saving is therefore **not shown**.\n\n**Biggest causes (since 24 Dec 23:40)**\n1. Orchestrator restarts: about 60 starts, about 16 model steps each, roughly a fifth of its steps.\n2. STUCK messages: its largest single message wake-up, 104 wakes, 447 steps.\n3. Inspector: most wake-ups are its own waiting commands (queue wait, weekend watch), largest context per step (about 140k).\n\n**The three live checks**\n- Alarm wake-up in 2-3 steps: **partly**. Wake-ups that carry a Do: line: median 3, mean 4.2, 45 of 82 that ran it took 3 or fewer.\n- Inspector woken again by its own send or filing: **met as far as seen** (4 msg.py background wake-ups, no file.py).\n- 48 h merges per hour: 3.92 before, then 3.79 and 3.50 per day. No clear drop (lane count varied widely): **keep handoff_hard_min_gap_min = 10**.\n- 48 h with no missed alarm: **not proven**. Of 394 incidents opened, 137 have no action or resolution event in the journal (118 are IDLE). Also about 2,500 sends to the orchestrator failed on 25 Dec between 08:00 and 11:00 (message_failed, rc 9); cause not checked.\n- Not checked: short command output (no before numbers), model and effort unchanged.\n\n**For the orchestrator (to file or decide)**\n- Cut orchestrator start-up to a few steps (one start pack, one read), and see why it restarts about 30 times a day.\n- Cut STUCK wake-ups: batch repeats, or let one command do the standard action.\n- control_usage.py: compute burn across a weekly reset, and print unknown (not zeros) when there are no transcripts for a window.\n- Look at the failed sends of 25 Dec and at whether the IDLE incidents without an event were really delivered.\n\nDue moved to 28 Dec 23:45 for the re-check.\n",
+"created_at": "2026-12-26T21:51:33Z",
+"id": 8104134778,
+"updated_at": "2026-12-26T21:51:33Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 27 Dec 19:10. The governor OVERUSE alarm reached me again (x23) with old figures (week 0%, 4 busy lanes), while governor.py status reads week 17%, 2 lanes, forecast 133% against a 90% target (82% with no lanes). Checked: no config change; the governor already limits work to part time. Left for this task: the base burn of the control sessions, and the repeated alarm should carry the figures of the moment it is sent, not old ones.",
+"created_at": "2026-12-27T17:09:10Z",
+"id": 8125836323,
+"updated_at": "2026-12-27T17:09:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-29 00:02 (control_usage.py, 24 h to 28 Dec 23:02). Usage, %/h of the week: orchestrator 0.07, inbox 0.00, inspector 0.01, executor 0.04 = 0.12 (25 Dec: 0.32). Orchestrator: 189 wake-ups, 6.2 steps each, 21 starts; ALARM wake-ups about 5.6 steps, so the 2-3 step point is not met. The tool still has no 'before' row (zeros for 24 Dec). Decided: file two fixes after 01:23 - (1) control_usage.py handles the weekly reset and prints unknown instead of zeros, (2) fewer STUCK wake-ups. Start-up cost: covered by the start pack (#4810).",
+"created_at": "2026-12-28T22:02:57Z",
+"id": 8165734281,
+"updated_at": "2026-12-28T22:02:57Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: no blocked label; the task carries hand. Latest related merges: PR #5839 (24 Dec) and the orchestrator fix round #6525 (PR #6532). The next decision is on 31 Dec 10:00: the orchestrator re-checks the Acceptance points; unmet points stay open. The two follow-ups of the 29 Dec check are lines on the rolling list #5880, so they may not be built by then. No change to labels or body.",
+"created_at": "2026-12-30T02:33:18Z",
+"id": 8207488350,
+"updated_at": "2026-12-30T02:33:18Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-31 (executor, factory server, read only). **Not all points are met; stays open.** Sources: `control_usage.py` (24 h to 31 Dec 10:04 Israel), the session transcripts, the journal, `config.toml`.\n\n**Now, %/h of the week:** orchestrator 0.12, inbox 0.05, inspector 0.01, executor 0.02. Orchestrator with its sub-agents: about 3.0 percent per 24 h.\n\n| Point | Verdict | Evidence |\n|---|---|---|\n| 24 h usage and causes of the four | met | Orchestrator: 1380 steps, 235 wake-ups, 24 starts, 99k context; top: restarts 330 steps, numbered task lines 180, STUCK 159. Inbox: 355 / 129 / 7 / 94k; top: \"factory\" lines 263. Inspector: 66 / 17 / 0 / 76k; its own queue wait. Executor: 49 / 14 / 2 / 72k; tasks. |\n| A fix per cause, built or filed | met (judgement) | Restarts and wake-ups: #6525, #6694 (under #4290). STUCK and the tool fix: two lines on #5880, not built. The inbox and inspector costs are small. |\n| Before and after %/h | **not met** | There is no \"before\": the oldest transcript on this server is 24 Dec 15:38, so the 24 h before 24 Dec read as zero steps. It cannot be measured with this tool. |\n| Short output of the orchestrator's top commands | not proven | Built in #5747. Today 0.2 to 2.8k characters per call, but the figure counts chained commands together (inference), and there is no before number. |\n| Alarm wake-up in 2-3 steps | **not met** | With a `Do:` line: median 3, mean 3.8, 36 of 58 took 3 or fewer (48 h: 63 of 118). Other ALARM wake-ups: median 5.5 (12 in 24 h). |\n| Inspector not woken by its own send or filing | met | 48 h: all 48 of its background wake-ups came from `inspector_queue.py`, none from `msg.py` or `file.py`. |\n| Restart near the hard size, merges watched 48 h | met (26 Dec check) | Gap is 10 min; merges per hour 3.92, then 3.79 and 3.50. How close to the limit restarts happen was not measured. |\n| No missed alarm in 48 h | **not proven** | 227 incidents opened 48 h to 2 h ago; 27 have no action or resolution event (15 are IDLE). Delivery of those was not checked. |\n| No weaker model or lower effort | met as far as checked | All four ran Sonnet, medium, in the last 24 h; no model or effort line changed in `config.toml` since 24 Dec. |\n\n**Nearest comparison (not a true before):** the first saved row (24 h to 25 Dec 16:26, already after #5747) against today, model steps: orchestrator 2908 -> 1380, inbox 344 -> 355, inspector 1282 -> 66, executor 329 -> 49. The workload was not the same (merges per hour 4.17 -> 2.92), so this is not proof of a saving of that size.\n\n**Proposed for the orchestrator**\n1. Close the \"before and after\" point as not measurable, and use the 25 Dec row above as the baseline.\n2. Alarms: add a `Do:` line to the ALARM kinds that have none, and check why 22 of 58 with one still take more than 3 steps.\n3. Missed alarms: list non-info incidents with no event after 2 h and check whether they were delivered; then judge the point on that list.\n4. Build the two #5880 lines. For the tool line: print \"unknown\" when a window has no transcripts, which is the cause of the empty 24 Dec row.\n\nDue moved to 4 Jan 17:00, one hour after the share measurement of #4290.\n",
+"created_at": "2026-12-31T08:06:02Z",
+"id": 8248372151,
+"updated_at": "2026-12-31T08:06:02Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2026-12-31 10:06 (Israel): the 'before and after' point cannot be measured as written, as no 'before' exists. Decision: use the first saved row (24 h to 25 Dec 16:26) as the baseline and report the change as a comparison, not as a proven saving (the workload differed). The executor's proposals 2-4 are accepted and are in the Next step line.",
+"created_at": "2026-12-31T08:06:35Z",
+"id": 8248383927,
+"updated_at": "2026-12-31T08:06:35Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 2027). Unmet points are re-checked after the #4290 measure; date 4 Jan 17:00. No label or date changed.",
+"created_at": "2026-12-31T22:03:25Z",
+"id": 8266511724,
+"updated_at": "2026-12-31T22:03:25Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Unmet points re-checked 4 Jan 17:00. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:16Z",
+"id": 8292002646,
+"updated_at": "2027-01-01T22:03:16Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Owner order 24 Dec ('why not all 6?', item 3). The week is projected over its limit and the governor names the orchestrator as a top user.\n\n## Acceptance\n- [ ] Measured usage of each of the four control sessions over 24 h, with the biggest causes of each (wake-ups, context size, restarts).\n- [ ] A fix for each cause worth doing, built or filed; never a weaker model or lower effort.\n- [ ] Before and after numbers of the control sessions' %/h.\n\nAdded, owner approved 24 Dec (tier 2, proven gain: model steps and context tokens per wake-up go down):\n- [ ] The commands the orchestrator calls most print short output (one line per item, details on request).\n- [ ] An alarm wake-up of the orchestrator takes 2-3 model steps, not many: one command per alarm type reads the state and does the standard action.\n- [ ] The inspector is not woken a second time by its own finished background command (message sends and filing return at once; see #5283).\n- [ ] A session over its hard size limit is really restarted close to it (shorter minimum gap); merges per hour watched for 48 h, revert if they drop.\n- [ ] No missed alarm in 48 h; no weaker model or lower effort.\n\nRelated: #4290 (orchestrator wake-ups): use its measures, do not redo them. The lean start of sessions is #5717, not here.\n\nIf never done: paid usage goes to the control sessions and fewer tasks run.\nFiles: tools/runner/watchdog.py, tools/runner/usage_report.py\nMeasured: governor 24 Dec 14:25: orchestrator 2.08% in 24 h, control 0.18%/h with 0 lanes.\n\nשם בעברית: חיסכון בשימוש של סוכני הניהול\n\n\n\nDue: 2027-01-04 17:00 (orchestrator: after the #4290 share measure, re-check the unmet points: before/after, alarm wake-up steps, missed alarms, short output; see the 31 Dec comment)\n\nNext step: orchestrator: after the 2 Jan 17:00 reset: add a Do line to ALARM kinds without one and see why some with one take over 3 steps; check delivery of non-info incidents with no event after 2 h; build the two #5880 lines when a lane is free; judge the points on 4 Jan\n\n\n\n\n",
+"closed_at": null,
+"comments_total": 18,
+"created_at": "2026-12-24T15:40:56Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"express",
+"hand",
+"model:opus",
+"owner-order",
+"pack",
+"sub:roles",
+"verifying"
+],
+"state": "open",
+"state_reason": null,
+"title": "Control sessions use less: measure orchestrator, inspector, inbox and executor, then fix the biggest causes",
+"updated_at": "2027-01-01T22:03:16Z"
+},
+"number": 5674
+}

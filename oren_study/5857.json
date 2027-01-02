@@ -1,0 +1,71 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): continue owner-task-5857: hc send to the tab rc=0 (done)",
+"created_at": "2026-12-25T03:47:28Z",
+"id": 8055066557,
+"updated_at": "2026-12-25T03:47:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:7dd68111828e): מאשר מיזוג\nQuote: yes\n<!-- owner-answer:7dd68111828e via=inspector-chat -->",
+"created_at": "2026-12-25T17:41:50Z",
+"id": 8072549423,
+"updated_at": "2026-12-25T17:41:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:7dd68111828e -->",
+"created_at": "2026-12-25T17:41:52Z",
+"id": 8072550073,
+"updated_at": "2026-12-25T17:41:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "OWNER ANSWER (inspector chat, owner-q:5dc67c760591): מאשר מיזוג\nQuote: yes i approve\n<!-- owner-answer:5dc67c760591 via=inspector-chat -->",
+"created_at": "2026-12-25T18:07:24Z",
+"id": 8073042114,
+"updated_at": "2026-12-25T18:07:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "<!-- owner-answer-final:5dc67c760591 -->",
+"created_at": "2026-12-25T18:07:27Z",
+"id": 8073042856,
+"updated_at": "2026-12-25T18:07:27Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE (read 2026-12-25 21:10 Israel time)\n\n- All pull requests of this task are merged. The last two today: PR 5933 (the step brake follows its own PR) at 20:08 and PR 5861 (backup skips the GitHub answer cache, the usage note names the right pool) at 20:26. Both had a review PASS, green CI and the owner's approval.\n- The live checkout already runs both.\n- Smart model: 25 of 25 worker starts in the last 6 hours ran on Opus.\n- GitHub budget guard: no refusal in the watchdog log since 24 Dec 23:13.\n- Still open, on issue 5758: the week's usage. At 21:10 it was 66%, behind the pace for 100% by Sat 17:00, with 4 lanes allowed. The check for that is the Due of 26 Dec 01:30 on that issue.\n",
+"created_at": "2026-12-25T19:10:48Z",
+"id": 8074258275,
+"updated_at": "2026-12-25T19:10:48Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "RESUME owner-task-5758 (its tab was lost in the 22:34 restart). Read reports/owner-task-5758-progress.md under /home/factory/factory/reports first and go on from its latest update. Open items: finish branch lane/5758-notes (5826 is merged now) and open its PR; live proof part 2 on issue 5758; restart its hand-started lane pollers only if starts stop. The 5813 and 5825 merges belong to the orchestrator.\n\nOwner order (quote): \"ok again i am saying we have 100% use smart model and make sure we will use it and not have bug there now!!!\"\nRequested: model=opus effort=high urgency=normal | ACTUAL model=opus effort=high urgency=normal\nWhere: local. Owner worker (#2649): extra to the lanes, tab owner-task-<issue>. never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week.\n\n## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n\n\n\n\n\n",
+"closed_at": "2026-12-25T19:10:48Z",
+"comments_total": 7,
+"created_at": "2026-12-24T20:39:01Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:owner",
+"effort:medium",
+"hand",
+"model:sonnet",
+"owner-now",
+"owner-worker",
+"pack",
+"sub:roles"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner task: RESUME owner-task-5758 (its tab was lost in the 22:34 restart). Read r",
+"updated_at": "2026-12-25T19:10:48Z"
+},
+"number": 5857
+}

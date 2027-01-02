@@ -1,0 +1,83 @@
+{
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:15Z",
+"event": "labeled",
+"id": 41489102451,
+"label": "pack"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:15Z",
+"event": "labeled",
+"id": 41489102664,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:15Z",
+"event": "labeled",
+"id": 41489102897,
+"label": "model:sonnet"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:15Z",
+"event": "labeled",
+"id": 41489103127,
+"label": "effort:medium"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:15Z",
+"event": "labeled",
+"id": 41489103326,
+"label": "area:console"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:16Z",
+"event": "labeled",
+"id": 41489103528,
+"label": "sub:console-server"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T20:10:16Z",
+"event": "labeled",
+"id": 41489103718,
+"label": "creator:agent"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T21:15:37Z",
+"event": "labeled",
+"id": 41493454283,
+"label": "ready-for-agent"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Problem: on the server tools/runner/old_console_hits.py has no API token it can use (the read token gets 403 on the Pages lookup) and prints UNKNOWN. The check of #3792 was read by a one-off read-only query instead, on a database found by name, not verified as the one bound to Pages.\n\nDue: 2027-01-05 10:00 (orchestrator: must work before the #3792 check at 12:30)\n\n## Acceptance\n- [ ] On the server the script prints the real last-hit time from the database the site uses, read only.\n- [ ] If it cannot read, it says which permission is missing; no token or secret is printed.",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2027-01-01T20:10:14Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:console",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:console-server"
+],
+"state": "open",
+"state_reason": null,
+"title": "old_console_hits.py prints UNKNOWN on the server, so the 5 Jan console check cannot run",
+"updated_at": "2027-01-01T21:15:37Z"
+},
+"number": 6896
+}

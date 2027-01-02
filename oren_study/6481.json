@@ -1,0 +1,98 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: tests, tools (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed) (reproduce: python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py); the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-29T05:28:03Z",
+"id": 8175469349,
+"updated_at": "2026-12-29T05:28:03Z"
+},
+{
+"author": "github-actions[bot]",
+"body": "[comment hidden: written by an untrusted author]",
+"created_at": "2026-12-29T05:41:11Z",
+"id": 8175739513,
+"updated_at": "2026-12-29T06:04:22Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6481 (issue #5718) at e27bcc50c3c615f2deaafc36b549025241558a64\n\nThe core design is sound: exact heads, random data tags, untrusted text filtered out, and a size check that builds the same text as the launch. Two things block: the replay that the issue requires before merge is not there, and the reviewer verdict put in the prompt can be wrong or missing after main is merged into the branch.\n\n## Spec (the issue)\n\nFINDING: 2 [acceptance] @tools/runner/merge.py:876 The replay is missing: \"20 past approver decisions are replayed with the new prompt and every verdict matches (the PR lists them)\", required before merge. The PR body lists none, and the thread only names it as still to do. Fix: run the replay and list PR, old verdict and new verdict in the PR body.\nFINDING: 2 [acceptance] @tools/runner/merge.py:885 An old verdict is shown as the verdict for this head. `_on_head` gets an empty head time, so a comment that names no sha counts for every head. input: a runner \"FIX pre-check\" comment (it names no sha), then a PASS naming head A, then a merge of main that makes head B. effect: the approver of B is given the old FIX as the reviewer verdict. Checked by calling `head_verdict` on the PR head with these comments: an empty head time returns the old FIX for B, the real head time returns nothing. Fix: pass the commit time of the head (`head_verdict` already does this lookup).\nFINDING: 2 [acceptance] @tools/runner/merge.py:909 A carried PASS is reported as \"No trusted reviewer verdict for this head was found\". After a clean merge of main the PASS is only in the review log, and this code never reads it. Effect: the approver is told there was no review, which invites a wrong REJECT. Fix: fall back to `merge_ok.log_verdict(pr, sha, RUNS)`, as merge.py:738 does (#2943).\nFINDING: 3 [acceptance] @tools/runner/merge.py:876 Tokens per approver run: \"before\" is on the issue, \"after\" is not. The replay can supply it. If only a live run can, add a `LIVE-PROOF:` line to the PR body, because `Fixes #5718` closes the issue at merge.\nFINDING: 3 [code] @tools/runner/merge.py:863 The full diff and its read command leave out the built files and the prompt does not say so. The old `gh pr diff` showed them. A PR that changes only built files gives an empty diff with no error. Fix: one sentence in the prompt.\nFINDING: 3 [code] @tools/runner/merge.py:939 With the Windows limit (8,191) a PR with a kind rule may not fit even with read instructions only. The approver would then never start and would retry every pass; before, the prompt was cut or fitted. This is an estimate from text lengths, not a run. Linux (60,000) has ample room. Fix: add a PR kind to the 8,191 test case.\n\n## Standards (CLAUDE.md, FLOW.md)\n\nNo hard breach found.\n\nFINDING: 4 [code] @tools/runner/merge.py:883 The verdict lookup repeats `head_verdict()`. Calling that function with the head time also fixes the stale verdict above.\nFINDING: 4 [code] @tools/runner/merge.py:857 `_approver_diff` repeats the ancestor check and delta read of `rereview.git_delta`, without its check that the output holds a diff.\nFINDING: 5 [code] @tools/runner/test_5832_project_present.py:12 The comment says the scenarios start with this registry, but `test_5523_scenarios.py` imports `testreg`, which strips added projects. No coverage is lost: the full scenario matrix still runs as its own test.\n\n## What was checked\n\n- Run here on the PR head, all pass: test_approver, test_4631, test_4649, test_5114, test_5832, test_6371, test_run_cap, test_runner_split (its growth rule was skipped, no git history in the copy). CI on this head is green.\n- No repo test fails on the three level 2 points, so they carry no `repro:` path. The first is missing evidence, which a test cannot show. The other two need a new case in test_approver.py: a verdict comment without a sha followed by a new head, and a PASS that is only in the review log.\n- The bench flag (`tick_s` +30%) was not investigated.\n- The orchestrator asked for a merge hold on #6451. This review does not change that.\n\nTEST: T0\nSKILLS-USED: mp-code-review\nTOKENS: input=332628 output=28366 cache_read=2181111 model=claude-opus-5-6\nVERDICT: FIX the replay of 20 past approver decisions is missing from the PR (Acceptance, required before merge); merge.py:885 shows an old verdict without a sha as the verdict of a newer head, pass the head commit time; merge.py:909 says no verdict was found when the PASS was carried in the review log, fall back to merge_ok.log_verdict; add a test case for each of the two verdict points\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T05:55:52Z",
+"id": 8176042119,
+"updated_at": "2026-12-29T05:55:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-29T06:00:19Z",
+"id": 8176132855,
+"updated_at": "2026-12-29T06:00:19Z"
+},
+{
+"author": "igalgerman",
+"body": "Review round 2 of PR #6481 (issue #5718) at e45cf3d5f326287c25425f65efee9e9ef3cf85c6\n\nTwo of the three earlier blocking points are fixed. The third is still open: the replay of 20 past approver decisions, which the issue requires before merge, has not been done. The worker reported the same on the issue (STUCK, the command guard refused its replay script), and the issue carries a Hold line for it. It needs the supervised session named there, not another normal fix round.\n\n## Spec (the issue)\n\nFINDING: 2 [acceptance] @tools/runner/merge.py:998 The replay is missing. The issue says: \"Before merge: 20 past approver decisions are replayed with the new prompt and every verdict matches (the PR lists them)\". From this line every approver gets the new prompt, and the PR body lists no replayed decision. Fix: run the replay in the supervised session, then list PR, old verdict and new verdict in the PR body.\nFINDING: 3 [acceptance] @tools/runner/merge.py:998 Tokens per approver run: \"before\" is on the issue, \"after\" is not. Take it from the replay, or add a `LIVE-PROOF:` line to the PR body, because `Fixes #5718` closes the issue at merge.\nFINDING: 3 [code] @tools/runner/merge.py:947 At the Windows limit (8,191) no approver starts for 6 of the 153 possible pairs of kind rules, all with merge-system: workflow, secrets-or-money, sensitive-file-name, approval-tightening, instruction-wording, instruction-script. Two of these pairs were also tried with the prompt call main uses: it is over the limit there too, but main cuts the prompt and starts. Here the start is refused and tried again on every pass. Nothing merges wrongly, but such a PR waits until someone steps in. No pair fails at the Linux limit (60,000). Fix: shorten the text for these pairs and add one pair to the 8,191 test case.\nFINDING: 4 [code] @tools/runner/merge.py:945 The short fallback prompt has no reject reasons and no delta, so a run after a REJECT that lands there reads the whole PR again. How often this happens was not measured.\n\nEarlier blocking points:\n- Old verdict shown for a newer head: fixed. The commit time of the head is now used, and an unreadable time is not reported as \"no verdict\". `test_approver.py` covers both.\n- Carried PASS reported as missing: fixed. The verdict comes from the review log, with a test.\n- Replay: open, see above.\n\nEarlier level 3 points: the prompt now says that the built files are left out, and a single kind rule fits the Windows limit, with a test.\n\n## Standards (CLAUDE.md, FLOW.md)\n\nNo hard breach found. The verdict lookup now calls `head_verdict()`. The other two open follow-up lines (`_approver_diff` repeating `git_delta`, the comment in test_5832) are unchanged.\n\nFIXED: fp:2781eff4\n\n## What was checked\n\n- Run on the PR head, all pass: test_approver, test_4631, test_4649, test_5114, test_5832, test_6371, test_run_cap, test_rereview, test_remote. CI on this head is green, and the branch merges with main without a conflict.\n- The kind rule counts come from a probe that built the prompt for no kind, every kind and every pair of kinds at both limits, with GitHub and git reads replaced by empty answers.\n- The replay finding has no `repro:` path: it is missing evidence, which no repo test can show.\n- Not done: one last command was refused by the command guard (\"merge via the API\") and was not tried another way. It would have counted how often the short prompt is used, and run the new tests against the old code to prove that they fail there.\n- The skill's two sub-agents were not started. Both axes were reviewed in this one session.\n- The merge hold asked for on #6451 is not changed by this review.\n\nTEST: T0\nSKILLS-USED: mp-code-review\nTOKENS: input=90296 output=6398 cache_read=902112 model=claude-opus-5-6\nVERDICT: FIX the replay of 20 past approver decisions is still missing (Acceptance, required before merge): run it in the supervised session named in the issue's Hold line and list PR, old verdict and new verdict in the PR body\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T06:16:26Z",
+"id": 8176482764,
+"updated_at": "2026-12-29T06:16:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6481: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T07:17:12Z",
+"id": 8177821662,
+"updated_at": "2026-12-29T07:17:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6481: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T08:17:59Z",
+"id": 8179225751,
+"updated_at": "2026-12-29T08:17:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The AI observer reported this 3 times in the last 4 rounds: OBSERVER: PR #6481 (#5718) is open since 29 Dec 08:17 UTC and its last runner line says the fix round could not be queued -> orchestrator: re-queue the fix round or unhold the issue.\n\nFeed: https://github.com/igalgerman/oren_study/issues/528#issuecomment-8215920369\n\nOwner role: **orchestrator**. To stop these, answer on this item with a line `ANSWER <n>: declined: <reason>`; it stays quiet until the item changes.",
+"created_at": "2026-12-30T09:10:58Z",
+"id": 8216015942,
+"updated_at": "2026-12-30T09:10:58Z"
+},
+{
+"author": "igalgerman",
+"body": "Closed without merging, with #5718 (owner's yes, 31 Dec 08:56). The branch stays, so it can come back.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-31T13:28:47Z",
+"id": 8255295731,
+"updated_at": "2026-12-31T13:28:47Z"
+}
+],
+"events": [
+{
+"actor": "igalgerman",
+"created_at": "2026-12-31T13:28:48Z",
+"event": "closed",
+"id": 41369245344,
+"label": null
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Codex run (model gpt-6.2-sol, effort low), started by hand on the owner's word. The diff is the description.\n\nFixes #5718\n",
+"closed_at": "2026-12-31T13:28:48Z",
+"comments_total": 9,
+"created_at": "2026-12-29T01:03:28Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Approver gets diff, acceptance and verdict in its prompt; a re-run after reject gets only the delta (#5718)",
+"updated_at": "2026-12-31T13:28:48Z"
+},
+"number": 6481,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5718",
+"head_sha": "e45cf3d5f326287c25425f65efee9e9ef3cf85c6",
+"merge_sha": null,
+"merged_at": null
+}
+}

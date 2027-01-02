@@ -1,0 +1,34 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Merged to main, tests green, deploy runs in GitHub Actions (workflow deploy, after tests).\nLIVE: LIVE-CHECK ok on main (2026-12-25): `grep -n \"python3 oren2/build_talents.py\" CLAUDE.md` exit 0; output: ss`, `arcade.js`, `arcade.css` and the core in `core.html` (#791: `index.html` is a build output now, never edit it), then run `python3 oren2/build_talents.py`.",
+"created_at": "2026-12-25T00:49:35Z",
+"id": 8051323831,
+"updated_at": "2026-12-25T00:49:35Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "A few lines of `CLAUDE.md` are outdated or contradict the self-managed rule and the tools. From the reviewed prompt audit of 24 Dec (task 6). Replaces that part of #5776.\n\n## Acceptance\n- [ ] Duplicate check: keep the recent-200 list and add a key-word search (one word at a time) for older issues.\n- [ ] \"When unsure whether something is needed, leave it out.\"\n- [ ] The ETA formula line is removed (`eta.py` computes it).\n- [ ] Sub-agents: split independent parts when each is big enough to repay its start-up reading.\n- [ ] The build command names `build_talents.py` inside the game folder (see the Project layout section; there is no such file at the root); \"Talk to the user in English\" notes that question cards are in Hebrew.\n- [ ] The file stays at most 10,500 characters; its own PR, so a held PR does not hold the other tasks.\n- [ ] An Opus review and a backup. The sentences that `tools/owner_scripts/5273_blocked_by_wording.py` replaces stay word for word (`tools/test_owner_script_5273.py`).\n\nRelated: #5704 / PR #5739 (duplicate check in the filing tool), #5273.\n\nFiles: CLAUDE.md\n\nשם בעברית: תיקונים קטנים בקובץ ההוראות של המאגר\n\nMeasured: 1 build command names a file that does not exist at the root, in a CLAUDE.md that every session loads (#5776).\nIf never done: sessions run a command that fails and follow a formula the tool already computes.\n",
+"closed_at": "2026-12-25T00:48:47Z",
+"comments_total": 13,
+"created_at": "2026-12-24T17:54:38Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:agent",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent",
+"sub:cleanup"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Prompt audit: small fixes in CLAUDE.md",
+"updated_at": "2026-12-25T00:49:36Z"
+},
+"number": 5797
+}

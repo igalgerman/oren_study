@@ -1,0 +1,119 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): the PR body closes #6709 but an Acceptance point needs a live or owner step: write `Refs #6709` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-30T18:29:16Z",
+"id": 8230652019,
+"updated_at": "2026-12-30T18:29:16Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T18:37:26Z",
+"id": 8230875492,
+"updated_at": "2026-12-30T18:37:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6717 (issue #6709) at head cb23b6c20718eb34b64864aeb688162dc239547a\nCodex run: model gpt-6.3-astra, effort medium.\n\n## Standards\nThe CSS is scoped to short desktop windows with the keypad visible. Both built pages contain the change. No unrelated changes or kid-facing text changes.\n\n## Spec\nAll five Acceptance points have supporting test evidence in the PR. The 125 non-browser checks passed independently. Chromium startup was blocked by the review sandbox, so browser verification relies on the supplied CI results.\n\nFINDING: 4 [code] @oren2/tests/learn.test.js:731 The new walk checks control visibility after each tap without confirming the clue appeared or changed. Reuse the existing clue assertions to prevent false passes if help stops opening.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T2\nVERDICT: PASS-NOTES Verify that the clue appears and changes after each tap in the 800x620 walk.\n\nTOKENS: input=43717 output=1610 cache_read=405569\n",
+"created_at": "2026-12-30T18:45:24Z",
+"id": 8231084042,
+"updated_at": "2026-12-30T18:45:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6717 (issue #6709) at head cb23b6c20718eb34b64864aeb688162dc239547a\nCodex run: model gpt-6.2-sol, effort medium.\n\nSCENARIO 1: Open `add-2-2` on 9+2 at 1366×768, tap Help, then resize to 800×620. Hint, Help and Skip stayed above the ground without scrolling. Main reproduced the original clipping -> pass\n\nSCENARIO 2: Open 9+2 directly at 800×620 and tap Help twice. Both clues appeared and the controls stayed usable after each tap -> pass\n\nSCENARIO 3: Walk all 238 keypad missions at 800×620 with both help taps. The visual check flagged keypad overlap in 50 missions. In `add-14-1` and `add-boss`, the first clue for 800 + ? = 900 hid all 12 keys -> fail\n\nSCENARIO 4: Run the existing low-window and phone checks, then answer by keypad after opening Help at 1366×768 and 390×844. All 416 assertions and both manual checks passed. The PR reports green CI. Local preview runs exceeded the CI time budgets -> pass\n\nSCENARIO 5: Open Help at 800×620, widen to 1366×768, shrink back, and answer with the keypad. The clue persisted and the answer registered once -> pass\n\nThe scripted and manual regression tours passed at both sizes, including question and help audio playback. No open PR in the supplied snapshot targets the same screen. Screenshots are in `_factory/shots/`.\n\nMain `625c923bff142acf9f829fe97c7150a111de1070` also hides the keypad in the two place-value repros. This still fails #6709’s visibility requirement. The new automated walk passes because its hit tests reach keys through the clue panel even when the panel covers them.\n\nTEST: FAIL At 800×620, open add-14-1 on 800 + ? = 900 and tap Help once. The clue panel hides all 12 keypad keys.\n\nTOKENS: input=134382 output=22051 cache_read=7073868\n",
+"created_at": "2026-12-30T19:00:39Z",
+"id": 8231478901,
+"updated_at": "2026-12-30T19:00:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T19:56:53Z",
+"id": 8232902563,
+"updated_at": "2026-12-30T19:56:53Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6717 (issue #6709) at head d28212990353953b782f3f6f0c71955fbef3c27c\nCodex run: model gpt-6.3-astra, effort medium.\n\nFull PR reviewed. The round-one keypad obstruction remains unresolved. Chromium startup was blocked by the sandbox, so visual verification relies on the supplied tester evidence.\n\nFINDING: 3 [acceptance] @oren2/learn.css:90 Acceptance 3 remains unmet. The compact rules target #bText and leave the corner clue covering all 12 keys in add-14-1 at 800×620. Reposition the corner clue and add rectangle-intersection checks to the walk. The existing hit tests pass through the overlay, so no failing repository test confirms the obstruction.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T2\nVERDICT: PASS-NOTES Acceptance 3 remains unresolved, with no failing repository test to support a blocking finding under #3676.\n\nTOKENS: input=37395 output=942 cache_read=221690\n",
+"created_at": "2026-12-30T20:11:05Z",
+"id": 8233264906,
+"updated_at": "2026-12-30T20:11:05Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6717 (issue #6709) at head 9cd6842ad05b38aa3c38f4710861f25f1ac833fa\n\nThe `mp-code-review` skill loaded. I went through both of its axes myself, without its two sub-agents, because the diff is small (41 CSS lines, 53 test lines). I ran the suites and took screenshots on copies outside the repo.\n\n## Standards\n- No unrelated changes, no kid-facing text changes, no name or play data. A fresh build equals the committed `oren2/index.html`.\n- The new CSS repeats many rules of the 1280 px block (note below).\n\n## Spec\n1. Repro (9+2, help at 1366x768, then 800x620): met. Main with the new test: hint, help and skip end at 614-620, ground at 592. PR: all above the ground.\n2. Opened directly at 800x620, help taps 1 and 2: met.\n3. Every keypad mission at 800x620: met. The walk passes on 238 screens. With the PR's test on main's code, it fails and lists 65 missions.\n4. The fixed resize case fails on main and passes here: met.\n5. Existing checks: the phone suite passed (168 of 168). The desktop suite passed in 4 of 5 local runs (248 of 248); the failure is explained below. In CI, shards 2, 4 and 6 are green; shards 1, 3 and 5 and tools (1) were still running at my last look, so CI is not confirmed as fully green here.\n\nThe keypad obstruction from the earlier rounds is gone. In add-14-1 and add-boss with 800 + ? = 900, the clue now sits beside the keypad and above the question. It overlaps no key, question or button at 800x620, 761x600, 1024x640 and 1279x680. The walk now compares the boxes too.\n\nThe one local desktop failure was `#6108 1366x641 ... with the tip and help clue open`: add-14-2, help button hidden. This PR did not cause it: its CSS stops at 1279 px wide, and I got the same fault on main. It is a real layout fault that shows only when the random draw gives a sum of hundreds such as 800 + 100 (2 of about 170 draws on main, 2 of 170 on the PR). I found no open issue for it, so it is a finding below. It does not block, because the PR neither adds nor worsens it.\n\nThe earlier note fp:3c96d307 is still open: `__low6709` skips the overlap check when no clue is found, instead of failing.\n\nFIXED: fp:87a8b490\n\nFINDING: 3 [code] @oren2/tests/learn.test.js:786 Also on main: at 1366x641 with the tip and the help clue open, add-14-2 with 800 + 100 or 700 + 200 puts help and skip under the ground strip (help 621-677, ground 613). The check draws a random question, so it fails only now and then. Fix the layout for that size and use a fixed 800 + 100 question in the check.\nFINDING: 4 [code] @oren2/learn.css:95 About 15 compact-picture rules (.cap, .steps, .mblk, .mbt, .skip b, .tfh, .tfc) are the same as in the 1280 px block below; one shared block would be simpler.\nFINDING: 5 [code] @oren2/tests/budget.txt:60 A space is missing between \"(~5 s).\" and \"#6672\" in the comment.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=96523 output=10185 cache_read=1309218\nTEST: T2\nVERDICT: PASS-NOTES fault also on main: add-14-2 with 800 + 100 at 1366x641 hides help and skip under the ground when the tip and clue are open, and the random check catches it only sometimes; share the compact-picture CSS with the 1280 px block; missing space in the budget.txt comment\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-30T20:21:28Z",
+"id": 8233530857,
+"updated_at": "2026-12-30T20:21:28Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T20:37:09Z",
+"id": 8233931439,
+"updated_at": "2026-12-30T20:37:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6717 (issue #6709) at head e9a4408ddd8a143c5fee1b6938e13f8bacd0f401\nCodex run: model gpt-6.2-sol, effort medium.\n\nSCENARIO 1: Open 9+2 in add-2-2 at 1366×768, tap Help, then resize to 800×620. The clue, Hint, Help and Skip stayed visible and usable without scrolling. The fixed regression check reproduced the original clipping on main `0c5adc83` and passed on the PR -> pass\n\nSCENARIO 2: Open 9+2 directly at 800×620 and tap Help twice. Both clues appeared and the controls stayed above the ground after each tap -> pass\n\nSCENARIO 3: Walk all 238 keypad missions at 800×620 and open both clue steps. The clues appeared and left the keys and controls visible and usable -> pass\n\nSCENARIO 4: Run the existing low-window and phone checks and answer by keypad after opening Help. All 248 desktop and 168 phone assertions passed on the preview. The local desktop run exceeded the CI budget, and the supplied snapshot did not confirm CI timing for this head -> pass\n\nSCENARIO 5: Open the 9+2 clue, resize down to 800×620 and back up, then answer by keypad. The clue and question survived the resize and the answer advanced the mission once -> pass\n\nThe scripted and manual regression tours passed at 1366×768 and 390×844, including question and clue playback, live parent updates, message delivery, and answering after a time grant. The fit check found no conflicting open PR or control issues. Screenshots are saved in `_factory/shots/`.\n\nTEST: PASS\n\nTOKENS: input=127350 output=18977 cache_read=5518962\n",
+"created_at": "2026-12-30T20:46:00Z",
+"id": 8234160090,
+"updated_at": "2026-12-30T20:46:00Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T21:07:54Z",
+"id": 8234709146,
+"updated_at": "2026-12-30T21:07:54Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T21:53:25Z",
+"id": 8235807752,
+"updated_at": "2026-12-30T21:53:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-30T22:37:11Z",
+"id": 8236831899,
+"updated_at": "2026-12-30T22:37:11Z"
+}
+],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-30T22:49:52Z",
+"event": "closed",
+"id": 41304043522,
+"label": null
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Refs igalgerman/oren_study#6709\n\n## Summary\n\nRoot cause: at 800x620 the window gets the keypad-beside-the-question rule, but none of the compact picture rules (those start at 390-520 px wide, or at 1280 px). The clue's ten frames, hundred squares and groups were drawn full size, so the lesson column was taller than the screen and hint, help and skip ended under the ground strip.\n\n```diff\n learn.css\n+@media (min-width:761px) and (max-width:1279px) and (min-height:600px) and (max-height:680px)  (keypad up)\n+  mission bubble: compact ten frames / blocks / groups / pictures (same sizes as the short phones)\n+  group questions: array beside its equation\n+  column sums: narrower columns\n```\n\n`learn-desktop` budget 92 -> 97 s: the new walk costs about 5 s (measured 4.6 s).\n\n## Evidence\n\n- **Before:** `learn.test.js desktop`: `RESULT learn 244 3`. add-2-2 9+2: `hintbtn lsn hidden at 570-614, helpbtn hidden at 564-620, skipbtn hidden at 570-614` (ground at 592); the walk listed add-2-0, add-2-2, add-14-0, add-14-2, add-15-2, sub-2-0, mul-0-0, mul-0-2.\n- **After:** `learn.test.js desktop`: `RESULT learn 248 0`; `learn.test.js phone`: `RESULT learn 168 0`. Screenshots of the repro, mul-0-0 and add-14-0 at 800x620 looked at: help row whole, about 100 px above the ground on the repro.\n\n(Boss levels have no lesson button, so the walk checks the hint button only where the screen has one; add-2-2 is checked to have it.)\n\n## Acceptance:\n\n1. `oren2/tests/learn.test.js` \"#6709 add-2-2 9+2: help tapped at 1366x768, then 800x620\"\n2. `oren2/tests/learn.test.js` \"#6709 add-2-2 9+2 opened at 800x620, help tap 1 / 2\"\n3. `oren2/tests/learn.test.js` \"#6709 800x620: every keypad mission keeps hint, help, skip and the keys visible with the help clue open\" (238 screens, both taps)\n4. The fixed case of point 1: failed before the CSS change, passes with it\n5. Existing #6102 / #6302 / #6624 / #6438 checks in `learn.test.js` pass (desktop and phone, run locally); time budget: CI `tests` check\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** narrow. CSS only, and only windows 761-1279 px wide and 600-680 px high with the number pad up: the clue pictures there are smaller.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-30T22:49:52Z",
+"comments_total": 12,
+"created_at": "2026-12-30T18:13:56Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "800x620: help, hint and skip stay above the ground with a clue open (#6709)",
+"updated_at": "2026-12-30T22:49:54Z"
+},
+"number": 6717,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6709",
+"head_sha": "d4b68cb621a7a9a0823a2d1e23954f86a6d2462f",
+"merge_sha": "7124a796e0dce95ea999a4c94e15d3f82ea1d0dd",
+"merged_at": "2026-12-30T22:49:52Z"
+}
+}

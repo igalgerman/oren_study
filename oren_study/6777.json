@@ -1,0 +1,140 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-31T03:33:13Z",
+"id": 8243124565,
+"updated_at": "2026-12-31T03:33:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6777 (issue #6724) at head 9b4a2bca9e5f14c2602ab3e9f2f9b0f901ccab07\nCodex run: model gpt-6.3-astra, effort medium.\n\nFINDING: 3 [data-loss] @oren2/chess.js:175 input: a profile with a resumable chess game in cz.rs followed by a rook-mate finish. effect: tryNote overwrites the saved position with 1 or deletes it, and leadsTo mistakes a saved game for an earned lesson. Reproduced with the chess engine. Use a separate flag and add a regression test preserving the saved game across both outcomes. No existing repository test covers this collision.\nFINDING: 3 [acceptance] @oren2/talents.js:1970 The alternative offered by twoNext can still be chess-rmate because it bypasses lead when choosing its label. Apply lead before displaying both choices and test the alternative slot.\nREAD: diff=ok issue=ok gate=ok\nTEST: T3\nVERDICT: PASS-NOTES Separate the earned-step flag from the resumable chess save to prevent position loss; apply lead to both next-button choices\n\nTOKENS: input=48102 output=2013 cache_read=482672\n",
+"created_at": "2026-12-31T03:34:38Z",
+"id": 8243152614,
+"updated_at": "2026-12-31T03:34:38Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6777 (issue #6724) at head 9b4a2bca9e5f14c2602ab3e9f2f9b0f901ccab07\nCodex run: model gpt-6.2-sol, effort medium.\n\nT3 review for PR #6777 · 2026-12-31 05:42 Israel time\n\nSCENARIO 1: Earn the smaller step with two weak rook-mate finishes, finish weak again, advance one day, then finish the full lesson weak once more. The smaller step survives the day rollover, but the next weak finish removes it from the marked map offer on desktop and phone -> fail\n\nSCENARIO 2: Leave rook mate untouched, then repeat with three Help taps before leaving. The untouched run counts zero and each third-help exit counts once -> pass\n\nSCENARIO 3: With the smaller step pending, check the daily path, Next choices and marked map stone. Direct selection opens the selected lesson, and finishing the smaller step restores the full lesson offer. The alternate Next card can still advertise the full lesson on both viewports -> fail\n\nSCENARIO 4: Leave during the first help step and open the same test family in the second browser. The smaller step stays offered and the abandoned board starts fresh -> pass\n\nSCENARIO 5: Run the chess suite with synthetic profiles and fake dates. All 47 checks passed on each viewport, including the weak-finish cap, later day, abandoned run and primary Next offer -> pass\n\nThe scripted regression tour passed on both viewports. The manual tour passed with the kid on the laptop and the parent on the phone, including question and help playback, live progress, parent messaging, and the time limit and grant. Screenshots are in `_factory/shots/`.\n\nA separate regression affects saved games. Start a game against the chess friend, make a move, wait for the reply, then go back. Finish the full rook-mate lesson weak once and reopen the game against the friend. The PR shows Start instead of Resume. The same steps on main preserve Resume.\n\nMAIN-FAULT: Chess answer square clipped by the top bar | main: aff3b8eefdfda53f9c0391e9b6a228cbc45a6dae | task: #6740 | repro: At 1366×768 open the full rook-mate lesson, continue to the first puzzle, and tap Help three times | seen on main: The highlighted destination square is hidden under the top bar. Open PR #6774 covers this layout.\n\nTEST: FAIL Earn the smaller step with two weak full rook-mate finishes, finish weak a third time, advance one day, then select and finish the full lesson weak again. The map marks the full lesson before the smaller step is finished. Separately, with the smaller step pending, finish a reading mission before a story slot with full rook mate as the eligible alternate. Tap Next and the alternate card advertises full rook mate. To reproduce the saved-game regression, make one move against the chess friend, wait for its reply, go back, finish full rook mate weak once, then reopen the game against the friend. Resume is gone.\n\nTOKENS: input=110873 output=16947 cache_read=4272564\n",
+"created_at": "2026-12-31T03:42:41Z",
+"id": 8243305851,
+"updated_at": "2026-12-31T03:42:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Runner: a fault also on main is tracked in #6740: Chess answer square clipped by the top bar (#6464).",
+"created_at": "2026-12-31T03:42:45Z",
+"id": 8243306911,
+"updated_at": "2026-12-31T03:42:45Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-31T04:23:55Z",
+"id": 8244093204,
+"updated_at": "2026-12-31T04:23:55Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6777 (issue #6724) at head 898a1aea29e0f5f08805db2dddc6f8a565e57c92\nCodex run: model gpt-6.3-astra, effort medium.\n\nAll three reported regressions are fixed in the delta. Engine checks and isolated checks for rollover, saved-game preservation and alternate offers passed. Browser verification was blocked by the sandbox. The owner gate remains closed.\n\nFIXED: fp:15d95f11 fp:c3c9f26f\nREAD: diff=ok issue=ok gate=ok\nTEST: T3\nVERDICT: PASS\n\nTOKENS: input=41140 output=2047 cache_read=410656\n",
+"created_at": "2026-12-31T04:42:17Z",
+"id": 8244439551,
+"updated_at": "2026-12-31T04:42:17Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6777 (issue #6724) at head 898a1aea29e0f5f08805db2dddc6f8a565e57c92\nCodex run: model gpt-6.2-sol, effort medium.\n\nT3 review for PR #6777, issue #6724 · 2026-12-31 06:49 Israel time\n\nSCENARIO 1: Earn the small rook-mate step, finish the full lesson weakly past the retry cap and again on a later day, then complete the small step. The map kept offering the small step until it was completed -> pass\n\nSCENARIO 2: Leave rook mate untouched, then leave after the third Help tap. An untouched exit counted zero and an immediate third-help exit counted once. When the family save synced before leaving, the qualifying attempt was lost on both viewports -> fail\n\nSCENARIO 3: Check the daily path, both Next choices, the marked map stone, and a directly selected stone. The usual offers and direct selection worked. With the small step followed by full rook mate on the daily path, a weak small-step finish made Next skip the rook-mate slot even though the map still offered the small step -> fail\n\nSCENARIO 4: Save a game against the chess friend, connect the parent browser, earn the small step, and resume the saved game. The position and turn were preserved, and the small step stayed offered -> pass\n\nSCENARIO 5: Run the chess suite with synthetic profiles and fake dates against the PR preview. All 52 checks passed on each viewport -> pass\n\nThe scripted regression tour passed on desktop and phone. The manual tour passed with the kid on desktop and the parent on the phone, including question and Help audio playback, live progress without reload, a parent message, and resuming play after a time grant. Screenshots are in `_factory/shots/`. No new button or setting appeared. Open PR #6774 covers the overlapping chess help layout.\n\nMAIN-FAULT: Chess answer square clipped by the top bar | main: eef314f8d7405ab946bf7abef1a4fe11bb333215 | task: #6740 | repro: At 1366×768 open full rook mate, continue to the first puzzle, tap Help three times, and scroll down about 145 pixels to read the help | seen on main: The top bar covers the center of the highlighted destination square, matching the PR.\n\nTEST: FAIL With the kid and parent connected to the same test family, leave full rook mate immediately after three Help taps once. Reopen full rook mate, tap Help three times, wait for the kid browser to upload and pull the family save, then tap Back. The map still marks full rook mate instead of offering the small step. Separately, with the small step earned, set the daily path to small rook-mate step, full rook mate, then story. Finish the small step weakly and tap Next. The rook-mate slot is skipped and Next offers the story while the chess map still marks the small step.\n\nTOKENS: input=116122 output=16061 cache_read=5389802\n",
+"created_at": "2026-12-31T04:49:39Z",
+"id": 8244576521,
+"updated_at": "2026-12-31T04:49:39Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-31T05:20:50Z",
+"id": 8245163295,
+"updated_at": "2026-12-31T05:20:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: shard (6) (reproduce: bash oren2/tests/run.sh)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-31T05:39:08Z",
+"id": 8245499367,
+"updated_at": "2026-12-31T05:39:08Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6777 (issue #6724) at head 924bee702221d777b3eaa2dd1c7cbead81c7bb87\nCodex run: model gpt-6.3-astra, effort medium.\n\nBoth reported failures are fixed in the delta. Isolated checks passed for preserving the pending attempt across sync, preventing double counting, and keeping the small step next after a weak finish. Chromium was blocked by the sandbox, so live two-device verification remains with the T3 tester. The owner gate remains closed.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T3\nVERDICT: PASS\n\nTOKENS: input=44472 output=2222 cache_read=368540\n",
+"created_at": "2026-12-31T06:14:22Z",
+"id": 8246165293,
+"updated_at": "2026-12-31T06:14:22Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6777 (issue #6724) at head 924bee702221d777b3eaa2dd1c7cbead81c7bb87\nCodex run: model gpt-6.2-sol, effort medium.\n\nT3 review for PR #6777 · 2026-12-31 08:27 Israel time\n\nSCENARIO 1: Finish full rook mate weakly past the retry cap and again on a later day. The small step stayed marked, and completing it restored the full lesson offer. In a separate run, earning the small step and then passing full rook mate directly caused the map to advance to the pawn lesson while the small step was still unfinished -> fail\n\nSCENARIO 2: Leave full rook mate untouched, then leave after the third Help step with a family sync before leaving. The untouched run counted zero, the Help exit counted once, and another sync did not count it twice -> pass\n\nSCENARIO 3: Follow the daily path and Next, tap the marked chess stone, then deliberately pick full rook mate. The offers and direct pick worked in the clean path. After a weak small-step finish from the map, a same-day family sync replaced the small step on the daily path with an unrelated mission while the map still marked the small step -> fail\n\nSCENARIO 4: Save a game against the chess friend, earn the small step, sync the family save, and reopen the friend game. Resume restored the saved board and turn -> pass\n\nSCENARIO 5: Run the chess suite with synthetic profiles and fake dates against the local preview. All 55 checks passed on each viewport -> pass\n\nThe scripted and hands-on regression tours passed, including question and Help playback, music staying off across screens, a story answer, live parent progress, a parent message, and resuming after a time grant. The chess failures reproduced at 1366×768 and 390×844 using throwaway families. Chess prerequisites and targeted daily paths were seeded. Screenshots are in `_factory/shots/`. The fit check found no new controls. Open PR #6774 covers the overlapping chess Help layout.\n\nFit check, highlighted answer square under the top bar -> pass (fault also on main)\n\nMAIN-FAULT: Chess answer square clipped by the top bar | main: dafc1aa68a579f232f27ac361b2ddc2a076728c2 | task: #6740 | repro: At 1366×768, open full rook mate, continue to the first puzzle, tap Help three times, and scroll the game pane down to about 205 px | seen on main: The top bar covers the center of the highlighted destination square, matching the PR.\n\nTEST: FAIL Finish full rook mate weakly twice to earn the small step. Pick full rook mate directly from the map, pass it, and return to the map. The pawn lesson is marked while the small step is unfinished. Separately, with both browsers connected, earn the small step, finish it weakly from the map, and sync. Seed the same-day daily path with full rook mate first. It initially offers the small step. After the next family sync, tap the daily Play button. It opens an unrelated mission while the chess map still marks the small step.\n\nTOKENS: input=141859 output=18110 cache_read=6116956\n",
+"created_at": "2026-12-31T06:27:27Z",
+"id": 8246420102,
+"updated_at": "2026-12-31T06:27:27Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6777 (issue #6724) at head ec2ef1e327b8d4dc676de6cdbabe62ae20610474\n\nBoth points of the last test round are fixed, and all five Acceptance points are met. One narrow double count is left (level 3, does not block).\n\n**Spec (the issue)**\n1. The earned small step stays: `cz.rms` is set before the counts reset, and only a finished `chess-rstep` ends the offer. Passing the rook mate himself no longer drops it.\n2. A run left after the third help step counts once, an untouched run counts as nothing, and a family sync in between neither loses it nor counts it twice.\n3. The day path, \"next\" (both cards) and the marked stone all go through `lead`. A stone or step he picks himself opens what he picked. After a sync the path, the big Play and the map agree.\n4. Tests with a synthetic profile and fake dates are in `chess6.test.js`. The changed #3128 check follows the orchestrator's point 1 of 31 Dec; the \"good run before it is earned\" case is still checked.\n5. No new button, setting or kid-facing text.\n\n**Standards (CLAUDE.md, FLOW.md)**\nNo unrelated changes: the `shards.txt` move answers the shard 6 time budget. Both built copies are identical to a fresh build.\n\n**Run here on this head, no failures:** chess6 desktop and phone (59/59 each), chess, chess2-5, chess7, chess8, day-path, norepeat and resume (desktop), family-sync, kidcmd, savesafe, build.\n\n**Limits of this review:** the mp-code-review skill was loaded, but I did both axes myself, without its two sub-agents. The CI shards and the two tools jobs were still running when this was written. The owner gate could not be read (the script's GitHub call was refused); the issue carries no owner-gate label. The two-browser sync was not repeated by hand, so it stays with the T3 tester.\n\nFINDING: 3 [code] @oren2/chess.js:294 A finished rook-mate run can count twice. After the last answer the help button stays live until the result screen, so two help taps, the solving move and then a third help tap set `czl` again after `settle` cleared it, and the next `flushLeft` adds a second weak try. Reproduced in the browser: one finished weak run gave a count of 2, so the small step is offered one run early. Fix: do not set `czl` once the run is settled (for example set `LIVE=null` in `settle`), with a check in chess6.\nFINDING: 4 [code] @oren2/core.html:1315 The empty statement `if(...);` followed by `else if` in `dailyApply` (twice) is easy to misread; one named \"keep this slot\" condition would be clearer.\n\nSKILLS-USED: mp-code-review\nTOKENS: input=106025 output=7786 cache_read=795435 model=claude-opus-5-6\nTEST: T3\nVERDICT: PASS-NOTES a third help tap between the last answer and the result screen counts one finished rook-mate run twice, do not set czl after settle (oren2/chess.js:294); name the empty keep-this-slot branches in dailyApply (oren2/core.html:1315)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-31T07:11:13Z",
+"id": 8247278703,
+"updated_at": "2026-12-31T07:11:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head ec2ef1e327b8d4dc676de6cdbabe62ae20610474\n\nT3 test of PR #6777 (issue #6724), 2026-12-31. Local preview of the PR head, real browser, desktop 1366x768 and phone 390x844, throwaway test families. The two Acceptance points from the orchestrator comment of 31 Dec are counted as part of the list. Note: the trusted-issue view printed the whole comment thread, earlier test reports included, so the scenarios were written after seeing those, but before the PR body and diff.\n\nSCENARIO 1: earn the small step with two weak rook-mate finishes (3 Help taps per puzzle), finish weak a third time, again on a later (faked) date, then pick the rook mate on the map and pass it; finish the small step weakly, then well -> pass (the small step stayed the marked stone until finished with 2+ stars, then the pawn lesson; desktop and phone)\nSCENARIO 2: leave the rook mate untouched, after two Help taps, after a stray tap; then after the third Help step with Back, and again with a reload -> pass (the first three counted nothing, each third-step exit counted once, no double count after another pull; desktop and phone. A two-browser sync with the lesson open is covered by chess6, not by this run by hand)\nSCENARIO 3: small step waiting: home path with the rook mate first, big Play, weak finish, \"next\" button and its two cards, marked stone, the kid's own pick of the rook mate; then kid on laptop and parent on phone, weak small-step finish from the map, same-day path with the rook mate first, family sync, big Play -> pass (all offers gave the small step, the own pick opened the rook mate, path, Play and map agreed after the sync)\nSCENARIO 4: chess suites with synthetic profile and fake date on the PR build; no new button or setting -> pass (chess6 59/59 and chess 132/132 on desktop and phone, day-path 192/192 on both, resume 40/40, family-sync 55/55, norepeat 36/36)\nSCENARIO 5 (not in the list): saved game against the friend across weak rook mates and a reload; a second kid device holding the old state uploading after the small step was finished; parent message and time grant while the step waits -> pass (Resume and the position kept on desktop and phone, the old copy did not bring the step back, the parent actions left it waiting)\n\nRegression tour: scripted tour.js TOUR: PASS on desktop and phone (voice clips answered 429/404 on the preview, the game asked for them). Played by hand with the kid on the laptop and the parent on the phone: path missions opened and a lesson played to the end, question and Help both asked for voice, music off stayed off on the next screen and came back, story question answered, parent panel showed him playing without a reload, parent message arrived, time limit locked and the grant unlocked. No page errors.\n\nFit check: no new or duplicate buttons, same back / sound / help controls, no new kid-facing text. Open PR #6774 also edits `oren2/chess.js` (help layout); no behaviour conflict seen in its file list, its code was not run.\nQuestion line hidden under the top bar in the rook-mate lesson -> pass (fault also on main)\n\nMAIN-FAULT: Chess lesson top hidden under the top bar | main: 6e5ba947f1d3ec526d06bfd51f56535fea16b14c | task: #6740 | repro: at 1366x768 open the full rook-mate lesson, press Continue on the first screen, tap Help twice | seen on main: the question box starts above the bottom of the top bar (top 47 px, bar ends at 72 px) and its upper part is cut off; same numbers on the PR\n\nNotes, not failures:\n- A small step finished with 1 star does not count as finished, so it stays offered until a 2+ star run, also after three weak tries (the \"move on after a few tries\" rule does not release it). This follows the existing #3128 meaning of finished.\n- The parent panel's chess course line still names the full rook mate while the small step waits. It is a progress line, not an offer.\n\nScreenshots were not attached: they are kept in the test session's scratch folder, since this run may not push files.\n\nTOKENS: input=135669 output=30702 cache_read=4893352 model=claude-sonnet-5-6\n\nTEST: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-31T07:38:29Z",
+"id": 8247817043,
+"updated_at": "2026-12-31T07:38:29Z"
+},
+{
+"author": "igalgerman",
+"body": "Runner: a fault also on main is tracked in #6740: Chess lesson top hidden under the top bar (#6464).",
+"created_at": "2026-12-31T07:39:07Z",
+"id": 8247829340,
+"updated_at": "2026-12-31T07:39:07Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-31T07:39:20Z",
+"id": 8247833636,
+"updated_at": "2026-12-31T07:39:20Z"
+}
+],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2026-12-31T07:51:58Z",
+"event": "closed",
+"id": 41343217403,
+"label": null
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nRoot cause: the small step before the rook mate was offered only while the current count of weak finishes was at its trigger value. `tryNote` reset that count (at `FAIL_MAX` and on the later day), and a run left in the middle never reached it. The day path also ran its stored step without the rule.\n\n```text\nearned (2 weak tries) -> cz.rs = 1, kept until chess-rstep is finished (a good rook-mate finish clears it)\nthird help step in a rook-mate run -> cz.lr = day; run left -> one weak try; run finished -> counted as before\noffers (map stone, day path, \"next\") -> CHESS.lead      a stone or step the kid picks -> unchanged\n```\n\nCallers: `chessLead` (talents.js) runs from `home`, `nextStep` and `runStep` (not for a step he picked). `flushLeft` (chess.js) runs from `dayStep`, `lead` and the next lesson start.\n\nDesign choice to note: a saved profile that was already put aside (`sk`) also counts as earned.\n\nFixes igalgerman/oren_study#6724\n\nAcceptance:\n1. `oren2/tests/chess6.test.js`: \"#6724 the weak finish that reaches FAIL_MAX ...\", \"... on a later day ...\", \"... already put aside ...\", \"... once the small step is finished ...\"\n2. `oren2/tests/chess6.test.js`: \"a run left with no help and no wrong move counts as nothing\", \"a run left after the third help step counts as one weak try\"\n3. `oren2/tests/chess6.test.js`: marked stone, day path step, \"next\" button, the kid's own pick\n4. `oren2/tests/chess6.test.js`: synthetic profile and fake dates (suite \"chess6 desktop/phone\", already in `oren2/tests/run.sh`)\n5. diff: no new button or setting\n\nLIVE-CHECK: grep -n \"function chessLead\" oren2/talents.js\n\n## Evidence\n\n- **Before:** the new checks fail (for example `FAIL #6724 the \"next\" button uses the same rule — chess-rmate`).\n  **After:** `RESULT chess6 47 0`.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** chess offers\n\nThe course holds at the rook mate until the small step (three one-move mates) is finished with 2+ stars.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-31T07:51:58Z",
+"comments_total": 15,
+"created_at": "2026-12-31T03:17:37Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Chess: keep the step before the rook mate offered until it is finished (#6724)",
+"updated_at": "2026-12-31T07:52:00Z"
+},
+"number": 6777,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6724",
+"head_sha": "c28d4eaad9746fe5bddb137bd56ac3a40dad6acf",
+"merge_sha": "30ac438e0fc33133dd608d1e9dce268538c25a6d",
+"merged_at": "2026-12-31T07:51:58Z"
+}
+}

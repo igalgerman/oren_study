@@ -1,0 +1,54 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-25T06:43:35Z",
+"id": 8058741845,
+"updated_at": "2026-12-25T06:43:35Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Observer: make_ready — needs-orchestrator untouched 306 min, orchestrator idle 61 min",
+"created_at": "2026-12-25T11:51:33Z",
+"id": 8065191271,
+"updated_at": "2026-12-25T11:51:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: FAILED the Codex run (details on the PC)\nCodex run: model gpt-6.2-sol, effort low.",
+"created_at": "2026-12-25T11:58:22Z",
+"id": 8065348203,
+"updated_at": "2026-12-25T11:58:22Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: 25 Dec 2026 19:41 Israel, screenshot of the PC herdr window: the server line is directly under the tiles and above the workers, closed, visible without scrolling, and it names the one fault in red. The PC board files equal main (board.js, mod.json; main.js differs only in the data path). The two new rows arrive: watchdog memory 425 MB, 1 step given up in the last hour. PR 5884.",
+"created_at": "2026-12-25T17:44:35Z",
+"id": 8072603435,
+"updated_at": "2026-12-25T17:44:35Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "שם בעברית: מצב השרת והדופק שלו בראש לוח המפעל\n\nOwner, 24 Dec 2026, after asking \"what about the server status and keepalive?\": \"also i talked about the herdr mode it sohuld show this info\".\n\nMeasured: on the owner's screen (herdr window 3440x1392, 24 Dec 22:30 Israel time) the SERVER section of #5665 is not visible: it is drawn after the tiles, the full list of running workers (31 cards) and the \"needs you\" list, so he has to scroll past all of them. At that time it held a red row (load 10.3 on 4 processors) that he could not see.\n\nIf never done: the owner does not see that the server is overloaded or down, although the board already knows it.\n\n## What is there\n`server_status.py` writes the rows (up, load, memory, disk, watchdog, lanes runner, roles, timers, services) with a heartbeat each, and `serverSec` in board.js draws them. The data is right. Only the place and the summary line are wrong.\n\n## Decided\n- The server section moves directly under the tiles, above the workers.\n- Closed by default: one line. It says when the server was last seen, and names what is wrong (\"עומס גבוה\"), not only how many faults. A tap opens all rows as today.\n- No new tile, button or setting.\n\n## Acceptance\n- [ ] The server line is drawn directly under the tiles and above the workers, also with 31 or more workers. Test on the order of the parts.\n- [ ] Closed by default; an open or closed choice of the owner is kept as today. Test.\n- [ ] With faults, the closed line names the first two faults in Hebrew and is red; with none it says all is well and when the server was last seen. Test for 0, 1 and 3 faults.\n- [ ] The no-connection view still shows the server line, red, with its last-seen time. Test.\n- [ ] Two rows are added: the memory the watchdog process holds, and how many watchdog steps were given up in the last hour. Each has a limit that turns it red. Reading them adds no slow command to the board step. Test.\n- [ ] Live proof: a screenshot of the PC herdr window that shows the line without scrolling, checked by the agent. The PC copy of the view is updated by an agent, not by the owner.\n\nOut of scope: the overload itself (its own express task), the phone alarm when the server is down (#5520).\n\nFiles: tools/herdr/factory-board/board.js, tools/herdr/factory-board/main.js, tools/herdr/factory-board/server_status.py\n\nHold: the PC screenshot proof is missing and no PC session is running; code is merged (PR 5884).\n",
+"closed_at": "2026-12-25T17:44:37Z",
+"comments_total": 16,
+"created_at": "2026-12-24T20:32:21Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:panel",
+"creator:owner",
+"effort:medium",
+"model:sonnet",
+"pack",
+"ready-for-agent"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Factory board: show the server status and heartbeat at the top, not under the workers list",
+"updated_at": "2026-12-25T17:44:37Z"
+},
+"number": 5849
+}

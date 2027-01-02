@@ -1,0 +1,148 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-26 17:47 (executor, factory server, read only).\n\nOrchestrator share of the week (with its sub-agents), 24 h windows ending 16:45: 25 Dec 5.4 percent, 26 Dec 2.4 percent. Target under 1.5: **not met**. The 7-day reading is not usable: this server has no orchestrator transcripts before 24 Dec, and the week meter was reset inside the windows (so usage_by_entity.json shows a far too small week share today; the numbers above add up the meter across the resets). A comparison with the 1.075 percent of 20 Dec is rough: other machine, other meter.\nEmpty wake-ups: 1 on 25 Dec, 0 in the last 24 h (target up to 2): met.\nLast 24 h: 378 wake-ups, 31 starts, about 110k context per step. The first turn after a restart is the largest single source (about 400 of 2170 model steps).\n\nDecision: no LIVE line, stays open, fix round. The fix round could not be filed as its own task today (daily cap of 5 is used up, #5716); its full text with Acceptance is the last entry of #5880. docs/orchestrator-wakeups.md is not refreshed here (no code change in this check); that is a point in the fix round's Acceptance.",
+"created_at": "2026-12-26T15:47:38Z",
+"id": 8096977260,
+"updated_at": "2026-12-26T15:47:38Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-27 12:10 (executor, factory server, read only).\n\nOrchestrator share of the week (with its sub-agents), 24 h to 11:07: about 2.7 percent (26 Dec: 2.4). Target under 1.5: **not met**. Method as on 26 Dec (meter climb added across the weekly reset); the %/h that control_usage.py prints is unusable while the reset is inside the window.\nSame 24 h: 1758 model steps, 278 wake-ups, 26 starts, about 106k context per step (26 Dec: about 2170, 378, 31, 110k). Fewer steps, but the share did not drop.\nEmpty wake-ups: none logged in the last 24 h: met.\n\nMissing: the fix round (last 'Orchestrator fix round' entry of #5880) is not filed or merged. No LIVE line; stays open. Next Due 28 Dec 12:00.\n",
+"created_at": "2026-12-27T10:07:39Z",
+"id": 8117647759,
+"updated_at": "2026-12-27T10:07:39Z"
+},
+{
+"author": "igalgerman",
+"body": "27 Dec: the fix round from #5880 is now in this issue and it is unblocked for a worker. The Due and Waits-for lines were removed so they do not hold the start; after the fix merges, the orchestrator sets Due to 24 h later and the share is measured again.",
+"created_at": "2026-12-27T10:08:44Z",
+"id": 8117667358,
+"updated_at": "2026-12-27T10:08:44Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT (hand check, 27 Dec 14:55, read only): Acceptance **not met**; stays open.\n\nMeasured, last 24 h to 14:52 (orchestrator transcripts):\n- Orchestrator share of the week: about 3.1 percent (meter climb added across the reset, as in the earlier checks; 12:10 check: 2.7). Target under 1.5.\n- About 1690 model steps, 270 wake-ups, 25-26 starts, 106k context per step.\n- First turn after a restart: 429 steps in 26 starts (median 14), about a quarter of all steps, almost one tool call per step. It reads the start pack and the role doc and runs time, state and merge scripts one by one.\n- Largest wake-ups after that (wake-ups / steps): due reminders 22 / 125, owner lines 17 / 120, numbered task lines about 27 / 112, STUCK 12 / 43, WEEK FILL 1 / 11. Due reminders are not in the fix list yet.\n\nWhy the fix round is not being built: this task cannot get a worker. It carries `hand`, its PR 4689 is merged, so a start is refused (\"waits for the after-merge step\"), and that step skips `hand` tasks, so it never runs.\n\nTried: filing the fix round and this start bug as their own tasks. The value check parked both on #5805 (\"not a stopper\"). Not overridden.\n\nOrchestrator to decide: give the fix round a task that a worker can take (promote the #5805 entry of 27 Dec 14:52, which has its Acceptance), or free this one. Taking `hand` off here lets the after-merge step run, which may close the issue first.\n",
+"created_at": "2026-12-27T12:53:22Z",
+"id": 8120775884,
+"updated_at": "2026-12-27T12:53:22Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision 27 Dec: promote the #5805 entry of 27 Dec 14:52 to its own task. Filing was parked by the 5-a-day cap (the line also went to #5880). At the Due (28 Dec 12:00): file it with tools/file.py issue (creator followup, P1, with Repeated: / Target: / Check date: lines). The hand label stays.",
+"created_at": "2026-12-27T12:54:20Z",
+"id": 8120793587,
+"updated_at": "2026-12-27T12:54:20Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 12:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T11:45:32Z",
+"id": 8149157042,
+"updated_at": "2026-12-28T11:45:32Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-28 13:50 (executor, factory server, read only).\n\nLast 24 h (orchestrator with its sub-agents):\n- Share of the week: about 1.45 percent (27 Dec: about 3.1 at 14:52). The week meter climbed 10 points with no reset in the window. It is in whole points, so the reading is roughly 1.3 to 1.6: **not clearly under the 1.5 target**. It is one day, and the fix round is not built, so it is not an effect of a fix.\n- 1257 model steps, 212 wake-ups, 21 starts, about 99k context per step (27 Dec: about 1690, 270, 25-26, 106k). \"other\" is still the largest wake-up source: 126 wake-ups, 841 steps.\n\nAcceptance: **not met**, stays open. The four build boxes of the fix round are open, docs/orchestrator-wakeups.md is not refreshed, and no task for the fix round was found by title search. No LIVE line.\n\nThe orchestrator decision of 27 Dec (at this Due: file the #5805 entry of 27 Dec 14:52 as its own task, P1, followup, with Repeated / Target / Check date lines) is still to be done. Due moved to 29 Dec 12:00.\n",
+"created_at": "2026-12-28T11:46:51Z",
+"id": 8149188793,
+"updated_at": "2026-12-28T11:46:51Z"
+},
+{
+"author": "igalgerman",
+"body": "Tried to file the fix round as its own task (orchestrator decision of 27 Dec): refused by the cap of 5 new tasks a day, parked on #5880. Not bypassed. At the next Due (29 Dec 12:00): try again after checking it was not already filed.",
+"created_at": "2026-12-28T11:47:55Z",
+"id": 8149214545,
+"updated_at": "2026-12-28T11:47:55Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 28 Dec 19:10 (week fill): released so a lane builds the four boxes of the 27 Dec fix round on this task (filing them separately was refused by the daily cap). The hand label and the 29 Dec 12:00 due line are removed; to undo, restore them.",
+"created_at": "2026-12-28T17:08:12Z",
+"id": 8157983830,
+"updated_at": "2026-12-28T17:08:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-28T17:10:05Z",
+"id": 8158035930,
+"updated_at": "2026-12-28T17:10:05Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator 28 Dec 19:12: not closed, no LIVE line: the four boxes of the 27 Dec fix round are unbuilt. The week-fill release did not start a worker (the runner ran the after-merge step for merged PR #4689). Hand label and a due line are back; next: a task of its own when the daily filing cap has a slot.",
+"created_at": "2026-12-28T17:10:25Z",
+"id": 8158045043,
+"updated_at": "2026-12-28T17:10:25Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold removed (29 Dec): the follow-up it named exists as #6525, merged in PR 6532 on 29 Dec, so nothing is left to file. Open here: only the share measurement, Due 30 Dec 16:00. Stays hand, no lane takes it.",
+"created_at": "2026-12-29T19:32:46Z",
+"id": 8197411801,
+"updated_at": "2026-12-29T19:32:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review (#6501), 2026-12-30 04:33 Israel time: Last release: 29 Dec 21:32 (blocked removed). PR #6532 is merged (29 Dec 14:20). Not blocked; the hand label stays. Ends at the Due time 30 Dec 16:00: the orchestrator measures the orchestrator share, under 1.5 percent = LIVE line and close. No change.",
+"created_at": "2026-12-30T02:33:06Z",
+"id": 8207484385,
+"updated_at": "2026-12-30T02:33:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-30 16:02 Israel (executor, factory server, read only). First full 24 h after PR #6532 merged (29 Dec 14:20).\n\nOrchestrator with its sub-agents, `control_usage.py`, 24 h to 16:02:\n- Share of the week: **about 3.3 percent** per 24 h (target under 1.5): **not met**. The week meter climbed 23 points (31 to 54), no reset inside the window.\n- 1433 model steps, 250 wake-ups, 23 starts, about 100k context per step (28 Dec: 1257, 212, 21, 99k; 27 Dec: about 1690, 270, 25-26, 106k).\n- First turn after a restart: median 12 steps (28 Dec: 14).\n- Largest wake-up sources by steps: restart 331, \"factory\" lines 190, numbered task lines 184, WAITING-REVIEW 174, STUCK 90.\n\nReading (inference): the orchestrator's part of all recorded use is about 14 percent, about the same as on 28 Dec (1.45 of a 10 point climb). So the low reading of 28 Dec came mostly from a quiet day, and the fix round did not lower the share by any clear amount: steps and wake-ups per day are not down.\n\nNo LIVE line; stays open. Due moved to 31 Dec 16:00. The orchestrator to decide what lowers it further (restarts, numbered task lines and WAITING-REVIEW are the biggest sources), or whether to change the target.\n",
+"created_at": "2026-12-30T14:02:41Z",
+"id": 8223309539,
+"updated_at": "2026-12-30T14:02:41Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept (inbox, 1 Jan 2027). Share was about 3.3 against a target under 1.5; #6694 has merged since. Measured again 4 Jan 16:00. No label or date changed.",
+"created_at": "2026-12-31T22:03:20Z",
+"id": 8266510123,
+"updated_at": "2026-12-31T22:03:20Z"
+},
+{
+"author": "igalgerman",
+"body": "24 h to 1 Jan 05:00 (control_usage.py), after #6694: orchestrator share 2.1 percent of the week (target under 1.5, was 3.3), 177 wake-ups (was 250), 882 model steps (was 1433). Better, target still not met; stays open for the 4 Jan measurement.",
+"created_at": "2027-01-01T03:00:46Z",
+"id": 8271654944,
+"updated_at": "2027-01-01T03:00:46Z"
+},
+{
+"author": "igalgerman",
+"body": "Hold review: kept. Share is measured again 4 Jan 16:00. (inbox, 2 Jan 00:05 Israel)",
+"created_at": "2027-01-01T22:03:02Z",
+"id": 8291998218,
+"updated_at": "2027-01-01T22:03:02Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "The governor says control burn is the largest non-lane cost (orchestrator 2.66 percent of the week in 24 h, 0.19 percent per hour). The parameter orch_notes_minutes is already at its 90-minute maximum, so only a code or design change helps.\n\n## Acceptance\n- Find which wake-ups cause most orchestrator turns in the last 24 h (watchdog idle nudges, relays, board notes) and list them by count in a doc under docs/.\n- Drop or batch every wake-up that carries no action (idle nudge while the PR is already reviewed or waits for the owner or CI).\n- Restart the orchestrator at a smaller context size so each turn costs less, by a written rule.\n- A test shows the idle nudge is not sent for a PR whose only blocker is the owner or a review already running.\n- Orchestrator share of the week measured again after one day and written in the issue.\n- [ ] (from #1332) After 2 Jan 17:00, read the finished week and write whether there was a lockout or an idle day with ready work.\n\n## Owner order 15 Dec (step 2 of the factory 10x list, reports/factory-10x-analysis.md change 1): added to this issue, no new one (one backlog, no duplicate)\nControl sessions are about 39 percent of recorded usage (orchestrator 158 M weighted in 7 days, 44 percent of control; inspector 54, executor 54); 60 empty orchestrator wake-ups and 933 idle-review wait events in 15 days.\nAdded Acceptance:\n- Orchestrator, inspector and executor are woken only on a state change (a real new message, a changed PR or issue state), using the message gate of PR 4167 (issue 4162).\n- Fresh restart at a smaller context size, by a written rule, earlier than today.\n- Measure: control weighted M over 7 days before and after (today 358 M, orchestrator 158 M); empty wake-ups per day (today about 4); the same unit as pipeline runs (needs step 1).\n- Quality guard: no missed alarm: a test sends a real action message and an idle nudge; only the first wakes the session.\nOrder: owner order, not express, serial.\n\n\nשם בעברית: פחות התעוררויות וסשנים קצרים לתזמר\n\n\n\n\n\n## Fix round, 27 Dec (build this now; the list above was delivered by PR 4363 and PR 4689)\nFrom the 'Orchestrator fix round' entry of #5880. Measured 27 Dec 11:07: about 2.7 percent of the week in 24 h (target under 1.5), 278 wake-ups, 26 starts, about 106k context per step.\n\n- [ ] The first turn after an orchestrator restart takes fewer model steps (today about 13): what it reads and does is measured first, and what a script can do is done by the script.\n- [ ] STUCK, WEEK FILL and the numbered task lines wake the orchestrator only when it has something to do; no alarm is lost (a test sends a real action message and an info line).\n- [ ] control_usage.py names the source of the \"[factory > orchestrator]\" lines, so \"other\" is small.\n- [ ] docs/orchestrator-wakeups.md has the current counts.\n- [ ] 24 h after merge: orchestrator share of the week per 24 h is written here and in #4290; target under 1.5 percent. No weaker model, no lower effort.\n\nRelated: #4290, #5674 (its Due check compares the control sessions before and after; use its numbers, do not redo them).\n\n\n\n\n\n\n\nDue: 2027-01-04 16:00 (orchestrator: measure the share again after #6694 is merged for 24 h; under 1.5 = LIVE and close)\n\nNext step: orchestrator: #6694 merged 31 Dec 04:25; on 4 Jan 16:00 measure the orchestrator share over 24 h: under 1.5 = LIVE line and close, else name what still wakes it.",
+"closed_at": null,
+"comments_total": 49,
+"created_at": "2026-12-15T16:14:59Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"effort:medium",
+"express",
+"hand",
+"model:sonnet",
+"owner-order",
+"pack",
+"sub:roles",
+"verifying"
+],
+"state": "open",
+"state_reason": "reopened",
+"title": "Orchestrator control burn: fewer wake-ups and shorter sessions (2.66% of week per day)",
+"updated_at": "2027-01-01T22:03:02Z"
+},
+"number": 4290
+}

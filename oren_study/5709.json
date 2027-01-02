@@ -1,0 +1,93 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-25 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-25T08:22:31Z",
+"id": 8060888465,
+"updated_at": "2026-12-25T08:22:31Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): line #5709: line sent to the orchestrator (msg m018917) (done)",
+"created_at": "2026-12-25T21:20:56Z",
+"id": 8076703555,
+"updated_at": "2026-12-25T21:20:56Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Due reached (2026-12-28 10:00). Reminder from the watchdog (#241).",
+"created_at": "2026-12-28T09:43:50Z",
+"id": 8146146187,
+"updated_at": "2026-12-28T09:43:50Z"
+},
+{
+"author": "igalgerman",
+"body": "Due check 2026-12-28 11:44 Israel: acceptance is not met, so the task stays open. Checked on main at 357aa72e (code reading only): no work on this task yet, no commit and no PR. It still waits for a local hand worker. Note for that worker: an open PR (5560) also edits the console worker file. Due moved to 2026-12-29 10:00.",
+"created_at": "2026-12-28T09:44:52Z",
+"id": 8146172736,
+"updated_at": "2026-12-28T09:44:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator decision (#6451, 28 Dec): new date 2026-12-29 10:00 Israel time. No work yet. It needs a local session (private report), never a cloud lane. No hold is released by this.\n",
+"created_at": "2026-12-28T21:57:39Z",
+"id": 8165600037,
+"updated_at": "2026-12-28T21:57:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2026-12-29 07:57: local hand worker started (terminal owner-task-5709). New Due 18:00 today to check progress.",
+"created_at": "2026-12-29T05:57:57Z",
+"id": 8176084603,
+"updated_at": "2026-12-29T05:57:57Z"
+},
+{
+"author": "igalgerman",
+"body": "RESULT: DONE. PR #6502 is merged and live since 29 Dec 2026, 09:53 Israel time: all six points fixed, each with a test. Checked on the live site after the deploy: both refusals named in the PR's LIVE-PROOF line answer as expected, and the server still sends to and reads from the console. Not proven yet: a real answer by the owner after the deploy (none was given so far; the automatic tests cover that path, and nothing watches for it by itself). The optional cleanup is its own task, #6513.",
+"created_at": "2026-12-29T07:54:52Z",
+"id": 8178674162,
+"updated_at": "2026-12-29T07:54:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "on main, not yet proven live: `grep -n CON_REDIRS tools/console/console_part.js` exit 0 (2026-12-30) only reads repo files, and the merged PR has a `LIVE-PROOF:` line (#6628)\nThe issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.",
+"created_at": "2026-12-30T07:32:57Z",
+"id": 8213721567,
+"updated_at": "2026-12-30T07:32:57Z"
+},
+{
+"author": "igalgerman",
+"body": "LIVE: read 30 Dec: the six points are fixed with tests in PR #6502, deployed 29 Dec, and the refusals were checked on the live site. A real owner answer since the deploy has not been observed (not an Acceptance point).",
+"created_at": "2026-12-30T07:35:48Z",
+"id": 8213784672,
+"updated_at": "2026-12-30T07:35:48Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Found by the code review of 24 Dec 2026 (owner order #5681), verified against main.\n\nThe review found points where the console's owner-only answer path and its chat-connector sign-in are wider than they need to be, plus one unescaped page row and one leftover endpoint. The details (files, lines, the failure case and the fix for each point) are in the private report `reports/code-review-1224.md` in the factory's private data folder, part 'Private findings, P7'. They are kept out of this public issue on purpose. A cloud worker cannot read that file: the orchestrator hands the points to a local worker.\n\nMeasured: 6 verified points (P7-1 to P7-6), 2 of them rated high.\n\n## Acceptance\n- [ ] Each of the 6 points is fixed or answered with a reason in the PR, with a test per fixed point. A point that needs a key changed is listed for the owner as one command.\n- [ ] No route, key name or failure case is described in public text beyond what the code change itself shows.\n- Out of scope: the console's look.\n\nIf never done: the one gate meant to be the owner's alone rests on convention.\n\nשם בעברית: חיזוק קונסולת ההורה\n\n\nDue: 2026-12-29 18:00 (orchestrator: local worker owner-task-5709 started; check it has a PR or progress)\n\nRunning: local hand worker owner-task-5709 (not a lane task)\n\n\n\n",
+"closed_at": "2026-12-30T07:35:49Z",
+"comments_total": 9,
+"created_at": "2026-12-24T16:13:06Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:console",
+"creator:agent",
+"effort:high",
+"hand",
+"model:opus",
+"needs-orchestrator",
+"owner-worker",
+"pack",
+"sub:console-answers",
+"verifying"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Owner console: tighten who can answer cards and connect a chat client (details in the private report)",
+"updated_at": "2026-12-30T07:35:49Z"
+},
+"number": 5709
+}

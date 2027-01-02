@@ -1,0 +1,103 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T01:20:13Z",
+"id": 8051983876,
+"updated_at": "2026-12-25T01:20:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T02:26:44Z",
+"id": 8053394871,
+"updated_at": "2026-12-25T02:26:44Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T04:52:33Z",
+"id": 8056399337,
+"updated_at": "2026-12-25T04:52:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T06:04:37Z",
+"id": 8057907698,
+"updated_at": "2026-12-25T06:04:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T07:51:15Z",
+"id": 8060213313,
+"updated_at": "2026-12-25T07:51:15Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T08:22:34Z",
+"id": 8060889640,
+"updated_at": "2026-12-25T08:22:34Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T11:21:34Z",
+"id": 8064560264,
+"updated_at": "2026-12-25T11:21:34Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T19:04:24Z",
+"id": 8074136916,
+"updated_at": "2026-12-25T19:04:24Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T20:09:13Z",
+"id": 8075359859,
+"updated_at": "2026-12-25T20:09:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 5850: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-25T21:17:59Z",
+"id": 8076648073,
+"updated_at": "2026-12-25T21:17:59Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Closed by the watchdog (#1827): this head has been RED with no new commit for 12+ h, also after a fix resume. Issue #5076 goes back to the orchestrator to be re-split. Last review: VERDICT: FIX @.claude/hooks/guard.py:282 a heredoc into any file (such as run.sh or .git/hooks/pre-commit) passes as a document when .md is glued to the marker, main refuses it: check the redirect alone, require the rest of the line to be empty, add both inputs to BYPASS (through #5874)",
+"created_at": "2026-12-26T14:39:26Z",
+"id": 8095568402,
+"updated_at": "2026-12-26T14:39:26Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588 and 5639.\n\n- Five false stops fixed, and an edit script that only quotes merge words passes (#5633).\n- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script (for the hooks: the name and the write on one line).\n- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n- Two instruction files say when agents may change the guard.\n\nTest: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\nFixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5494\nFixes #5633\nRefs #5311\nRefs #5449\n",
+"closed_at": "2026-12-26T14:39:27Z",
+"comments_total": 19,
+"created_at": "2026-12-24T20:32:24Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Command guard: false stops fixed, missed forms closed, dangerous-commands test, by the owner's script (#5449)",
+"updated_at": "2026-12-26T14:39:27Z"
+},
+"number": 5850,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "owner/5449-guard-fixes-2",
+"head_sha": "9e7418cee8661b51e6096fcff8ea1ebcd77fafb9",
+"merge_sha": null,
+"merged_at": null
+}
+}

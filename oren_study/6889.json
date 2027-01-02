@@ -1,0 +1,118 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 1 Jan 18:52 (Israel): the merge step is slow, not broken. PR 6887 merged 18:47:12, 9 s after the alarm. Timeline: review PASS 18:24; the run went on only at 18:38, after its 'open PR quiet 10 min, no RESULT line' wait; then main was merged into the branch and CI ran about 9 min. Fix to look at: let a run with a PASS verdict and green CI go to merge without the quiet wait, or make the canary worker post its RESULT line at once. Held until the weekly usage reset (week at 93%).",
+"created_at": "2027-01-01T16:48:06Z",
+"id": 8285948026,
+"updated_at": "2027-01-01T16:48:06Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 1 Jan 20:00: cutover_watch.py: infra-canary ok, flow ok since the start. Stays open only for the quiet-wait fix: 2 Jan 18:00.",
+"created_at": "2027-01-01T18:01:36Z",
+"id": 8287402896,
+"updated_at": "2027-01-01T18:01:36Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2027-01-01 20:54: triaged after the STALL alarm. P0 to P1: the merge step is slow, not broken (PR 6887 merged 18:47). Acceptance and lane added. Stays 'later' until the Due line (2 Jan 18:00), then ready-for-agent.",
+"created_at": "2027-01-01T18:54:14Z",
+"id": 8288429032,
+"updated_at": "2027-01-01T18:54:14Z"
+}
+],
+"events": [
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475068730,
+"label": "needs-orchestrator"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475068880,
+"label": "P0"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069029,
+"label": "area:factory"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069224,
+"label": "sub:health"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:47:08Z",
+"event": "labeled",
+"id": 41475069365,
+"label": "creator:canary"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:51:15Z",
+"event": "labeled",
+"id": 41475365079,
+"label": "later"
+},
+{
+"actor": "oren-study-bot[bot]",
+"created_at": "2027-01-01T16:51:16Z",
+"event": "unlabeled",
+"id": 41475366137,
+"label": "needs-orchestrator"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T18:54:12Z",
+"event": "unlabeled",
+"id": 41483961269,
+"label": "P0"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T18:54:12Z",
+"event": "labeled",
+"id": 41483961320,
+"label": "P1"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-01T18:54:12Z",
+"event": "labeled",
+"id": 41483961402,
+"label": "pack"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Follows #6580 (closed): the same cause came back as a new streak.\n\nOpened by the canary (#330): canary #653, step 'merge': missed its 20 min deadline.\n\nFind why that step of the flow is broken, fix it, then close this issue. The next canary shows whether it works again.\n\n\nBlock dependents: not built yet, it waits for its day (#6722) (auto)\n\nDue: 2027-01-02 18:00 (orchestrator: fix the quiet wait before merge, after the usage reset; infra-canary read ok at 1 Jan 20:00)\n\n\nNext step: orchestrator: on 2 Jan after the 17:00 usage reset, release this to a worker to let a run with review PASS and green CI merge without the 10 min quiet wait (or have the canary worker post its RESULT line at once).\n\n\n## Acceptance\n- [ ] A canary run with review PASS and green CI goes on to merge without the 10 min quiet wait (a test shows it).\n- [ ] A run without a PASS for its head, or with CI not green, still does not merge (a test shows it).\n- [ ] LIVE-PROOF: the next canary makes its merge step inside the 20 min deadline.\n",
+"closed_at": null,
+"comments_total": 3,
+"created_at": "2027-01-01T16:47:06Z",
+"is_pr": false,
+"labels": [
+"P1",
+"area:factory",
+"creator:canary",
+"later",
+"pack",
+"sub:health"
+],
+"state": "open",
+"state_reason": null,
+"title": "Canary: step 'merge' of the flow is broken",
+"updated_at": "2027-01-01T18:54:14Z"
+},
+"number": 6889
+}

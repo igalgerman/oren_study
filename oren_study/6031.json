@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/6033\nCodex run: model gpt-6.2-sol, effort high.",
+"created_at": "2026-12-25T18:46:52Z",
+"id": 8073802837,
+"updated_at": "2026-12-25T18:46:52Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Security hardening of a label check in the fast path.\n\nProblem: the label command of `tools/runner/fast_path.py` filters comments to trusted authors but not the issue body.\nGain: quality of the security check.\nMeasured: 1 review finding of PR #5932 (fp:b6b19b24 on #5644), re-read on main on 25 Dec.\n\nWhat to do: apply that finding in `tools/runner/fast_path.py` only, using `tools/runner/trust.py`.\n\n## Acceptance\n- [ ] The issue body counts only when its author passes the same trust check as a comment author.\n- [ ] A test with an untrusted author's body gets the label refused, and fails on the old code.\n- [ ] A trusted author's body still works as before.\n\nOut of scope: the other fast-path rules.\n\nשם בעברית: הקשחת בדיקת התגית במסלול המהיר",
+"closed_at": "2026-12-25T19:21:32Z",
+"comments_total": 1,
+"created_at": "2026-12-25T18:36:32Z",
+"is_pr": false,
+"labels": [
+"P2",
+"area:factory",
+"creator:followup",
+"effort:high",
+"hand",
+"model:opus",
+"pack",
+"ready-for-agent",
+"sub:backlog"
+],
+"state": "closed",
+"state_reason": "completed",
+"title": "Security: fast-path label check counts only a trusted issue body",
+"updated_at": "2026-12-25T19:21:32Z"
+},
+"number": 6031
+}

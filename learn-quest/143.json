@@ -1,0 +1,35 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "## Full review of head 8307ad42: PASS\n\nFor oren_study #6495. Head `8307ad42998e2309057a9080f845227e92212091` did not move during the review. Auto-merge is off; this review did not merge.\n\n**1. Private content: pass**\n- Export verify step on the head tree: 0 problems, with the private names list loaded.\n- Also checked: pattern scans of the tree and the added lines (e-mails, phone numbers, keys, local user paths, private links), added comments about people or play, the new data files, and the metadata of the sound files. No real name, personal e-mail, personal document or play data found.\n- Limit: the verify step's list of personal files is empty, so that one rule matches nothing.\n\n**2. Export matches oren_study main 0c5adc83: pass.** The head tree is identical to the export (412 files, content and file modes), plus `.mirror-state`. Nothing from the base branch survives outside the export.\n\n**3. PR checks: pass.** All green, including the six test shards and `tests` (`reuse` is skipped, as expected on a PR).\n\n**4. Deploy and production: pass**\n`DEPLOY_ENABLED` is not set here. The only repo variable is `PREVIEW_PROJECT`; there are no environments.\n\n| workflow | what it does here | writes to production? |\n|---|---|---|\n| `voice-local.yml` (nightly and manual) | its one job now has `if: vars.DEPLOY_ENABLED == '1'`, so it is skipped. This was the finding on PR 142 | no |\n| `deploy.yml` | plan, deploy and all voice jobs are skipped with the switch off. `preview-main` still runs: it deploys to the separate preview project with its own database and KV storage, gets no voice databases, and refuses the production ids | no (reads the live page to compare) |\n| `canary-daily.yml` | no secrets: walks the live site, answers API calls locally except recorded voice reads | no |\n| `preview.yml` | no secrets: runs on localhost with a temporary database | no |\n| `tests.yml` | no secrets: tests and commit statuses in this repo | no |\n| `kidname.yml` | name check, no Cloudflare token | no |\n\n**Note, not blocking:** the branch of the closed PR 142 (`mirror/625c923bff14`) still holds the old `voice-local.yml` without the switch. After this merge, someone with write access could start that old copy by hand on that branch. Deleting the branch removes this.\n",
+"created_at": "2026-12-30T21:05:39Z",
+"id": 8234652720,
+"updated_at": "2026-12-30T21:05:39Z"
+}
+],
+"issue": {
+"author": "oren-study-bot[bot]",
+"body": "Mirror of INFRA commits b927fd434525..0c5adc83d5ea (547 commits, 222 files changed).\n\nSynced-From: 0c5adc83d5eaee4378a0dbb5d019fb10aa371a77",
+"closed_at": "2026-12-30T21:24:01Z",
+"comments_total": 1,
+"created_at": "2026-12-30T20:46:12Z",
+"is_pr": true,
+"labels": [
+"mirror"
+],
+"state": "closed",
+"state_reason": null,
+"title": "Mirror INFRA b927fd434525..0c5adc83d5ea",
+"updated_at": "2026-12-30T21:24:03Z"
+},
+"number": 143,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "mirror/0c5adc83d5ea",
+"head_sha": "8307ad42998e2309057a9080f845227e92212091",
+"merge_sha": "5671a593a01f3ece5d943640601603d8b1eac06f",
+"merged_at": "2026-12-30T21:24:01Z"
+}
+}

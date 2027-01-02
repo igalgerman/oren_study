@@ -1,0 +1,229 @@
+{
+"comments": [
+{
+"author": "oren-study-bot[bot]",
+"body": "VERDICT: FIX pre-check (no review was started): CI check failed: shard (2), tests (reproduce: bash oren2/tests/run.sh) (reproduce: run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed)\nFix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.",
+"created_at": "2026-12-28T11:56:15Z",
+"id": 8149416563,
+"updated_at": "2026-12-28T11:56:15Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Review of PR #6414 (issue #6411) at head b0fca328ff211677f0a098f6d1679cb71d100e68\nCodex run: model gpt-6.3-astra, effort medium.\n\n## Standards\nThe CSS change is scoped to phones with the keypad visible. No new controls, Hebrew text changes, or unrelated changes.\n\n## Spec\nAll four Acceptance points are covered. The supplied CI evidence reports a passing rerun after a checkout timeout. JavaScript syntax passed locally. The repository guard prevented an independent suite run.\n\nFINDING: 3 [code] @oren2/tests/learn.test.js:513 The 5 × 5 check depends on finding that question in 150 random draws. Use a fixed question fixture to eliminate occasional false failures.\n\nREAD: diff=ok issue=ok gate=ok\nTEST: T2\nVERDICT: PASS-NOTES Use a deterministic 5 × 5 fixture for the phone regression test\n\nTOKENS: input=36910 output=952 cache_read=229315\n",
+"created_at": "2026-12-28T12:10:06Z",
+"id": 8149760715,
+"updated_at": "2026-12-28T12:10:06Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Test of PR #6414 (issue #6411) at head b0fca328ff211677f0a098f6d1679cb71d100e68\nCodex run: model gpt-6.2-sol, effort medium.\n\n2026-12-28 14:17 · T2 local preview\n\nSCENARIO 1: At 390×844, open the 5 × 5 question in mul-0-1 and tap Help once without scrolling. The clue, question, keypad, Help, and Skip are visible without overlap. -> pass  \nSCENARIO 2: Repeat at 390×720 and 390×667. The clue stays clear of the question, every keypad key, Help, and Skip. -> pass  \nSCENARIO 3: At 1366×768, open the same question and tap Help. The desktop layout and the #6212 and #6302 checks pass. -> pass  \nSCENARIO 4: At 390×667, enter and submit the correct answer with the clue open. The game accepts it and advances. -> pass\n\nThe scripted tour passed on desktop and phone. The hands-on tour verified all three daily missions, question and help audio playback, music across navigation, live parent progress, message delivery, and the time limit with a parent grant. Screenshots are saved in `_factory/shots/`. The maths fit check passed, and the closest open PR, #6408, targets chess.\n\nThe story quiz reproduced an input failure on both viewports. The same answer registered when Chromium emulated reduced motion.\n\nTEST: FAIL At 1366×768 or 390×844 with default motion, open the first story from the story shelf, tap Continue until the first question, then tap the correct answer. The tap gives no feedback and the question does not advance.\n\nTOKENS: input=103223 output=15404 cache_read=4203640\n",
+"created_at": "2026-12-28T12:18:30Z",
+"id": 8149976625,
+"updated_at": "2026-12-28T12:18:30Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T12:31:09Z",
+"id": 8150300001,
+"updated_at": "2026-12-28T12:31:09Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: fix round queued from the red review (done)",
+"created_at": "2026-12-28T13:31:37Z",
+"id": 8151909364,
+"updated_at": "2026-12-28T13:31:37Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-28T13:51:39Z",
+"id": 8152444378,
+"updated_at": "2026-12-28T13:51:39Z"
+},
+{
+"author": "igalgerman",
+"body": "Orchestrator, note for the next tester run: in the story quiz the answer buttons unlock only after the question was heard once (#389, intended). Wait for the question audio to end before tapping; a tap during it is not a defect.",
+"created_at": "2026-12-28T14:38:13Z",
+"id": 8153777270,
+"updated_at": "2026-12-28T14:38:13Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-28T14:55:48Z",
+"id": 8154255836,
+"updated_at": "2026-12-28T14:55:48Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6414: review log: nothing to settle; PR #6414 head dbe0718: nothing to ask now (not final yet, or no owner card needed: review + CI merge it) (done)",
+"created_at": "2026-12-28T15:39:10Z",
+"id": 8155487039,
+"updated_at": "2026-12-28T15:39:10Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6414 (issue #6411) at head 0ddd8dedbc6335ec4b7f94134d6900ccb8346482\n\n## Standards\nNo breach of CLAUDE.md or FLOW.md found. One CSS rule, only for screens up to 520 px wide with the number pad shown. No new control, no text change, no unrelated change; the built copies carry the same two lines. The two axes were reviewed inline, not in sub-agents, because the source diff is about 15 lines.\n\n## Spec\n1. Clue shown, keypad stays, no key covered at 390x844, 720, 667 (and 761): met.\n2. Help and skip not covered: met.\n3. Question (`#qa`) not covered: met. At 390x667 with 5 × 5 the bubble ends at 173 px and the question starts at 180 px.\n4. Desktop unchanged: met. The #6212 and #6302 checks pass and the rule cannot apply on desktop.\n\nEvidence from this review:\n- `learn.test.js` (desktop + phone) on the head: 297 passed, 0 failed. CI on the head is green.\n- Same phone test with only the new CSS rule removed: 211 passed, 2 failed, both \"does not cover the question\" (390x761 and 390x667). So the test catches the bug.\n- Separate check of all 16 `mul-0-1` questions (2 × 2 to 5 × 5) at the four heights: no overlap with the rule; without it, 4 questions overlap at 761 and 8 at 667.\n- Not checked: clue pictures of other levels against their question (outside this issue; the PR says so too).\n\nThe earlier follow-up is fixed: the test now uses a fixed 5 × 5 question instead of 150 random draws. The earlier tester failure was in the story quiz, which this CSS rule cannot reach.\n\nFIXED: fp:e781e787\nTOKENS: input=82095 output=6341 cache_read=859168 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T2\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T16:14:13Z",
+"id": 8156483598,
+"updated_at": "2026-12-28T16:14:13Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: testing the help clue bubble on phone and desktop (maths missions), then the regression tour, on the local preview of 0ddd8de\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T17:07:09Z",
+"id": 8157953836,
+"updated_at": "2026-12-28T17:07:09Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head 0ddd8dedbc6335ec4b7f94134d6900ccb8346482\n\n**Short version:** all 4 Acceptance points pass. The FAIL comes from my own scenario 4 (other maths missions): the clue still covers keys on a phone. That also happens on main, so it is **not a regression of this PR**, which only improves the layout. The fix can go into this PR or into a follow-up issue (none filed yet).\n\n**Scenarios** (preview of this head, desktop 1366x768 and phone 390x844; written from the Acceptance list before I read the diff. The issue tool also printed the issue comments, one of which describes the fix, before the scenarios were written.)\n\n- SCENARIO 1: phones 390x844 / 720 / 667 (also 761), mul-0-1 5 x 5, one help tap, no scroll: bubble shown, keypad shown, no overlap with keys, help, skip or question -> pass\n- SCENARIO 2: desktop 1366x768, same tap: no overlap, answer 25 accepted; the CSS change is phone-only -> pass\n- SCENARIO 3: type the answer on the pad with the bubble open: taps register, answer accepted, no stale bubble -> pass\n- SCENARIO 4: other sizes, further help taps, other number-pad missions: the clue never covers keys, help/skip or question -> **fail**\n  - mul-0-1 first tap at 375x667, 360x640, 412x915: clear.\n  - **add-14-1 at 390x667:** one help tap, the picture bubble covers keypad keys, help and skip. On `800 + ? = 900` it reaches the whole keypad. At 390x844, `600 + ? = 800` covers keys 1-4 and help/skip. Main is the same.\n  - Several other missions cover the question on first tap (for example add-5-1, add-6-1, add-8-1, add-10-1, sub-9-1, time-q2-1 at 390x667). Same on main.\n  - mul-0-1, second help tap: the large bubble covers the question for about 7 s. Same on main.\n  - mul-0-1 at 320x568: first tap still covers the question (same on main).\n- SCENARIO 5: home with the bubble open and reopen: no stale bubble; rotate and back: portrait layout correct; help line asked for and played -> pass. Note: in landscape 844x390 the bubble touches the question; this PR's CSS does not apply at that width.\n\n**Regression tour**\n- Scripted `tour.js`: `TOUR: PASS`, 7/7 at both sizes. The preview gave some voice clips 429/404; the game did ask for them.\n- By hand, both sizes: daily path opened; add-2-1 and word-0-1 opened; mul-0-1 played to the end; music off stays off on the next screen and comes back on; story question answered; parent day view updated live; parent message reached the kid; locked at the limit, +minutes unlocked. No page errors.\n- Help then read (both heard): covered by the scripted tour.\n\n**Fit:** no new or duplicate controls. #6408 (chess) also touches the friend bubble, through a separate class; I see no conflict from the diff.\n\n**Screenshots:** kept in the tester session only (nothing pushed, and comments here cannot take uploads through the API).\n\nTOKENS: input=93541 output=24104 cache_read=2508165 model=claude-sonnet-5-6\n\nTEST: FAIL phone 390x667, open mission add-14-1, get a \"number + ? = number\" or hundreds-addition question such as 800 + ? = 900, tap help once without scrolling: the friend's clue bubble covers number-pad keys, help and skip (pre-existing on main; the 4 Acceptance points of #6411 pass)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T17:26:26Z",
+"id": 8158486173,
+"updated_at": "2026-12-28T17:26:26Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-28T17:28:21Z",
+"id": 8158538863,
+"updated_at": "2026-12-28T17:28:21Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "The AI observer reported this 3 times in the last 4 rounds: OBSERVER: PR #6414 (#6411) had its fix round refused at 17:28 UTC ('could not be queued') although #6411 is `ready-for-agent` and not held; the failing check is a pre-existing main issue per the tester -> orchestrator: queue the fix round or split the keypad-cover part into its own task.\n\nFeed: https://github.com/igalgerman/oren_study/issues/528#issuecomment-8159582091\n\nOwner role: **orchestrator**. To stop these, answer on this item with a line `ANSWER <n>: declined: <reason>`; it stays quiet until the item changes.",
+"created_at": "2026-12-28T18:12:55Z",
+"id": 8159738965,
+"updated_at": "2026-12-28T18:12:55Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6414 (issue #6411) at head 99748c2301b8da5b328030d4d9edca62de2145cc\n\nBoth axes were reviewed inline, not in sub-agents, because the source diff is about 30 lines.\n\n## Standards\nNo breach of CLAUDE.md or FLOW.md found. CSS only, inside the phone layout (up to 520 px) with the number pad shown. No new control, no text change, no unrelated change. A fresh build gives the same `oren2/index.html`.\n\n## Spec\n1. Clue shown, keypad stays, no key covered at 390x844, 720, 667 (and 761): met.\n2. Help and skip not covered: met.\n3. Question (`#qa`) not covered: met. At 390x667 the 5 × 5 bubble ends at 173 px.\n4. Desktop unchanged: met. The #6212 and #6302 checks pass.\n\nEvidence from this review, on this head:\n- `learn` (desktop + phone) 313 passed, 0 failed; `friend phone` 212 / 0; `help phone` 62 / 0; `lessoncard phone` 79 / 0. `friend phone` first crashed when I ran it beside other suites with a 110 s limit, below its 150 s budget; alone it passed in 131 s. CI is green.\n- Own probe, 8 random questions per level at 844, 720 and 667: `mul-0-1` and `add-14-1` overlap nothing. With the new CSS rules removed, `mul-0-1` covers the question at 667 and `add-14-1` covers keys, help, skip and the question. So the rules do the work, and the tester's `add-14-1` finding is fixed.\n- Screenshots looked at: `mul-0-1` and `add-14-1` (800 + ? = 900) at 390x667 are readable.\n\nTwo notes, neither blocks:\n- The second fix shrinks the tens rods but not the single ones. In `add-12-1` (69 + ? = 100) a ten is now a thin 31 px stick beside 12 px ones, so the 9 ones look bigger than the 6 tens. The rod still shows ten parts and the number is written below, so it is a should-fix.\n- `add-6-1` at 390x667 still covers the question (8 of 8 draws). It is the same without this PR's rules, and outside this issue's Acceptance list.\n\nFINDING: 3 [code] @oren2/learn.css:97 Tens rods are shrunk in the phone clue bubble but the ones are not (add-12-1, 69 + ? = 100), so ones look bigger than tens. Shrink .ones/.one in the same block too, for example 4 px squares with a 4 px grid column.\nFINDING: 3 [code] @oren2/learn.css:89 On add-6-1 at 390x667 the clue bubble (ends at 293 px) still covers the question, also without this PR's rules. Handle it in a follow-up for the other clue pictures.\n\nFIXED: fp:e781e787\nTOKENS: input=83375 output=7463 cache_read=765588 model=claude-opus-5-6\nTEST: T2\nSKILLS-USED: mp-code-review\nVERDICT: PASS-NOTES shrink the ones together with the tens rods in the phone clue bubble (add-12-1); add-6-1 at 390x667 still covers the question, same without this PR, follow-up\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T18:36:37Z",
+"id": 8160400304,
+"updated_at": "2026-12-28T18:36:37Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: preview 99748c2 up; running the tour and the clue-bubble scenarios (phone + desktop)\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T19:40:13Z",
+"id": 8162084836,
+"updated_at": "2026-12-28T19:40:13Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head 99748c2301b8da5b328030d4d9edca62de2145cc\n\n**Read this before acting on the FAIL:** all 4 Acceptance points of #6411 pass. The only failing scenario is my extra one (other maths missions). Those cases are tracked in #6438, which is `Blocked by: #6411`. The ones I compared look the same with this PR's new CSS rules removed in the page, so I found no regression. A fix round for this PR may not be what is needed: if it must merge before #6438 can start, that is the orchestrator's call. The TEST line is FAIL because a scenario written before reading the code shows wrong behaviour.\n\nPR preview (`local_preview.js`, commit 99748c2), Chromium, 1366x768 and 390x844/761/720/667. The first tap on help was used unless noted.\n\nSCENARIO 1: phone 390x844 and 390x720, mul-0-1 5 x 5, one help tap, no scroll -> bubble shown, number pad shown, no key covered -> pass\nSCENARIO 2: phone 390x667 (and 761), same -> bubble covers no key, not help, not skip -> pass\nSCENARIO 3: all phone sizes, same -> bubble ends above the question (173 px; with the new rules removed it ends at 195 px and covers the question at 390x667) -> pass\nSCENARIO 4: desktop 1366x768, mul-0-1 -> corner bubble, covers no key, help or skip; the new rules are all inside the phone-width block -> pass\nSCENARIO 5 (not in Acceptance): the other number-pad missions, also 360x640 and 320x568, help once and twice, then answer with the bubble up -> the bubble covers nothing -> fail (the answer is accepted with the bubble up, but several missions cover things)\n\nWhat fails in scenario 5, all already on the page without this PR's rules where compared:\n- 390x667, add-2-1 and sub-2-1: the bubble (88 to 389 px) covers help, skip and the question.\n- 390x667: the question is also covered on add-5-1, add-6-1, add-8-1, add-10-1, sub-4-1, sub-5-1, sub-6-1, sub-9-1, sub-10-1, time-q2-1; on the second tap also on mul missions, including mul-0-1. Covered in #6438.\n- 360x640, add-2-1: keys 1-6, help, skip and the question. 320x568: the music button is covered in many missions. Both sizes are outside #6438.\n- Desktop: keys covered on add-2-1, sub-2-1, add-14-1 and some others. Outside #6438; noted in the Polish backlog #5634.\n\nAlso checked: add-14-1 (800 + 100 = 900) is now clear of keys, help, skip and the question at 390x844 and 390x667, also with the tip box open; the small hundred squares can still be counted as blocks.\n\n**Regression tour**\n- Scripted `tour.js`: PASS on desktop and phone (7/7 each). Voice clips were not served (429/404 noted by the tour); the lines were asked for.\n- By hand (real taps, scripted driver): the daily path played 2 missions through and the third (bridge) finished when opened directly; question voice and help voice requested; music off stays off on the next screen and comes back; story question answered; parent panel live update; parent message reaches the kid; time limit locks and +minutes unlocks. No page errors.\n- Two hand runs had a miss that did not repeat on a clean run: parent live update once, and on a second run over the same family the +minutes did not unlock. My driver wrote the limit state directly on a reused family; the scripted tour passed both checks. This PR's phone CSS does not touch them.\n\n**Fit:** no new button or control; same back, sound and help controls; no Hebrew text changed. No open PR changes `learn.css` (#6231 touches `talents.js`, another area).\n\nScreenshots are in the tester session only: this run pushes nothing, so none are attached.\n\nTOKENS: input=115873 output=29351 cache_read=4174222\n\nTEST: FAIL at 390x667 open mission add-2-1 (make 10), tap help once: the clue bubble covers the help button, the skip button and the question (same without this PR's rules; all Acceptance points of #6411 pass; tracked in #6438)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-28T20:39:12Z",
+"id": 8163613818,
+"updated_at": "2026-12-28T20:39:17Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6414: review log: nothing to settle; PR #6414 head 99748c2: nothing to ask now (not final yet, or no owner card needed: review + CI merge it) (done)",
+"created_at": "2026-12-28T20:40:10Z",
+"id": 8163638444,
+"updated_at": "2026-12-28T20:40:10Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-28T20:47:25Z",
+"id": 8163822096,
+"updated_at": "2026-12-28T20:47:25Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6414: review log: nothing to settle; PR #6414 head 99748c2: nothing to ask now (not final yet, or no owner card needed: review + CI merge it) (done)",
+"created_at": "2026-12-28T21:41:52Z",
+"id": 8165202660,
+"updated_at": "2026-12-28T21:41:52Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-28T21:48:19Z",
+"id": 8165366877,
+"updated_at": "2026-12-28T21:48:19Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414 review of 5d001e3: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-29T02:11:50Z",
+"id": 8171390301,
+"updated_at": "2026-12-29T02:11:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414 review of 5d001e3: cleared its review-gap mark: the existing review start runs again on its next pass (done)",
+"created_at": "2026-12-29T04:17:52Z",
+"id": 8174020675,
+"updated_at": "2026-12-29T04:17:52Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head 5d001e31c675a87258c2d4a43780a4e24ae47dc1\n\nLocal PR preview (`PREVIEW READY ... 5d001e3`), main preview 6a6764c beside it. Chromium, 1366x768 and 390x844 plus 390x720, 390x667, 360x640.\n\n**Result: the 4 Acceptance points pass. FAIL for one fault this PR adds: the base-ten clue picture is out of scale on phones.**\n\n**Fault added by the PR (add-12-1, 69 + ? = 100, one help tap, 390x844 and 390x667)**\nThe new CSS shrinks the tens rods and the hundred square, but not the loose ones. A ten is now 31 px tall and each of its units is 6x2 px. A loose one is still 12x12 px, so the 9 ones stand 68 px tall, more than twice the height of a ten. On main the ten is 61 px and its units are 12x5 px (not exact either, but the ten and the ones column are about the same height). A child learning place value reads size, so the picture now says the wrong thing. This mission has no overlap on main at these two sizes. #6438 already lists it; it is still introduced by this PR.\n\n**Scenarios** (written before the diff was opened. The issue reader prints the whole thread, so I had seen its comments.)\nSCENARIO 1: 390x844, 390x720, 390x667: 5 x 5 mul-0-1, one help tap, no scroll; the clue is shown, the keypad is shown, no key covered -> pass\nSCENARIO 2: same state; the clue overlaps neither help, skip nor the question -> pass\nSCENARIO 3: 1366x768, same flow; the clue box is identical to main (10,537 to 280,690), nothing covered -> pass\nSCENARIO 4: second and third help tap on mul-0-1, then go home; nothing covered, no stale clue on the home screen -> pass (fault also on main)\nSCENARIO 5: other keypad missions and 360x640, one help tap; nothing covered -> pass (fault also on main)\n\nAlso checked on the PR: add-14-1, add-2-1, sub-2-1 and mul-0-1 at 390x844, 390x667 and 360x640: nothing covered, the answer typed on the keypad while the clue is up moves on. On main several of these cover keys. A one-tap sweep of every keypad mission (random questions) found no overlap at 390x844; the rest is below.\n\nMAIN-FAULT: second help clue covers the question | main: 6a6764c | task: #6438 | repro: mul-0-1 5 x 5, tap help twice (third tap: also help and skip at 390x720 and 390x667), 390x844/720/667 | seen on main: the same boxes over #qa, help and skip\nMAIN-FAULT: first help clue covers the question in other missions | main: 6a6764c | task: #6438 | repro: add-5-1, add-6-1, add-8-1, add-10-1, sub-4-1, sub-5-1, sub-6-1, sub-9-1, sub-10-1, one help tap, 390x667 and 360x640 (also time-q2-1 at 360x640) | seen on main: the question is covered too (sub-4-1 checked with the same seeded questions: identical overlaps)\n\n**Regression tour**\n- Scripted `tour.js`: TOUR: PASS, both sizes (voice clips are stand-ins here).\n- By hand at both sizes: opened the first daily mission with a tap and played one daily mission to the end; opened the next two through the in-game launcher; finished a mul-0-1 round; answered a story question; question voice and help voice were requested; music off stayed off on the next screen and came back on.\n- Parent live view, parent message and time limit: driven by the tour script only; I checked its screenshots.\n\n**Fit:** no new buttons or controls. No other open PR's title points at this maths screen.\n\nScreenshots are not attached: this run may push nothing, so there is nowhere to link them from.\n\nTOKENS: input=107601 output=23019 cache_read=3347752 model=claude-sonnet-5-6\n\nTEST: FAIL At 390x844 or 390x667 open add-12-1 with 69 + ? = 100 and tap help once: in the clue a ten rod is 31 px tall with 6x2 px units while each loose one is still 12x12 px, so the 9 ones stand more than twice as tall as a ten (on main the ten is 61 px)\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T05:02:02Z",
+"id": 8174917722,
+"updated_at": "2026-12-29T05:02:02Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T05:02:57Z",
+"id": 8174936666,
+"updated_at": "2026-12-29T05:02:57Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): fix_round PR 6414: the fix round could not be queued (issue held / manual / unreadable) (failed)",
+"created_at": "2026-12-29T06:04:05Z",
+"id": 8176213533,
+"updated_at": "2026-12-29T06:04:05Z"
+},
+{
+"author": "igalgerman",
+"body": "Review of PR #6414 (issue #6411) at head 6b3f5bd139119b95f60e4ad52d18557e2f0a53e7\n\nBoth axes were reviewed inline, not in sub-agents, because the source diff is about 50 lines.\n\n## Standards\nNo breach of CLAUDE.md or FLOW.md found. CSS only, inside the phone layout (up to 520 px) with the number pad shown. No new control, no Hebrew text change, no unrelated change. A fresh build gives the same `oren2/index.html`. The old combined overlap check is replaced by four stricter ones, so no check is lost.\n\n## Spec\n1. Clue shown, keypad stays, no key covered at 390x844, 720, 667 (and 761): met.\n2. Help and skip not covered: met.\n3. Question (`#qa`) not covered: met.\n4. Desktop unchanged: met. The #6212 and #6302 checks pass and the new rules cannot apply on desktop.\n\nThe tester's last FAIL (add-12-1, 69 + ? = 100: loose ones bigger than the tens) is fixed: a loose one is now the same size as one unit of a ten rod, and a test compares the two at all four heights.\n\nEvidence from this review, on this head:\n- `learn` (desktop + phone): 365 passed, 0 failed. `help phone` (nightly only, not in PR CI): 62 passed, 0 failed. CI on the head is green.\n- Same `learn` test with only this PR's CSS removed: 333 passed, 32 failed, in `mul-0-1`, `add-12-1`, `add-14-1`, `add-2-1` and `sub-2-1`. So the tests catch the faults.\n- Screenshots looked at, 390x667, all five missions: clue, question, help, skip and keys are all visible, and the text is readable.\n- Not re-tested here: other missions and the second help tap. Those known cases also happen on main and are tracked in #6438.\n\nFINDING: 5 [code] @oren2/learn.css:99 The loose ones in the phone clue are 6 x 2 px, in scale with the rods but hard to count by eye (69 + ? = 100). The number is written below, so this is polish; #6438 already asks that tens and ones can still be counted.\n\nFIXED: fp:e781e787\nTOKENS: input=78345 output=4973 cache_read=859943 model=claude-opus-5-6\nTEST: T2\nSKILLS-USED: mp-code-review\nVERDICT: PASS-NOTES the loose ones in the phone clue are in scale but tiny (6 x 2 px), check they can be counted in #6438\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T08:19:57Z",
+"id": 8179271828,
+"updated_at": "2026-12-29T08:19:57Z"
+},
+{
+"author": "igalgerman",
+"body": "STATUS: playing the maths clue bubble on phone and desktop, then the regression tour (head 6b3f5bd)\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T08:36:38Z",
+"id": 8179667703,
+"updated_at": "2026-12-29T08:36:38Z"
+},
+{
+"author": "igalgerman",
+"body": "Tested head 6b3f5bd139119b95f60e4ad52d18557e2f0a53e7\n\nTester (#618), T2. Previews: PR head 6b3f5bd (port 8788) and main fb891f9 (port 8789). Desktop 1366x768 and phone 390x844, 761, 720, 667; extra size 360x640.\n\nAcceptance points pass: the clue bubble is shown, the pad stays, and it covers no key, help, skip or question. Checked on mul-0-1, add-12-1, add-14-1, add-2-1 and sub-2-1 at all four phone sizes. The add-12-1 loose ones are now the size of a rod unit.\n\nSCENARIO 1: 390x844/761/720/667, mul-0-1 (5x5), one help tap, no scroll: bubble shown, no key covered, pad shown -> pass\nSCENARIO 2: same state: help, skip and the question not covered, clue fully on screen -> pass\nSCENARIO 3: 1366x768, same help tap: bubble place and size identical to main, mul-0-1 clear -> pass (fault also on main)\nSCENARIO 4: add-12-1, add-14-1, add-2-1, sub-2-1 on the phone sizes and 360x640: bubble on screen, nothing clipped or covered; desktop checked too -> pass (fault also on main)\nSCENARIO 5: second help tap, then type the answer and submit: answer accepted, no bubble left on the next question -> pass (fault also on main)\n\nNote on the scenarios: they were written before the PR was opened, but `view.py issue 6411` also printed the issue's comment history, so I had seen the earlier findings.\n\nRegression tour\n- Scripted `tour.js`: TOUR: PASS (7 checks, desktop and phone). On voice-question the local preview answered HTTP 429/404 for some clips; the line was requested.\n- By hand: a story played to the end with its questions; two more activities (think-ana, shop-coins) opened; help on a question spoke; music off stayed off on the next screen and came back; parent day view updated live; parent message reached the kid; time limit locked play and the parent grant unlocked it. No page errors.\n- Fit: no new or duplicate buttons; same controls as before. Of the open PRs, none other changes the learn or friend files.\n- Polish note added to #5634 (rod unit shape in the small add-12-1 picture).\n\nScreenshots: not attached here, because this run may push nothing. They were sent in the tester session: https://claude.ai/code/session_01USAbYSt1FB6pey3seRv695\n\nFaults outside the Acceptance list, also on main\n\nMAIN-FAULT: desktop clue bubble covers number-pad keys | main: fb891f9 | task: new | repro: 1366x768, add-14-1 with 800 + ? = 900 (or add-2-1 with 7 + 8, sub-2-1 with 16 - 9), tap help once | seen on main: bubble over all 12 keys (add-14-1) or keys 4-9, del, 0, go (add-2-1, sub-2-1), same box as the PR\nMAIN-FAULT: second help tap bubble covers the question | main: fb891f9 | task: #6438 | repro: 390x667, mul-0-1 with 5 x 5, tap help, wait for the bubble to go, tap help again (360x640: also add-2-1) | seen on main: bubble over the question, same box as the PR\nMAIN-FAULT: ten-frame clue says tap the squares but they cannot be tapped | main: fb891f9 | task: new | repro: 390x667 or 1366x768, add-2-1 with 7 + 8, tap help once, tap an empty square in the bubble | seen on main: the tap point on a square does not reach the square (bubble lets taps through). The PR makes these squares smaller on phones (28 to 19 px)\nMAIN-FAULT: number pad covers the lower half of help and skip on a small phone | main: fb891f9 | task: new | repro: 360x640, mul-0-1 with 5 x 5, no scroll | seen on main: pad top at 464 px, help and skip span 436-486 px, same as the PR\n\nTOKENS: input=117726 output=22735 cache_read=3824794 model=claude-sonnet-5-6\n\nTEST: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-29T08:49:15Z",
+"id": 8179969572,
+"updated_at": "2026-12-29T08:49:15Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "## Summary\n\nPhones (width up to 520 px), number pad up: the friend's clue bubble now ends above the question.\n\n```diff\n .frb  (fixed, top: 88px)\n-  רֶמֶז:                      107 px tall, ends at 195 px\n-  <clue line>\n+  רֶמֶז: <clue line>           85 px tall, ends at 173 px\n   <clue picture>\n```\n\n**Root cause:** #6410 (issue #6405) moved the bubble to the top on phones, which freed the keys, help and skip. From 88 px it still reached 195 px, while a 5 × 5 question starts at 180 px (390x667) and 191 px (390x761). The keys and buttons points already passed on main; only the question was still covered.\n\nFixes igalgerman/oren_study#6411\n\nAcceptance:\n1. `oren2/tests/learn.test.js` \"#6411 … the help clue is shown and the number pad stays\" + \"covers no key\" (390x844, 761, 720, 667) — also on `add-14-1` (800 + ? = 900), and on `add-2-1` / `sub-2-1` (ten frames)\n2. `oren2/tests/learn.test.js` \"#6411 … the help clue covers neither help nor skip\" (same sizes) — also on `add-14-1` (800 + ? = 900), and on `add-2-1` / `sub-2-1` (ten frames)\n3. `oren2/tests/learn.test.js` \"#6411 … the help clue does not cover the question\" (same sizes, 5 × 5) — also on `add-14-1` (800 + ? = 900), and on `add-2-1` / `sub-2-1` (ten frames)\n4. `oren2/tests/learn.test.js` #6212 and #6302 checks pass; the new CSS is inside `@media (max-width:520px)`\n\n`learn` is already in the `SUITES` list of `oren2/tests/run.sh`.\n\n**Second fix (tester):** on `add-14-1` the clue picture (hundred squares) made the bubble up to 385 px tall, over the keys, help and skip at 390x667. In the same phone layout the picture is now drawn small; the bubble ends at 234 px. Without the rule the new `add-14-1` checks fail 12 times at the four sizes; with it `learn` (desktop + phone) is `313 0`.\n\n**Third fix (tester):** on `add-2-1` and `sub-2-1` (make 10) the two ten frames made the bubble about 300 px tall, over help, skip and the question. In the phone layout they are now small and side by side; at 390x667 the bubble ends at 219 px, the question starts at 276 px. Without the rule the new checks fail 14 times; with it `learn` (desktop + phone) is `345 0`.\n\n## Evidence\n\n- **Before** (main's `learn.css`, new checks, 5 × 5):\n  `FAIL phone: #6411 390x761 … does not cover the question`\n  `FAIL phone: #6411 390x667 … does not cover the question`\n  `RESULT learn 211 2`\n  **After:** `learn` (desktop + phone) `297 0`; `friend phone` `212 0`; `help phone` `62 0`; `lessoncard phone` `79 0`.\n\n## Merge Danger\n\n**Door:** two-way (a few CSS rules).\n\n**Blast Radius:** small. Every friend clue on a phone with the number pad up now starts its first line beside the label; a longer clue wraps as before. The check covers `mul-0-1`; other levels' clue pictures may be taller.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-29T09:26:58Z",
+"comments_total": 29,
+"created_at": "2026-12-28T11:41:09Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Phone: the friend's clue bubble ends above the maths question (#6411)",
+"updated_at": "2026-12-29T09:27:01Z"
+},
+"number": 6414,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/6411",
+"head_sha": "6b3f5bd139119b95f60e4ad52d18557e2f0a53e7",
+"merge_sha": "4df8d8c5b1d2c6cb688713b9b90de761f04ca6e8",
+"merged_at": "2026-12-29T09:26:58Z"
+}
+}

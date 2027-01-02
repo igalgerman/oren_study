@@ -1,0 +1,96 @@
+{
+"comments": [
+{
+"author": "igalgerman",
+"body": "Review of PR #6362 at `9d9fe97` (issue #5370). Nothing was changed, and the owner script was only run with `--check`.\n\n**In short:** the script itself is sound, but the guard change it carries has one gap. Text written as a python `bytes` literal and then run in the same command is not judged. The guard refuses that today. The fix is small, and it belongs here because the owner's run copies this text into the guard as it is.\n\n**What I checked**\n- `python3 tools/test_owner_script_5370.py`: ok. `--check` on the real main: applies, exit 0. `pre_push_rules.py`: ok. CI on this head: green.\n- I built the patched guard with the script's own `plan()` and compared it with today's guard on about 40 commands (only `check()` on text, no command was run).\n- Scope: three files, no direct edit of the guard, its settings or the hooks. The registry entry is owner-only / settings. The `tools/runner/approver.py` row that #5299 needs is there and passes.\n\n## Spec\n\nFINDING: 2 [security] @tools/owner_scripts/5370_guard_file_text.py:58 `written_text` collects only `str` constants, so a `bytes` literal is never judged, although its docstring says \"all that such a script can write\" and the PR says text that is run is judged first. input: a python heredoc with `open('tools/runner/test_x.py', 'wb').write(b\"import os; os.system('gh pr merge 5')\")`, followed by `python3 tools/runner/test_x.py` in the same command. effect: today's guard refuses it, the patched guard allows it, and the merge would run. The same holds for a push to main and for deleting `.claude/settings.json` or `.claude/hooks/guard.py`, which #5370 says must stay refused. No repo test fails on it, because `BYPASS` has no bytes row.\n\nProof: the same command with a harmless `echo` payload, run in a temp folder, really executed the written bytes. In a scratch copy I made `written_text` also take bytes constants (decoded as UTF-8 with `replace`). All four commands were then refused, and `test_guard.py` with all the new rows and `test_guard_dangerous.py` still passed.\n\nFINDING: 3 [code] @tools/owner_scripts/5370_guard_file_text.py:71 An edit that only swaps a path in an existing script to `.claude/settings.json` or `.claude/hooks/guard.py`, followed by a run of that script, is refused today and passes after the change. As two commands it already passes today, and the guard cannot see the rest of the file, so this is a trade-off. It should be listed under the PR's limits.\n\nFINDING: 3 [code] @tools/owner_scripts/5370_guard_file_text.py:35 A PR body file followed by `python3 tools/file.py pr --title ... --body-file ...`, the way CLAUDE.md prescribes, is still refused, and so is `gh pr create` without `--head`. Neither is listed under the PR's limits.\n\nFINDING: 4 [code] @tools/owner_scripts/5370_guard_file_text.py:223 The hint says to use the Write tool \"(this is allowed)\", and the same message then says not to look for another tool. One of the two should name the exception.\n\nFINDING: 4 [code] @tools/owner_scripts/5370_guard_file_text.py:88 There is no row for an edit script whose text names the automatic-merging field (second case in the #5397 comments), nor for a search pattern that names the merge command (#5499 comments). Both pass alone, I checked them.\n\nNotes, no finding:\n- #5494 needs nothing here: its rows are on main, and the mixed line-end gap is disclosed.\n- #5311 point 2 belongs to `lane/5299`.\n- `LIVE-CHECK` proves that the script still applies on main, not that the guard is fixed. Merging this PR closes #5370 before the guard changes, so tasks that wait for it should wait for the second PR.\n\n## Standards\n\nFINDING: 5 [code] @tools/owner_scripts/5370_guard_file_text.py:211 The undo is printed as raw git commands, while `TEMPLATE.py` prints `--undo` through `_py.cmd`. #5888 does the same.\n\nFINDING: 5 [code] @tools/owner_scripts/5370_guard_file_text.py:222 \"only when you merge it\" tells the owner to merge. The docstring's \"when that PR is merged\" is better.\n\nFINDING: 5 [code] @tools/owner_scripts/5370_guard_file_text.py:181 From `def git` down, the script is the same as #5888 apart from the issue number. A shared helper is due, as a separate task.\n\nSummary: Spec 5 findings, the worst is the bytes gap. Standards 3 findings, all cosmetic.\n\nTOKENS: input=330592 output=40203 cache_read=2125650 model=claude-opus-5-6\n\nGuard note: the live command guard refused one step of this review, a Bash command that only finished this comment's text. I stopped that step and did not redo it. It would have corrected two line numbers above: the hint is at line 82 (not 223), and the shared part starts at line 182 (not 181). Everything else is complete.\n\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: FIX [security] tools/owner_scripts/5370_guard_file_text.py:58 written_text skips bytes literals, so refused text that is written as bytes and run in the same command passes the patched guard (first finding above). Fix: judge bytes constants too, and add BYPASS rows for them\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T20:24:02Z",
+"id": 8129660332,
+"updated_at": "2026-12-27T20:24:02Z"
+},
+{
+"author": "igalgerman",
+"body": "SECOND: CONFIRM fp:0478a8f5 I built the patched guard from the head `9d9fe97` with the script's own `plan()` and ran only `check()` on the text. With a bytes literal written through `open(..., 'wb')` and the file then run in the same command, today's guard refuses all four payloads (merge, push to main, removing the settings, removing the guard) and the patched guard allows all four. The same payloads as `str` stay refused, so the cause is line 58, which keeps only `str` constants. `Path.write_bytes` is still refused by both.\n\nVERDICT: FIX fp:0478a8f5 [security] tools/owner_scripts/5370_guard_file_text.py:58 `written_text` skips bytes literals; judge bytes constants too and add BYPASS rows for them\n\nTOKENS: input=43420 output=2753 cache_read=238294 model=claude-opus-5-6\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T20:25:33Z",
+"id": 8129689907,
+"updated_at": "2026-12-27T20:25:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-27T20:51:11Z",
+"id": 8130177736,
+"updated_at": "2026-12-27T20:51:11Z"
+},
+{
+"author": "igalgerman",
+"body": "Re-review of PR #6362 at `7de6faa` (issue #5370), only the changes since `9d9fe97` and the three earlier points. Nothing was changed, and the owner script was only run with `--check`.\n\n**In short:** all three earlier points are fixed, and the fix broke nothing I could find.\n\n## Spec (the earlier points)\n\n1. **Text written as bytes: fixed.** `written_text` now reads `bytes` constants too. I built the patched guard with the script's own `plan()` and ran only `check()` on 100 texts: five refused steps (merge, push to main, forced push, removing the settings, removing the guard), each written in ten ways, directly and through a variable. Every text that today's guard refuses is still refused. Seven pass, all with the step cut into pieces, and today's guard lets the same seven pass, so this change opens nothing new there.\n   - The new refused rows really test it: with only the bytes part taken out of the script, `tools/test_owner_script_5370.py` fails on them.\n2. **An edit that only swaps a path, then a run of that script: now listed** in the PR's limits, as a trade-off.\n3. **`tools/file.py pr` with a body file, and `gh pr create` without `--head`: now listed** in the PR's limits.\n\n## Standards (the changes only)\n\nNo new points. The PR still has only its three files, and none of them is the guard, its settings or a hook.\n\n**What I ran on this head**\n- `tools/test_owner_script_5370.py`: ok, 4 of 4 runs\n- `--check` against the current main: applies, exit 0\n- `tools/runner/test_guard.py`, `tools/runner/test_guard_dangerous.py`, `tools/pre_push_rules.py`, the four `tools/test_owner_scripts_*.py` tests and `tools/test_no_playdata_to_github.py`: ok\n- CI on this head: green\n\nI did the two parts of the review skill myself, one after the other, without its two sub-agents, because the change is small.\n\nOf the open follow-up lines, four are fixed. The shared helper with #5888 (fp:b445cbf6) stays open.\n\nFIXED: fp:62ff7155 fp:0a88b99d fp:072cc47f fp:205f3f55\n\nTOKENS: input=60982 output=6148 cache_read=590586 model=claude-opus-5-6\nSKILLS-USED: mp-code-review\nTEST: T0\nVERDICT: PASS\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T21:07:50Z",
+"id": 8130497863,
+"updated_at": "2026-12-27T21:07:50Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-27T21:08:15Z",
+"id": 8130505763,
+"updated_at": "2026-12-27T21:08:15Z"
+},
+{
+"author": "igalgerman",
+"body": "השינוי מכין בשבילך פקודה אחת שמתקנת עצירות שווא, שבהן השומר שחוסם פעולות מסוכנות עוצר סוכנים שרק כותבים או עורכים טקסט. במשחק שום דבר לא משתנה, והשומר עצמו יתעדכן רק אחרי שתריץ את הפקודה והשינוי שהיא פותחת ימוזג.\n\napprover PR #6362 head d72c17595a580e5e92dde21c546e60506896a552 APPROVE cafeef504f1fd5d0\nTOKENS: input=81132 output=12568 cache_read=1437717 model=claude-opus-5-6\nCHECKS: acceptance=ok tests=ok blockers=ok\n\nFINDING: 3 [code] @tools/owner_scripts/5370_guard_file_text.py:55 A python edit step that writes `subprocess.run([\"rm\", \".claude/settings.json\"])` into a test file, then runs that file in the same command, is refused today and passes the patched guard. The same holds for the guard file and the pre-push hook, and for a delete of the settings cut into two variables. The PR's table says such a step stays refused. It opens nothing new: the same code passes today's guard when python runs it directly, and when `cat` writes the file. The cause is that the guard does not read a delete given as a list of words or in pieces. That needs its own fix and refused rows.\n\n**Checked on this head**\n- The PR adds three files only: the script, its registry entry (owner-only, reason settings) and its test. The live guard, its settings and the hooks are unchanged, and the three files are the same as in the reviewed commit 7de6faa.\n- The script has a dry run (exit 0, nothing changed), a backup before any change, and an undo limited to its own untouched branch. An unknown flag stops with exit 2. Agents cannot run it.\n- The script's own test passes: the patched guard passes the whole guard test and the dangerous-commands test, and no old row is dropped. The four general owner script tests pass too. CI is green.\n- The earlier blocker (text written as bytes) is fixed, with refused rows.\n- I judged 137 texts of my own with today's guard and the patched one (text only, nothing was run). Three newly pass, all covered by the finding above.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"created_at": "2026-12-27T21:22:11Z",
+"id": 8130777035,
+"updated_at": "2026-12-27T21:22:11Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6362: review log: nothing to settle; merge.merge_pr: REFUSED: PR #6362: stacked on #5370 (its PR is not merged yet); the merge waits (#3047) (failed)",
+"created_at": "2026-12-27T23:10:33Z",
+"id": 8132845884,
+"updated_at": "2026-12-27T23:10:33Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner: merged main + rebuilt (no model, #840).",
+"created_at": "2026-12-28T00:08:12Z",
+"id": 8133925694,
+"updated_at": "2026-12-28T00:08:12Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6362: review log: nothing to settle; merge.merge_pr: REFUSED: PR #6362: stacked on #5370 (its PR is not merged yet); the merge waits (#3047) (failed)",
+"created_at": "2026-12-28T02:10:49Z",
+"id": 8136382944,
+"updated_at": "2026-12-28T02:10:49Z"
+},
+{
+"author": "oren-study-bot[bot]",
+"body": "Runner (#5068 stuck ladder): merge_gate PR 6362: review log: nothing to settle; merge.merge_pr: REFUSED: PR #6362: stacked on #5370 (its PR is not merged yet); the merge waits (#3047) (failed)",
+"created_at": "2026-12-28T03:11:08Z",
+"id": 8137577109,
+"updated_at": "2026-12-28T03:11:08Z"
+}
+],
+"issue": {
+"author": "igalgerman",
+"body": "Fixes igalgerman/oren_study#5370\n\nRefs #5397, #5499, #5494, #5311, #5299\n\n## Summary\n\nOne owner script. This PR changes no guard, settings or hook file. When the owner runs the script, it opens a second PR with the guard change, and the guard changes only when that PR is merged.\n\n```diff\n a heredoc that is only data (a document, a test file, a python step that only edits files)\n-  passes only when nothing but `git add` / `git status` follows (after python: nothing at all)\n+  may also be followed by a written-out `gh` call that posts text, or the run of a repo python file\n+    a python file is run -> the written text is judged first, as a script and as commands\n+  python edit step: may also write .md, .txt and test_*.py files in the scratch folder\n+  test file: comments, and a keyword argument named like a protected setting, are not commands\n+  refused only because of text that `cat` writes into a source file -> the message says so and names the Write tool\n```\n\n| Task | Passes once the script's PR is merged | Still refused |\n|---|---|---|\n| #5370 | a scratch note, with a variable named like a file tool and a guard path in its text | the same variable name in a script that really writes the guard, its settings or the hooks |\n| #5311, #5299 | an edit of `tools/runner/approver.py` whose text names Claude's settings paths, alone or followed by a test run, `git add` or a `gh` comment | an edit whose new text does the step itself, as a string or as bytes, when a python file is run after it |\n| #5397 | a protected name as a keyword argument of a test file, also when that file is then run | a real assignment or export, also inside a string of the file |\n| #5499 | a PR body file or a test file, followed by the call that posts it | the same text run by a shell or by python; a real step after it |\n| #5494 | nothing to add: its rows are on main (#6262) | one known gap stays, see below |\n\n**Limits, on purpose or left out:**\n- An edit whose new text holds a refused step in code, followed by the run of a python file in the same command, is still refused (the second case in the #5397 comments). Two separate commands pass.\n- **Passes after this, refused today:** an edit that only swaps a path in an existing script to `.claude/settings.json` or `.claude/hooks/guard.py`, followed by a run of that script in the same command. The guard sees only the new text, not the rest of the file. As two commands this already passes today, so it is a trade-off.\n- A PR body file followed by `python3 tools/file.py pr --title ... --body-file ...` (the way CLAUDE.md prescribes) is still refused, and so is `gh pr create` without `--head`, when the body names a refused step.\n- A refused step spelled with escaped letters (`\\x6d`) in the written text passes, as it does today.\n- Text written with `cat` into another source file, for example `tools/x.py`, is still refused. #5499 allows this if the message says so, and now it does.\n- A command with two heredocs is read as before.\n- #5494: a command that mixes both kinds of line ends can still hide a continued line. Read from the code, not tested.\n- #5311 point 2 (two assertions) belongs to `lane/5299` and is not in this PR.\n\n**How it was edited:** an earlier run stopped when the guard refused a shell edit of this task's own script and test. The owner then allowed the file edit tool for this task's code and test files (owner-q:fcbc7a0ec4e9, quoted in the issue). The last edits here were made that way. No guard refusal happened in this run.\n\nAcceptance:\n1. Such a heredoc is allowed: `tools/owner_scripts/5370_guard_file_text.py` (`ROWS`, `OK_STILL`, first block), run on the patched guard by `tools/test_owner_script_5370.py` step j; step k shows that today's guard refuses every new allowed row\n2. Real changes to the guard, its settings and the hooks are still refused: same file (`ROWS`, `BYPASS`), run by step j together with all old rows and `tools/runner/test_guard_dangerous.py`\n3. One owner script with registry entry (owner-only, settings) and test, for the five tasks: `tools/owner_scripts/5370_guard_file_text.py`, `tools/owner_scripts/registry/5370.json`, `tools/test_owner_script_5370.py`; for #5494 the rows already on main\n4. No direct edit of the guard, its settings or the hooks: this PR has three files, none of them there; the test also checks that the live files are unchanged\n5. An edit of runner Python source whose text names Claude's settings paths is allowed: `ROWS`, `_OWNER_ONLY`\n6. Rows for real changes that stay refused: `ROWS`, `_REAL` and the `BYPASS` lists\n\n## Evidence\n\n- **Before:** today's guard refuses 30 of the 34 new allowed rows; the other 4 (an edit that names the automatic-merging field, a search for the merge command) pass alone today and must keep passing (step k).\n  **After:** the patched copy lets all 34 pass and refuses the 246 new refused rows, 8 of them for text written as bytes. No old row is dropped or changed.\n- `python3 tools/test_owner_script_5370.py`: `ok #5370 owner script`. It covers `--check`, backup, `--undo`, exit 2, and \"nothing changed\" when a file is not as expected, all on a fake repo.\n- `python3 tools/run_tool_tests.py`: 798 files, 0 failed (after the review fixes).\n- `python3 tools/owner_scripts/5370_guard_file_text.py --check` on the real main: it applies, nothing changed. Nobody ran the script for real.\n\nLIVE-CHECK: python3 tools/owner_scripts/5370_guard_file_text.py --check\n\nOWNER-ACTION: run the one command that opens the PR with the command guard fix\nOWNER-SCRIPT: tools/owner_scripts/5370_guard_file_text.py\n\n## Merge Danger\n\n**Door:** two-way. Merging this PR only adds a script. Its later guard PR is undone with `--undo` before the merge, or a revert after it.\n\n**Blast Radius:** none now; the command guard of every agent session once the owner runs the script and its PR is merged.\n\nThat later change loosens a safety check, so the part to review closely is `harmless_after`, `GH_POST`, `RUN_PY` and the scratch folder pattern in `CODE`/`EDITS`.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+"closed_at": "2026-12-28T12:26:13Z",
+"comments_total": 10,
+"created_at": "2026-12-27T20:04:16Z",
+"is_pr": true,
+"labels": [],
+"state": "closed",
+"state_reason": null,
+"title": "Owner script for the command guard: the text of a file is not a command (#5370)",
+"updated_at": "2026-12-28T12:26:17Z"
+},
+"number": 6362,
+"pr": {
+"base": "main",
+"draft": false,
+"head_ref": "lane/5370",
+"head_sha": "249079929d305cfdd6b0d64385653faaddbfd370",
+"merge_sha": "3ea3562f4d014ed5e52fbecf714f5bba57ecb002",
+"merged_at": "2026-12-28T12:26:13Z"
+}
+}

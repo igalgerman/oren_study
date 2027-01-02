@@ -1,0 +1,24 @@
+{
+"issue": {
+"author": "igalgerman",
+"body": "Refs #6513\n\nAn owner-only command that removes what the console no longer uses: one unused secret, three unused fields in the local settings file, and the older copies of the console site. It backs up first, has `--check`, and refuses while the new console version is not live. The deleted copies cannot be brought back.\n\nKeep as draft until #5709 is live.\n\nTest: `tools/test_owner_script_6513.py`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01USAbYRTqvaiScUfRJuD3Pf\n",
+"closed_at": null,
+"comments_total": 0,
+"created_at": "2026-12-30T19:16:41Z",
+"is_pr": true,
+"labels": [],
+"state": "open",
+"state_reason": null,
+"title": "Owner command: remove an unused console secret and older site copies (#6513)",
+"updated_at": "2026-12-30T19:16:41Z"
+},
+"number": 6737,
+"pr": {
+"base": "main",
+"draft": true,
+"head_ref": "lane/6513",
+"head_sha": "8d95cd585dcd423e74786b8ee6928ca326b1ea48",
+"merge_sha": null,
+"merged_at": null
+}
+}
