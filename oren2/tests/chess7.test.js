@@ -268,8 +268,35 @@ async function messageRepro(p, open) {
   await p.evaluate(() => { window.TAL.stay = window.__stay; });
 }
 
+// #6863 a phone held sideways: the first two help taps must not collapse the board
+async function sidewaysBoard(p, ids, open) {
+  const was = p.viewportSize();
+  for (const [width, height] of [[844, 390], [667, 375], [740, 360]]) {
+    await p.setViewportSize({ width, height });
+    let checked = 0;
+    const walk = await W.walkScreens(ids, open, async () => {
+      const r = await p.evaluate(async () => {
+        const h = document.querySelector('#sTal .helpq')?._help;
+        const sizes = () => [...document.querySelectorAll('#sTal .czb:not(.mini)')].map(b => b.offsetWidth);
+        const before = sizes(), out = { checked: 0, bad: '' };
+        if (!h || !before.length) return out;
+        for (const tap of [1, 2]) {
+          h.tap(); await new Promise(r => requestAnimationFrame(r)); out.checked++;
+          sizes().forEach((w, i) => { if (w < Math.min(before[i], 180)) out.bad = 'help tap ' + tap + ' shrinks the board from ' + before[i] + 'px to ' + w + 'px'; });
+        }
+        return out;
+      });
+      checked += r.checked;
+      return r.bad || true;
+    });
+    res.push(W.walkLine('#6863 sideways ' + width + 'x' + height + ': two help taps keep the board big', walk));
+    ok('sideways ' + width + 'x' + height + ' reached board questions', checked >= 10, 'taps checked ' + checked);
+  }
+  await p.setViewportSize(was);
+}
+
 (async () => {
-  const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
+  const br =await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
@@ -321,6 +348,7 @@ async function messageRepro(p, open) {
   await p.evaluate(() => window.CHESS.unlockAll());
   await reportedRepro(p, open);
   await messageRepro(p, open);
+  await sidewaysBoard(p, ids, open);
   await checkBoardInView(p, ids, open, 'kid lesson');
   await checkRevealedAnswers(p, ids, open);   // ends in the parent's try-out
   ok('the board walk runs next in the parent try-out', await p.evaluate(() => window.OREN.isParentPlay) === true);

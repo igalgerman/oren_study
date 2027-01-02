@@ -299,20 +299,23 @@ const FIT_GAP=6,FIT_MIN=180;
 function fitBoard(){const sc=$('#screens'),help=$('#sTal .helpq');if(!sc||!help||document.documentElement.classList.contains('fitshort'))return;
   const boards=[...help.closest('.cz').querySelectorAll('.czb:not(.mini)')];if(!boards.length)return;
   const y=e=>{let t=0;for(;e&&e!==sc;e=e.offsetParent)t+=e.offsetTop;return t;};
-  const wrap=help.closest('.cz'),msg=wrap.querySelector('.czmsg');
+  const wrap=help.closest('.cz'),msg=wrap.querySelector('.czmsg');let line=msg;
   if(msg)wrap.classList.add('fitline');/* #6863 the message line keeps its room while still empty: the success line then appears on screen */
   const measure=()=>{const box=help.querySelector('.helpbox'),bub=$('.frb');
-    const top=Math.min(...boards.map(y),...(msg?[y(msg)]:[])),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
+    const top=Math.min(...boards.map(y),...(line?[y(line)]:[])),board=Math.max(...boards.map(b=>y(b)+b.offsetHeight));
     const bottom=box&&!box.hidden?Math.max(board,y(box)+box.offsetHeight):board;
     let room=sc.clientHeight;
     const pb=$('.pbar2');if(pb&&!pb.hidden&&pb.offsetHeight)room=Math.min(room,pb.getBoundingClientRect().top-sc.getBoundingClientRect().top);/* the try-out bar covers the bottom */
     if(bub&&!bub.hidden){const f=bub.getBoundingClientRect(),under=f.bottom-bub.offsetHeight-sc.getBoundingClientRect().top;
       if(under>=FIT_MIN+2*FIT_GAP&&/* a bubble above the board is not a floor */boards.some(b=>{const r=b.getBoundingClientRect();return f.left<r.right&&f.right>r.left;}))room=Math.min(room,under);}
     return {top,bottom,room};};
-  let m=measure();
-  for(let k=0;k<4;k++){const over=m.bottom-m.top+2*FIT_GAP-m.room;if(over<=0)break;
-    const stacked=new Set(boards.map(y)).size;/* two boards one above the other share the cut */
-    boards.forEach(b=>{b.style.minWidth='0';b.style.maxWidth=Math.max(FIT_MIN,Math.floor(b.clientWidth-over/stacked))+'px';/* max-width is the width inside the frame */});m=measure();}
+  let m=measure();const over=()=>m.bottom-m.top+2*FIT_GAP-m.room;
+  const shrink=()=>{for(let k=0;k<4&&over()>0;k++){const cut=over()/new Set(boards.map(y)).size;/* two boards one above the other share the cut */
+    boards.forEach(b=>{const w=Math.floor(b.clientWidth-cut),keep=w>=FIT_MIN;/* read before min-width is cleared: in a short window the CSS width is tiny, so the width is set too */
+      b.style.minWidth='0';b.style.width=keep?w+'px':'';b.style.maxWidth=Math.max(FIT_MIN,w)+'px';/* the width inside the frame */});m=measure();}};
+  shrink();
+  if(line&&over()>0&&boards.some(b=>b.clientWidth<FIT_MIN)){line=null;wrap.classList.remove('fitline');/* a phone held sideways, where the board gets tiny and still no room: fit without the message line */
+    boards.forEach(b=>{b.style.minWidth=b.style.width=b.style.maxWidth='';});m=measure();shrink();}
   const to=Math.min(Math.max(sc.scrollTop,m.bottom+FIT_GAP-m.room),m.top-FIT_GAP);
   if(to>sc.scrollHeight-sc.clientHeight){wrap.style.minHeight=Math.ceil(to+sc.clientHeight-y(wrap))+'px';wrap.dataset.fit=1;}/* a screen too short to scroll that far: make the room */
   if(to!==sc.scrollTop){sc.scrollTop=to;wrap.dataset.fit=1;}}
