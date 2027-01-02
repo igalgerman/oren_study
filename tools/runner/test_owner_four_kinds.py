@@ -32,7 +32,7 @@ assert route("tools/runner/config.toml", pt=patch("-merge_cap = 1", "+merge_cap 
 added = patch("+    _alarm('merge card is older than 2 h')")
 assert route("tools/runner/merge.py", pt=added) == "approver:approval-tightening" and route("tools/runner/approver.py", pt=added) == "approver:approval-tightening"
 assert route("tools/runner/merge.py") == "approver:merge-system", "#4806: a modified line of the merge system: the approver judges it"
-assert route("CLAUDE.md") == "approver:working-rules" and route(".claude/hooks/x.py") == "owner"
+assert A.needs_owner(F("CLAUDE.md")) == "" and A.approver_first(F("CLAUDE.md")) == "working-rules" and route(".claude/hooks/x.py") == "owner"
 assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "approver:workflow"      # their workflows (the row moved here from #5311)
 assert route(".github/workflows/merge.yml", pt=patch("+      run: gh pr merge 5")) == "approver:workflow"
 assert route("tools/runner/merge_rules.py") == "approver:merge-system" and route("tools/runner/tester.py") == "approver:merge-system"   # the no-card gate itself

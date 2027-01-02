@@ -7,7 +7,7 @@ Rules (all code, not text):
    a fixed message and one alarm to the inspector.
  - no op counts as the owner's word: the dot passes no sender id (it could be made up by anyone who can post in its channels), so there is no owner-order and no chat_answer here;
    owner answers/orders come only through the bridge relay (the bridge knows the real author id).
- - gate labels (GATE_LABELS: owner-merge, no-automerge, owner-order, in-progress, blocked, manual, ...) can never be added or removed by the dot (Tier R hard stop).
+ - gate labels (GATE_LABELS: owner-merge, no-automerge, owner-order, in-progress, blocked, manual, ready-for-agent, bug, P0-P3, ...; needs-triage cannot be removed) can never be added or removed by the dot (Tier R hard stop).
  - add_task goes through tools/file.py (duplicate check, label needs-triage); never owner-order.
  - every call logs one line (op, args hash, result) to <private folder>/audit/dot_ops.jsonl, never GitHub, never the text."""
 import hashlib, json, re, subprocess, sys, time, unicodedata
@@ -32,6 +32,7 @@ DENY = {
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
 GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", *NL.HELD, *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+GATE_LABELS |= {"ready-for-agent", "bug", "p0", "p1", "p2", "p3"}      # #5710 these put a task into the build queue or move it up: the dot never labels its own task in
 # #5925 the same stops in Hebrew (with the one-letter prefixes), and the short merge forms
 _HE = r"(?<![א-ת])[ובלהשכמ]{0,3}"
 for _kind, _more in (("money", _HE + r"(?:תשלום|לשלם|חשבונית|רכישה|לקנות|כרטיס אשראי)"), ("secret", _HE + r"(?:סיסמ|טוקן|מפתח ?api|מפתח סודי)"),
@@ -53,7 +54,9 @@ def _audit(op, args, result, why, home, now):
 
 def hard_stop(op, args):
     """-> the kind of hard stop in the op name or any string argument, or None."""
-    if op in ("issue_label", "issue_unlabel") and str(args.get("label", "")).strip().lower() in GATE_LABELS: return "gate_label"
+    label = str(args.get("label", "")).strip().lower()
+    if op in ("issue_label", "issue_unlabel") and label in GATE_LABELS: return "gate_label"
+    if op == "issue_unlabel" and label == "needs-triage": return "gate_label"      # #5710 removing it skips triage
     for text in [str(op), *[v for v in args.values() if isinstance(v, str)]]:
         for kind, rx in DENY_RE.items():
             if rx.search(_plain(text)): return kind

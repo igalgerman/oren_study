@@ -3,7 +3,7 @@
 A refused, failing or missing check changes nothing: finish_issue's old path runs (#4037). So does a passing `grep` while a live point
 is open (runner_live.live_point_why, #6628): text on main is no proof that it works.
 Allowed (no shell: the line is split with shlex and run as a list; ; | & < > $ and backquotes inside are refused):
-  grep [-n -i -E -F -w -l -q -x -o -r -c ...] <pattern> <repo file>...   a line is in a file on main (exit 0 = found)
+  grep [-n -i -E -F -w -l -q -x -o -c ...] <pattern> <repo file>...      a line is in a file on main (exit 0 = found); no dot folders (.github is fine), no local config
   curl -s[SfLI] https://<url>                                            a page answers (use -f so an HTTP error fails)
   python3 tools/owner_scripts/<x>.py ... --check                         an owner script's dry run (they refuse unknown flags, #1673)"""
 import re, shlex, shutil
@@ -11,7 +11,7 @@ from pathlib import Path
 
 LINE_RE = re.compile(r"^\s*LIVE-CHECK:\s*`?([^`\r\n]+?)`?\s*$", re.M)
 SHELL = set(";|&<>$`\r\n")
-GREP_FLAGS = set("nicEFwlLqxorsvhHc")
+GREP_FLAGS = set("nicEFwlLqxosvhHc")   # no -r: a named file only, never a tree walk
 CURL_FLAGS = set("sSfLI")
 CURL_LONG = {"--silent", "--show-error", "--fail", "--location", "--head"}
 SCRIPT_RE = re.compile(r"^tools/owner_scripts/[A-Za-z0-9_\-]+\.py$")
@@ -24,7 +24,10 @@ def line(body):
     return m.group(1).strip() if m else ""
 
 def _repo_path(p):
-    return bool(p) and not p.startswith(("-", "/", "\\", "~")) and ":" not in p and ".." not in re.split(r"[/\\]", p)
+    """A tracked-looking file of the checkout: relative, no dot folder or dot file (the runner's own state; .github is public text), no local config."""
+    if not p or p.startswith(("-", "/", "\\", "~")) or ":" in p: return False
+    parts = re.split(r"[/\\]", p)
+    return not any(x.startswith(".") and x not in (".", ".github") or ".local" in x.lower() for x in parts)
 
 def argv(cmd):
     """-> (argv list, '') when the command is on the allow-list, else (None, why)."""
@@ -37,8 +40,8 @@ def argv(cmd):
     if prog == "grep":
         flags = [x for x in rest if x.startswith("-")]
         args = [x for x in rest if not x.startswith("-")]
-        if any(x.startswith("--") or not x[1:] or not set(x[1:]) <= GREP_FLAGS for x in flags): return None, "grep: only short read flags (-n -i -E -F -w -l -q -x -o -r -c ...)"
-        if len(args) < 2 or not all(_repo_path(p) for p in args[1:]): return None, "grep: a pattern and repo-relative files (no .., no absolute path)"
+        if any(x.startswith("--") or not x[1:] or not set(x[1:]) <= GREP_FLAGS for x in flags): return None, "grep: only short read flags (-n -i -E -F -w -l -q -x -o -c ...)"
+        if len(args) < 2 or not all(_repo_path(p) for p in args[1:]): return None, "grep: a pattern and repo-relative files (no .., no absolute path, no dot folder, no local config)"
         return a, ""
     if prog == "curl":
         urls = [x for x in rest if not x.startswith("-")]

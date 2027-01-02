@@ -71,7 +71,10 @@ assert A.needs_owner(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "" and A
 cmt = patch("-# a", "+# b")
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
-assert A.needs_owner(F("CLAUDE.md"), (), {"CLAUDE.md": cmt}) == "" and A.approver_first(F("CLAUDE.md"), (), {"CLAUDE.md": cmt})      # #5299: the approver, comment or not
+_title = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "CLAUDE.md"), encoding="utf-8").readline().rstrip("\n")
+_doc = {"CLAUDE.md": "@@ -1 +1 @@\n-" + _title + "\n+" + _title + " (games)\n"}      # #5710: a change outside the owner's sections, at a provable place
+assert A.needs_owner(F("CLAUDE.md"), (), _doc) == "" and A.approver_first(F("CLAUDE.md"), (), _doc)      # #5299: the approver
+assert A.needs_owner(F("CLAUDE.md"), (), {"CLAUDE.md": cmt})      # #5710: a change whose place cannot be proven
 for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py", "tools/runner/merge_rules.py", "tools/runner/tester.py"):      # #4806, #5299: a comment-only change needs no approver either
     assert A.needs_owner(F(p), (), {p: cmt}) == "" and A.approver_first(F(p), (), {p: cmt}) == "", p
 assert M.owner_reason(F(".claude/settings.json"), (), {".claude/settings.json": cmt})

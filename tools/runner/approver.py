@@ -13,6 +13,7 @@ that session sees (kept in .runs/<n>/approver_<sha12>, never on GitHub). The app
 `approver PR #n head <40 hex> APPROVE <code>`; only the FIRST comment that shows the code counts (a later copy, or an edited first comment,
 never does), and only for EXACTLY that head, so any new commit voids it. Pure functions; runner.merge_block / merge_ok_wait wire them in."""
 import re, secrets
+from pathlib import Path
 
 # #4806 (owner, 19 Dec 2026: "i want faster and less approver for me.. the factory should go without me"): the merge system itself (MERGE_SYSTEM: gate, merge-OK,
 # approver, owner questions, console answers) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
@@ -494,6 +495,40 @@ def approver_first(files, labels=(), patches=None):
     (a review alone never merges it)."""
     return next(iter(approver_kinds(files, labels, patches)), "")
 
+RE_OWNER_SECTION = re.compile(r"^#{1,6}\s+(Hard stops|Self-managed|Owner load)\b", re.I)
+RE_HUNK_AT = re.compile(r"^@@ -(\d+)")
+
+def owner_section_change(path, patch, base=None):
+    """#5710: '' or why a patch of an instruction file is the owner's without asking a model: a changed line sits in a section that says what stays his (RE_OWNER_SECTION),
+    or the place of a change cannot be proven (an empty patch, the old lines are not found exactly once in this checkout's copy).
+    needs_owner asks only when the fetched patches name the file (a routing call without patches decides nothing here). base = the old text (default: the file here)."""
+    if base is None:
+        try: base = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError): return "the old text cannot be read"
+    if not patch: return "no readable patch"
+    old, hunks, section, at_line = base.splitlines(), [], "", []
+    for l in old:
+        if re.match(r"#{1,2}\s", l): section = l if RE_OWNER_SECTION.match(l) else ""
+        at_line.append(section)
+    if not any(at_line) and not any(RE_OWNER_SECTION.match(l[1:]) for l in patch.splitlines()): return ""      # a file with no such section, and none added
+    for l in patch.splitlines():
+        if l.startswith("@@"): hunks.append((int(m[1]) if (m := RE_HUNK_AT.match(l)) else 0, []))
+        elif hunks and not l.startswith("\\"): hunks[-1][1].append(l or " ")
+    if not hunks: return "no readable patch"
+    for start, lines in hunks:
+        before = [l[1:] for l in lines if l[0] != "+"]
+        spots = [i for i in range(len(old) - len(before) + 1) if old[i:i + len(before)] == before] if before else [start] if not old else []
+        i = start - 1 if start - 1 in spots else spots[0] if len(spots) == 1 else None
+        if i is None: return "the place of a change cannot be proven"
+        sec = at_line[i - 1] if 0 < i <= len(at_line) else ""
+        for l in lines:
+            if l[0] != "+":
+                sec = at_line[i]; i += 1
+            elif re.match(r"#{1,2}\s", l[1:]):
+                sec = l[1:] if RE_OWNER_SECTION.match(l[1:]) else ""
+            if l[0] in "+-" and (sec or RE_OWNER_SECTION.match(l[1:])): return "a section that says what stays the owner's"
+    return ""
+
 def needs_owner(files, labels=(), patches=None, narrow=True):
     """-> '' when an agent may approve, else the plain reason the owner decides. files = [{path, previous?, status?}] (None = unreadable),
     patches = {path: patch text}. #5299: only his fixed list (owner_path, trust_config), an added line that looks like a real secret in a money / secret-named file, or an unreadable
@@ -509,6 +544,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if not q: continue
             if approval_path(q): return f"changes the approval rules ({q})"
             if owner_path(q): return f"changes rules, permissions or settings ({q})"
+            if q in INSTRUCTION_FILES and f["path"] in (patches or {}) and (why := owner_section_change(q, patches[f["path"]])): return f"changes rules, permissions or settings ({q}: {why})"
             if keep_word_path(q, narrow) and (not narrow or any(_secret_like(x, own_paths) for x in (_changed(patches.get(f["path"])) or ([],))[0])):
                 return f"touches secrets, keys, logins or money ({q})"
         if trust_config(f, patches): return f"changes the approval rules: who counts as the owner ({p})"

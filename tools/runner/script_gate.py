@@ -4,12 +4,13 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
   review(script, who) -> {status: approved|owner_card, head, ...}: static rules, the script's own --check, then a fresh read-only Opus session; audit line.
   run_reviewed(script, args, rev) -> runs ONLY the exact file hash that was reviewed, reads the result back (--check again), audit line.
   request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
+#5710: the reviewed hash also covers the local files the script loads (loads()): siblings are shown to the approver, other helpers must be as committed.
 #5726 (owner 24 Dec, '3b'): the approver judges what a script DOES against the hard stops (STOPS). A word in the source refuses nothing: the lines a word search finds are only
 shown to the approver as a hint, and such a script is judged from its source BEFORE anything of it runs, its --check too (then again with the --check output).
 #4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
 import atomic_io as AW
-import hashlib, json, os, re, subprocess, sys, time
+import ast, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); import pc_setting as PC
@@ -38,6 +39,57 @@ RULES = (  # (what is missing, regex that must match) -- TEMPLATE.py shape
 
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
+
+STARTERS = {"_py.py", "_start.py"}      # the two shared starters every owner script loads: hashed, not repeated in the approver's text
+RE_PY_NAME = re.compile(r"[\w./\\-]+\.py")
+
+_NAMED = {}
+def _named(path, quoted):
+    """The names a Python file may load: imports, import-by-name calls and (quoted) quoted *.py file names. An unparsable file cannot run: nothing."""
+    st = path.stat(); key = (str(path), st.st_mtime_ns, st.st_size, quoted)
+    if key in _NAMED: return _NAMED[key]
+    try: tree = ast.parse(_text(path))
+    except (SyntaxError, ValueError): return set()
+    out = _NAMED[key] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import): out.update(a.name.replace(".", "/") + ".py" for a in n.names)
+        elif isinstance(n, ast.ImportFrom):
+            base = (n.module or "").replace(".", "/")
+            if base: out.add(base + ".py")
+            out.update((base + "/" if base else "") + a.name + ".py" for a in n.names)
+        elif quoted and isinstance(n, ast.Constant) and isinstance(n.value, str): out.update(RE_PY_NAME.findall(n.value))
+        elif isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("import_module", "__import__", "run_module"):
+            out.update(a.value.replace(".", "/") + ".py" for a in n.args[:1] if isinstance(a, ast.Constant) and isinstance(a.value, str))
+    return out
+
+def loads(script):
+    """#5710: the local files the script loads, also through one another (sorted): from its folder and the repo's tool folders.
+    Quoted file names count in the script and its folder only; a far helper is followed by its imports (else every tool that names a file pulls the repo in)."""
+    script = Path(script).resolve()
+    seen, todo = {script}, [script]
+    while todo:
+        f = todo.pop()
+        for name in _named(f, f.parent == script.parent):
+            for d in (f.parent, script.parent, ROOT, ROOT / "tools", ROOT / "tools" / "runner", ROOT / "tools" / "owner_scripts"):
+                q = (d / name.replace("\\", "/").lstrip("/")).resolve()
+                if q not in seen and q.is_file() and (q.is_relative_to(ROOT) or q.parent == script.parent): seen.add(q); todo.append(q)
+    return sorted(seen - {script})
+
+def siblings(script): return [q for q in loads(script) if q.parent == Path(script).resolve().parent and q.name not in STARTERS]
+
+def reviewed_hash(script):
+    """The hash an approval is bound to: the script and every local file it loads."""
+    deps = loads(script)
+    return sha(script) if not deps else hashlib.sha256("\n".join([sha(script)] + [f"{q.name}:{sha(q)}" for q in deps]).encode()).hexdigest()
+
+def uncommitted(script):
+    """'' or why: a helper outside the script's folder (not shown to the approver) must be exactly what is committed."""
+    far = [str(q.relative_to(ROOT)) for q in loads(script) if q.parent != Path(script).resolve().parent]
+    if not far: return ""
+    try: p = subprocess.run(["git", "status", "--porcelain", "--ignored", "--", *far], capture_output=True, text=True, cwd=str(ROOT), timeout=60, creationflags=NW)
+    except (OSError, subprocess.TimeoutExpired): return "the helpers it loads cannot be compared with the committed ones"
+    if p.returncode: return "the helpers it loads cannot be compared with the committed ones"
+    return "a helper it loads is not as committed: " + ", ".join(l[3:] for l in p.stdout.splitlines())[:150] if p.stdout.strip() else ""
 
 def registry_never(script):
     """#3220: '' or 'never: ...' from the registry entry (tools/owner_scripts/registry/<id>.json): kind owner-only = only the owner runs it. One list, the registry.
@@ -75,8 +127,11 @@ def eligible(script, claude_md=None):
 
 def flagged(script):
     """#5726: ['line N: <hard stop>'] where a word search finds a word of a hard stop. A hint for the approver, never a refusal."""
-    t = _text(script)
-    return [f"line {n}: {why}" for n, why in sorted({(t.count("\n", 0, m.start()) + 1, why) for why, rx in STOPS for m in re.finditer(rx, t, re.I)})]
+    out = []
+    for f, pre in [(script, "")] + [(q, q.name + " ") for q in siblings(script)]:
+        t = _text(f)
+        out += [f"{pre}line {n}: {why}" for n, why in sorted({(t.count("\n", 0, m.start()) + 1, why) for why, rx in STOPS for m in re.finditer(rx, t, re.I)})]
+    return out
 
 def todo_label(script): return "auto-run if approved" if eligible(script) == "" else "needs you"
 def todo_title(script, title):
@@ -110,7 +165,7 @@ Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY
 Script file {name} (sha256 {head}):
 It will be run with these arguments: {args}
 ----- script -----
-{src}
+{src}{deps}
 ----- output of: python {name} --check (+ the arguments above) ({code}) -----
 {chk}
 """
@@ -139,6 +194,7 @@ def prompt_for(script, head, chk, code, args):
         what = f"config key {e.get('config_key')}" if e.get("scope") == "runner-config" else f"task {e.get('task')}"
         return PROMPT_PC.format(name=Path(script).name, head=head, src=_text(script), code=code, chk=chk, args=list(args), scope=e.get("scope"), scope_text=SCOPE_TEXT.get(e.get("scope"), "?"), what=what)
     return PROMPT.format(name=Path(script).name, head=head, src=_text(script), code=code if code == NOT_RUN else f"exit {code}", chk=chk, args=list(args),
+                         deps="".join(f"\n----- {q.name}: a file of the same folder that the script loads (judge what it does too) -----\n{_text(q)}" for q in siblings(script)),
                          stops="\n".join(f"- {why}" for why, _ in STOPS), flags="; ".join(flagged(script)) or "none")
 
 def claude_approver(prompt):
@@ -224,24 +280,26 @@ def check_args(args): return ["--check", *args]   # #4666: the dry run needs the
 
 def review(script, who, approver=None, home=None, card=None, args=(), claude_md=None):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
-    script = Path(script); head = sha(script); card = card or default_card
+    script = Path(script); head = reviewed_hash(script); card = card or default_card
     def no(verdict, why):
         ok = card(f"סקריפט {script.name} מחכה לך", why, script) if card is not default_card else default_card(f"סקריפט {script.name} מחכה לך", why, script, home=home)
         audit(home, who, script, head, verdict, f"{why}; args={list(args)}; card={'added' if ok is not False else 'FAILED'}")
         return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
     why = eligible(script, claude_md)
     if why: return no("DENY", ("not eligible: " + why) if not why.startswith("never") else "owner only (" + why + ")")
+    why = uncommitted(script)
+    if why: return no("DENY", "unsure: " + why)
     def ask(code, chk):
         try: return verdict_of((approver or claude_approver)(prompt_for(script, head, chk, code, args)))
         except Exception as e: return "DENY", f"unsure: approver failed ({type(e).__name__})"
     if not is_pc(script) and flagged(script):      # #5726: the word match no longer refuses it, so the approver reads the source before its --check may run
         v, reason = ask(NOT_RUN, "(--check runs only after you approve the source; you then judge again with its output)")
         if v != "APPROVE": return no("DENY", reason)
-        if sha(script) != head: return no("DENY", "the file changed during review")
+        if reviewed_hash(script) != head: return no("DENY", "the file changed during review")
     try: code, chk = _exec(script, check_args(args))
     except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
     if code != 0: return no("DENY", f"--check exited {code}")
-    if sha(script) != head: return no("DENY", "the file changed during review")
+    if reviewed_hash(script) != head: return no("DENY", "the file changed during review")
     v, reason = ask(code, chk)
     if v != "APPROVE": return no("DENY", reason)
     audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}" + ("; class=pc-setting" if is_pc(script) else ""))
@@ -259,8 +317,8 @@ def run_reviewed(script, args, rev, home=None, card=None):
     """Runs the script only if its hash is the reviewed one. -> {status: ran|failed|refused, readback}."""
     script = Path(script)
     if rev.get("status") != "approved": return {"status": "refused", "why": "no approval"}
-    if sha(script) != rev.get("head"):
-        audit(home, rev.get("who", "?"), script, sha(script), "REFUSED", "hash differs from the reviewed one")
+    if reviewed_hash(script) != rev.get("head"):
+        audit(home, rev.get("who", "?"), script, reviewed_hash(script), "REFUSED", "hash differs from the reviewed one")
         return {"status": "refused", "why": "the script hash changed after review"}
     code, out = _exec(script, list(args))
     try: _, back = _exec(script, check_args(args))      # read-back: the script's own dry run says what is now done / still to do

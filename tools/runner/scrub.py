@@ -204,6 +204,17 @@ def warn_once(now=None, say=None):
     if say: say(WARNING)
     return True
 
+NO_PROJECTS = "privacy scrub: no private project names file (private_projects.txt in the private folder): project names are not removed from GitHub text"
+
+def warn_projects_once(now=None, say=None):
+    """#5710: no private project names: ONE warning a day. -> True when it warned."""
+    now = time.time() if now is None else now
+    st = _load()
+    if now - st.get("projects_warned_at", 0) < 86400: return False
+    st["projects_warned_at"] = now; _save(st)
+    if say: say(NO_PROJECTS)
+    return True
+
 def status_line(ns=None, pns=None):
     """Dashboard line: the counts, never the names."""
     ns = names() if ns is None else ns

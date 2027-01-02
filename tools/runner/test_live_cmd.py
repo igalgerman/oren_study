@@ -22,6 +22,10 @@ bad = ["grep -n x /etc/passwd", "grep -n x ../other/file", "grep -n x C:/w/f", "
        "python3 tools/runner/runner.py --check", "python3 tools/owner_scripts/x.py", "python3 tools/owner_scripts/../runner/runner.py --check", "python3 -c print(1) --check",
        "rm -r tools", "bash -c x", "git push", "", "grep 'x tools/a.py"]
 for c in bad: assert L.argv(c)[0] is None, c
+# #5710: only named files of the checkout: no dot folder or file, no local config, no tree walk
+for c in ["grep -n x .runs/a.log", "grep -n x ./.runs/a.log", "grep -n x tools/.cache/a", "grep -n x .env", "grep -n x .git/config", "grep -n x tools/runner/config.local.toml",
+          "grep -n x tools/runner/config.LOCAL.toml.bak", "grep -r x tools", "grep -rn x ."]: assert L.argv(c)[0] is None, c
+for c in ["grep -n x .github/workflows/deploy.yml", "grep -n x ./tools/runner/runner.py"]: assert L.argv(c)[0], c
 
 # ---- run_check: exit 0 = a LIVE line; a fail = False; refused = None (never run)
 seen = []
