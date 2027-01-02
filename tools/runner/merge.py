@@ -1,6 +1,7 @@
 """#636 The only way an orchestrator agent merges a PR by hand. It refuses a draft, a PR labelled blocked / no-automerge /
 owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.py gate #n) - the same guard as the runner.
 A ready PR is squash-merged directly with its head pinned, after checking main CI (#5651); while main's tests run, up to `merge_group_max` PRs that share no file with the untested commits merge too (#6540).
+#6813: the runner's own merges first ask merge_group.join: 2 to 4 ready PRs of one repo are tested together once and merge together. A merge by hand (this command) is always alone.
 Usage: python tools/runner/merge.py <pr>
 #2972 `merge.py --sweep` (.github/workflows/merge.yml, every 15 minutes and after a VERDICT: FIX): disarms existing auto-merge requests (#5651).
 It needs no live runner. The runner on the PC does the merging.
@@ -100,6 +101,21 @@ def pr_stale_ci(pr, gh, repo=None):
         return stale_ci_refusal(p, gh, repo)
 
 
+def group_refusal(gh, repo, cand, before):
+    """#6813: '' | why a PR may not merge on the test of its group's candidate, read live: the candidate `cand` is not green with everything, or main's tree is not `before`, the one the
+    candidate had just before this PR (so CI saw exactly this PR on exactly this main)."""
+    import main_red, merge_group
+    if main_red.commit_state(main_red.read_head(gh, repo, cand)) != "green": return f"the merge-group candidate {cand[:7]} is not green"
+    tip = merge_group._commit(repo, _R().BRANCH)
+    return "" if tip and before and tip["tree"] == before else "main is not the tree the merge-group candidate tested this PR on"
+
+def group_merge(pr, gh, *, sha, repo, cand, before):
+    """#6813: the squash merge of one PR of a tested group (only merge_group._land calls it). Its guard takes the place of the stale-CI check: the candidate's run is newer and saw the changes together."""
+    if why := group_refusal(gh, repo, cand, before):
+        raise StaleCI(why)
+    body = f"Tested together with the other PRs of its group.\n\n{__import__('merge_group').MARK}{cand}"
+    return gh("pr", "merge", str(pr), "--squash", "--body", body, "--match-head-commit", sha)
+
 def checked_merge(pr, gh, *, auto=False, sha=None, repo=None):
     """The command boundary for squash merges and auto-merge arming."""
     if why := pr_stale_ci(pr, gh, repo):
@@ -170,8 +186,10 @@ def main_group_hold(gh, pr, sha, repo):
     return f"waiting for green main (it shares {', '.join(shared[:3])} with a commit still being tested)" if shared else ""
 
 def main_lock(pr):
-    """#6540: the look at main and the merge are one step: two merges at the same moment would each count without the other. All lanes, runner and watchdog, on the machine that merges."""
-    return _R().FileLock("main-merge", wait=True, note=f"PR #{pr} merge", every=1)
+    """#6540: the look at main and the merge are one step: two merges at the same moment would each count without the other. All lanes, runner and watchdog, on the machine that merges.
+    #6813: one lock per main: the game repo and this one never wait for each other."""
+    R = _R()
+    return R.FileLock("main-merge-game" if R.repos.GAME and R.cur_repo() == R.repos.GAME else "main-merge", wait=True, note=f"PR #{pr} merge", every=1)
 
 def main_merge_hold(gh, issues, repo=None, pr=None, sha=None):
     """Hold merges until the current main passes CI, except for a dedicated repair and (#6540) for a PR `pr` (reviewed head `sha`) that main_group_hold lets in while main's tests run."""
@@ -1626,6 +1644,10 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     if not _R().disable_auto(pr, log):
         raise GateUnreadable(f"PR #{pr}: waiting for auto-merge to be disarmed")
+    try: grouped = __import__("merge_group").join(n, pr, sha, log, over)      # #6813: ready PRs are tested and merged together; None = alone, as below
+    except (GateUnreadable, _R().Ended): raise
+    except Exception as e: grouped = None; _R().log_to(log, f"[runner] #6813: PR #{pr} merges alone, the merge group failed: {type(e).__name__}: {e}")
+    if grouped is not None: return grouped
     _R().queue_merge_hold(pr, sha, n); rc, out, new = _R().mech_update(pr, br, log, **_R().urgent_kw(n))      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
     if not new: _R().queue_merge_hold(pr, sha)                   # #6427: nothing pushed: while the queue is long even an urgent PR is never merged behind main

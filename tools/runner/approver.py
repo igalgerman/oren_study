@@ -20,7 +20,7 @@ import re, secrets
 # run scripts or edit for him. With merge_rules.RULE_PATHS (Claude settings and permission files) and trust_config this is his whole FIXED list; test_5299_no_merge_card.py pins it.
 APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/",
                   "tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "tools/runner/owner_apply.py", "tools/runner/owner_apply_allow.json")
-MERGE_SYSTEM = ("tools/runner/merge_rules.py", "tools/runner/tester.py", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
+MERGE_SYSTEM = ("tools/runner/merge_rules.py", "tools/runner/tester.py", "tools/runner/merge.py", "tools/runner/merge_group.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
                 "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner_ownerok.py",
                 "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py")
 # #5713: runner.py is off the list: the merge gate lives in merge.py and test_approver.py fails when gate code comes back. config.toml is off it too, but a change of a

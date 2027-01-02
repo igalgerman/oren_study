@@ -70,9 +70,9 @@ esac
 exit 1
 ''')
 fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-def run(pr="12", status="1", parent="1", event="push"):
+def run(pr="12", status="1", parent="1", event="push", repo="o/r", ref="refs/heads/main"):
     out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
-    env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r", EVENT=event, PR_HEAD="prhead" if event == "pull_request" else "",
+    env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", GITHUB_REF=ref, REPO=repo, EVENT=event, PR_HEAD="prhead" if event == "pull_request" else "",
                GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_LOG=str(log))
     p = subprocess.run([shutil.which("bash") or "bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
@@ -97,6 +97,20 @@ assert run(event="pull_request", status="true")[0]
 assert not run(event="pull_request", status="0")[0], "ready with no green full run of this tree (a game draft) -> full run"
 assert not run(event="pull_request", status="fail")[0], "ready + API failure -> full run"
 assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
+# --- #6813: the last squash commit of a merge group reuses the result of its candidate (main + the group's PRs, tested once with everything); the same script in both repos
+CAND = "c" * 40
+assert "branches: [main, 'merge-group/**']" in wfhead, "a candidate branch starts a run"
+assert "startsWith(github.ref, 'refs/heads/merge-group/')" in rec and "github.event.pull_request.head.sha || github.sha" in rec, "a green candidate records its tree on its own commit"
+sh("git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Title (#4)", "-m", f"Tested together.\n\nMerge-group: {CAND}")
+for repo in ("o/factory", "o/game"):
+    r, log = run(status="true", pr="", repo=repo)
+    assert r and f"repos/{repo}/commits/{CAND}/statuses" in log and f"tree={TREE} game=true" in log, (repo, log)
+    assert not run(status="0", repo=repo)[0], "another tree than the tested one -> full run"
+    assert not run(status="fail", repo=repo)[0], "a failed look-up -> full run"
+    assert not run(status="false", pr="", repo=repo)[0], "a candidate result without the game shards is never enough"
+    assert not run(status="true", repo=repo, ref="refs/heads/merge-group/1-4")[0], "a candidate itself is always tested in full"
+sh("git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Title (#5)", "-m", "text Merge-group: not-a-sha")
+assert not run(status="true", pr="")[0], "no candidate named and no PR -> full run"
 # --- #5547: `tools` runs as parallel parts; together they cover every test file and step that ran on a PR before
 tj = J["tools"]
 m = re.search(r"^      fail-fast: false\n      matrix:\n        part: \[([\d, ]+)\]", tj, re.M)
