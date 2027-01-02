@@ -9,6 +9,7 @@ Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones d
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
   auto-merge; a REFUSED line is the blocker and is named once per head; only 'waiting for green main' is tried again every pass; an auto-merge that is armed and still open is named too.
 #5927: a PR named for a reason that no longer holds (label removed, auto-merge taken off, #5736: TEST: PASS came) is tried again on the same head.
+#6902: each pending-main refusal and each merge of the sweep writes one line to `log` (PR number and head).
 State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose diff needs the tester)}}; #6801: the game repo's PRs in .runs/mergegap-<repo>.json. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
 import json, re, time
 from pathlib import Path
@@ -370,7 +371,12 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, g
     by, do_merge = {str(p["number"]): p for p in prs}, merge
     def merge(k):                                                                 # #5691: every merge of this pass (Tier R too) goes through the look at the diff
         hold = tester_hold(by[k], gh)
-        if not hold: return do_merge(k)
+        if not hold:
+            code, line = do_merge(k)
+            if log and (not code or main_wait(line)):                             # #6902: the log shows the refusal and the later merge (live check of #6876)
+                what = "merged or auto-merge armed" if not code else "refused, waiting for green main"
+                log(f"#6902 merge gap: PR #{k} of {R.cur_repo()} head {by[k].get('headRefOid') or ''}: {what}")
+            return code, line
         if hold == "tester":                                                      # remembered for this head: held and listed as 'tester' from now on, not read again
             state[k] = {**{x: v for x, v in state.get(k, {}).items() if x != "owner"}, "thead": by[k].get("headRefOid") or ""}
             return 1, f"PR #{k} {HOLD_TEXT['tester']}"
