@@ -52,7 +52,7 @@
 ],
 "issue": {
 "author": "igalgerman",
-"body": "Problem: the history behind the \"busy day\" margin keeps one number per day, and `owner_days.record()` overwrites it on every watchdog pass. The weekly reset is Saturday 17:00. After it, the week-meter burn starts again at the drop, so a later pass can replace Saturday's reading with a much smaller one. Saturday would then never get a margin.\n\nMeasured: 2 Jan 2027 (Saturday) at 11:41 Israel time the day's reading was 7.99 points; Saturday 26 Dec is recorded as 0.08. That the reset caused the low 26 Dec value is a suspicion, not yet proven.\n\nGain: Saturdays keep the right margin.\n\n## Acceptance\n- [ ] A test replays a Saturday with a reset at 17:00 and shows whether the day's reading shrinks afterwards.\n- [ ] If it does, the day keeps the use from before the reset plus the use after it; a day's number never drops because of the reset.\n- [ ] Other days behave as today.\n\nDue: 2027-01-02 23:00 (orchestrator: read 2 Jan in `tools/runner/.runs/owner_days.json`; below 7.99 = confirmed, write it here)",
+"body": "Problem: the history behind the \"busy day\" margin keeps one number per day, and `owner_days.record()` overwrites it on every watchdog pass. The weekly reset is Saturday 17:00. After it, the week-meter burn starts again at the drop, so a later pass can replace Saturday's reading with a much smaller one. Saturday would then never get a margin.\n\nMeasured: 2 Jan 2027 (Saturday) at 11:41 Israel time the day's reading was 7.99 points; Saturday 26 Dec is recorded as 0.08. That the reset caused the low 26 Dec value is a suspicion, not yet proven.\n\nGain: Saturdays keep the right margin.\n\n## Acceptance\n- [ ] A test replays a Saturday with a reset at 17:00 and shows whether the day's reading shrinks afterwards.\n- [ ] If it does, the day keeps the use from before the reset plus the use after it; a day's number never drops because of the reset.\n- [ ] Other days behave as today.\n\nDue: 2027-01-02 23:00 (orchestrator: read 2 Jan in `tools/runner/.runs/owner_days.json`; below 7.99 = confirmed, write it here)\n\nIf never done: Saturdays get no margin, so the factory may use budget the owner needs on that day.\n",
 "closed_at": null,
 "comments_total": 0,
 "created_at": "2027-01-02T10:10:41Z",
@@ -69,7 +69,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Busy-day history: the weekly reset may erase Saturday's reading",
-"updated_at": "2027-01-02T10:10:41Z"
+"updated_at": "2027-01-02T10:54:51Z"
 },
 "number": 6904
 }

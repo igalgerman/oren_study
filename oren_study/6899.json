@@ -1,4 +1,13 @@
 {
+"comments": [
+{
+"author": "igalgerman",
+"body": "Orchestrator, 2 Jan: the nightly run 53263676861 on main (8f03ec61d) also failed on time alone: shard 5 at 507 s and shard 2 at 481 s, limit 480 s. Raised to P1.",
+"created_at": "2027-01-02T10:54:44Z",
+"id": 8305196765,
+"updated_at": "2027-01-02T10:54:44Z"
+}
+],
 "events": [
 {
 "actor": "igalgerman",
@@ -62,17 +71,31 @@
 "event": "labeled",
 "id": 41501150635,
 "label": "value:gain"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:54:45Z",
+"event": "unlabeled",
+"id": 41539604760,
+"label": "P2"
+},
+{
+"actor": "igalgerman",
+"created_at": "2027-01-02T10:54:45Z",
+"event": "labeled",
+"id": 41539604799,
+"label": "P1"
 }
 ],
 "issue": {
 "author": "igalgerman",
 "body": "From the daily retro of 2027-01-01 (line 1, on #4346).\nProblem: a test shard goes red for its running time alone although every suite in it passed; main and three PRs were hit in one day and finished work waits. The game repo's split was fixed by #6862; this repo keeps the old split until #797 removes the game tree here.\n\n## Acceptance\n- While the game tree is still here, the time budget is judged from the summed suite seconds, not the wall clock of a shared machine.\n- A suite set that is really slower still goes red (test).\n- Overlaps: close as not needed if #797 removes the shards here first.\n\nGain: speed, finished PRs and a red main no longer wait for a rerun.\nMeasured: on 2027-01-01 runs of 482 s, 484 s, 486 s and 491 s against a 480 s limit on main and PRs #6860, #6864, #6866.\nFiles: .github/workflows, oren2/tests/shards.txt\nRepeated: 4 times in one day\nTarget: 0 red runs for time alone\nCheck date: 2027-01-09",
 "closed_at": null,
-"comments_total": 0,
+"comments_total": 1,
 "created_at": "2027-01-01T23:14:01Z",
 "is_pr": false,
 "labels": [
-"P2",
+"P1",
 "area:factory",
 "creator:agent",
 "effort:medium",
@@ -85,7 +108,7 @@
 "state": "open",
 "state_reason": null,
 "title": "Tests fail on running time alone: judge the shard budget by summed suite seconds",
-"updated_at": "2027-01-01T23:14:01Z"
+"updated_at": "2027-01-02T10:54:45Z"
 },
 "number": 6899
 }
