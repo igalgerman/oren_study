@@ -148,7 +148,7 @@ arcwalk-phone 5 61
 kidcmd 5 53
 timelimit-desktop 1 52
 pday 4 40
-chess7-desktop 3 94
+chess7-desktop 6 94
 runner-desktop 5 35
 network 5 34
 read-bank2 5 32
