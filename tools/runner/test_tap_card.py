@@ -1,5 +1,5 @@
 """#6506: an owner script becomes a card of the one-tap approval service (`tapctl`), with a FAKE tapctl only: no test offers a real card. Run: python3 tools/runner/test_tap_card.py"""
-import contextlib, io, json, os, sys, tempfile
+import contextlib, io, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 t = Path(tempfile.mkdtemp(prefix="t6506-"))
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = str(t / "runs"); os.environ["OREN_HOME"] = str(t / "bak")
@@ -19,7 +19,7 @@ s.setdefault("calls", []).append(sys.argv[1:]); save()
 if s.get("down"): raise ConnectionRefusedError("service down")
 if sys.argv[1:] == ["list"]: print(json.dumps({{"off": s.get("off", False), "phones": 1, "cards": s["cards"], "installed": "x", "url": "https://private.invalid/"}})); sys.exit(0)
 assert sys.argv[1] == "offer" and len(sys.argv) == 3
-if s.get("slow"): time.sleep(5)
+if s.get("slow"): time.sleep(5)      # no answer and no card
 raw = open(sys.argv[2], "rb").read()
 if len(raw) > 20000: no("too big")
 d = json.loads(raw)
@@ -28,8 +28,13 @@ if d.get("kind") != "factory" or not str(d.get("script", "")).isdigit(): no("bad
 for k in ("title", "what", "risk", "undo", "review"):
     if not isinstance(d.get(k), str) or not d[k].strip() or len(d[k]) > (120 if k == "title" else 1500): no("bad field " + k)
 if any(c["state"] in ("testing", "open", "running") for c in s["cards"]): no("one factory card is open")
-s["sent"] = d; cid = "c%d" % (len(s["cards"]) + 1)
-s["cards"].insert(0, {{"id": cid, "kind": "factory", "title": d["title"], "state": "testing", "at": 1, "result": "", "steps": []}}); save()
+seq = p + ".seq"      # ids are never used again, as in the real service
+try: n = int(open(seq).read()) + 1
+except OSError: n = 1
+open(seq, "w").write(str(n))
+s["sent"] = d; cid = "c%d" % n
+s["cards"].insert(0, {{"id": cid, "kind": "factory", "title": d["title"], "state": "testing", "at": int(time.time()), "result": "", "steps": []}}); save()
+if s.get("hang"): time.sleep(5)      # the card is made, the answer does not come
 print("card " + cid + " testing https://private.invalid/card/secret-link")
 """, encoding="utf-8")
 FAKE.chmod(0o755); os.environ["PATH"] = str(bin_) + os.pathsep + os.environ["PATH"]
@@ -43,7 +48,7 @@ def state(sid, s):
 sd = t / "scripts"; sd.mkdir()
 E = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "reason": "settings", "added": "2026-12-06T00:00:00Z"}, **k)
 reg = sd / "registry.json"
-reg.write_text(json.dumps({"scripts": [E(str(i)) for i in range(1, 12)] + [E("20", kind="agent"), E("21", pc_only=True)]}), encoding="utf-8")
+reg.write_text(json.dumps({"scripts": [E(str(i)) for i in range(1, 20)] + [E("20", kind="agent"), E("21", pc_only=True)]}), encoding="utf-8")
 CFG = {"this_machine": "server", "owner_python": "python3"}
 CARD = t / "card.json"
 TEXT = {"title": "כותרת", "what": "מה זה עושה", "risk": "הסיכון", "undo": "איך מבטלים", "review": "מי בדק"}
@@ -55,8 +60,9 @@ def cmd(sid, card=CARD, inspector=True, tapctl=str(FAKE), **k):
     return rc, out.getvalue()
 def command(out, sid): return f"owner_run.py --only {sid}" in out
 
-alarms, closed = [], []
-def tick(): T.tick(lambda *a, **k: alarms.append(a), t / "bak", tapctl=str(FAKE), close=closed.append)
+alarms, closed, logs = [], [], []
+def tick(later=0): T.tick(lambda *a, **k: alarms.append(a), t / "bak", tapctl=str(FAKE), close=closed.append, now=time.time() + later, log=logs.append)
+def rec(sid): return T.read(t / "bak")[sid]
 
 # 1. one card, no command, no private link; the service gets the kind, the number and the five texts
 svc(); rc, out = cmd("1")
@@ -80,8 +86,19 @@ for sid, st in (("4", "no"), ("5", "old")):
     svc(); cmd(sid); state(sid, st); n = len(alarms); tick()
     assert len(alarms) == n and sid not in R.read_state(t / "bak"); rc, out = cmd(sid); assert command(out, sid) and len(offers()) == 1, out
 # a card that is no longer listed is unknown, not done; a list that cannot be read changes nothing
-svc(); cmd("6"); d = now(); d["down"] = True; SVC.write_text(json.dumps(d), encoding="utf-8"); n = len(alarms); tick(); assert len(alarms) == n
-svc(); tick(); assert len(alarms) == n + 1 and "unknown" in alarms[-1][2] and "6" not in R.read_state(t / "bak") and "6" not in closed
+svc(); cmd("6"); d = now(); d["down"] = True; SVC.write_text(json.dumps(d), encoding="utf-8"); n = len(alarms); tick(); assert len(alarms) == n and "6" in logs[-1], logs
+# ...and neither does a short service fault: the record is checked first, with or without a card file
+for card in (CARD, None):
+    rc, out = cmd("6", card=card); assert rc == 0 and not command(out, "6") and "already offered" in out, out
+# the list stays unreadable: ONE alarm, the card stays open
+tick(later=T.UNREAD_S + 1); tick(later=T.UNREAD_S + 2)
+assert len(alarms) == n + 1 and "may have run" in alarms[-1][2] and not rec("6")["closed"], alarms
+svc(); tick(); assert len(alarms) == n + 2 and "unknown" in alarms[-1][2] and "may have run" in alarms[-1][2] and "6" not in R.read_state(t / "bak") and "6" not in closed
+# a state outside the known ones is alarmed too
+svc(); cmd("12"); state("12", "undone"); n = len(alarms); tick(); assert len(alarms) == n + 1 and "undone" in alarms[-1][2], alarms
+# a plain --cmd gives no command next to a live card
+svc(); cmd("13"); rc, out = cmd("13", card=None); assert not command(out, "13") and "already offered" in out, out
+state("13", "no"); tick()
 
 # 3. service off, factory kind off, service down, tapctl missing: the one command as today (and a later try may offer)
 for k in ({"off": True}, {"kind_off": True}, {"down": True}):
@@ -101,10 +118,44 @@ rc, out = cmd("8", card=None); assert command(out, "8") and not now().get("calls
 rc, out = cmd("20"); assert rc == 1 and "not the owner's" in out and not now().get("calls"), out
 rc, out = cmd("21"); assert "runs on the PC" in out and not now().get("calls"), out
 
-# 5. an offer that does not answer in time: a card may exist, so no command; unsure -> alarm
+# 5. an offer that does not answer in time and lists no card: a card may exist, so no command; waited for, then unsure -> alarm
 svc(slow=True); T.OFFER_S = 1; rc, out = cmd("9"); assert not command(out, "9") and rc == 0, out
-n = len(alarms); svc(); tick(); assert len(alarms) == n + 1 and "9" in alarms[-1][2], alarms
+n = len(alarms); svc(); tick(); assert len(alarms) == n and not rec("9")["closed"], alarms
+tick(later=T.OFFER_S + T.LATE_S + 1); assert len(alarms) == n + 1 and "9" in alarms[-1][2] and "may have run" in alarms[-1][2], alarms
+# a timed-out offer whose card stays listed: matched by kind, title and time, then done closes the to-do item
+svc(hang=True); rc, out = cmd("14"); assert not command(out, "14") and rec("14")["card"] == "", out
+d = now(); d["cards"] += [dict(d["cards"][0], id="older", at=1), dict(d["cards"][0], id="other-kind", kind="x"), dict(d["cards"][0], id="other-title", title="אחר")]
+SVC.write_text(json.dumps(d), encoding="utf-8")
+n = len(alarms); tick(later=T.OFFER_S + T.LATE_S + 1); assert len(alarms) == n and rec("14")["card"] == now()["cards"][0]["id"] and not rec("14")["closed"], (alarms, rec("14"))
+rc, out = cmd("14", card=None); assert not command(out, "14"), out
+state("14", "done"); tick(); assert closed[-1] == "14" and "14" in R.read_state(t / "bak") and len(alarms) == n
 T.OFFER_S = 600
+
+# a caller killed during the offer: the record is there already, the card is read back
+svc(hang=True)
+child = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(HERE)!r}); import tap_card as T; T.offer('15', {str(CARD)!r}, {str(t / 'bak')!r}, tapctl={str(FAKE)!r})"])
+for _ in range(200):
+    try:
+        if now()["cards"]: break
+    except ValueError: pass      # the fake is writing
+    time.sleep(0.1)
+child.kill(); child.wait()
+assert now()["cards"] and not rec("15")["closed"], "no record of a killed offer"
+rc, out = cmd("15", card=None); assert not command(out, "15") and "already offered" in out, out
+n = len(alarms); tick(); assert rec("15")["card"] == now()["cards"][0]["id"] and len(alarms) == n
+state("15", "done"); tick(); assert closed[-1] == "15" and "15" in R.read_state(t / "bak") and len(alarms) == n
+
+# two processes writing records at once lose nothing
+kids = [subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(HERE)!r}); import tap_card as T\nfor i in range(30):\n    with T._records({str(t / 'lk')!r}) as d: d['{k}-%d' % i] = {{'closed': True}}"]) for k in "ab"]
+assert [k.wait() for k in kids] == [0, 0] and len(T.read(t / "lk")) == 60, len(T.read(t / "lk"))
+
+# the inspector check is the chat answers' one (qwin): an inspector on Codex does not offer
+import qwin
+was = qwin._on_codex, qwin.is_inspector, qwin.live_terminals
+qwin.is_inspector, qwin.live_terminals = lambda *a: True, lambda: []
+qwin._on_codex = lambda: True; assert not T.inspector_now()
+qwin._on_codex = lambda: False; assert T.inspector_now()
+qwin._on_codex, qwin.is_inspector, qwin.live_terminals = was
 
 # 6. the real path: the watchdog's owner_run_tick reads the card back
 svc(); cmd("10"); state("10", "done")

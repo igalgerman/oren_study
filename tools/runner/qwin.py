@@ -325,11 +325,17 @@ def _inspector_dir(): return Path(R.MAIN_CHECKOUT).parent
 def _chain(): return chain_pids()
 def _on_codex(): import codex_role; return codex_role.on_codex("inspector", R.RUNS)
 
+def chat_block():
+    """The one check of who may act as the inspector, with no message or log: '' = may, 'codex' (#6177: the inspector runs on Codex) or 'caller' (not the live inspector). Also used by tap_card.py (#6506)."""
+    if _on_codex(): return "codex"
+    return "" if is_inspector(_chain(), live_terminals(), _inspector_dir()) else "caller"
+
 def _not_inspector():
-    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) the inspector runs on Codex."""
-    if _on_codex():
+    """Why the caller may not record an answer of the owner's chat ('' = it may): chat_block(), with the refusal logged and told."""
+    why = chat_block()
+    if why == "codex":
         import role_switch; log(f"chat-answer REFUSED: {role_switch.NO_ANSWER}"); return f"refused: {role_switch.NO_ANSWER}"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return "refused: not the inspector"
+    if why: refuse("the caller is not the inspector"); return "refused: not the inspector"
     return ""
 
 def whoami():

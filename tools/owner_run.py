@@ -243,6 +243,8 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, coun
     if e.get("kind", "agent") in AGENT_KINDS:
         print(f"{e['id']} is not the owner's: agents run it. "
               + _py.cmd(f"tools/runner/script_gate.py run tools/owner_scripts/{e['file']} <your role>") + ". Nothing copied."); return 1
+    sys.path.insert(0, str(HERE / "runner")); import tap_card
+    if line := tap_card.unclosed(hd, e["id"]): print(line + " Nothing copied."); return 0      # #6506: whatever the flags, no command next to a card that may be live
     if count is None and registry is None and backup_root is None: count = _count_ask      # a test (its own registry) counts nothing real
     if count:
         sys.path.insert(0, str(HERE / "runner")); import owner_count
@@ -250,7 +252,6 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, coun
     on_pc = private_jobs().on_pc(cfg)
     if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
     if card and not pc_only(e):
-        sys.path.insert(0, str(HERE / "runner")); import tap_card
         if (inspector or tap_card.inspector_now)():
             rc, handled, said = tap_card.offer(e["id"], card, hd, tapctl=tapctl)
             print(said)
